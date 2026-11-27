@@ -86,8 +86,24 @@ final class SchemaKeyProfileTests: XCTestCase {
     func testASymbolTheSpellingRulesUseStaysRequired() {
         let microsoft = SchemaKeyProfiles.compute(
             compiledSchema: spellerSchema(
-                alphabet: "abcdefghijklmnopqrstuvwxyz;", algebra: ["xform/^o;$/ong/"]))
+                alphabet: "abcdefghijklmnopqrstuvwxyz;", algebra: ["xform/^([a-z]*)ing$/$1;/"]))
         XCTAssertEqual(microsoft.optionalCodes, ["'"])
+    }
+
+    func testRegexSyntaxAndDroppableTonesDoNotMakeASymbolRequired() {
+        // Wanxiang's speller: tones written as 7890 that a derive rule drops again, and rules full of
+        // `$1`, `\d` and `/` that no spelling contains. The plain 26-key board types it.
+        let wanxiang = SchemaKeyProfiles.compute(
+            compiledSchema: spellerSchema(
+                alphabet: #"abcdefghijklmnopqrstuvwxyz1234567890`;/\\"#,
+                algebra: [
+                    "xform/^([a-z]+)$/$1④/",
+                    "xlit/①②③④/7890",
+                    #"xform/^ng(\\d)/eng$1/"#,
+                    #"derive/(.+)(\\d)/$1/"#,
+                ]))
+        XCTAssertEqual(
+            wanxiang.optionalCodes, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "`", ";", "/", "\\", "'"])
     }
 
     func testAProfileWrittenUnderAnOlderRuleIsReadAgain() throws {

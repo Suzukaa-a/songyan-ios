@@ -35,14 +35,15 @@ public enum SchemaKeyProfiles {
         }
         add(alphabet)
         add(speller["initials"] as? String)
-        // A symbol the spelling rules never mention is no part of the spelling (rime-ice's backtick only
-        // opens the auxiliary filter), so a board may go without it. With no rules to read, none is known.
-        let algebra = stringList(speller["algebra"]).joined(separator: "\n")
+        // A symbol no spelling rule writes is no part of the spelling (rime-ice's backtick only opens the
+        // auxiliary filter), and one a derive rule drops again (wanxiang's tone digits) can be left out,
+        // so a board may go without either. With no rules to read, none is known.
+        let rules = stringList(speller["algebra"]).compactMap(parseRule)
         let required = Set(
-            algebra.isEmpty
+            rules.isEmpty
                 ? codes
                 : codes.filter { code in
-                    (code.unicodeScalars.first?.properties.isAlphabetic ?? false) || algebra.contains(code)
+                    (code.unicodeScalars.first?.properties.isAlphabetic ?? false) || spells(code, rules)
                 })
         add(speller["delimiter"] as? String ?? defaultDelimiter)
 
@@ -83,6 +84,58 @@ public enum SchemaKeyProfiles {
         return SchemaKeyProfile(
             kind: .strokes, codes: all, strokes: strokes, optionalCodes: optional(all),
             optionalRevision: SchemaKeyProfile.currentOptionalRevision)
+    }
+
+    /// One spelling-algebra rule: `op` + separator + pattern + separator + replacement.
+    private struct AlgebraRule {
+        let op: String
+        let pattern: String
+        let replacement: String
+    }
+
+    private static func parseRule(_ text: String) -> AlgebraRule? {
+        guard let opEnd = text.firstIndex(where: { !$0.isLetter }), opEnd != text.startIndex else { return nil }
+        let parts = text[text.index(after: opEnd)...].split(
+            separator: text[opEnd], omittingEmptySubsequences: false)
+        return AlgebraRule(
+            op: String(text[..<opEnd]),
+            pattern: parts.count > 0 ? String(parts[0]) : "",
+            replacement: parts.count > 1 ? String(parts[1]) : "")
+    }
+
+    /// Group references (`$1`, `${1}`) and escapes in a replacement are syntax, not written text.
+    private static let replacementSyntax = try! NSRegularExpression(pattern: #"\$\{?\d+\}?|\\(.)"#)
+
+    /// The text `rule` writes into a spelling; the pattern and regex syntax only match.
+    private static func written(_ rule: AlgebraRule) -> String {
+        switch rule.op {
+        case "xlit":
+            return rule.replacement
+        case "xform", "derive", "abbrev", "fuzz":
+            let text = rule.replacement
+            return replacementSyntax.stringByReplacingMatches(
+                in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1")
+        default:
+            return ""
+        }
+    }
+
+    /// Whether `code` must be typed for some spelling: a rule writes it and no derive rule drops it
+    /// again. Drops are tested on a code that ends or starts a syllable, where tones and markers sit.
+    private static func spells(_ code: String, _ rules: [AlgebraRule]) -> Bool {
+        guard rules.contains(where: { written($0).contains(code) }) else { return false }
+        let samples = ["a" + code, code + "a"]
+        return !rules.contains { rule in
+            guard rule.op == "derive", let regex = try? NSRegularExpression(pattern: rule.pattern) else {
+                return false
+            }
+            return samples.contains { sample in
+                let range = NSRange(sample.startIndex..., in: sample)
+                guard regex.firstMatch(in: sample, range: range) != nil else { return false }
+                return !regex.stringByReplacingMatches(in: sample, range: range, withTemplate: rule.replacement)
+                    .contains(code)
+            }
+        }
     }
 
     /// The profiles of every `<id>.schema.yaml` in `buildDir` that `ids` names; unreadable ones are unknown.

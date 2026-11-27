@@ -48,7 +48,7 @@ public struct SchemaKeyProfile: Codable, Equatable, Sendable {
     public let optionalRevision: Int?
 
     /// The version of the rule that sorts codes into required and optional; bumped whenever it changes.
-    public static let currentOptionalRevision = 2
+    public static let currentOptionalRevision = 3
 
     /// Whether `optionalCodes` came from the rule in force now.
     public var optionalCodesAreCurrent: Bool { optionalRevision == Self.currentOptionalRevision }
