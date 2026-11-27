@@ -12,6 +12,15 @@ public enum RimePaths {
         KeyboardRecipeStore.sharedContainerURL()?
             .appendingPathComponent("KeyboardAppearance", isDirectory: true)
     }
+
+    /// Shared directory for imported SongyanLM (.sylm) models (Host writes, KeyboardExtension mmaps read-only).
+    public static func neuralModelsDirectory() -> URL {
+        if let container = KeyboardRecipeStore.sharedContainerURL() {
+            return container.appendingPathComponent("NeuralModels", isDirectory: true)
+        }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("NeuralModels", isDirectory: true)
+    }
     /// Host-local appearance draft directory (drafts can still be saved when the shared container is not writable; the extension cannot read it).
     public static func localAppearanceDirectory() -> URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

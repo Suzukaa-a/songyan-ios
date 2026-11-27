@@ -220,6 +220,7 @@
 		HS2610230000000000000020 /* SchemePackageImportView+Configuration.swift in Sources */ = {isa = PBXBuildFile; fileRef = HS2610230000000000000019 /* SchemePackageImportView+Configuration.swift */; };
 		HS2610230000000000000022 /* RimeSourceInstallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = HS2610230000000000000021 /* RimeSourceInstallView.swift */; };
 		HS2610230000000000000024 /* GrammarModelManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = HS2610230000000000000023 /* GrammarModelManagementView.swift */; };
+		HS2610230000000000000099 /* NeuralModelSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = HS2610230000000000000098 /* NeuralModelSettingsView.swift */; };
 		HS2610230000000000000026 /* LearningBackupModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = HS2610230000000000000025 /* LearningBackupModel.swift */; };
 		D10000000000000000000003 /* DictionaryImportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000004 /* DictionaryImportView.swift */; };
 		A0000000000000000000000053 /* EngineDeployVerification.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000052 /* EngineDeployVerification.swift */; };
@@ -481,6 +482,7 @@
 		HS2610230000000000000019 /* SchemePackageImportView+Configuration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SchemePackageImportView+Configuration.swift"; sourceTree = "<group>"; };
 		HS2610230000000000000021 /* RimeSourceInstallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimeSourceInstallView.swift; sourceTree = "<group>"; };
 		HS2610230000000000000023 /* GrammarModelManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrammarModelManagementView.swift; sourceTree = "<group>"; };
+		HS2610230000000000000098 /* NeuralModelSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeuralModelSettingsView.swift; sourceTree = "<group>"; };
 		HS2610230000000000000025 /* LearningBackupModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningBackupModel.swift; sourceTree = "<group>"; };
 		D10000000000000000000004 /* DictionaryImportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryImportView.swift; sourceTree = "<group>"; };
 		A0000000000000000000000052 /* EngineDeployVerification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineDeployVerification.swift; sourceTree = "<group>"; };
@@ -644,6 +646,7 @@
 				HS2610230000000000000019 /* SchemePackageImportView+Configuration.swift */,
 				HS2610230000000000000021 /* RimeSourceInstallView.swift */,
 				HS2610230000000000000023 /* GrammarModelManagementView.swift */,
+				HS2610230000000000000098 /* NeuralModelSettingsView.swift */,
 				HS2611020000000000000001 /* RimeConfigView.swift */,
 				HS2610230000000000000025 /* LearningBackupModel.swift */,
 				D10000000000000000000004 /* DictionaryImportView.swift */,
@@ -1213,6 +1216,7 @@
 				HS2610230000000000000020 /* SchemePackageImportView+Configuration.swift in Sources */,
 				HS2610230000000000000022 /* RimeSourceInstallView.swift in Sources */,
 				HS2610230000000000000024 /* GrammarModelManagementView.swift in Sources */,
+				HS2610230000000000000099 /* NeuralModelSettingsView.swift in Sources */,
 				HS2611020000000000000002 /* RimeConfigView.swift in Sources */,
 				HS2610230000000000000026 /* LearningBackupModel.swift in Sources */,
 				D10000000000000000000003 /* DictionaryImportView.swift in Sources */,

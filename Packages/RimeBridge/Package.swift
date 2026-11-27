@@ -37,8 +37,14 @@ let package = Package(
             cSettings: [.unsafeFlags(["-fno-modules"])]
         ),
         .target(
+            name: "CSongyanLM",
+            cxxSettings: [
+                .unsafeFlags(["-std=c++20", "-O3"])
+            ]
+        ),
+        .target(
             name: "RimeBridge",
-            dependencies: ["RimeKit", "RimeLeversSupport"],
+            dependencies: ["RimeKit", "RimeLeversSupport", "CSongyanLM"],
             resources: [.process("Resources/Localizable.xcstrings")]
         ),
         .testTarget(

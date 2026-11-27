@@ -64,13 +64,13 @@ struct SettingsAndAboutView: View {
     }
 
     private enum Route: String, CaseIterable, Identifiable {
-        case inputOptions, grammarModel, quickContent, keyboardAccess, advanced
+        case inputOptions, grammarModel, neuralModel, quickContent, keyboardAccess, advanced
         case symbols, userKeyboards, appearance, dictionary, learningBackup
         var id: String { rawValue }
         var visibleByDefault: Bool {
             switch self {
             // Input options and 常用语 live on the home page; here they are found by search only.
-            case .grammarModel, .keyboardAccess, .advanced:
+            case .grammarModel, .neuralModel, .keyboardAccess, .advanced:
                 return true
             default: return false
             }
@@ -79,6 +79,7 @@ struct SettingsAndAboutView: View {
             switch self {
             case .inputOptions: return String(localized: "输入选项")
             case .grammarModel: return UserTerminology.grammarModel
+            case .neuralModel: return String(localized: "语言模型")
             case .quickContent: return String(localized: "常用语")
             case .keyboardAccess: return String(localized: "键盘与完全访问")
             case .advanced: return String(localized: "高级")
@@ -93,6 +94,7 @@ struct SettingsAndAboutView: View {
             switch self {
             case .inputOptions: return String(localized: "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 双拼 提示 单手 模糊音 弱 适中 强 符号页 分类符号")
             case .grammarModel: return String(localized: "语法模型 模型")
+            case .neuralModel: return String(localized: "语言模型 联想 候选 模型 sylm")
             case .quickContent: return String(localized: "常用语 快捷短语")
             case .keyboardAccess: return String(localized: "键盘 完全访问 权限 添加 引导")
             case .advanced: return String(localized: "高级 自定义 布局 扩展 诊断 日志")
@@ -116,6 +118,7 @@ struct SettingsAndAboutView: View {
         switch route {
         case .inputOptions: InputOptionsView()
         case .grammarModel: GrammarModelSettingsView()
+        case .neuralModel: NeuralModelSettingsView()
         case .quickContent: QuickContentManagementView()
         case .keyboardAccess: OnboardingView(presentation: .pushed)
         case .advanced: AdvancedSettingsView()
