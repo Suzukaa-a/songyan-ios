@@ -72,7 +72,8 @@ checkEqual(
     "nothing is added when 26 keys suffice")
 
 // An auxiliary key the spelling never uses (rime-ice's backtick) is optional: plain 26 keys stays
-// offered and first; a symbol the spelling does use (Microsoft Shuangpin's ";") hides it.
+// offered and first; a symbol the spelling does use (Microsoft Shuangpin's ";") puts the extra board
+// first and plain 26 keys after it, with a warning.
 let iceOptional = SchemaKeyProfile(kind: .syllabic, codes: letters + ["`", "'"], optionalCodes: ["`", "'"])
 checkEqual(
     names(offered("rime_ice", iceOptional)).filter { $0.hasPrefix("qwerty26#") },
@@ -84,8 +85,11 @@ checkEqual(
 let microsoft = SchemaKeyProfile(kind: .syllabic, codes: letters + [";", "'"], optionalCodes: ["'"])
 checkEqual(
     names(offered("microsoft", microsoft)).filter { $0.hasPrefix("qwerty26#") },
-    ["qwerty26#auto.microsoft.keys26"],
-    "a symbol the spelling uses hides plain 26 keys")
+    ["qwerty26#auto.microsoft.keys26", "qwerty26#qwerty26"],
+    "a symbol the spelling uses puts the extra board first and keeps plain 26 keys")
+checkEqual(
+    offered("microsoft", microsoft).first { $0.layoutID == "qwerty26" }?.missingCodes, [";"],
+    "plain 26 keys warn about the symbol the spelling uses")
 
 // Unknown: plain 26 keys only. No profile: as before.
 checkEqual(
@@ -94,17 +98,18 @@ checkEqual(
 checkEqual(offered("old", nil).count, 4, "a scheme without a profile is offered as before")
 check(offered("old", nil).allSatisfy { $0.generated == nil }, "a scheme without a profile gets no generated layout")
 
-// A 26-key layout with no key for a code the speller needs is not offered; one that lacks only the
-// delimiter still is, with the missing-codes line. A profile that does not tell the two apart never filters.
+// Every 26-key layout stays offered: one with no key for a code the speller needs warns about it; one
+// that lacks only the delimiter has nothing to warn about.
 let zhuyinCodes = "1qaz2wsxedcrfv5tgbyhnujm8ik,9ol.0p;/-".map(String.init)
 let zhuyin = SchemaKeyProfile(kind: .syllabic, codes: zhuyinCodes + ["'"], optionalCodes: ["'"])
-check(
-    !names(offered("my_zhuyin", zhuyin)).contains("qwerty26#qwerty26"),
-    "plain 26 keys cannot type a zhuyin alphabet and is not offered")
+checkEqual(
+    offered("my_zhuyin", zhuyin).first { $0.layoutID == "qwerty26" }?.missingCodes,
+    ["1", "2", "5", "8", ",", "9", ".", "0", ";", "/", "-"],
+    "plain 26 keys stay offered for a zhuyin alphabet and name the keys it lacks")
 check(
     names(offered("my_zhuyin", SchemaKeyProfile(kind: .syllabic, codes: zhuyinCodes + ["'"])))
         .contains("qwerty26#qwerty26"),
-    "a profile that does not tell optional codes apart never filters")
+    "a profile that does not tell optional codes apart is offered too")
 check(
     names(offered("bopomofo", zhuyin)).contains("qwerty26#zhuyin41"),
     "the 41-key zhuyin board is offered")
@@ -114,8 +119,8 @@ try zhuyinCopy.install(
         id: "copy26", name: "26 键 副本", input: BuiltinLayouts.qwerty26.input, rows: BuiltinLayouts.qwerty26.rows
     ).encoded())
 check(
-    !offered("bopomofo", zhuyin, in: zhuyinCopy).contains { $0.layoutID == "copy26" },
-    "a copy of plain 26 keys is not offered for zhuyin either")
+    offered("bopomofo", zhuyin, in: zhuyinCopy).first { $0.layoutID == "copy26" }?.missingCodes.isEmpty == false,
+    "a copy of plain 26 keys is offered for zhuyin too, with a warning")
 let pinyinNoDelimiter = offered(
     "pinyin", SchemaKeyProfile(kind: .syllabic, codes: letters + ["'"], optionalCodes: ["'"]))
 checkEqual(

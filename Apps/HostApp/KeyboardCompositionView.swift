@@ -93,7 +93,7 @@ extension HostLayoutAvailability {
     /// the shape's shipped layout when the family has none, then the user's layouts made for that shape
     /// (and for this input method, when they name one). On the 26-key shape the profile adds the layouts
     /// it asks for: the stroke pad, and the 26-key board with the missing codes, which a syllabic scheme
-    /// only gets as an extra choice. Every surface that offers keyboards asks here.
+    /// only gets as an extra choice unless plain 26 lacks a code its spelling needs. Every surface that offers keyboards asks here.
     static func applicableLayouts(
         schemaID: String, shapes: [KeyboardLayoutKind],
         descriptors: [KeyboardSchemaDescriptor], in registry: LayoutRegistry
@@ -122,14 +122,8 @@ extension HostLayoutAvailability {
                                 $0, kind: shape.builtinLayout, needed: profile.codes, optional: profile.optionalCodes)
                         }
                     } ?? []
-                // A 26-key layout with no key for a code the speller needs cannot type the scheme at all.
-                if shape == .qwerty26, let profile, let layout = registry.resolvedLayout(id: id),
-                    !LayoutCodeCoverage.missingRequired(
-                        layout, needed: profile.codes, optional: profile.optionalCodes
-                    ).isEmpty
-                {
-                    return nil
-                }
+                // Every layout stays listed: which codes a scheme needs is read from its rules and can be
+                // wrong, so a layout that seems short of keys carries a warning instead of disappearing.
                 return ApplicableLayout(shape: shape, layoutID: id, missingCodes: missing)
             }
             // A family with physical boards of its own keeps them; nothing is generated beside them.
@@ -161,7 +155,12 @@ extension HostLayoutAvailability {
         let own = Set([keys26, strokes].compactMap { $0?.layoutID })
         let rest = entries.filter { !own.contains($0.layoutID) }
         if let strokes { return [strokes] + rest + [keys26].compactMap { $0 } }
-        if profile.kind == .shapeCode { return [keys26].compactMap { $0 } + rest }
+        // The board with every code comes first, so it is the one ticked by default, when the plain one
+        // lacks a code the spelling needs.
+        let plainShort = !LayoutCodeCoverage.missingRequired(
+            BuiltinLayouts.qwerty26, needed: profile.codes, optional: profile.optionalCodes
+        ).isEmpty
+        if profile.kind == .shapeCode || plainShort { return [keys26].compactMap { $0 } + rest }
         return rest + [keys26].compactMap { $0 }
     }
 
