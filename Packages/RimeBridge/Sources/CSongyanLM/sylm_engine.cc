@@ -21,6 +21,8 @@
 
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
+#elif defined(__AVX2__)
+#include <immintrin.h>
 #endif
 #if defined(__aarch64__) && defined(__linux__) && !defined(__ARM_FEATURE_DOTPROD)
 #include <sys/auxv.h>
@@ -308,6 +310,27 @@ inline float dot_q8_row(const int8_t* w_row, float w_scale, const int8_t* qx, fl
     sum += static_cast<int32_t>(w_row[i]) * static_cast<int32_t>(qx[i]);
   }
   return static_cast<float>(sum) * (w_scale * x_scale);
+#elif defined(__AVX2__)
+  (void)x_fp32;
+  const __m256i ones16 = _mm256_set1_epi16(1);
+  __m256i acc = _mm256_setzero_si256();
+  uint32_t i = 0;
+  for (; i + 32 <= cols; i += 32) {
+    __m256i vw = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(w_row + i));
+    __m256i vx = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(qx + i));
+    __m256i aw = _mm256_sign_epi8(vw, vw);
+    __m256i sx = _mm256_sign_epi8(vx, vw);
+    __m256i prod16 = _mm256_maddubs_epi16(aw, sx);
+    acc = _mm256_add_epi32(acc, _mm256_madd_epi16(prod16, ones16));
+  }
+  __m128i s4 = _mm_add_epi32(_mm256_castsi256_si128(acc), _mm256_extracti128_si256(acc, 1));
+  s4 = _mm_hadd_epi32(s4, s4);
+  s4 = _mm_hadd_epi32(s4, s4);
+  int32_t sum = _mm_cvtsi128_si32(s4);
+  for (; i < cols; ++i) {
+    sum += static_cast<int32_t>(w_row[i]) * static_cast<int32_t>(qx[i]);
+  }
+  return static_cast<float>(sum) * (w_scale * x_scale);
 #else
   (void)qx;
   (void)x_scale;
@@ -376,6 +399,27 @@ inline float dot_q4_g32_row(const uint8_t* w_row, const float* w_scales,
     row_sum += static_cast<float>(vaddvq_s32(acc)) * read_scale(w_scales, w_scales_f16, g);
   }
   return row_sum * x_scale;
+#elif defined(__AVX2__)
+  (void)x_fp32;
+  const __m128i mask0f = _mm_set1_epi8(0x0F);
+  const __m256i bias8 = _mm256_set1_epi8(8);
+  const __m256i ones16 = _mm256_set1_epi16(1);
+  float row_sum = 0.0f;
+  for (uint32_t g = 0; g < n_groups; ++g) {
+    __m128i packed = _mm_loadu_si128(reinterpret_cast<const __m128i*>(w_row + g * 16));
+    __m128i lo = _mm_and_si128(packed, mask0f);
+    __m128i hi = _mm_and_si128(_mm_srli_epi16(packed, 4), mask0f);
+    __m256i w32 = _mm256_sub_epi8(_mm256_set_m128i(hi, lo), bias8);
+    __m256i x32 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(qx + g * 32));
+    __m256i aw = _mm256_sign_epi8(w32, w32);
+    __m256i sx = _mm256_sign_epi8(x32, w32);
+    __m256i acc = _mm256_madd_epi16(_mm256_maddubs_epi16(aw, sx), ones16);
+    __m128i s4 = _mm_add_epi32(_mm256_castsi256_si128(acc), _mm256_extracti128_si256(acc, 1));
+    s4 = _mm_hadd_epi32(s4, s4);
+    s4 = _mm_hadd_epi32(s4, s4);
+    row_sum += static_cast<float>(_mm_cvtsi128_si32(s4)) * read_scale(w_scales, w_scales_f16, g);
+  }
+  return row_sum * x_scale;
 #else
   (void)qx;
   (void)x_scale;
@@ -397,7 +441,7 @@ inline float dot_q4_g32_row(const uint8_t* w_row, const float* w_scales,
 
 inline void matvec_q(const QMatrix& mat, const float* x, int8_t* qx_scratch, float* out) {
   float x_scale = 1.0f;
-#if defined(__ARM_FEATURE_DOTPROD) || defined(__ARM_NEON)
+#if defined(__ARM_FEATURE_DOTPROD) || defined(__ARM_NEON) || defined(__AVX2__)
   x_scale = quantize_act(x, qx_scratch, mat.cols);
 #endif
 #if defined(SYLM_RUNTIME_DOTPROD)
