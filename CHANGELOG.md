@@ -10,6 +10,7 @@
 ### 修复
 
 - 万象拼音等输入方案在「我的键盘」里重新有标准 26 键，不再只剩带数字和符号键的 26 键。
+- 在闲鱼等应用里选候选或按空格上屏中文后，光标不再跳到输入框最前面，也不会残留拼音。
 
 ### New
 
@@ -19,6 +20,7 @@
 ### Fixed
 
 - My Keyboards again offers the standard 26-key layout for input schemes such as 万象拼音, not only a 26-key layout with extra digit and symbol keys.
+- In apps such as Xianyu, committing Chinese with a candidate or Space no longer moves the cursor to the start of the field or leaves the spelling behind.
 
 ## 0.2.0 (2026-11-20)
 

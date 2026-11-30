@@ -25,7 +25,7 @@ class MarkedContextProductionTests(unittest.TestCase):
         fields = section(source, "    var markedDocument:", "    /// The document this controller currently serves").replace("private ", "")
         methods = "\n".join(method(source, name) for name in (
             "observeMarkedEcho", "observeCancelledMarkedEcho", "writeProxy", "updateMarked",
-            "commitOverEchoedMarked", "cancelOwnedMarked", "checkDocumentOwnership",
+            "commitOverOwnedMarked", "cancelOwnedMarked", "checkDocumentOwnership",
             "writableDocument", "adoptDocument", "adoptChangedDocument", "stillOwns", "abandonDocumentOwnership",
             "forgetLocalDocumentState", "dispatchCommit", "noteHostTextFinalized",
             "textDidChange", "selectionDidChange"))
@@ -61,6 +61,10 @@ final class ScriptedProxy {
     var mark: String?
     var markSelection = NSRange(location: 0, length: 0)
     var resetsCaretOnUnmark = false
+    // Flutter-like host: its proxy context leaves the marked text out, and iOS merges one
+    // turn's proxy calls so an empty mark never arrives; older engines then insert at the
+    // caret inside the still-marked spelling.
+    var hidesMarked = false
     var setMarkedCalls = 0
     var insertCalls = 0
     var delayed = false
@@ -72,11 +76,18 @@ final class ScriptedProxy {
         let before = originalBefore + marked.substring(to: markSelection.location)
         let after = marked.substring(from: NSMaxRange(markSelection)) + originalAfter
         if mark != nil { selectedText = marked.substring(with: markSelection) }
+        if hidesMarked {
+            selectedText = nil
+            documentContextBeforeInput = originalBefore
+            documentContextAfterInput = originalAfter
+            return
+        }
         documentContextBeforeInput = window.map { String(before.suffix($0)) } ?? before
         documentContextAfterInput = window.map { String(after.prefix($0)) } ?? after
     }
     func setMarkedText(_ text: String, selectedRange: NSRange) {
         setMarkedCalls += 1
+        if hidesMarked, text.isEmpty { return }
         selectedText = nil
         mark = text
         markSelection = selectedRange
@@ -97,6 +108,11 @@ final class ScriptedProxy {
     }
     func insertText(_ text: String) {
         insertCalls += 1
+        if hidesMarked, let mark {
+            let marked = mark as NSString
+            originalBefore += marked.substring(to: NSMaxRange(markSelection))
+            originalAfter = marked.substring(from: NSMaxRange(markSelection)) + originalAfter
+        }
         // Native insertion replaces the whole marked range, including an interior caret.
         originalBefore += text
         mark = nil
@@ -287,6 +303,26 @@ unchanged.updateMarked(MarkedComposition(text: "ni"))
 unchanged.adoptChangedDocument()
 precondition(unchanged.clears == 0, "the same field keeps its composition")
 print("PASS a key after a replaced field types into the new field")
+
+// A host that never echoes the mark still has it: the commit must replace it and
+// leave the caret after the result, as the system keyboard's re-mark and unmark do.
+let hidden = Subject()
+let hiddenProxy = hidden.textDocumentProxy
+hiddenProxy.originalBefore = "左"
+hiddenProxy.originalAfter = "右"
+hiddenProxy.window = nil
+hiddenProxy.hidesMarked = true
+hiddenProxy.flush()
+hidden.expectedContext = hidden.proxyContext
+hidden.updateMarked(MarkedComposition(text: "ni hao"))
+precondition(hidden.lastEchoedMarked == nil && hiddenProxy.mark == "ni hao")
+precondition(hidden.dispatchCommit("你好"))
+precondition(hiddenProxy.document == "左你好右" && hiddenProxy.mark == nil, "the spelling must not stay in the field")
+nextTurn()
+hidden.updateMarked(MarkedComposition(text: "ma"))
+precondition(hidden.dispatchCommit("吗"))
+precondition(hiddenProxy.document == "左你好吗右" && hiddenProxy.documentContextBeforeInput == "左你好吗")
+print("PASS a host that hides marked text gets the whole mark replaced with the caret after it")
 '''
         print(run_swift(context, program, prefix="marked-context"), end="")
 

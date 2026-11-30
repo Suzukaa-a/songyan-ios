@@ -228,14 +228,19 @@ extension KeyboardViewController {
         }
     }
 
-    /// Commit through the native insertion path, replacing the entire owned marked range.
-    /// Re-marking the result and then unmarking lets some hosts restore the replacement-start
-    /// selection; insertText finalizes the replacement and its caret in one host operation.
-    func commitOverEchoedMarked(_ text: String, document: UUID) -> Bool {
-        guard markedDocument == document,
-            let pendingMarked, lastEchoedMarked == pendingMarked,
+    /// Commit over the owned marked range in one host-side step.
+    /// Echoed hosts: insertText finalizes the replacement and its caret in one operation;
+    /// re-marking and unmarking lets some of them restore the replacement-start selection.
+    /// Hosts that keep marked text out of the proxy context (Flutter among them) get the
+    /// system keyboard's commit instead: re-mark with the result, then unmark. iOS merges
+    /// the proxy calls of one turn, so clearing the mark before insertText reaches such a host
+    /// as a bare insertText over its still-marked range, which older Flutter engines apply at
+    /// the caret (leaving the spelling) and others answer with a moved caret.
+    func commitOverOwnedMarked(_ text: String, document: UUID) -> Bool {
+        guard markedDocument == document, let pendingMarked,
             expectedContext == proxyContext
         else { return false }
+        let echoed = lastEchoedMarked == pendingMarked
         self.pendingMarked = nil
         lastEchoedMarked = nil
         markedDocument = nil
@@ -244,7 +249,13 @@ extension KeyboardViewController {
         keyboardOnlyComposition = false
         session.reportCompositionPresentation(.idle)
         writeProxy {
-            textDocumentProxy.insertText(text)
+            if echoed {
+                textDocumentProxy.insertText(text)
+            } else {
+                textDocumentProxy.setMarkedText(
+                    text, selectedRange: NSRange(location: (text as NSString).length, length: 0))
+                textDocumentProxy.unmarkText()
+            }
         }
         noteHostTextFinalized()
         return true
@@ -444,7 +455,7 @@ extension KeyboardViewController: KeyboardPadHost {
             checkDocumentOwnership()
             return false
         }
-        if commitOverEchoedMarked(text, document: document) {
+        if commitOverOwnedMarked(text, document: document) {
             session.quickInsert.recordCommitted(text)
             return true
         }
