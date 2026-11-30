@@ -151,6 +151,7 @@ final class Subject: InputController {
     }
     func clearComposition() { clears += 1 }
     func refreshHostTraits() {}
+    func syncNeuralContext() {}
     func attachToHostDocument() {}
     func scheduleHostTraitsRefresh() {}
 ''' + methods + r'''
