@@ -236,4 +236,19 @@ final class GrammarModelManagementTests: XCTestCase {
         XCTAssertTrue(
             try RecipePackageManager.readInstalledRecipeSources(resources: next.resourceURL).grammarOverrides.isEmpty)
     }
+
+    func testNeuralLanguageModelRecipePatchesMaxSentencesWhenEnabled() throws {
+        let enabledRecipe = try NeuralLanguageModelRecipe.make(
+            schemaIDs: ["rime_ice"], enabled: true, prediction: false)
+        let enabledYaml = try XCTUnwrap(String(data: enabledRecipe.source, encoding: .utf8))
+        XCTAssertTrue(enabledYaml.contains("engine/filters/@after last: songyan_lm_filter"))
+        XCTAssertTrue(enabledYaml.contains("translator/max_sentences: 5"))
+        XCTAssertFalse(enabledYaml.contains("songyan_lm_predictor"))
+
+        let disabledRecipe = try NeuralLanguageModelRecipe.make(
+            schemaIDs: ["rime_ice"], enabled: false, prediction: false)
+        let disabledYaml = try XCTUnwrap(String(data: disabledRecipe.source, encoding: .utf8))
+        XCTAssertFalse(disabledYaml.contains("translator/max_sentences"))
+        XCTAssertTrue(disabledYaml.contains("songyan_lm/prediction: false"))
+    }
 }

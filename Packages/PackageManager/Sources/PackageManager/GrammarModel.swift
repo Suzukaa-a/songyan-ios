@@ -231,6 +231,9 @@ public enum NeuralLanguageModelRecipe {
                     lines.append("        engine/translators/@before 0: songyan_lm_predict_translator")
                 }
                 lines.append("        engine/filters/@after last: songyan_lm_filter")
+                // librime defaults max_sentences to 1, which leaves SongyanLmFilter with a single
+                // full-sentence candidate and bypasses neural reranking on continuous typing.
+                lines.append("        translator/max_sentences: 5")
                 lines.append("        songyan_lm/prediction: \(prediction ? "true" : "false")")
             } else {
                 lines.append("        songyan_lm/prediction: false")

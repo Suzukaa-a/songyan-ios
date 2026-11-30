@@ -8,6 +8,10 @@
 - 设置中新增「语言模型（.sylm）」：支持一键下载、导入与切换端侧语言模型，并可单独关闭「上屏联想预测」仅保留打字时的候选重排。
 - 「键盘布局」里可以自己决定 14 键、18 键和 9 键哪几个编码合用一个键：在按键「轻点后」的「编码」里填写，标题只管显示；导入的布局也一样。编码只能是英文字母、数字或半角符号；不合规的编码和重复的编码会标出来，改好之前不能保存；比原来少了的编码会提示，「我的键盘」也会写明输入方案缺哪个键。
 
+### 改进
+
+- 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的多候选整句重排，连续输入长句时的首选准确率更高，无需重新下载模型。
+
 ### 修复
 
 - 万象拼音等输入方案在「我的键盘」里重新有标准 26 键，不再只剩带数字和符号键的 26 键。
@@ -18,6 +22,10 @@
 - Grammar model now supports `.sygr` alongside `.gram` with automatic mutual exclusion and one-tap download of the Songyan grammar model.
 - Added Language model (`.sylm`) in Settings: one-tap download, import, and switch on-device language models, with an independent toggle to disable post-commit prediction while keeping live typing reranking.
 - In Keyboard layouts you can choose which codes share a key on 14-, 18- and 9-key layouts: fill in Codes under a key's tap action, while its title only sets what it shows; imported layouts work the same way. Codes must be letters, digits or half-width marks; invalid or repeated codes are named and block saving until fixed, codes dropped from the original are pointed out, and My Keyboards says which keys an input scheme is missing.
+
+### Improved
+
+- Improved sentence scoring for grammar models (`.sygr`) and multi-sentence reranking for language models (`.sylm`), raising top-candidate accuracy on continuous typing with no model re-download needed.
 
 ### Fixed
 
