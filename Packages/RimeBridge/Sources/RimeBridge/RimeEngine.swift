@@ -819,6 +819,57 @@ public final class RimeEngine: @unchecked Sendable {
         }
     }
 
+    // MARK: - SongyanLM (.sylm) & Songyan Grammar (.sygr)
+
+    @discardableResult
+    public func loadNeuralModel(at url: URL) -> Bool {
+        queue.sync {
+            url.path.withCString { rb_lm_load_model($0) != 0 }
+        }
+    }
+
+    public func unloadNeuralModel() {
+        queue.sync { rb_lm_unload_model() }
+    }
+
+    public func isNeuralModelLoaded() -> Bool {
+        queue.sync { rb_lm_is_loaded() != 0 }
+    }
+
+    public func setNeuralEnabled(_ enabled: Bool) {
+        queue.sync { rb_lm_set_enabled(enabled ? 1 : 0) }
+    }
+
+    public func setNeuralPredictionEnabled(_ enabled: Bool) {
+        queue.sync { rb_lm_set_prediction_enabled(enabled ? 1 : 0) }
+    }
+
+    public func setNeuralContext(_ textBeforeCursor: String) {
+        queue.sync {
+            let suffix = String(textBeforeCursor.suffix(96))
+            suffix.utf8CString.withUnsafeBufferPointer { buf in
+                guard let base = buf.baseAddress else { return }
+                let len = max(0, buf.count - 1)
+                _ = rb_lm_set_context(base, len)
+            }
+        }
+    }
+
+    public func trimNeuralMemory() {
+        queue.sync { rb_lm_trim_memory() }
+    }
+
+    @discardableResult
+    public func loadSongyanGrammar(at url: URL) -> Bool {
+        queue.sync {
+            url.path.withCString { rb_lm_load_grammar($0) != 0 }
+        }
+    }
+
+    public func unloadSongyanGrammar() {
+        queue.sync { rb_lm_unload_grammar() }
+    }
+
     // MARK: - Private helpers (must run on `queue`)
 
     private func validatePrebuiltDirectory(_ directory: URL) throws {

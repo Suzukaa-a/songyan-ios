@@ -696,7 +696,10 @@ class KeyboardViewController: UIInputViewController {
         routeTask?.cancel()
         routeTask = nil
         layoutReadGate.invalidate()
-        if isActive { unbindSharedProxy() }
+        if isActive {
+            (session?.backend as? RimeBackend)?.trimNeuralMemory()
+            unbindSharedProxy()
+        }
         Self.diagnosticLogger.debug(
             """
             session deactivated pid=\(KeyboardLifecycleDiagnostics.processIdentifier, privacy: .public) \
@@ -804,6 +807,7 @@ class KeyboardViewController: UIInputViewController {
         attachToHostDocument()
         checkDocumentOwnership()
         refreshHostTraits()
+        syncNeuralContext()
         #if DEBUG && SONGYAN_S0_PROBE
             S0Probe.contextAfterChange(event: "text") { [weak self] in self?.s0ProbeProxy() }
         #endif
@@ -817,9 +821,27 @@ class KeyboardViewController: UIInputViewController {
         attachToHostDocument()
         checkDocumentOwnership()
         refreshHostTraits()
+        syncNeuralContext()
         #if DEBUG && SONGYAN_S0_PROBE
             S0Probe.contextAfterChange(event: "selection") { [weak self] in self?.s0ProbeProxy() }
         #endif
+    }
+
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        (session?.backend as? RimeBackend)?.trimNeuralMemory()
+    }
+
+    private func syncNeuralContext() {
+        guard let backend = session?.backend as? RimeBackend else { return }
+        if textDocumentProxy.isSecureTextEntry == true {
+            backend.setNeuralEnabled(false)
+            backend.trimNeuralMemory()
+        } else {
+            backend.setNeuralEnabled(true)
+            let before = textDocumentProxy.documentContextBeforeInput ?? ""
+            backend.setNeuralContext(before)
+        }
     }
 
     override func viewWillLayoutSubviews() {

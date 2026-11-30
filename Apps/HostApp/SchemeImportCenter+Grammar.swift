@@ -24,7 +24,7 @@ extension SchemeImportCenter {
             return nil
         }
         guard GrammarModelRecipe.validModelPath(modelPath) else {
-            error = String(localized: "所选语法模型无效，请选择 .gram 文件。")
+            error = String(localized: "所选语法模型无效，请选择 .sygr 或 .gram 文件。")
             return nil
         }
         // Only bindings this transaction changes produce patch blocks; the rest of the model's
@@ -233,7 +233,7 @@ extension SchemeImportCenter {
             return false
         }
         guard let target = requirementPath ?? GrammarModelRecipe.installPath(for: filename) else {
-            error = String(localized: "请选择 .gram 模型文件。")
+            error = String(localized: "请选择 .sygr 或 .gram 模型文件。")
             return false
         }
         if let fileURL {
@@ -241,11 +241,82 @@ extension SchemeImportCenter {
         } else if let address {
             downloadExternalResource(.init(path: target, url: address))
         } else {
-            error = String(localized: "请选择 .gram 模型文件。")
+            error = String(localized: "请选择 .sygr 或 .gram 模型文件。")
             return false
         }
         await sourceTask?.value
-        guard error == nil, providedDownloadFiles[target] != nil else { return false }
+        guard error == nil, let staged = providedDownloadFiles[target] else { return false }
+        if target.hasSuffix(".sygr"), !SongyanLMRuntime.validateSygrFile(at: staged.url) {
+            providedDownloadFiles[target] = nil
+            error = String(localized: "所选文件不是可用的语法模型（.sygr）。")
+            return false
+        }
         return await applyGrammarChange(schemaIDs: [], modelPath: target)
+    }
+
+    /// Patches the active installed package's schemas with SongyanLM's native librime components
+    /// (`songyan_lm_filter`, `songyan_lm_predictor`, `songyan_lm_predict_translator`) when a `.sylm`
+    /// model is turned on or its prediction toggle changes.
+    @discardableResult
+    func applyNeuralModelWiring(enabled: Bool, prediction: Bool) async -> Bool {
+        guard !busy else { return false }
+        await refresh()
+        let publishedID: String? = try? await KeyboardResourceReadQueue.async {
+            try KeyboardRecipeStore.snapshot(selectedOnly: true)?.activation.packageID
+        }
+        guard let active = installedPackages.first(where: { $0.id == publishedID }) ?? installedPackages.first else {
+            return true
+        }
+        if installedWorkspace?.packageID != active.id {
+            if let item = beginWorkspaceRead(packageID: active.id) {
+                await readInstalledWorkspace(item)
+            }
+        }
+        guard let workspace = installedWorkspace, !workspace.schemaIDs.isEmpty else { return true }
+        let schemaIDs = workspace.schemaIDs
+        busy = true
+        error = nil
+        plannedRecipe = nil
+        message = String(localized: "正在保存…")
+        let planTask = Task.detached { () throws -> DeclarativeRecipePlan in
+            let recipe = try NeuralLanguageModelRecipe.make(
+                schemaIDs: schemaIDs, enabled: enabled, prediction: prediction)
+            var files = workspace.sources?.files ?? [:]
+            files[recipe.path] = recipe.source
+            return try DeclarativeRecipePlan(
+                recipe: recipe, packageReference: workspace.packageID,
+                selectedRecipe: recipe.declaredName ?? "", arguments: [], packageFiles: files,
+                existingFiles: workspace.snapshot.files, sourceRevision: workspace.revision,
+                expectedGeneration: workspace.generation,
+                packageFileResources: workspace.sources?.fileResources ?? workspace.snapshot.fileResources,
+                existingFileResources: workspace.snapshot.fileResources,
+                userCustomBaseline: workspace.snapshot.userCustomFiles,
+                sharedOpenCCDirectory: Bundle.main.url(
+                    forResource: "opencc", withExtension: nil, subdirectory: "EngineResources"))
+        }
+        let plan: DeclarativeRecipePlan
+        do {
+            plan = try await planTask.value
+        } catch {
+            busy = false
+            message = nil
+            fail(.nothingCommitted, error)
+            return false
+        }
+        let entry = active.active.installation.schemaID
+        let schemaID = schemaIDs.contains(entry) ? entry : (schemaIDs.first ?? "")
+        plannedRecipe = PlannedRecipeInstall(
+            recipePath: plan.recipePath, rx: plan.rx, schemaID: schemaID,
+            changedPaths: plan.changedPaths,
+            summary: [enabled ? String(localized: "启用语言模型") : String(localized: "关闭语言模型")],
+            plan: plan)
+        busy = false
+        message = nil
+        let install = installPlannedRecipeOnInstalled(
+            currentRecipePath: plan.recipePath,
+            currentArguments: [], currentStages: [])
+        guard await waitForSourceStep(install) else { return false }
+        if let item = beginWorkspaceRead(packageID: active.id) { await readInstalledWorkspace(item) }
+        return error == nil
     }
 }

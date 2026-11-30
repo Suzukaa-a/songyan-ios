@@ -3,16 +3,56 @@ import RimeBridge
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings > 语言模型: import and choose an on-device SongyanLM (.sylm) model.
+/// Settings > 语言模型: download, import, and choose an on-device SongyanLM (.sylm) model.
 struct NeuralModelSettingsView: View {
+    private static let songyanLMURL = URL(
+        string: "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_lm_18m_q4.sylm")!
+
+    @ObservedObject private var center = SchemeImportCenter.shared
     @State private var settings = SongyanLMRuntime.Settings()
     @State private var showingImporter = false
+    @State private var downloading = false
+    @State private var downloadProgress: Double?
+    @State private var downloadTask: Task<Void, Never>?
+    @State private var applying = false
+    @State private var notice: String?
     @State private var errorMessage: String?
 
     private var directory: URL { RimePaths.neuralModelsDirectory() }
+    private var busy: Bool { downloading || applying || center.busy }
 
     var body: some View {
         List {
+            if downloading {
+                Section {
+                    if let progress = downloadProgress {
+                        ProgressView(value: progress)
+                    } else {
+                        ProgressView()
+                    }
+                    HStack {
+                        Text("正在下载…").font(.footnote).foregroundStyle(.secondary)
+                        Spacer()
+                        Button(String(localized: "取消"), role: .cancel) {
+                            downloadTask?.cancel()
+                            downloadTask = nil
+                            downloading = false
+                            downloadProgress = nil
+                        }
+                    }
+                }
+            } else if applying {
+                Section {
+                    ProgressView(String(localized: "正在保存…"))
+                }
+            } else if let notice {
+                Section {
+                    Label(notice, systemImage: "checkmark.circle")
+                        .font(.footnote)
+                        .foregroundStyle(.green)
+                }
+            }
+
             Section {
                 Button {
                     selectModel(nil)
@@ -27,6 +67,7 @@ struct NeuralModelSettingsView: View {
                         }
                     }
                 }
+                .disabled(busy)
                 ForEach(settings.models) { model in
                     Button {
                         selectModel(model.name)
@@ -46,12 +87,11 @@ struct NeuralModelSettingsView: View {
                             }
                         }
                     }
+                    .disabled(busy)
                 }
                 .onDelete(perform: deleteModels)
             } header: {
                 Text("正在使用")
-            } footer: {
-                Text("开启后，按上下文排候选并预测后续用词。")
             }
 
             Section {
@@ -62,15 +102,21 @@ struct NeuralModelSettingsView: View {
                         set: { setPredictionEnabled($0) }
                     )
                 )
-                .disabled(settings.activeModel == nil)
+                .disabled(settings.activeModel == nil || busy)
             } footer: {
                 Text(String(localized: "关闭后仍保留打字时的候选重排，不再在词句上屏后弹出联想。"))
             }
 
             Section {
+                Button(String(localized: "下载松烟语言模型（约 11 MB）")) {
+                    downloadSongyanLM()
+                }
+                .accessibilityIdentifier("neural-model.download-songyan")
+                .disabled(busy)
                 Button(String(localized: "导入语言模型（.sylm）")) {
                     showingImporter = true
                 }
+                .disabled(busy)
             }
 
             if let errorMessage {
@@ -84,6 +130,10 @@ struct NeuralModelSettingsView: View {
         .navigationTitle(String(localized: "语言模型"))
         .accessibilityIdentifier("neural-model.settings")
         .onAppear(perform: reload)
+        .onDisappear {
+            downloadTask?.cancel()
+            downloadTask = nil
+        }
         .fileImporter(
             isPresented: $showingImporter,
             allowedContentTypes: [.data, .item],
@@ -98,32 +148,66 @@ struct NeuralModelSettingsView: View {
     }
 
     private func selectModel(_ name: String?) {
+        guard settings.activeModel != name, !busy else { return }
+        let previous = settings
         var next = settings
         next.activeModel = name
         do {
             try SongyanLMRuntime.saveSettings(next, in: directory)
             settings = next
             errorMessage = nil
+            notice = nil
         } catch {
             errorMessage = String(localized: "无法保存语言模型设置，请重试。")
+            return
+        }
+        applying = true
+        Task {
+            let ok = await center.applyNeuralModelWiring(enabled: name != nil, prediction: next.predictionEnabled)
+            applying = false
+            if ok {
+                notice = String(localized: "已保存，下次打开键盘时生效。")
+            } else {
+                try? SongyanLMRuntime.saveSettings(previous, in: directory)
+                settings = previous
+                errorMessage = center.error ?? String(localized: "无法保存语言模型设置，请重试。")
+            }
         }
     }
 
     private func setPredictionEnabled(_ enabled: Bool) {
+        guard settings.predictionEnabled != enabled, !busy else { return }
+        let previous = settings
         var next = settings
         next.predictionEnabled = enabled
         do {
             try SongyanLMRuntime.saveSettings(next, in: directory)
             settings = next
             errorMessage = nil
+            notice = nil
         } catch {
             errorMessage = String(localized: "无法保存语言模型设置，请重试。")
+            return
+        }
+        guard settings.activeModel != nil else { return }
+        applying = true
+        Task {
+            let ok = await center.applyNeuralModelWiring(enabled: true, prediction: enabled)
+            applying = false
+            if ok {
+                notice = String(localized: "已保存，下次打开键盘时生效。")
+            } else {
+                try? SongyanLMRuntime.saveSettings(previous, in: directory)
+                settings = previous
+                errorMessage = center.error ?? String(localized: "无法保存语言模型设置，请重试。")
+            }
         }
     }
 
     private func deleteModels(at offsets: IndexSet) {
         var next = settings
         let removed = offsets.map { next.models[$0] }
+        let wasActive = removed.contains { $0.name == next.activeModel }
         next.models.remove(atOffsets: offsets)
         for item in removed {
             if next.activeModel == item.name {
@@ -134,8 +218,46 @@ struct NeuralModelSettingsView: View {
         do {
             try SongyanLMRuntime.saveSettings(next, in: directory)
             settings = next
+            if wasActive {
+                applying = true
+                Task {
+                    _ = await center.applyNeuralModelWiring(enabled: false, prediction: next.predictionEnabled)
+                    applying = false
+                }
+            }
         } catch {
             errorMessage = String(localized: "删除语言模型失败，请重试。")
+        }
+    }
+
+    private func downloadSongyanLM() {
+        guard !busy else { return }
+        downloading = true
+        downloadProgress = nil
+        errorMessage = nil
+        notice = nil
+        downloadTask = Task {
+            defer {
+                downloading = false
+                downloadProgress = nil
+                downloadTask = nil
+            }
+            do {
+                let (tempURL, response) = try await URLSession.shared.download(from: Self.songyanLMURL)
+                try Task.checkCancellation()
+                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    try? FileManager.default.removeItem(at: tempURL)
+                    errorMessage = String(localized: "下载失败（状态码 \(http.statusCode)），请重试。")
+                    return
+                }
+                defer { try? FileManager.default.removeItem(at: tempURL) }
+                try storeModelFile(from: tempURL, displayName: "songyan_lm_18m_q4.sylm")
+                notice = String(localized: "模型已下载，轻点列表中的模型即可启用。")
+            } catch is CancellationError {
+                // User cancelled download.
+            } catch {
+                errorMessage = String(localized: "下载失败，请检查网络后重试。")
+            }
         }
     }
 
@@ -143,32 +265,39 @@ struct NeuralModelSettingsView: View {
         guard case .success(let urls) = result, let picked = urls.first else { return }
         let scoped = picked.startAccessingSecurityScopedResource()
         defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
-
-        guard SongyanLMRuntime.validateModelFile(at: picked) else {
-            errorMessage = String(localized: "所选文件不是可用的语言模型（.sylm）。")
-            return
-        }
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let displayName = picked.lastPathComponent
-            let storedName = "songyan-lm-\(UUID().uuidString.prefix(8)).sylm"
-            let dest = directory.appendingPathComponent(storedName)
-            if FileManager.default.fileExists(atPath: dest.path) {
-                try FileManager.default.removeItem(at: dest)
-            }
-            try FileManager.default.copyItem(at: picked, to: dest)
-            let attrs = try FileManager.default.attributesOfItem(atPath: dest.path)
-            let size = (attrs[.size] as? Int64) ?? 0
-
-            var next = settings
-            next.models.removeAll { $0.displayName == displayName }
-            next.models.append(SongyanLMRuntime.StoredModel(name: storedName, displayName: displayName, size: size))
-            next.activeModel = storedName
-            try SongyanLMRuntime.saveSettings(next, in: directory)
-            settings = next
-            errorMessage = nil
+            try storeModelFile(from: picked, displayName: picked.lastPathComponent)
+            notice = String(localized: "模型已导入，轻点列表中的模型即可启用。")
         } catch {
-            errorMessage = String(localized: "无法导入语言模型文件，请重试。")
+            errorMessage = error.localizedDescription
         }
+    }
+
+    /// Validates and stores a `.sylm` file without enabling it or triggering a Rime redeploy.
+    private func storeModelFile(from source: URL, displayName: String) throws {
+        guard SongyanLMRuntime.validateModelFile(at: source) else {
+            throw NSError(
+                domain: "SongyanLM", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: String(localized: "所选文件不是可用的语言模型（.sylm）。")])
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let storedName = "songyan-lm-\(UUID().uuidString.prefix(8)).sylm"
+        let dest = directory.appendingPathComponent(storedName)
+        if FileManager.default.fileExists(atPath: dest.path) {
+            try FileManager.default.removeItem(at: dest)
+        }
+        try FileManager.default.copyItem(at: source, to: dest)
+        let attrs = try FileManager.default.attributesOfItem(atPath: dest.path)
+        let size = (attrs[.size] as? Int64) ?? 0
+
+        var next = settings
+        for old in next.models where old.displayName == displayName && old.name != next.activeModel {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(old.name))
+        }
+        next.models.removeAll { $0.displayName == displayName && $0.name != next.activeModel }
+        next.models.append(SongyanLMRuntime.StoredModel(name: storedName, displayName: displayName, size: size))
+        try SongyanLMRuntime.saveSettings(next, in: directory)
+        settings = next
+        errorMessage = nil
     }
 }

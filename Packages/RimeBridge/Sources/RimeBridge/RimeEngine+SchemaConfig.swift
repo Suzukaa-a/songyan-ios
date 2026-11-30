@@ -134,10 +134,27 @@ extension RimeEngine {
     }
 
     /// Returns the configured language only after the current live session has an Octagram
-    /// instance associated with that exact model file. `nil` means the schema does not request
-    /// grammar; a configured-but-unloaded model throws and must never become a success receipt.
+    /// or Songyan Grammar (.sygr) instance associated with that exact model file. `nil` means the
+    /// schema does not request grammar; a configured-but-unloaded model throws and must never become
+    /// a success receipt.
     public func loadedGrammarLanguage(schemaID: String) throws -> String? {
         try validateGrammarRequirements(schemaID: schemaID)
+        if let sygrModel = schemaValue(schemaID, key: "songyan_grammar/model"), !sygrModel.isEmpty {
+            guard currentSchemaID == schemaID else {
+                throw RimeEngineError.operationFailed(RimeText.string("engine.error.grammarTargetNotCurrent"))
+            }
+            let paths = [configuration.userDirectory, configuration.sharedDirectory].map {
+                $0.appendingPathComponent(sygrModel)
+            }
+            guard let expected = paths.first(where: { FileManager.default.fileExists(atPath: $0.path) }) else {
+                throw RimeEngineError.operationFailed(RimeText.string("engine.error.grammarFileMissing"))
+            }
+            guard loadSongyanGrammar(at: expected) else {
+                throw RimeEngineError.operationFailed(RimeText.format("engine.error.grammarLoadFailed", sygrModel))
+            }
+            return sygrModel
+        }
+        unloadSongyanGrammar()
         guard let language = schemaValue(schemaID, key: "grammar/language"), !language.isEmpty else { return nil }
         guard currentSchemaID == schemaID else {
             throw RimeEngineError.operationFailed(RimeText.string("engine.error.grammarTargetNotCurrent"))
@@ -163,6 +180,25 @@ extension RimeEngine {
     /// loading or ranking effects; a grammar-capable build still needs a behavioural/load probe.
     public func validateGrammarRequirements(schemaID: String) throws {
         try queue.sync { guard engine != nil else { throw RimeEngineError.notStarted } }
+        if let sygrModel = schemaValue(schemaID, key: "songyan_grammar/model"), !sygrModel.isEmpty {
+            guard sygrModel.hasSuffix(".sygr"),
+                sygrModel.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({
+                    !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\\") && !$0.contains(":")
+                        && $0.unicodeScalars.allSatisfy { !CharacterSet.controlCharacters.contains($0) }
+                })
+            else {
+                throw RimeEngineError.operationFailed(RimeText.format("engine.error.grammarPathUnsupported", sygrModel))
+            }
+            let sharedModel = configuration.sharedDirectory.appendingPathComponent(sygrModel)
+            let userModel = configuration.userDirectory.appendingPathComponent(sygrModel)
+            guard
+                FileManager.default.fileExists(atPath: sharedModel.path)
+                    || FileManager.default.fileExists(atPath: userModel.path)
+            else {
+                throw RimeEngineError.operationFailed(RimeText.format("engine.error.grammarPathUnsupported", sygrModel))
+            }
+            return
+        }
         guard let language = schemaValue(schemaID, key: "grammar/language"), !language.isEmpty else { return }
         guard hasModule("grammar") || hasModule("octagram") else {
             throw RimeEngineError.operationFailed(

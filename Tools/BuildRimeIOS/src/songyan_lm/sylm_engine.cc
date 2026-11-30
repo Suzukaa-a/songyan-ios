@@ -9,15 +9,26 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <fcntl.h>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <unordered_map>
-#include <vector>
+#endif
 
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
@@ -305,7 +316,14 @@ inline float dot_q8_row(const int8_t* w_row, float w_scale, const int8_t* qx, fl
     acc0 = vpadalq_s16(acc0, p_lo);
     acc1 = vpadalq_s16(acc1, p_hi);
   }
-  int32_t sum = vaddvq_s32(vaddq_s32(acc0, acc1));
+  int32x4_t acc_sum = vaddq_s32(acc0, acc1);
+#if defined(__aarch64__)
+  int32_t sum = vaddvq_s32(acc_sum);
+#else
+  int32x2_t pair = vadd_s32(vget_low_s32(acc_sum), vget_high_s32(acc_sum));
+  pair = vpadd_s32(pair, pair);
+  int32_t sum = vget_lane_s32(pair, 0);
+#endif
   for (; i < cols; ++i) {
     sum += static_cast<int32_t>(w_row[i]) * static_cast<int32_t>(qx[i]);
   }
@@ -396,7 +414,14 @@ inline float dot_q4_g32_row(const uint8_t* w_row, const float* w_scales,
     p1 = vmlal_s8(p1, vget_high_s8(w_hi), vget_high_s8(x_hi));
     int32x4_t acc = vpaddlq_s16(p0);
     acc = vpadalq_s16(acc, p1);
-    row_sum += static_cast<float>(vaddvq_s32(acc)) * read_scale(w_scales, w_scales_f16, g);
+#if defined(__aarch64__)
+    int32_t gsum = vaddvq_s32(acc);
+#else
+    int32x2_t pair = vadd_s32(vget_low_s32(acc), vget_high_s32(acc));
+    pair = vpadd_s32(pair, pair);
+    int32_t gsum = vget_lane_s32(pair, 0);
+#endif
+    row_sum += static_cast<float>(gsum) * read_scale(w_scales, w_scales_f16, g);
   }
   return row_sum * x_scale;
 #elif defined(__AVX2__)
@@ -543,9 +568,15 @@ struct sylm_model {
   size_t max_ascii_len = 1;
 
   ~sylm_model() {
+#if defined(_WIN32)
+    if (mmap_ptr) {
+      UnmapViewOfFile(mmap_ptr);
+    }
+#else
     if (mmap_ptr && mmap_ptr != MAP_FAILED) {
       munmap(mmap_ptr, mmap_size);
     }
+#endif
   }
 
   std::vector<uint32_t> encode(std::string_view text, bool add_bos) const {
@@ -811,6 +842,29 @@ extern "C" {
 
 SYLM_API sylm_model_t* sylm_model_load_mmap(const char* path) {
   if (!path) return nullptr;
+  void* ptr = nullptr;
+  size_t fsize = 0;
+#if defined(_WIN32)
+  int wlen = MultiByteToWideChar(CP_UTF8, 0, path, -1, nullptr, 0);
+  if (wlen <= 0) return nullptr;
+  std::vector<wchar_t> wpath(static_cast<size_t>(wlen));
+  MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath.data(), wlen);
+  HANDLE hfile = CreateFileW(wpath.data(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (hfile == INVALID_HANDLE_VALUE) return nullptr;
+  LARGE_INTEGER li{};
+  if (!GetFileSizeEx(hfile, &li) || static_cast<size_t>(li.QuadPart) < kHeaderSize) {
+    CloseHandle(hfile);
+    return nullptr;
+  }
+  fsize = static_cast<size_t>(li.QuadPart);
+  HANDLE hmap = CreateFileMappingW(hfile, nullptr, PAGE_READONLY, 0, 0, nullptr);
+  CloseHandle(hfile);
+  if (!hmap) return nullptr;
+  ptr = MapViewOfFile(hmap, FILE_MAP_READ, 0, 0, 0);
+  CloseHandle(hmap);
+  if (!ptr) return nullptr;
+#else
   int fd = open(path, O_RDONLY);
   if (fd < 0) return nullptr;
   struct stat st{};
@@ -818,10 +872,11 @@ SYLM_API sylm_model_t* sylm_model_load_mmap(const char* path) {
     close(fd);
     return nullptr;
   }
-  size_t fsize = static_cast<size_t>(st.st_size);
-  void* ptr = mmap(nullptr, fsize, PROT_READ, MAP_PRIVATE, fd, 0);
+  fsize = static_cast<size_t>(st.st_size);
+  ptr = mmap(nullptr, fsize, PROT_READ, MAP_PRIVATE, fd, 0);
   close(fd);
   if (ptr == MAP_FAILED) return nullptr;
+#endif
 
   auto model = std::make_unique<sylm_model>();
   model->mmap_ptr = ptr;

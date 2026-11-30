@@ -1,21 +1,8 @@
-import CSongyanLM
 import Foundation
-import os
 
-/// Thread-safe Swift wrapper around the zero-dependency C++ SongyanLM (.sylm) runtime.
-/// Safe to use from both HostApp and KeyboardExtension (mmap file-backed weights stay clean
-/// and do not count against the iOS KeyboardExtension dirty Jetsam memory limit).
-public final class SongyanLMRuntime: @unchecked Sendable {
-    public struct Prediction: Sendable, Equatable {
-        public let text: String
-        public let score: Float
-
-        public init(text: String, score: Float) {
-            self.text = text
-            self.score = score
-        }
-    }
-
+/// Shared settings, persistence, and header validation for SongyanLM (.sylm) and Songyan Grammar (.sygr).
+/// Live engine loading runs on `RimeEngine`'s serial queue through `RimeKit`'s `rb_lm_*` C bridge.
+public enum SongyanLMRuntime {
     public struct StoredModel: Codable, Sendable, Identifiable, Equatable {
         public let name: String
         public let displayName: String
@@ -49,164 +36,73 @@ public final class SongyanLMRuntime: @unchecked Sendable {
         }
     }
 
-    private struct State: @unchecked Sendable {
-        var model: OpaquePointer?
-        var session: OpaquePointer?
-        var loadedPath: String?
-        var enabled: Bool = true
-    }
-
-    public static let shared = SongyanLMRuntime()
-
-    private let lock = OSAllocatedUnfairLock(initialState: State())
-
-    public init() {}
-
-    deinit {
-        unload()
-    }
-
-    public var isLoaded: Bool {
-        lock.withLock { $0.model != nil && $0.session != nil }
-    }
-
-    public var loadedPath: String? {
-        lock.withLock { $0.loadedPath }
-    }
-
-    @discardableResult
-    public func load(path: String) -> Bool {
-        lock.withLock { state in
-            if state.loadedPath == path, state.model != nil, state.session != nil {
-                return true
-            }
-            if let s = state.session {
-                sylm_session_free(s)
-                state.session = nil
-            }
-            if let m = state.model {
-                sylm_model_free(m)
-                state.model = nil
-            }
-            state.loadedPath = nil
-            guard !path.isEmpty else { return false }
-            guard let model = path.withCString({ sylm_model_load_mmap($0) }) else {
-                return false
-            }
-            guard let session = sylm_session_create(model) else {
-                sylm_model_free(model)
-                return false
-            }
-            state.model = model
-            state.session = session
-            state.loadedPath = path
-            return true
-        }
-    }
-
-    public func unload() {
-        lock.withLock { state in
-            if let s = state.session {
-                sylm_session_free(s)
-                state.session = nil
-            }
-            if let m = state.model {
-                sylm_model_free(m)
-                state.model = nil
-            }
-            state.loadedPath = nil
-        }
-    }
-
-    public func setEnabled(_ enabled: Bool) {
-        lock.withLock { state in
-            state.enabled = enabled
-            if !enabled, let s = state.session {
-                sylm_session_trim_memory(s)
-            }
-        }
-    }
-
-    public func setContext(_ textBeforeCursor: String) {
-        lock.withLock { state in
-            guard state.enabled, let session = state.session else { return }
-            let suffix = String(textBeforeCursor.suffix(96))
-            suffix.utf8CString.withUnsafeBufferPointer { buf in
-                guard let base = buf.baseAddress else { return }
-                let len = max(0, buf.count - 1)
-                _ = sylm_session_set_context(session, base, len)
-            }
-        }
-    }
-
-    public func trimMemory() {
-        lock.withLock { state in
-            if let session = state.session {
-                sylm_session_trim_memory(session)
-            }
-        }
-    }
-
-    public func scoreCandidates(_ candidates: [String], lengthNorm: Bool = false) -> [Float] {
-        guard !candidates.isEmpty else { return [] }
-        return lock.withLock { state in
-            guard state.enabled, let session = state.session else { return [] }
-            let cStrings = candidates.map { strdup($0) }
-            defer { cStrings.forEach { free($0) } }
-            var ptrs: [UnsafePointer<CChar>?] = cStrings.map { UnsafePointer($0) }
-            var scores = [Float](repeating: -1e9, count: candidates.count)
-            let rc = ptrs.withUnsafeMutableBufferPointer { pBuf in
-                scores.withUnsafeMutableBufferPointer { sBuf in
-                    sylm_score_candidates(
-                        session,
-                        pBuf.baseAddress,
-                        candidates.count,
-                        sBuf.baseAddress,
-                        lengthNorm ? 1 : 0
-                    )
-                }
-            }
-            return rc == 0 ? scores : []
-        }
-    }
-
-    public func predictNext(beamWidth: Int32 = 6, maxSteps: Int32 = 2, topK: Int32 = 16) -> [Prediction] {
-        guard topK > 0 else { return [] }
-        return lock.withLock { state in
-            guard state.enabled, let session = state.session else { return [] }
-            var raw = [sylm_prediction_t](repeating: sylm_prediction_t(), count: Int(topK))
-            let count = raw.withUnsafeMutableBufferPointer { buf in
-                sylm_predict_next(session, beamWidth, maxSteps, topK, buf.baseAddress)
-            }
-            guard count > 0 else { return [] }
-            var out: [Prediction] = []
-            out.reserveCapacity(Int(count))
-            for i in 0..<Int(count) {
-                let text = withUnsafeBytes(of: raw[i].text) { bytes -> String in
-                    let ptr = bytes.bindMemory(to: CChar.self).baseAddress!
-                    return String(cString: ptr)
-                }
-                if !text.isEmpty {
-                    out.append(Prediction(text: text, score: raw[i].score))
-                }
-            }
-            return out
-        }
-    }
-
     /// Validates the 128-byte SYLM v1/v2 binary header before storing an imported model.
     public static func validateModelFile(at url: URL) -> Bool {
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
             let size = attrs[.size] as? Int64,
             size >= 128,
+            size <= 512 * 1024 * 1024,
             let handle = try? FileHandle(forReadingFrom: url)
         else { return false }
         defer { try? handle.close() }
         guard let header = try? handle.read(upToCount: 8), header.count == 8 else { return false }
         let magic = header.prefix(4)
         guard magic == Data([0x53, 0x59, 0x4C, 0x4D]) else { return false }
-        let version = header.dropFirst(4).withUnsafeBytes { $0.load(as: UInt32.self).littleEndian }
+        let version = header.dropFirst(4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian }
         return version == 1 || version == 2
+    }
+
+    /// Validates the 104-byte SYGR v1 binary header and all 5 table bounds before storing an imported grammar model.
+    public static func validateSygrFile(at url: URL) -> Bool {
+        let headerBytes = 104
+        let maxFileBytes: UInt64 = 512 * 1024 * 1024
+        let maxEntries: UInt64 = 50_000_000
+        let bucketBytes: UInt64 = 65537 * 4
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+            let rawSize = attrs[.size] as? Int64,
+            rawSize >= Int64(headerBytes),
+            UInt64(rawSize) <= maxFileBytes,
+            let handle = try? FileHandle(forReadingFrom: url)
+        else { return false }
+        defer { try? handle.close() }
+        guard let hdr = try? handle.read(upToCount: headerBytes), hdr.count == headerBytes else { return false }
+        guard hdr.prefix(4) == Data([0x53, 0x59, 0x47, 0x52]) else { return false }
+
+        func u32(_ off: Int) -> UInt32 {
+            hdr.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: off, as: UInt32.self).littleEndian }
+        }
+        func u64(_ off: Int) -> UInt64 {
+            hdr.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: off, as: UInt64.self).littleEndian }
+        }
+        func f32(_ off: Int) -> Float {
+            Float(bitPattern: u32(off))
+        }
+
+        let version = u32(4)
+        let maxOrder = u32(8)
+        guard version == 1, maxOrder == 4 else { return false }
+        let defaultLp = f32(16)
+        let rearPen = f32(20)
+        guard defaultLp.isFinite, defaultLp <= 0, defaultLp >= -50,
+            rearPen.isFinite, rearPen >= -20, rearPen <= 20
+        else { return false }
+
+        let fileSize = UInt64(rawSize)
+        for i in 0..<5 {
+            let count = u64(24 + i * 8)
+            let offset = u64(64 + i * 8)
+            guard count <= maxEntries else { return false }
+            if count == 0 { continue }
+            let entrySize: UInt64 = i < 3 ? 12 : 10
+            let (entriesBytes, mulOverflow) = count.multipliedReportingOverflow(by: entrySize)
+            if mulOverflow { return false }
+            let (tableBytes, addOverflow) = bucketBytes.addingReportingOverflow(entriesBytes)
+            if addOverflow { return false }
+            guard offset >= UInt64(headerBytes), offset <= fileSize, tableBytes <= fileSize - offset else {
+                return false
+            }
+        }
+        return true
     }
 
     public static func loadSettings(in directory: URL) -> Settings {

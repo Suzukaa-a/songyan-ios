@@ -70,7 +70,9 @@ public extension GrammarModelRecipe {
                 guard rx.hasPrefix(packageReference + ":model-") || rx.hasPrefix(packageReference + ":songyan-models/")
                 else { continue }
                 let end = lines.indices.dropFirst(index + 1).first { lines[$0] == "# }" } ?? lines.count
-                if lines[(index + 1)..<end].contains(where: { $0.contains("grammar/language:") }),
+                if lines[(index + 1)..<end].contains(where: {
+                    $0.contains("grammar/language:") || $0.contains("songyan_grammar/model:")
+                }),
                     !records.contains(where: { $0.schemaID == schema && $0.rx == rx })
                 {
                     throw RecipeInstallError.invalidResource(PackageText.string("grammar.error.unknownOldSettings"))
@@ -92,7 +94,10 @@ public extension GrammarModelRecipe {
             "patch_files:",
         ]
         for schema in ids {
-            lines += ["  \(schema).custom.yaml:", "    - patch/+:", "        grammar/language: \"\""]
+            lines += [
+                "  \(schema).custom.yaml:", "    - patch/+:",
+                "        grammar/language: \"\"", "        songyan_grammar/model: \"\"",
+            ]
         }
         return try DeclarativeRecipe(
             path: "songyan-models/disable.recipe.yaml", source: Data((lines.joined(separator: "\n") + "\n").utf8))

@@ -183,9 +183,25 @@ def build_plugins_and_link(out, env, boost, jobs):
             obj = objects / (name + ".o")
             run([*cxx, TOOLS / "src" / (name + ".cc"), "-o", obj], env, log)
             objs.append(obj)
+        songyan_lm_dir = TOOLS / "src/songyan_lm"
+        sylm_obj = objects / "sylm_engine.o"
+        run([clangxx, "-std=c++20", "-O3", "-DNDEBUG", "-fapplication-extension", "-fvisibility=hidden",
+             "-march=armv8.2-a+dotprod", PATH_MAP, "-c", "-I", songyan_lm_dir,
+             "-target", target, "-isysroot", sdk, songyan_lm_dir / "sylm_engine.cc", "-o", sylm_obj], env, log)
+        objs.append(sylm_obj)
+        sygr_obj = objects / "sygr_engine.o"
+        run([clangxx, "-std=c++20", "-O3", "-DNDEBUG", "-fapplication-extension", "-fvisibility=hidden",
+             PATH_MAP, "-c", "-I", songyan_lm_dir,
+             "-target", target, "-isysroot", sdk, songyan_lm_dir / "sygr_engine.cc", "-o", sygr_obj], env, log)
+        objs.append(sygr_obj)
+        lm_rime_obj = objects / "songyan_lm_rime.o"
+        run([*cxx, "-DRB_WITH_GRAMMAR=1", "-I", songyan_lm_dir, "-I", instrumented / "src",
+             songyan_lm_dir / "songyan_lm_rime.cc", "-o", lm_rime_obj], env, log)
+        objs.append(lm_rime_obj)
         bridge = objects / "rime_bridge.o"
         run([clang, "-std=c11", "-O2", "-fapplication-extension", PATH_MAP, "-c", "-DRB_WITH_LUA=1",
-             "-DRB_WITH_GRAMMAR=1", "-DRB_WITH_T9=1", "-DRB_WITH_PREDICT=1", "-I", TOOLS / "src",
+             "-DRB_WITH_GRAMMAR=1", "-DRB_WITH_T9=1", "-DRB_WITH_PREDICT=1", "-DRB_WITH_SONGYAN_LM=1",
+             "-I", TOOLS / "src", "-I", songyan_lm_dir,
              "-I", prefix / "include", "-target", target, "-isysroot", sdk,
              TOOLS / "src/rime_bridge.c", "-o", bridge], env, log)
         objs.append(bridge)

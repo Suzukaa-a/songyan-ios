@@ -558,17 +558,27 @@ extension GrammarModelRecipe {
         else { throw RecipeInstallError.invalidResource(PackageText.string("recipe.error.grammarSourceUnverified")) }
         var binding: [String] = [], clearing: [String] = []
         let language = modelName(for: modelPath)
+        let isSygr = modelPath.hasSuffix(".sygr")
         for patch in recipe.patches {
             guard patch.target.hasSuffix(".custom.yaml"),
                 let root = try BoundedYAML.load(yaml: "__patch:\n" + patch.body) as? [String: Any],
                 let list = root["__patch"] as? [[String: Any]], list.count == 1,
-                let map = list[0]["patch/+"] as? [String: Any], map.count == 1,
-                let value = map["grammar/language"] as? String, value == language || value.isEmpty
+                let map = list[0]["patch/+"] as? [String: Any],
+                let gramValue = map["grammar/language"] as? String
             else {
                 throw RecipeInstallError.invalidResource(PackageText.string("recipe.error.grammarFormatUnverified"))
             }
+            let sygrValue = map["songyan_grammar/model"] as? String ?? ""
+            let isClear = gramValue.isEmpty && sygrValue.isEmpty
+            let isBind =
+                isSygr
+                ? (gramValue.isEmpty && sygrValue == modelPath)
+                : (gramValue == language && sygrValue.isEmpty)
+            guard (map.count == 1 || map.count == 2), isClear || isBind else {
+                throw RecipeInstallError.invalidResource(PackageText.string("recipe.error.grammarFormatUnverified"))
+            }
             let schema = String(patch.target.dropLast(12))
-            if value.isEmpty { clearing.append(schema) } else { binding.append(schema) }
+            if isClear { clearing.append(schema) } else { binding.append(schema) }
         }
         let canonical = try make(
             modelPath: modelPath, bindingSchemaIDs: binding, clearingSchemaIDs: clearing,

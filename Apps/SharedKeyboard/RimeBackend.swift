@@ -226,6 +226,7 @@ public final class RimeBackend: EngineBackend, @unchecked Sendable {
             storedLastState = .empty
         }
         rime = engine
+        syncNeuralModel(on: engine)
         // A composition display request may have been installed by `InputSession` before start; install it here too.
         engine.spellingDemand = spellingDemand
         enabledSchemas = schemas
@@ -361,6 +362,7 @@ public final class RimeBackend: EngineBackend, @unchecked Sendable {
         }
         inputUnavailableReason = nil
         update { storedActiveSchema = schemaID }
+        syncNeuralModel(on: engine)
         recordRuntimeGrammarReceipt(engine: engine, schemaID: schemaID)
         let descriptors = cachedOptionDescriptors(for: schemaID)
         update { storedOptionDescriptors = descriptors }
@@ -890,6 +892,44 @@ public final class RimeBackend: EngineBackend, @unchecked Sendable {
 
     public var statusSummary: String {
         "RimeBridge(RimeEngine) librime=\(engineVersion) schema=\(activeSchema.isEmpty ? "?" : activeSchema) user=\(userDirectory.lastPathComponent)"
+    }
+
+    // MARK: - SongyanLM (.sylm) runtime sync
+
+    private func syncNeuralModel(on engine: RimeEngine) {
+        let dir = RimePaths.neuralModelsDirectory()
+        let settings = SongyanLMRuntime.loadSettings(in: dir)
+        engine.setNeuralPredictionEnabled(settings.predictionEnabled)
+        if let active = settings.activeModel,
+            settings.models.contains(where: { $0.name == active })
+        {
+            let file = dir.appendingPathComponent(active)
+            if FileManager.default.fileExists(atPath: file.path) {
+                _ = engine.loadNeuralModel(at: file)
+                return
+            }
+        }
+        engine.unloadNeuralModel()
+    }
+
+    public func setNeuralEnabled(_ enabled: Bool) {
+        guard let engine = rime else { return }
+        EngineOpQueue.enqueue { engine.setNeuralEnabled(enabled) }
+    }
+
+    public func setNeuralContext(_ textBeforeCursor: String) {
+        guard let engine = rime else { return }
+        EngineOpQueue.enqueue { engine.setNeuralContext(textBeforeCursor) }
+    }
+
+    public func trimNeuralMemory() {
+        guard let engine = rime else { return }
+        EngineOpQueue.enqueue { engine.trimNeuralMemory() }
+    }
+
+    public func reloadNeuralSettings() {
+        guard let engine = rime else { return }
+        EngineOpQueue.enqueue { [weak self] in self?.syncNeuralModel(on: engine) }
     }
 
     // MARK: Internal

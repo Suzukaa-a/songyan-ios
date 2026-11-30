@@ -54,12 +54,14 @@ extension SchemeImportCenter {
         invalidatePlannedRecipeForResourceEdit()
         let isModel = RecipeResourceBudget.isModel(requirementPath)
         let expectsDatabase = Prediction.isDatabasePath(requirementPath)
-        if isModel, url.pathExtension.lowercased() != (expectsDatabase ? "db" : "gram") {
+        let ext = url.pathExtension.lowercased()
+        let validModelExt = expectsDatabase ? (ext == "db") : (ext == "gram" || ext == "sygr")
+        if isModel, !validModelExt {
             HostLog.append("external resource type mismatch: \(requirementPath) <- \(url.lastPathComponent)")
             error =
                 expectsDatabase
                 ? String(localized: "需要联想词库文件（.db）。")
-                : String(localized: "需要语法模型文件（.gram）。")
+                : String(localized: "需要语法模型文件（.sygr 或 .gram）。")
             return
         }
         busy = true
@@ -81,6 +83,9 @@ extension SchemeImportCenter {
                         from: url, directory: Self.modelStagingDirectory,
                         maximumBytes: RecipeResourceBudget.maximumFileBytes(requirementPath))
                     try Task.checkCancellation()
+                    if requirementPath.hasSuffix(".sygr"), !SongyanLMRuntime.validateSygrFile(at: asset.url) {
+                        throw RecipeInstallError.invalidResource(String(localized: "所选文件不是可用的语法模型（.sygr）。"))
+                    }
                     providedOrdinaryResources[requirementPath] = nil
                     providedDownloadFiles[requirementPath] = asset
                     providedResourceURLs[requirementPath] = nil

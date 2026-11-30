@@ -47,18 +47,24 @@ public struct GrammarBinding: Identifiable, Sendable {
         let text = try String(contentsOf: url, encoding: .utf8)
         let root = try BoundedYAML.load(yaml: text) as? [String: Any]
         let node = try BoundedYAML.compose(yaml: text)
+        let sygrModel = node?["songyan_grammar"]?["model"]?.scalar?.string
+        let octagramLang = node?["grammar"]?["language"]?.scalar?.string
+        let resolvedLanguage = (sygrModel?.isEmpty == false) ? sygrModel : octagramLang
         return Self(
             schemaID: schemaID,
-            language: node?["grammar"]?["language"]?.scalar?.string,
+            language: resolvedLanguage,
             contextualSuggestions: (root?["translator"] as? [String: Any])?["contextual_suggestions"] as? Bool ?? false,
             support: support(in: root))
     }
 
     /// Whether this input method actually references `modelPath` in its deployed configuration.
-    /// The relation is model → input-method set, read from the real `grammar.language` — never
-    /// inferred from a filename, source recipe, brand or schema ID.
+    /// The relation is model → input-method set, read from the real `grammar.language` or
+    /// `songyan_grammar.model` — never inferred from a filename, source recipe, brand or schema ID.
     public func binds(modelPath: String) -> Bool {
-        language == GrammarModelRecipe.modelName(for: modelPath)
+        if modelPath.hasSuffix(".sygr") {
+            return language == modelPath
+        }
+        return language == GrammarModelRecipe.modelName(for: modelPath)
     }
 }
 
@@ -79,13 +85,21 @@ public enum GrammarModelRecipe {
     }
 
     /// Imported filenames are user data, not recipe/glob syntax. Preserve already-compatible
-    /// names; map every other .gram name to a stable internal path without asking for a rename.
+    /// names; map every other `.gram` / `.sygr` name to a stable internal path without asking for a rename.
     public static func installPath(for filename: String) -> String? {
-        guard filename.lowercased().hasSuffix(".gram"), filename.count > 5 else { return nil }
+        let lower = filename.lowercased()
+        let ext: String
+        if lower.hasSuffix(".gram"), filename.count > 5 {
+            ext = ".gram"
+        } else if lower.hasSuffix(".sygr"), filename.count > 5 {
+            ext = ".sygr"
+        } else {
+            return nil
+        }
         if literalModelPath(filename), !filename.contains("/") { return filename }
         let digest = SHA256.hash(data: Data(filename.utf8))
             .map { String(format: "%02x", $0) }.joined()
-        return "model-" + String(digest.prefix(20)) + ".gram"
+        return (ext == ".sygr" ? "songyan-gram-" : "model-") + String(digest.prefix(20)) + ext
     }
 
     public static func validModelPath(_ path: String) -> Bool {
@@ -161,17 +175,69 @@ public enum GrammarModelRecipe {
         lines.append("install_files:")
         lines.append("  - \(modelPath)")
         lines.append("patch_files:")
+        let isSygr = modelPath.hasSuffix(".sygr")
+        let modelPathValue = String(data: try encoder.encode(modelPath), encoding: .utf8)!
         for schemaID in binding {
             lines.append("  \(schemaID).custom.yaml:")
             lines.append("    - patch/+:")
-            lines.append("        grammar/language: \(languageValue)")
+            if isSygr {
+                // Strict mutual exclusion with librime-octagram: clear `grammar/language`
+                // so octagram never loads a .gram while .sygr is active for this schema.
+                lines.append("        grammar/language: \"\"")
+                lines.append("        songyan_grammar/model: \(modelPathValue)")
+            } else {
+                lines.append("        grammar/language: \(languageValue)")
+                lines.append("        songyan_grammar/model: \"\"")
+            }
         }
         for schemaID in clearing {
             lines.append("  \(schemaID).custom.yaml:")
             lines.append("    - patch/+:")
             lines.append("        grammar/language: \"\"")
+            lines.append("        songyan_grammar/model: \"\"")
         }
         return try DeclarativeRecipe(
             path: declaredName + ".recipe.yaml", source: Data((lines.joined(separator: "\n") + "\n").utf8))
+    }
+}
+
+/// Declarative recipe that wires SongyanLM's native librime components (`songyan_lm_filter`,
+/// `songyan_lm_predictor`, `songyan_lm_predict_translator`) into selected schemas.
+public enum NeuralLanguageModelRecipe {
+    public static let recipeName = "songyan-models/neural-lm"
+
+    public static func make(
+        schemaIDs: [String],
+        enabled: Bool,
+        prediction: Bool
+    ) throws -> DeclarativeRecipe {
+        let ids = Array(Set(schemaIDs)).sorted()
+        guard !ids.isEmpty, ids.allSatisfy({ $0.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil })
+        else {
+            throw RecipeInstallError.invalidResource(PackageText.string("schema.error.invalidID"))
+        }
+        var lines = [
+            "recipe:",
+            "  Rx: \(recipeName)",
+            "  description: songyan_lm",
+            "patch_files:",
+        ]
+        for schema in ids {
+            lines.append("  \(schema).custom.yaml:")
+            lines.append("    - patch/+:")
+            if enabled {
+                if prediction {
+                    lines.append("        engine/processors/@before 0: songyan_lm_predictor")
+                    lines.append("        engine/translators/@before 0: songyan_lm_predict_translator")
+                }
+                lines.append("        engine/filters/@after last: songyan_lm_filter")
+                lines.append("        songyan_lm/prediction: \(prediction ? "true" : "false")")
+            } else {
+                lines.append("        songyan_lm/prediction: false")
+            }
+        }
+        return try DeclarativeRecipe(
+            path: recipeName + ".recipe.yaml",
+            source: Data((lines.joined(separator: "\n") + "\n").utf8))
     }
 }

@@ -37,6 +37,12 @@ void rb_require_predict(void);
 #else
 #define RB_PREDICT_MODULE
 #endif
+#ifdef RB_WITH_SONGYAN_LM
+#include "songyan_lm_rime.h"
+#define RB_SONGYAN_LM_MODULE "songyan_lm",
+#else
+#define RB_SONGYAN_LM_MODULE
+#endif
 
 struct rb_engine {
   RimeApi* api;
@@ -171,21 +177,21 @@ static rb_engine* rb_engine_create_impl(const char* shared_data_dir,
   }
 #if defined(RB_WITH_LUA) && defined(RB_WITH_GRAMMAR)
   extern void rb_require_grammar(void);
-  static const char* modules[] = {"default", "lua", "octagram", RB_T9_MODULE RB_PREDICT_MODULE NULL};
+  static const char* modules[] = {"default", "lua", "octagram", RB_T9_MODULE RB_PREDICT_MODULE RB_SONGYAN_LM_MODULE NULL};
   rb_require_lua();
   rb_require_grammar();
   traits.modules = modules;
 #elif defined(RB_WITH_GRAMMAR)
   extern void rb_require_grammar(void);
-  static const char* modules[] = {"default", "octagram", RB_T9_MODULE RB_PREDICT_MODULE NULL};
+  static const char* modules[] = {"default", "octagram", RB_T9_MODULE RB_PREDICT_MODULE RB_SONGYAN_LM_MODULE NULL};
   rb_require_grammar();
   traits.modules = modules;
 #elif defined(RB_WITH_LUA)
-  static const char* modules[] = {"default", "lua", RB_T9_MODULE RB_PREDICT_MODULE NULL};
+  static const char* modules[] = {"default", "lua", RB_T9_MODULE RB_PREDICT_MODULE RB_SONGYAN_LM_MODULE NULL};
   rb_require_lua();
   traits.modules = modules;
 #elif defined(RB_WITH_T9)
-  static const char* modules[] = {"default", RB_T9_MODULE RB_PREDICT_MODULE NULL};
+  static const char* modules[] = {"default", RB_T9_MODULE RB_PREDICT_MODULE RB_SONGYAN_LM_MODULE NULL};
   traits.modules = modules;
 #endif
 #ifdef RB_WITH_T9
@@ -193,6 +199,9 @@ static rb_engine* rb_engine_create_impl(const char* shared_data_dir,
 #endif
 #ifdef RB_WITH_PREDICT
   rb_require_predict();
+#endif
+#ifdef RB_WITH_SONGYAN_LM
+  sylm_rime_register_module();
 #endif
 
   engine->deploy_state = RB_DEPLOY_NONE;
@@ -558,4 +567,82 @@ void rb_join_maintenance(rb_engine* engine) {
 
 int rb_last_deploy_state(const rb_engine* engine) {
   return engine ? engine->deploy_state : RB_DEPLOY_NONE;
+}
+
+int rb_lm_load_model(const char* sylm_path) {
+#ifdef RB_WITH_SONGYAN_LM
+  return sylm_rime_load_model(sylm_path) == 0 ? RB_TRUE : RB_FALSE;
+#else
+  (void)sylm_path;
+  return RB_FALSE;
+#endif
+}
+
+void rb_lm_unload_model(void) {
+#ifdef RB_WITH_SONGYAN_LM
+  sylm_rime_unload_model();
+#endif
+}
+
+int rb_lm_is_loaded(void) {
+#ifdef RB_WITH_SONGYAN_LM
+  return sylm_rime_is_loaded() != 0 ? RB_TRUE : RB_FALSE;
+#else
+  return RB_FALSE;
+#endif
+}
+
+void rb_lm_set_enabled(int enabled) {
+#ifdef RB_WITH_SONGYAN_LM
+  sylm_rime_set_enabled(enabled ? 1 : 0);
+#else
+  (void)enabled;
+#endif
+}
+
+void rb_lm_set_prediction_enabled(int enabled) {
+#ifdef RB_WITH_SONGYAN_LM
+  sylm_rime_set_prediction_enabled(enabled ? 1 : 0);
+#else
+  (void)enabled;
+#endif
+}
+
+void rb_lm_set_pending_keys(int pending_keys) {
+#ifdef RB_WITH_SONGYAN_LM
+  sylm_rime_set_pending_keys(pending_keys);
+#else
+  (void)pending_keys;
+#endif
+}
+
+int rb_lm_set_context(const char* utf8_before_cursor, size_t byte_len) {
+#ifdef RB_WITH_SONGYAN_LM
+  return sylm_rime_set_context(utf8_before_cursor, byte_len) == 0 ? RB_TRUE : RB_FALSE;
+#else
+  (void)utf8_before_cursor;
+  (void)byte_len;
+  return RB_FALSE;
+#endif
+}
+
+void rb_lm_trim_memory(void) {
+#ifdef RB_WITH_SONGYAN_LM
+  sylm_rime_trim_memory();
+#endif
+}
+
+int rb_lm_load_grammar(const char* sygr_path) {
+#ifdef RB_WITH_SONGYAN_LM
+  return sylm_rime_load_grammar(sygr_path) == 0 ? RB_TRUE : RB_FALSE;
+#else
+  (void)sygr_path;
+  return RB_FALSE;
+#endif
+}
+
+void rb_lm_unload_grammar(void) {
+#ifdef RB_WITH_SONGYAN_LM
+  sylm_rime_unload_grammar();
+#endif
 }

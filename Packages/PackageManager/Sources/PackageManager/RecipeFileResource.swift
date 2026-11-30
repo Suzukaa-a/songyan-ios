@@ -11,8 +11,10 @@ public enum RecipeResourceBudget {
     public static let archiveFile = 1536 * 1024 * 1024
     public static let bufferBytes = 1024 * 1024
     /// Large binary resources passed by file reference, never loaded as Data: grammar models
-    /// (`*.gram`) and root-level prediction databases (`*.db`, checked by `Prediction`).
-    public static func isModel(_ path: String) -> Bool { path.hasSuffix(".gram") || Prediction.isDatabasePath(path) }
+    /// (`*.gram` / `*.sygr`) and root-level prediction databases (`*.db`, checked by `Prediction`).
+    public static func isModel(_ path: String) -> Bool {
+        path.hasSuffix(".gram") || path.hasSuffix(".sygr") || Prediction.isDatabasePath(path)
+    }
     public static func maximumFileBytes(_ path: String) -> Int { isModel(path) ? modelFile : sourceFile }
 
     /// One catalogue entry can be assembled from several archives; their combined compressed size

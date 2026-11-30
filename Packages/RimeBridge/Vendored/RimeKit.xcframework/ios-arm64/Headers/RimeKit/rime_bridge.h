@@ -486,6 +486,20 @@ void rb_join_maintenance(rb_engine* engine);
 /* Deployment state observed so far (thread-safe; RB_DEPLOY_*). */
 int rb_last_deploy_state(const rb_engine* engine);
 
+/* ---- SongyanLM (.sylm) & Songyan Grammar (.sygr) ------------------------- */
+
+/* All rb_lm_* calls must be serialized on the engine queue. */
+int rb_lm_load_model(const char* sylm_path);
+void rb_lm_unload_model(void);
+int rb_lm_is_loaded(void);
+void rb_lm_set_enabled(int enabled);
+void rb_lm_set_prediction_enabled(int enabled);
+void rb_lm_set_pending_keys(int pending_keys);
+int rb_lm_set_context(const char* utf8_before_cursor, size_t byte_len);
+void rb_lm_trim_memory(void);
+int rb_lm_load_grammar(const char* sygr_path);
+void rb_lm_unload_grammar(void);
+
 #ifdef __cplusplus
 }
 #endif

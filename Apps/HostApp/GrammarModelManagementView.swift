@@ -105,7 +105,7 @@ struct GrammarModelManagementView: View {
         workspace.packageID == packageID
     }
     private var models: [String: RecipeFileResource] {
-        workspace?.snapshot.fileResources.filter { $0.key.hasSuffix(".gram") } ?? [:]
+        workspace?.snapshot.fileResources.filter { $0.key.hasSuffix(".gram") || $0.key.hasSuffix(".sygr") } ?? [:]
     }
     private var availableSchemas: [KeyboardSchemaDescriptor] { package?.schemas ?? deployedSchemas }
     private var selectableBindings: [GrammarBinding] { bindings.filter { $0.support != .unsupported } }
@@ -278,20 +278,21 @@ struct GrammarModelManagementView: View {
             if let value, belongsHere(value) { lastWorkspace = value }
         }
         .alert(String(localized: "语法模型链接"), isPresented: $enteringModelURL) {
-            TextField("https://example.com/language.gram", text: $address)
+            TextField("https://example.com/model.sygr", text: $address)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             Button(String(localized: "取消"), role: .cancel) { address = "" }
             Button(String(localized: "下载")) { downloadModel() }
         } message: {
-            Text("请输入 .gram 文件的链接。")
+            Text("请输入 .sygr 或 .gram 文件的链接。")
         }
         .fileImporter(
             isPresented: $pendingImport, allowedContentTypes: [.data],
             allowsMultipleSelection: false
         ) { result in
             guard let url = try? result.get().first else { return }
-            guard url.pathExtension.lowercased() == "gram" else {
-                center.report(RecipeInstallError.invalidResource(String(localized: "请选择 .gram 模型文件。")))
+            let ext = url.pathExtension.lowercased()
+            guard ext == "gram" || ext == "sygr" else {
+                center.report(RecipeInstallError.invalidResource(String(localized: "请选择 .sygr 或 .gram 模型文件。")))
                 return
             }
             // The picker URL is only readable while this callback's scope is held.
@@ -316,8 +317,15 @@ struct GrammarModelManagementView: View {
     /// With one model the choice per input method is just on or off.
     private var singleModelPath: String? { models.count == 1 ? models.keys.first : nil }
 
+    private static let songyanGrammarURL = URL(
+        string: "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_gram_2m.sygr")!
+
     @ViewBuilder
     private var modelImportButtons: some View {
+        Button(String(localized: "下载松烟语法模型（约 29 MB）")) {
+            downloadSongyanGrammar()
+        }.accessibilityIdentifier("sentence-model.download-songyan")
+            .disabled(center.busy || applying)
         Button(String(localized: "从文件添加")) {
             startImport(requirementPath: nil, bindSchemaID: nil)
         }.accessibilityIdentifier("sentence-model.import-file")
@@ -328,6 +336,19 @@ struct GrammarModelManagementView: View {
             address = ""
             enteringModelURL = true
         }.disabled(center.busy || applying)
+    }
+
+    private func downloadSongyanGrammar() {
+        notice = nil
+        Task {
+            let firstModel = models.isEmpty
+            let added = await center.addGrammarModel(
+                fileURL: nil, address: Self.songyanGrammarURL,
+                filename: "songyan_gram_2m.sygr", requirementPath: nil)
+            await finishModelImport(
+                added: added, firstModel: firstModel, requirementPath: nil, bindSchemaID: nil,
+                fallbackFilename: "songyan_gram_2m.sygr")
+        }
     }
 
     @ViewBuilder
@@ -502,8 +523,9 @@ struct GrammarModelManagementView: View {
             center.report(RecipeInstallError.invalidResource(String(localized: "请输入有效的 https 链接")))
             return
         }
-        guard filename.lowercased().hasSuffix(".gram") else {
-            center.report(RecipeInstallError.invalidResource(String(localized: "请输入 .gram 文件的链接。")))
+        let lower = filename.lowercased()
+        guard lower.hasSuffix(".gram") || lower.hasSuffix(".sygr") else {
+            center.report(RecipeInstallError.invalidResource(String(localized: "请输入 .sygr 或 .gram 文件的链接。")))
             return
         }
         let requirement = pendingRequirementPath
