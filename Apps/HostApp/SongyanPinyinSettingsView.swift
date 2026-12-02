@@ -74,11 +74,21 @@ struct SongyanPinyinSettingsView: View {
                 ) {
                     Text(String(localized: "简体")).tag(SongyanPinyinSettings.ScriptMode.simplified)
                     Text(String(localized: "繁体")).tag(SongyanPinyinSettings.ScriptMode.traditional)
-                    Text(String(localized: "香港")).tag(SongyanPinyinSettings.ScriptMode.traditionalHK)
                     Text(String(localized: "台湾")).tag(SongyanPinyinSettings.ScriptMode.traditionalTW)
+                    Text(String(localized: "香港")).tag(SongyanPinyinSettings.ScriptMode.traditionalHK)
                 }
                 .pickerStyle(.segmented)
                 .disabled(center.saving)
+                if center.draft.scriptMode == .traditionalTW {
+                    Toggle(
+                        String(localized: "转换台湾常用词"),
+                        isOn: Binding(
+                            get: { center.draft.taiwanPhrases },
+                            set: { center.draft.taiwanPhrases = $0 }
+                        )
+                    )
+                    .disabled(center.saving)
+                }
             }
         } header: {
             Text(String(localized: "简繁输出"))
@@ -172,11 +182,24 @@ struct SongyanPinyinSettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .disabled(center.saving)
+                Picker(
+                    String(localized: "引号与括号样式"),
+                    selection: Binding(
+                        get: { center.draft.pairedPunctuationStyle },
+                        set: { center.draft.pairedPunctuationStyle = $0 }
+                    )
+                ) {
+                    Text(String(localized: "弯引号 “”")).tag(SongyanPinyinSettings.PairedPunctuationStyle.paired)
+                    Text(String(localized: "直角 「」")).tag(SongyanPinyinSettings.PairedPunctuationStyle.corner)
+                    Text(String(localized: "候选选择")).tag(SongyanPinyinSettings.PairedPunctuationStyle.standard)
+                }
+                .pickerStyle(.segmented)
+                .disabled(center.saving)
                 Toggle(
-                    String(localized: "智能成对符号"),
+                    String(localized: "默认全角"),
                     isOn: Binding(
-                        get: { center.draft.smartPairedPunctuation },
-                        set: { center.draft.smartPairedPunctuation = $0 }
+                        get: { center.draft.fullShape },
+                        set: { center.draft.fullShape = $0 }
                     )
                 )
                 .disabled(center.saving)

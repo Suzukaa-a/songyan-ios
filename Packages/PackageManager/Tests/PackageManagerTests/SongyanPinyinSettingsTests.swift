@@ -1,3 +1,4 @@
+import KeyboardCore
 import XCTest
 
 @testable import PackageManager
@@ -6,138 +7,140 @@ final class SongyanPinyinSettingsTests: XCTestCase {
     private var basePackageFiles: [String: Data] {
         [
             "default.yaml": Data(
-                "schema_list:\n  - schema: songyan_pinyin\n  - schema: songyan_flypy\n  - schema: songyan_t9\n".utf8),
+                "schema_list:\n  - schema: songyan_pinyin\n  - schema: songyan_flypy\n  - schema: songyan_double_pinyin\n  - schema: songyan_mspy\n"
+                    .utf8),
             "songyan_pinyin.schema.yaml": Data(
                 "schema:\n  schema_id: songyan_pinyin\n  name: Songyan Pinyin\n".utf8),
             "songyan_flypy.schema.yaml": Data(
                 "schema:\n  schema_id: songyan_flypy\n  name: Songyan Flypy\n".utf8),
-            "songyan_t9.schema.yaml": Data(
-                "schema:\n  schema_id: songyan_t9\n  name: Songyan T9\n".utf8),
+            "songyan_double_pinyin.schema.yaml": Data(
+                "schema:\n  schema_id: songyan_double_pinyin\n  name: Songyan Double Pinyin\n".utf8),
+            "songyan_mspy.schema.yaml": Data(
+                "schema:\n  schema_id: songyan_mspy\n  name: Songyan MSPY\n".utf8),
         ]
     }
 
-    func testDetectionGateMatchesOnlySongyanPinyin() {
+    func testDetectionGateMatchesOnlySongyanPinyinAndFourCanonicalSchemas() {
+        XCTAssertEqual(
+            SongyanPinyinScheme.allSchemaIDs,
+            ["songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy"])
         XCTAssertTrue(SongyanPinyinScheme.isSongyanPinyin(schemaIDs: ["songyan_pinyin"]))
         XCTAssertTrue(
-            SongyanPinyinScheme.isSongyanPinyin(schemaIDs: ["songyan_pinyin", "songyan_flypy", "songyan_t9"]))
+            SongyanPinyinScheme.isSongyanPinyin(
+                schemaIDs: ["songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy"]))
+        XCTAssertEqual(
+            SongyanPinyinScheme.targetSchemaIDs(in: ["songyan_pinyin", "songyan_flypy", "songyan_t9"]),
+            ["songyan_pinyin", "songyan_flypy"])
 
-        // Built-in basic pinyin and third-party schemes must never activate dedicated UI or patches.
+        // Built-in basic pinyin and third-party schemes must never activate dedicated UI or settings.
         XCTAssertFalse(SongyanPinyinScheme.isSongyanPinyin(schemaIDs: ["songyan_quanpin"]))
         XCTAssertFalse(SongyanPinyinScheme.isSongyanPinyin(schemaIDs: ["rime_ice", "double_pinyin_flypy"]))
         XCTAssertFalse(SongyanPinyinScheme.isSongyanPinyin(schemaIDs: ["rime_frost"]))
         XCTAssertFalse(SongyanPinyinScheme.isSongyanPinyin(schemaIDs: ["wanxiang"]))
         XCTAssertFalse(SongyanPinyinScheme.isSongyanPinyin(schemaIDs: ["luna_pinyin"]))
         XCTAssertFalse(SongyanPinyinScheme.isSongyanPinyin(schemaIDs: []))
-        // Even a sibling ID alone without primary `songyan_pinyin` fails closed.
         XCTAssertFalse(SongyanPinyinScheme.isSongyanPinyin(schemaIDs: ["songyan_flypy"]))
+        XCTAssertFalse(SongyanPinyinScheme.isKnownSchema("songyan_t9"))
+        XCTAssertFalse(SongyanPinyinScheme.isKnownSchema("songyan_sogou"))
+        XCTAssertFalse(SongyanPinyinScheme.isKnownSchema("songyan_abc"))
+        XCTAssertFalse(SongyanPinyinScheme.isKnownSchema("songyan_ziguang"))
     }
 
-    func testSourceDetectionRequiresExactSchemaID() {
-        let valid = ["songyan_pinyin.schema.yaml": Data("schema:\n  schema_id: songyan_pinyin\n".utf8)]
-        let spoofed = ["songyan_pinyin.schema.yaml": Data("schema:\n  schema_id: rime_ice\n".utf8)]
-        let other = ["rime_ice.schema.yaml": Data("schema:\n  schema_id: rime_ice\n".utf8)]
+    func testSourceDetectionRequiresExactSchemaIDAndValidManifestWhenPresent() {
+        let validSchema = Data("schema:\n  schema_id: songyan_pinyin\n".utf8)
+        let validManifest = Data("id: songyan-pinyin\nschemaSettingsContractVersion: 1\n".utf8)
+        let wrongManifest = Data("id: other-pinyin\nschemaSettingsContractVersion: 1\n".utf8)
+        let spoofedSchema = Data("schema:\n  schema_id: rime_ice\n".utf8)
 
-        XCTAssertTrue(SongyanPinyinScheme.isSongyanPinyin(sourceFiles: valid))
-        XCTAssertFalse(SongyanPinyinScheme.isSongyanPinyin(sourceFiles: spoofed))
-        XCTAssertFalse(SongyanPinyinScheme.isSongyanPinyin(sourceFiles: other))
+        XCTAssertTrue(SongyanPinyinScheme.isSongyanPinyin(sourceFiles: ["songyan_pinyin.schema.yaml": validSchema]))
+        XCTAssertTrue(
+            SongyanPinyinScheme.isSongyanPinyin(
+                sourceFiles: ["songyan_pinyin.schema.yaml": validSchema, "manifest.yaml": validManifest]))
+        XCTAssertFalse(
+            SongyanPinyinScheme.isSongyanPinyin(
+                sourceFiles: ["songyan_pinyin.schema.yaml": validSchema, "manifest.yaml": wrongManifest]))
+        XCTAssertFalse(
+            SongyanPinyinScheme.isSongyanPinyin(sourceFiles: ["songyan_pinyin.schema.yaml": spoofedSchema]))
         XCTAssertFalse(SongyanPinyinScheme.isSongyanPinyin(sourceFiles: [:]))
     }
 
+    func testRenderedYAMLMatchesFrozenContractV1AndRoundTripsCleanly() {
+        let defaultsYAML = SongyanPinyinPatch.renderSettingsYAML(.default)
+        XCTAssertTrue(defaultsYAML.contains("schema_settings_version: 1\n"), defaultsYAML)
+        XCTAssertTrue(defaultsYAML.contains("script_reset: 0\n"), defaultsYAML)
+        XCTAssertTrue(defaultsYAML.contains("zh_tw_opencc_config: s2tw.json\n"), defaultsYAML)
+        XCTAssertTrue(defaultsYAML.contains("full_shape_reset: 0\n"), defaultsYAML)
+        XCTAssertTrue(defaultsYAML.contains("ascii_punct_reset: 0\n"), defaultsYAML)
+        XCTAssertTrue(
+            defaultsYAML.contains("punct_half_shape:\n  __include: songyan_symbols:/half_shape_paired\n"),
+            defaultsYAML)
+        XCTAssertTrue(defaultsYAML.contains("emoji_reset: 0\n"), defaultsYAML)
+        XCTAssertTrue(defaultsYAML.contains("en_tag: abc\n"), defaultsYAML)
+        XCTAssertTrue(defaultsYAML.contains("en_initial_quality: -0.5\n"), defaultsYAML)
+        XCTAssertTrue(defaultsYAML.contains("date_enabled: true\n"), defaultsYAML)
+        XCTAssertTrue(
+            defaultsYAML.contains("fuzzy_algebra:\n  __include: songyan_algebra:/fuzzy_empty\n  __patch: []\n"),
+            defaultsYAML)
+        XCTAssertTrue(
+            defaultsYAML.contains(
+                "songyan_grammar:\n  edge_penalty: -4.0\n  no_model_edge_penalty: -4.0\n  max_homophones: 8\n"),
+            defaultsYAML)
+        XCTAssertTrue(
+            defaultsYAML.contains("songyan_lm:\n  sentence_prior_weight: 0.25\n"),
+            defaultsYAML)
+        XCTAssertEqual(SongyanPinyinPatch.parseSettingsYAML(defaultsYAML), .default)
+
+        let custom = SongyanPinyinSettings(
+            fuzzyPairs: ["uan-uang", "z-zh", "r-l"],
+            scriptMode: .traditionalTW,
+            taiwanPhrases: true,
+            fullShape: true,
+            englishMixed: false,
+            emojiEnabled: true,
+            punctuationMode: .englishHalf,
+            pairedPunctuationStyle: .corner,
+            quickDateTime: false)
+        let customYAML = SongyanPinyinPatch.renderSettingsYAML(custom)
+        XCTAssertTrue(customYAML.contains("script_reset: 2\n"), customYAML)
+        XCTAssertTrue(customYAML.contains("zh_tw_opencc_config: s2twp.json\n"), customYAML)
+        XCTAssertTrue(customYAML.contains("full_shape_reset: 1\n"), customYAML)
+        XCTAssertTrue(customYAML.contains("ascii_punct_reset: 1\n"), customYAML)
+        XCTAssertTrue(customYAML.contains("  __include: songyan_symbols:/half_shape_corner\n"), customYAML)
+        XCTAssertTrue(customYAML.contains("emoji_reset: 1\n"), customYAML)
+        XCTAssertTrue(customYAML.contains("en_tag: songyan_en_disabled\n"), customYAML)
+        XCTAssertTrue(customYAML.contains("date_enabled: false\n"), customYAML)
+        XCTAssertTrue(
+            customYAML.contains(
+                "fuzzy_algebra:\n  __include: songyan_algebra:/fuzzy_empty\n  __patch:\n    - songyan_algebra:/patch_fuzzy_zh_z\n    - songyan_algebra:/patch_fuzzy_r_l\n    - songyan_algebra:/patch_fuzzy_uan_uang\n"
+            ), customYAML)
+        XCTAssertEqual(SongyanPinyinPatch.parseSettingsYAML(customYAML), custom.normalized())
+
+        XCTAssertEqual(SongyanPinyinSettings.ScriptMode.traditional.resetValue, 1)
+        XCTAssertEqual(SongyanPinyinSettings.ScriptMode.traditionalTW.resetValue, 2)
+        XCTAssertEqual(SongyanPinyinSettings.ScriptMode.traditionalHK.resetValue, 3)
+    }
+
     func testNonSongyanSchemeProducesNoRecipe() throws {
-        let settings = SongyanPinyinSettings(fuzzyPairs: ["z-zh", "r-l"], englishMixed: false)
-        let recipe = try SongyanPinyinPatch.makeRecipe(
-            settings: settings,
-            schemaIDs: ["rime_ice", "double_pinyin_flypy"],
-            customFiles: [:],
-            packageReference: "pkg-rime-ice")
+        let recipe = try SongyanPinyinPatch.makeRecipe(schemaIDs: ["rime_ice", "double_pinyin_flypy"])
         XCTAssertNil(recipe)
     }
 
-    func testDeclarativePlanPreservesHandEditedCustomYAMLAndSiblingFiles() throws {
-        let userMain = "# Hand-written user rules\npatch:\n  menu/page_size: 9\n  translator/enable_user_dict: false\n"
+    func testDeclarativePlanWritesOnlyAppSettingsYAMLAndNeverModifiesCustomYAML() throws {
+        let userMain = "# Hand-written user rules\npatch:\n  menu/page_size: 9\n  date_enabled: true\n"
         let userFlypy = "# Flypy user rules\npatch:\n  menu/page_size: 7\n"
         var existing = basePackageFiles
         existing["songyan_pinyin.custom.yaml"] = Data(userMain.utf8)
         existing["songyan_flypy.custom.yaml"] = Data(userFlypy.utf8)
 
         let settings = SongyanPinyinSettings(
-            fuzzyPairs: ["uan-uang", "z-zh", "r-l"],
-            scriptMode: .traditionalTW,
-            englishMixed: false,
-            emojiEnabled: false,
-            punctuationMode: .englishHalf,
-            smartPairedPunctuation: false,
-            quickDateTime: false)
-        let recipe = try XCTUnwrap(
-            try SongyanPinyinPatch.makeRecipe(
-                settings: settings,
-                schemaIDs: ["songyan_pinyin", "songyan_flypy", "songyan_t9"],
-                customFiles: existing,
-                packageReference: "pkg-songyan"))
-
-        var packageFiles = basePackageFiles
-        packageFiles[recipe.path] = recipe.source
-        packageFiles[SongyanPinyinScheme.settingsFileName] = Data(
-            SongyanPinyinPatch.renderSettingsYAML(settings).utf8)
-
-        let plan = try DeclarativeRecipePlan(
-            recipe: recipe,
-            packageReference: "pkg-songyan",
-            selectedRecipe: recipe.declaredName!,
-            arguments: [],
-            packageFiles: packageFiles,
-            existingFiles: existing)
-
-        let mainOut = String(decoding: try XCTUnwrap(plan.files["songyan_pinyin.custom.yaml"]), as: UTF8.self)
-        XCTAssertTrue(mainOut.hasPrefix(userMain), mainOut)
-        XCTAssertTrue(mainOut.contains("# Rx: pkg-songyan:songyan-pinyin-settings: {"), mainOut)
-        XCTAssertTrue(mainOut.contains("fuzz/^zh/z/"), mainOut)
-        XCTAssertTrue(mainOut.contains("fuzz/^r/l/"), mainOut)
-        XCTAssertTrue(mainOut.contains("fuzz/uan(?!g)/uang/"), mainOut)
-        XCTAssertTrue(mainOut.contains("\"traditionalization/opencc_config\": \"s2tw.json\""), mainOut)
-        XCTAssertTrue(mainOut.contains("\"switches/@songyan_en/reset\": 0"), mainOut)
-        XCTAssertTrue(mainOut.contains("\"switches/@emoji/reset\": 0"), mainOut)
-        XCTAssertTrue(mainOut.contains("\"switches/@ascii_punct/reset\": 1"), mainOut)
-        XCTAssertTrue(mainOut.contains("\"songyan_punct/paired_symbols\": false"), mainOut)
-        XCTAssertTrue(mainOut.contains("\"songyan_quick_triggers/date_time\": false"), mainOut)
-
-        let flypyOut = String(decoding: try XCTUnwrap(plan.files["songyan_flypy.custom.yaml"]), as: UTF8.self)
-        XCTAssertTrue(flypyOut.hasPrefix(userFlypy), flypyOut)
-        XCTAssertTrue(flypyOut.contains("fuzz/^zh/z/"), flypyOut)
-        XCTAssertTrue(flypyOut.contains("\"switches/@songyan_en/reset\": 0"), flypyOut)
-
-        // T9 receives shared switches but never alphabetic fuzzy rules.
-        let t9Out = String(decoding: try XCTUnwrap(plan.files["songyan_t9.custom.yaml"]), as: UTF8.self)
-        XCTAssertFalse(t9Out.contains("speller/algebra"), t9Out)
-        XCTAssertTrue(t9Out.contains("\"switches/@songyan_en/reset\": 0"), t9Out)
-
-        let artifact = String(
-            decoding: try XCTUnwrap(plan.files[SongyanPinyinScheme.settingsFileName]), as: UTF8.self)
-        XCTAssertEqual(SongyanPinyinPatch.parseSettingsYAML(artifact), settings.normalized())
-    }
-
-    func testUserOwnedKeysYieldWithoutDroppingNonConflictingManagedSettings() throws {
-        let userCustom =
-            "patch:\n  speller/algebra/+:\n    - derive/^z/zh/\n  traditionalization/opencc_config: custom.json\n  menu/page_size: 8\n"
-        var existing = basePackageFiles
-        existing["songyan_pinyin.custom.yaml"] = Data(userCustom.utf8)
-
-        let owned = SongyanPinyinPatch.userOwnedFeatures(
-            customYAML: existing["songyan_pinyin.custom.yaml"],
-            packageReference: "pkg-songyan")
-        XCTAssertEqual(owned, [.fuzzyPinyin, .scriptMode])
-
-        let settings = SongyanPinyinSettings(
-            fuzzyPairs: ["z-zh", "n-l"],
+            fuzzyPairs: ["z-zh", "ian-iang"],
             scriptMode: .traditionalHK,
             englishMixed: false,
             emojiEnabled: true)
         let recipe = try XCTUnwrap(
             try SongyanPinyinPatch.makeRecipe(
-                settings: settings,
-                schemaIDs: ["songyan_pinyin"],
-                customFiles: existing,
-                packageReference: "pkg-songyan"))
+                schemaIDs: ["songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy"]))
+        XCTAssertTrue(recipe.patchTargets.isEmpty)
 
         var packageFiles = basePackageFiles
         packageFiles[recipe.path] = recipe.source
@@ -152,60 +155,117 @@ final class SongyanPinyinSettingsTests: XCTestCase {
             packageFiles: packageFiles,
             existingFiles: existing)
 
-        let out = String(decoding: try XCTUnwrap(plan.files["songyan_pinyin.custom.yaml"]), as: UTF8.self)
-        XCTAssertTrue(out.hasPrefix(userCustom), out)
-        let managed = try XCTUnwrap(out.components(separatedBy: "# Rx: pkg-songyan:songyan-pinyin-settings: {").last)
-        XCTAssertFalse(managed.contains("speller/algebra"), managed)
-        XCTAssertFalse(managed.contains("traditionalization"), managed)
-        XCTAssertTrue(managed.contains("\"switches/@songyan_en/reset\": 0"), managed)
-        XCTAssertTrue(managed.contains("\"switches/@emoji/reset\": 1"), managed)
+        // User hand-written .custom.yaml files are NEVER modified byte-for-byte, and no new .custom.yaml is created.
+        XCTAssertEqual(plan.files["songyan_pinyin.custom.yaml"], Data(userMain.utf8))
+        XCTAssertEqual(plan.files["songyan_flypy.custom.yaml"], Data(userFlypy.utf8))
+        XCTAssertNil(plan.files["songyan_double_pinyin.custom.yaml"])
+        XCTAssertNil(plan.files["songyan_mspy.custom.yaml"])
+        XCTAssertTrue(plan.changedPaths.contains(SongyanPinyinScheme.settingsFileName))
+        XCTAssertFalse(plan.changedPaths.contains(where: { $0.hasSuffix(".custom.yaml") }))
+
+        let artifact = String(
+            decoding: try XCTUnwrap(plan.files[SongyanPinyinScheme.settingsFileName]), as: UTF8.self)
+        XCTAssertEqual(SongyanPinyinPatch.parseSettingsYAML(artifact), settings.normalized())
+        XCTAssertTrue(artifact.contains("script_reset: 3\n"), artifact)
     }
 
-    func testRepeatedSavesReplaceOnlyOurBlockAndKeepForeignBlocks() throws {
-        let initial =
-            "# user comment\npatch:\n  menu/page_size: 6\n__patch:\n# Rx: other:plugin: {\n  - patch/+:\n      translator/enable_sentence: true\n# }\n"
-        var existing = basePackageFiles
-        existing["songyan_pinyin.custom.yaml"] = Data(initial.utf8)
+    func testReadOnlyUserOwnedDetectionIdentifiesCustomYAMLOverrides() {
+        let userCustom = Data(
+            """
+            patch:
+              speller/algebra/+:
+                - derive/^z/zh/
+              zh_tw/opencc_config: custom.json
+              songyan_en/initial_quality: 0.5
+              emoji/opencc_config: my_emoji.json
+              punctuator/half_shape: {}
+              songyan_date/enabled: false
+              menu/page_size: 8
+            """.utf8)
+        XCTAssertEqual(
+            SongyanPinyinPatch.userOwnedFeatures(customYAML: userCustom),
+            Set(SongyanPinyinSettings.FeatureGroup.allCases))
 
-        func apply(_ settings: SongyanPinyinSettings, onto files: [String: Data]) throws -> [String: Data] {
-            let recipe = try XCTUnwrap(
-                try SongyanPinyinPatch.makeRecipe(
-                    settings: settings,
-                    schemaIDs: ["songyan_pinyin"],
-                    customFiles: files,
-                    packageReference: "pkg-songyan"))
-            var inputs = basePackageFiles
-            inputs[recipe.path] = recipe.source
-            inputs[SongyanPinyinScheme.settingsFileName] = Data(
-                SongyanPinyinPatch.renderSettingsYAML(settings).utf8)
-            return try DeclarativeRecipePlan(
-                recipe: recipe,
-                packageReference: "pkg-songyan",
-                selectedRecipe: recipe.declaredName!,
-                arguments: [],
-                packageFiles: inputs,
-                existingFiles: files
-            ).files
-        }
-
-        let first = try apply(SongyanPinyinSettings(fuzzyPairs: ["z-zh"], englishMixed: false), onto: existing)
-        let second = try apply(SongyanPinyinSettings(fuzzyPairs: ["n-l"], englishMixed: true), onto: first)
-        let out = String(decoding: try XCTUnwrap(second["songyan_pinyin.custom.yaml"]), as: UTF8.self)
-        XCTAssertTrue(out.contains("# user comment"), out)
-        XCTAssertTrue(out.contains("menu/page_size: 6"), out)
-        XCTAssertTrue(out.contains("# Rx: other:plugin: {"), out)
-        XCTAssertTrue(out.contains("translator/enable_sentence: true"), out)
-        XCTAssertFalse(out.contains("fuzz/^zh/z/"), out)
-        XCTAssertTrue(out.contains("fuzz/^n/l/"), out)
-        XCTAssertEqual(out.components(separatedBy: "# Rx: pkg-songyan:songyan-pinyin-settings: {").count - 1, 1)
+        let unrelated = Data("patch:\n  menu/page_size: 9\n  songyan_grammar/edge_penalty: -3.5\n".utf8)
+        XCTAssertTrue(SongyanPinyinPatch.userOwnedFeatures(customYAML: unrelated).isEmpty)
     }
 
-    func testUnclosedManagedBlockFailsClosedAsUserOwned() {
-        let damaged = Data(
-            "__patch:\n# Rx: pkg-songyan:songyan-pinyin-settings: {\n  - patch/+:\n      switches/@emoji/reset: 0\n"
-                .utf8)
-        let owned = SongyanPinyinPatch.userOwnedFeatures(customYAML: damaged, packageReference: "pkg-songyan")
-        XCTAssertEqual(owned, Set(SongyanPinyinSettings.FeatureGroup.allCases))
+    func testCompactSchemaAdapterAcceptsSongyanPinyinForPhone9AndMerged14() throws {
+        // Compiled form matching Track 2's songyan_pinyin.schema.yaml + songyan_base.yaml
+        // (script_translator primary + table_translator@songyan_en + lua_translator@*songyan_date).
+        let compiled = Data(
+            """
+            schema:
+              schema_id: songyan_pinyin
+              name: 松烟拼音
+              dependencies:
+                - songyan_en
+            engine:
+              processors:
+                - ascii_composer
+                - recognizer
+                - key_binder
+                - speller
+                - punctuator
+                - selector
+                - navigator
+                - express_editor
+              segmentors:
+                - ascii_segmentor
+                - matcher
+                - abc_segmentor
+                - punct_segmentor
+                - fallback_segmentor
+              translators:
+                - punct_translator
+                - script_translator
+                - table_translator@songyan_en
+                - lua_translator@*songyan_date
+              filters:
+                - simplifier@zht
+                - simplifier@zh_tw
+                - simplifier@zh_hk
+                - simplifier@emoji
+                - uniquifier
+            speller:
+              alphabet: zyxwvutsrqponmlkjihgfedcba
+              delimiter: " '"
+              algebra:
+                - abbrev/^([a-z]).+$/$1/
+            translator:
+              dictionary: songyan_pinyin
+              prism: songyan_pinyin
+              user_dict: songyan_pinyin
+            songyan_en:
+              dictionary: songyan_en
+              tag: abc
+            keyboard_adapter_source: canonical_pinyin
+            """.utf8)
+
+        XCTAssertEqual(
+            try CompactSchemaAdapter.adaptability(compiled: compiled, sourceID: "songyan_pinyin"), .adaptable)
+        let projection = CompactSchemaAdapter.SourceProjection(
+            sourceSchema: "songyan_pinyin",
+            translatorNamespace: "translator",
+            dictionary: "songyan_pinyin",
+            alphabet: "zyxwvutsrqponmlkjihgfedcba",
+            algebra: ["abbrev/^([a-z]).+$/$1/"],
+            separator: " ",
+            declaration: "canonical_pinyin",
+            producerClass: "script_translator",
+            syllables: ["a", "ai", "an", "ba", "ni", "hao", "zhong", "guo", "song", "yan"].map { token in
+                CompactSchemaAdapter.ProjectedSyllable(
+                    token: token,
+                    spellings: [
+                        CompactSchemaAdapter.ProjectedSpelling(text: token, isNormal: true, isCorrection: false)
+                    ])
+            })
+        let plan = try CompactSchemaAdapter.CompanionPlan(
+            compiled: compiled, sourceID: "songyan_pinyin", projection: projection, sourceDelimiter: " '")
+        let phone9 = try XCTUnwrap(try plan.companion(fold: .phone9))
+        let merged14 = try XCTUnwrap(try plan.companion(fold: .merged14))
+        XCTAssertTrue(String(decoding: phone9, as: UTF8.self).contains("songyan_pinyin"))
+        XCTAssertTrue(String(decoding: merged14, as: UTF8.self).contains("songyan_pinyin"))
     }
 
     func testNormalizationOrdersAndDeduplicatesElevenFuzzyPairs() {
@@ -213,5 +273,6 @@ final class SongyanPinyinSettingsTests: XCTestCase {
         let normalized = raw.normalized()
         XCTAssertEqual(normalized.fuzzyPairs, ["z-zh", "ian-iang", "uan-uang"])
         XCTAssertEqual(SongyanPinyinSettings.FuzzyPair.allCases.count, 11)
+        XCTAssertEqual(Set(SongyanPinyinSettings.FuzzyPair.allCases.map(\.patchRef)).count, 11)
     }
 }

@@ -155,7 +155,7 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                 let userCustom = active.userDataURL.appendingPathComponent("\(schemaID).custom.yaml")
                 let sharedCustom = active.resourceURL.appendingPathComponent("\(schemaID).custom.yaml")
                 let data = (try? Data(contentsOf: userCustom)) ?? (try? Data(contentsOf: sharedCustom))
-                owned.formUnion(SongyanPinyinPatch.userOwnedFeatures(customYAML: data, packageReference: packageID))
+                owned.formUnion(SongyanPinyinPatch.userOwnedFeatures(customYAML: data))
             }
             return LoadedSnapshot(settings: parsed, userOwned: owned)
         }.value
@@ -181,14 +181,7 @@ extension SchemeImportCenter {
                         .filter { $0.hasSuffix(".schema.yaml") }
                         .map { String($0.dropLast(".schema.yaml".count)) }
                 }
-                guard
-                    let recipe = try SongyanPinyinPatch.makeRecipe(
-                        settings: settings,
-                        schemaIDs: enabledIDs,
-                        customFiles: context.snapshot.files,
-                        packageReference: packageID,
-                        includeSettingsFile: true)
-                else {
+                guard let recipe = try SongyanPinyinPatch.makeRecipe(schemaIDs: enabledIDs) else {
                     throw UserKeyboardPublicationError.unavailable(
                         String(localized: "只有松烟拼音支持这里的设置。"))
                 }

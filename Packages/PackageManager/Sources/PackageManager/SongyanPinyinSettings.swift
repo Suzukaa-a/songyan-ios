@@ -1,33 +1,27 @@
 import Foundation
 
-/// Detection gate and schema inventory for the dedicated `songyan-pinyin` scheme package.
+/// Detection gate and schema inventory for the dedicated `songyan-pinyin` scheme package
+/// (Schema Settings Contract v1).
 ///
 /// Non-`songyan-pinyin` packages (built-in `songyan_quanpin`, `rime-ice`, `rime-frost`, `wanxiang`,
 /// etc.) must never match this gate so their existing UI and deployment remain unchanged.
 public enum SongyanPinyinScheme {
+    public static let packageID = "songyan-pinyin"
     public static let primarySchemaID = "songyan_pinyin"
     public static let primarySchemaFile = "songyan_pinyin.schema.yaml"
+    public static let manifestFile = "manifest.yaml"
     public static let settingsFileName = "songyan_app_settings.yaml"
+    public static let contractVersion = 1
 
-    /// Full-pinyin and double-pinyin input methods that share `songyan_pinyin.dict.yaml`
-    /// and accept alphabetic fuzzy pinyin rules.
-    public static let alphabeticSchemaIDs: [String] = [
+    /// The 4 canonical input methods in `songyan-pinyin` (9-key & 14-key fold natively via CompactSchemaAdapter).
+    public static let allSchemaIDs: [String] = [
         "songyan_pinyin",
         "songyan_flypy",
         "songyan_double_pinyin",
         "songyan_mspy",
-        "songyan_sogou",
-        "songyan_abc",
-        "songyan_ziguang",
     ]
 
-    public static let t9SchemaID = "songyan_t9"
-
-    /// Every canonical input method ID in the `songyan-pinyin` package.
-    public static let allSchemaIDs: [String] = alphabeticSchemaIDs + [t9SchemaID]
-
     private static let allSchemaSet = Set(allSchemaIDs)
-    private static let alphabeticSchemaSet = Set(alphabeticSchemaIDs)
 
     /// True only when the scheme package explicitly includes the `songyan_pinyin` primary schema.
     public static func isSongyanPinyin(schemaIDs: some Collection<String>) -> Bool {
@@ -35,15 +29,25 @@ public enum SongyanPinyinScheme {
     }
 
     /// Source-tree detection for packages inspected before deployment: requires
-    /// `songyan_pinyin.schema.yaml` whose declared `schema/schema_id` is literally `songyan_pinyin`.
+    /// `songyan_pinyin.schema.yaml` declaring `schema/schema_id: songyan_pinyin`, and if
+    /// `manifest.yaml` is present, requires `id: songyan-pinyin` and `schemaSettingsContractVersion: 1`.
     public static func isSongyanPinyin(sourceFiles: [String: Data]) -> Bool {
         guard let raw = sourceFiles[primarySchemaFile],
             raw.count <= RecipeResourceBudget.sourceFile,
             let text = String(data: raw, encoding: .utf8),
             let root = (try? BoundedYAML.load(yaml: text)) as? [String: Any],
-            let schema = root["schema"] as? [String: Any]
+            let schema = root["schema"] as? [String: Any],
+            schema["schema_id"] as? String == primarySchemaID
         else { return false }
-        return schema["schema_id"] as? String == primarySchemaID
+
+        guard let manifestRaw = sourceFiles[manifestFile] else { return true }
+        guard manifestRaw.count <= RecipeResourceBudget.sourceFile,
+            let manifestText = String(data: manifestRaw, encoding: .utf8),
+            let manifest = (try? BoundedYAML.load(yaml: manifestText)) as? [String: Any],
+            manifest["id"] as? String == packageID,
+            manifest["schemaSettingsContractVersion"] as? Int == contractVersion
+        else { return false }
+        return true
     }
 
     /// Returns the canonical `songyan-pinyin` schemas present in `schemaIDs`,
@@ -54,51 +58,59 @@ public enum SongyanPinyinScheme {
         return allSchemaIDs.filter { present.contains($0) }
     }
 
-    public static func supportsAlphabeticFuzzy(_ schemaID: String) -> Bool {
-        alphabeticSchemaSet.contains(schemaID)
-    }
-
     public static func isKnownSchema(_ schemaID: String) -> Bool {
         allSchemaSet.contains(schemaID)
     }
 }
 
-/// Centralized Rime YAML patch paths for `songyan-pinyin` App-managed settings.
+/// Frozen keys and values of `songyan_app_settings.yaml` (Schema Settings Contract v1).
 ///
-/// Keeping every schema key here ensures that any schema contract path adjustment is a single-file update.
+/// `librime` resolves `<user_data_dir>/songyan_app_settings.yaml` before the package default
+/// via sub-node `__include` in `*.schema.yaml`, and THEN applies `<user_data_dir>/<schema_id>.custom.yaml`
+/// on top — so the app writes ONLY `songyan_app_settings.yaml` and never modifies any `.custom.yaml`.
 public enum SongyanPinyinPatchContract {
     public static let recipeName = "songyan-pinyin-settings"
     public static let settingsVersion = 1
 
-    public static let fuzzyAlgebraKey = "speller/algebra"
-    public static let fuzzyInsertPrefix = "speller/algebra/@before "
+    public static let keyVersion = "schema_settings_version"
+    public static let keyScriptReset = "script_reset"
+    public static let keyZhTwOpenCC = "zh_tw_opencc_config"
+    public static let keyFullShapeReset = "full_shape_reset"
+    public static let keyASCIIPunctReset = "ascii_punct_reset"
+    public static let keyPunctHalfShape = "punct_half_shape"
+    public static let keyEmojiReset = "emoji_reset"
+    public static let keyEnTag = "en_tag"
+    public static let keyEnInitialQuality = "en_initial_quality"
+    public static let keyDateEnabled = "date_enabled"
+    public static let keyFuzzyAlgebra = "fuzzy_algebra"
 
-    public static let scriptSwitchResetKey = "switches/@traditionalization/reset"
-    public static let scriptOpenCCConfigKey = "traditionalization/opencc_config"
-    public static let openCCS2T = "s2t.json"
-    public static let openCCS2HK = "s2hk.json"
-    public static let openCCS2TW = "s2tw.json"
+    public static let openCCTWStandard = "s2tw.json"
+    public static let openCCTWPhrases = "s2twp.json"
 
-    public static let englishMixedKey = "switches/@songyan_en/reset"
-    public static let emojiEnabledKey = "switches/@emoji/reset"
-    public static let punctuationASCIIKey = "switches/@ascii_punct/reset"
-    public static let pairedPunctuationKey = "songyan_punct/paired_symbols"
-    public static let quickDateTimeKey = "songyan_quick_triggers/date_time"
+    public static let enTagEnabled = "abc"
+    public static let enTagDisabled = "songyan_en_disabled"
+    public static let enInitialQualityDefault = -0.5
 
-    public static func fuzzyInsertKey(_ index: Int) -> String {
-        fuzzyInsertPrefix + (index < 10 ? "0" : "") + String(index)
-    }
+    public static let fuzzyEmptyInclude = "songyan_algebra:/fuzzy_empty"
+
+    public static let grammarEdgePenalty = -4.0
+    public static let grammarNoModelEdgePenalty = -4.0
+    public static let grammarMaxHomophones = 8
+    public static let lmSentencePriorWeight = 0.25
 }
 
-/// User-configurable `songyan-pinyin` preferences managed by the app without overwriting
-/// hand-written rules in `<schema>.custom.yaml`.
+/// User-configurable `songyan-pinyin` preferences serialized to `<user_data_dir>/songyan_app_settings.yaml`.
+/// Never touches `<schema_id>.custom.yaml`.
 public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
     public var fuzzyPairs: [String]
     public var scriptMode: ScriptMode
+    public var taiwanPhrases: Bool
+    public var fullShape: Bool
     public var englishMixed: Bool
+    /// Default off (0) to keep zero OpenCC emoji overhead on the hot path until enabled.
     public var emojiEnabled: Bool
     public var punctuationMode: PunctuationMode
-    public var smartPairedPunctuation: Bool
+    public var pairedPunctuationStyle: PairedPunctuationStyle
     public var quickDateTime: Bool
 
     public static let `default` = SongyanPinyinSettings()
@@ -106,39 +118,45 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
     public init(
         fuzzyPairs: [String] = [],
         scriptMode: ScriptMode = .simplified,
+        taiwanPhrases: Bool = false,
+        fullShape: Bool = false,
         englishMixed: Bool = true,
-        emojiEnabled: Bool = true,
+        emojiEnabled: Bool = false,
         punctuationMode: PunctuationMode = .chineseFull,
-        smartPairedPunctuation: Bool = true,
+        pairedPunctuationStyle: PairedPunctuationStyle = .paired,
         quickDateTime: Bool = true
     ) {
         self.fuzzyPairs = fuzzyPairs
         self.scriptMode = scriptMode
+        self.taiwanPhrases = taiwanPhrases
+        self.fullShape = fullShape
         self.englishMixed = englishMixed
         self.emojiEnabled = emojiEnabled
         self.punctuationMode = punctuationMode
-        self.smartPairedPunctuation = smartPairedPunctuation
+        self.pairedPunctuationStyle = pairedPunctuationStyle
         self.quickDateTime = quickDateTime
     }
 
+    /// Output script conversion mode matching `script_reset` (0/1/2/3) in Contract v1.
     public enum ScriptMode: String, CaseIterable, Equatable, Hashable, Codable, Sendable, Identifiable {
         case simplified = "simplified"
         case traditional = "traditional"
-        case traditionalHK = "traditional_hk"
         case traditionalTW = "traditional_tw"
+        case traditionalHK = "traditional_hk"
 
         public var id: String { rawValue }
 
         public var resetValue: Int {
-            self == .simplified ? 0 : 1
+            switch self {
+            case .simplified: return 0
+            case .traditional: return 1
+            case .traditionalTW: return 2
+            case .traditionalHK: return 3
+            }
         }
 
-        public var openCCConfig: String {
-            switch self {
-            case .simplified, .traditional: return SongyanPinyinPatchContract.openCCS2T
-            case .traditionalHK: return SongyanPinyinPatchContract.openCCS2HK
-            case .traditionalTW: return SongyanPinyinPatchContract.openCCS2TW
-            }
+        public static func fromResetValue(_ value: Int?) -> ScriptMode? {
+            allCases.first { $0.resetValue == value }
         }
     }
 
@@ -151,9 +169,34 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
         public var asciiPunctReset: Int {
             self == .chineseFull ? 0 : 1
         }
+
+        public static func fromResetValue(_ value: Int?) -> PunctuationMode? {
+            allCases.first { $0.asciiPunctReset == value }
+        }
     }
 
-    /// Independent feature groups for fine-grained hand-edited `.custom.yaml` conflict detection.
+    /// Half-shape paired punctuation preset (`punct_half_shape/__include`).
+    public enum PairedPunctuationStyle: String, CaseIterable, Equatable, Hashable, Codable, Sendable, Identifiable {
+        case paired = "paired"
+        case corner = "corner"
+        case standard = "standard"
+
+        public var id: String { rawValue }
+
+        public var includeRef: String {
+            switch self {
+            case .paired: return "songyan_symbols:/half_shape_paired"
+            case .corner: return "songyan_symbols:/half_shape_corner"
+            case .standard: return "songyan_symbols:/half_shape_standard"
+            }
+        }
+
+        public static func fromIncludeRef(_ ref: String?) -> PairedPunctuationStyle? {
+            allCases.first { $0.includeRef == ref }
+        }
+    }
+
+    /// Independent feature groups for read-only `.custom.yaml` override awareness in the UI.
     public enum FeatureGroup: String, CaseIterable, Equatable, Hashable, Sendable {
         case fuzzyPinyin
         case scriptMode
@@ -163,46 +206,35 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
         case quickTriggers
     }
 
-    /// Bounded bidirectional fuzzy-pinyin confusion pair using Rime's native `fuzz` calculus.
+    /// One of the 11 frozen fuzzy-pinyin presets defined in `songyan_algebra.yaml`.
     public struct FuzzyPair: Equatable, Hashable, Sendable, Identifiable, CaseIterable {
         public static let zZh = FuzzyPair(
-            id: "z-zh", label: "z／zh", isInitial: true,
-            rules: ["fuzz/^zh/z/", "fuzz/^z(?!h)/zh/"])
+            id: "z-zh", label: "z／zh", isInitial: true, patchRef: "songyan_algebra:/patch_fuzzy_zh_z")
         public static let cCh = FuzzyPair(
-            id: "c-ch", label: "c／ch", isInitial: true,
-            rules: ["fuzz/^ch/c/", "fuzz/^c(?!h)/ch/"])
+            id: "c-ch", label: "c／ch", isInitial: true, patchRef: "songyan_algebra:/patch_fuzzy_ch_c")
         public static let sSh = FuzzyPair(
-            id: "s-sh", label: "s／sh", isInitial: true,
-            rules: ["fuzz/^sh/s/", "fuzz/^s(?!h)/sh/"])
+            id: "s-sh", label: "s／sh", isInitial: true, patchRef: "songyan_algebra:/patch_fuzzy_sh_s")
         public static let nL = FuzzyPair(
-            id: "n-l", label: "n／l", isInitial: true,
-            rules: ["fuzz/^n/l/", "fuzz/^l/n/"])
+            id: "n-l", label: "n／l", isInitial: true, patchRef: "songyan_algebra:/patch_fuzzy_n_l")
         public static let rL = FuzzyPair(
-            id: "r-l", label: "r／l", isInitial: true,
-            rules: ["fuzz/^r/l/", "fuzz/^l/r/"])
+            id: "r-l", label: "r／l", isInitial: true, patchRef: "songyan_algebra:/patch_fuzzy_r_l")
         public static let fH = FuzzyPair(
-            id: "f-h", label: "f／h", isInitial: true,
-            rules: ["fuzz/^f/h/", "fuzz/^h/f/"])
+            id: "f-h", label: "f／h", isInitial: true, patchRef: "songyan_algebra:/patch_fuzzy_f_h")
         public static let anAng = FuzzyPair(
-            id: "an-ang", label: "an／ang", isInitial: false,
-            rules: ["fuzz/an(?!g)/ang/", "fuzz/ang/an/"])
+            id: "an-ang", label: "an／ang", isInitial: false, patchRef: "songyan_algebra:/patch_fuzzy_an_ang")
         public static let enEng = FuzzyPair(
-            id: "en-eng", label: "en／eng", isInitial: false,
-            rules: ["fuzz/en(?!g)/eng/", "fuzz/eng/en/"])
+            id: "en-eng", label: "en／eng", isInitial: false, patchRef: "songyan_algebra:/patch_fuzzy_en_eng")
         public static let inIng = FuzzyPair(
-            id: "in-ing", label: "in／ing", isInitial: false,
-            rules: ["fuzz/in(?!g)/ing/", "fuzz/ing/in/"])
+            id: "in-ing", label: "in／ing", isInitial: false, patchRef: "songyan_algebra:/patch_fuzzy_in_ing")
         public static let ianIang = FuzzyPair(
-            id: "ian-iang", label: "ian／iang", isInitial: false,
-            rules: ["fuzz/ian(?!g)/iang/", "fuzz/iang/ian/"])
+            id: "ian-iang", label: "ian／iang", isInitial: false, patchRef: "songyan_algebra:/patch_fuzzy_ian_iang")
         public static let uanUang = FuzzyPair(
-            id: "uan-uang", label: "uan／uang", isInitial: false,
-            rules: ["fuzz/uan(?!g)/uang/", "fuzz/uang/uan/"])
+            id: "uan-uang", label: "uan／uang", isInitial: false, patchRef: "songyan_algebra:/patch_fuzzy_uan_uang")
 
         public let id: String
         public let label: String
         public let isInitial: Bool
-        public let rules: [String]
+        public let patchRef: String
 
         public static var allCases: [FuzzyPair] {
             [.zZh, .cCh, .sSh, .nL, .rL, .fH, .anAng, .enEng, .inIng, .ianIang, .uanUang]
@@ -213,6 +245,14 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
         public static func byID(_ id: String) -> FuzzyPair? {
             allCases.first { $0.id == id }
         }
+
+        public static func byPatchRef(_ ref: String) -> FuzzyPair? {
+            allCases.first { $0.patchRef == ref }
+        }
+    }
+
+    public var zhTwOpenCCConfig: String {
+        taiwanPhrases ? SongyanPinyinPatchContract.openCCTWPhrases : SongyanPinyinPatchContract.openCCTWStandard
     }
 
     public func normalized() -> SongyanPinyinSettings {
@@ -233,60 +273,37 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
     }
 }
 
-/// Generates and inspects strictly isolated app-managed patches for `songyan-pinyin`.
+/// Renders and parses `<user_data_dir>/songyan_app_settings.yaml` (Contract v1) and inspects
+/// `<schema_id>.custom.yaml` read-only for UI override awareness.
 ///
 /// Non-destructive guarantees:
-/// 1. User-written YAML in `<schema>.custom.yaml` (comments, `patch:`, foreign `# Rx:` blocks) is
-///    never overwritten, reformatted, or removed.
-/// 2. Each feature group checks whether anything outside our own `# Rx: <ref>:songyan-pinyin-settings:`
-///    block already assigns its keys; if so, our managed block omits those keys so user rules win.
-/// 3. App-managed settings are also rendered to `songyan_app_settings.yaml` as a standalone
-///    declarative artifact that installs alongside the managed blocks.
+/// 1. The app NEVER writes to, reformats, or modifies `<schema_id>.custom.yaml`.
+/// 2. The generated `DeclarativeRecipe` installs ONLY `songyan_app_settings.yaml` with no `patch_files`,
+///    so `librime` compiles `package defaults -> songyan_app_settings.yaml -> <schema_id>.custom.yaml`.
 public enum SongyanPinyinPatch {
-    public static func rx(packageReference: String) -> String {
-        packageReference + ":" + SongyanPinyinPatchContract.recipeName + ":"
-    }
-
-    /// Ordered native `fuzz/.../` rules for `pairIDs`; unknown IDs are ignored.
-    public static func fuzzyRules(pairIDs: some Collection<String>) -> [String] {
+    /// Ordered `songyan_algebra:/patch_fuzzy_*` references for `pairIDs`; unknown IDs are ignored.
+    public static func fuzzyPatchRefs(pairIDs: some Collection<String>) -> [String] {
         let chosen = Set(pairIDs)
         return SongyanPinyinSettings.FuzzyPair.allCases
             .filter { chosen.contains($0.id) }
-            .flatMap(\.rules)
+            .map(\.patchRef)
     }
 
-    /// Feature groups explicitly configured outside our own managed block in `customYAML`.
-    ///
-    /// An unclosed managed block fails closed by treating every group as user-owned so a damaged
-    /// file is never silently rewritten.
+    /// Read-only inspection of a user's `<schema_id>.custom.yaml` to detect which feature groups
+    /// the user explicitly overrides. Because `librime` always applies `.custom.yaml` after
+    /// `songyan_app_settings.yaml`, the UI informs the user rather than claiming to override it.
     public static func userOwnedFeatures(
-        customYAML: Data?,
-        packageReference: String
+        customYAML: Data?
     ) -> Set<SongyanPinyinSettings.FeatureGroup> {
         guard let customYAML else { return [] }
         guard let text = String(data: customYAML, encoding: .utf8) else {
             return Set(SongyanPinyinSettings.FeatureGroup.allCases)
         }
-        let marker = "# Rx: \(rx(packageReference: packageReference)) {"
         var owned = Set<SongyanPinyinSettings.FeatureGroup>()
-        var inOurs = false
         for line in text.components(separatedBy: "\n") {
-            if inOurs {
-                if line == "# }" {
-                    inOurs = false
-                } else if line.hasPrefix("# Rx: ") {
-                    return Set(SongyanPinyinSettings.FeatureGroup.allCases)
-                }
-                continue
-            }
-            if line == marker {
-                inOurs = true
-                continue
-            }
             let content = line.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
             classifyUserOwnedLine(content, into: &owned)
         }
-        if inOurs { return Set(SongyanPinyinSettings.FeatureGroup.allCases) }
         return owned
     }
 
@@ -298,31 +315,39 @@ public enum SongyanPinyinPatch {
             out.insert(.fuzzyPinyin)
         }
         guard let key = extractYAMLKey(content) else { return }
-        if key == SongyanPinyinPatchContract.scriptSwitchResetKey
-            || key == SongyanPinyinPatchContract.scriptOpenCCConfigKey
-            || key == "traditionalization"
-            || key.hasPrefix("traditionalization/")
+        if key == SongyanPinyinPatchContract.keyFuzzyAlgebra
+            || key.hasPrefix("\(SongyanPinyinPatchContract.keyFuzzyAlgebra)/")
+        {
+            out.insert(.fuzzyPinyin)
+        } else if key == SongyanPinyinPatchContract.keyScriptReset
+            || key == SongyanPinyinPatchContract.keyZhTwOpenCC
+            || key == "switches/@0/reset"
+            || key == "zht" || key.hasPrefix("zht/")
+            || key == "zh_tw" || key.hasPrefix("zh_tw/")
+            || key == "zh_hk" || key.hasPrefix("zh_hk/")
+            || key == "simplification" || key.hasPrefix("simplification/")
+            || key == "traditionalization" || key.hasPrefix("traditionalization/")
         {
             out.insert(.scriptMode)
-        } else if key == SongyanPinyinPatchContract.englishMixedKey
-            || key == "songyan_en"
-            || key.hasPrefix("songyan_en/")
+        } else if key == SongyanPinyinPatchContract.keyEnTag
+            || key == SongyanPinyinPatchContract.keyEnInitialQuality
+            || key == "songyan_en" || key.hasPrefix("songyan_en/")
         {
             out.insert(.englishMixed)
-        } else if key == SongyanPinyinPatchContract.emojiEnabledKey
-            || key == "emoji"
-            || key.hasPrefix("emoji/")
+        } else if key == SongyanPinyinPatchContract.keyEmojiReset
+            || key == "emoji" || key.hasPrefix("emoji/")
+            || key == "songyan_emoji" || key.hasPrefix("songyan_emoji/")
         {
             out.insert(.emoji)
-        } else if key == SongyanPinyinPatchContract.punctuationASCIIKey
-            || key == SongyanPinyinPatchContract.pairedPunctuationKey
-            || key == "songyan_punct"
-            || key.hasPrefix("songyan_punct/")
+        } else if key == SongyanPinyinPatchContract.keyFullShapeReset
+            || key == SongyanPinyinPatchContract.keyASCIIPunctReset
+            || key == SongyanPinyinPatchContract.keyPunctHalfShape
+            || key.hasPrefix("\(SongyanPinyinPatchContract.keyPunctHalfShape)/")
+            || key == "punctuator" || key.hasPrefix("punctuator/")
         {
             out.insert(.punctuation)
-        } else if key == SongyanPinyinPatchContract.quickDateTimeKey
-            || key == "songyan_quick_triggers"
-            || key.hasPrefix("songyan_quick_triggers/")
+        } else if key == SongyanPinyinPatchContract.keyDateEnabled
+            || key == "songyan_date" || key.hasPrefix("songyan_date/")
         {
             out.insert(.quickTriggers)
         }
@@ -351,159 +376,106 @@ public enum SongyanPinyinPatch {
         return normalized
     }
 
-    /// Builds the declarative recipe patching every present `songyan-pinyin` schema in `schemaIDs`
-    /// and installing `songyan_app_settings.yaml`. Returns `nil` when `schemaIDs` is not a
-    /// `songyan-pinyin` package.
+    /// Builds a declarative recipe that installs ONLY `songyan_app_settings.yaml` and never touches
+    /// any `<schema_id>.custom.yaml` file. Returns `nil` when `schemaIDs` is not `songyan-pinyin`.
     public static func makeRecipe(
-        settings: SongyanPinyinSettings,
-        schemaIDs: some Collection<String>,
-        customFiles: [String: Data] = [:],
-        packageReference: String,
-        includeSettingsFile: Bool = true
+        schemaIDs: some Collection<String>
     ) throws -> DeclarativeRecipe? {
-        let targets = SongyanPinyinScheme.targetSchemaIDs(in: schemaIDs)
-        guard !targets.isEmpty else { return nil }
-        let normalized = settings.normalized()
-        var lines = [
+        guard SongyanPinyinScheme.isSongyanPinyin(schemaIDs: schemaIDs) else { return nil }
+        let lines = [
             "recipe:",
             "  Rx: \(SongyanPinyinPatchContract.recipeName)",
             "  description: Songyan Pinyin settings",
+            "install_files:",
+            "  - \(SongyanPinyinScheme.settingsFileName)",
         ]
-        if includeSettingsFile {
-            lines.append("install_files:")
-            lines.append("  - \(SongyanPinyinScheme.settingsFileName)")
-        }
-        lines.append("patch_files:")
-        for schemaID in targets {
-            let owned = userOwnedFeatures(
-                customYAML: customFiles["\(schemaID).custom.yaml"],
-                packageReference: packageReference)
-            let entries = patchEntries(for: normalized, schemaID: schemaID, owned: owned)
-            lines.append("  \(schemaID).custom.yaml:")
-            if entries.isEmpty {
-                lines.append("    - patch/+: {}")
-            } else {
-                lines.append("    - patch/+:")
-                for (key, value) in entries {
-                    lines.append("        \(FuzzyPinyin.quoted(key)): \(value)")
-                }
-            }
-        }
         return try DeclarativeRecipe(
             path: SongyanPinyinPatchContract.recipeName + ".recipe.yaml",
             source: Data((lines.joined(separator: "\n") + "\n").utf8))
     }
 
-    /// Renders the standalone `songyan_app_settings.yaml` file deterministically.
+    /// Renders `<user_data_dir>/songyan_app_settings.yaml` matching Schema Settings Contract v1 verbatim.
     public static func renderSettingsYAML(_ settings: SongyanPinyinSettings) -> String {
         let n = settings.normalized()
+        let fuzzyRefs = fuzzyPatchRefs(pairIDs: n.fuzzyPairs)
+        let enTag =
+            n.englishMixed
+            ? SongyanPinyinPatchContract.enTagEnabled
+            : SongyanPinyinPatchContract.enTagDisabled
         var lines = [
-            "# Managed by Songyan app. User rules belong in <schema>.custom.yaml.",
-            "songyan_app_settings_version: \(SongyanPinyinPatchContract.settingsVersion)",
-            "songyan_app_settings:",
-            "  script_mode: \(n.scriptMode.rawValue)",
-            "  english_mixed: \(n.englishMixed)",
-            "  emoji_enabled: \(n.emojiEnabled)",
-            "  punctuation_mode: \(n.punctuationMode.rawValue)",
-            "  smart_paired_punctuation: \(n.smartPairedPunctuation)",
-            "  quick_date_time: \(n.quickDateTime)",
+            "# Songyan Pinyin App-Managed Settings — Schema Settings Contract v1",
+            "# Managed by Songyan app. Hand-edited <schema_id>.custom.yaml files are never modified.",
+            "\(SongyanPinyinPatchContract.keyVersion): \(SongyanPinyinPatchContract.settingsVersion)",
+            "\(SongyanPinyinPatchContract.keyScriptReset): \(n.scriptMode.resetValue)",
+            "\(SongyanPinyinPatchContract.keyZhTwOpenCC): \(n.zhTwOpenCCConfig)",
+            "\(SongyanPinyinPatchContract.keyFullShapeReset): \(n.fullShape ? 1 : 0)",
+            "\(SongyanPinyinPatchContract.keyASCIIPunctReset): \(n.punctuationMode.asciiPunctReset)",
+            "\(SongyanPinyinPatchContract.keyPunctHalfShape):",
+            "  __include: \(n.pairedPunctuationStyle.includeRef)",
+            "\(SongyanPinyinPatchContract.keyEmojiReset): \(n.emojiEnabled ? 1 : 0)",
+            "\(SongyanPinyinPatchContract.keyEnTag): \(enTag)",
+            "\(SongyanPinyinPatchContract.keyEnInitialQuality): \(SongyanPinyinPatchContract.enInitialQualityDefault)",
+            "\(SongyanPinyinPatchContract.keyDateEnabled): \(n.quickDateTime ? "true" : "false")",
+            "\(SongyanPinyinPatchContract.keyFuzzyAlgebra):",
+            "  __include: \(SongyanPinyinPatchContract.fuzzyEmptyInclude)",
         ]
-        if n.fuzzyPairs.isEmpty {
-            lines.append("  fuzzy_pairs: []")
+        if fuzzyRefs.isEmpty {
+            lines.append("  __patch: []")
         } else {
-            lines.append("  fuzzy_pairs:")
-            for pair in n.fuzzyPairs {
-                lines.append("    - \(pair)")
+            lines.append("  __patch:")
+            for ref in fuzzyRefs {
+                lines.append("    - \(ref)")
             }
         }
-        lines.append("common_patch:")
-        for (key, value) in commonPatchEntries(for: n, owned: []) {
-            lines.append("  \(FuzzyPinyin.quoted(key)): \(value)")
-        }
-        let fuzzy = fuzzyPatchEntries(for: n)
-        if fuzzy.isEmpty {
-            lines.append("fuzzy_patch: {}")
-        } else {
-            lines.append("fuzzy_patch:")
-            for (key, value) in fuzzy {
-                lines.append("  \(FuzzyPinyin.quoted(key)): \(value)")
-            }
-        }
+        lines += [
+            "songyan_grammar:",
+            "  edge_penalty: \(SongyanPinyinPatchContract.grammarEdgePenalty)",
+            "  no_model_edge_penalty: \(SongyanPinyinPatchContract.grammarNoModelEdgePenalty)",
+            "  max_homophones: \(SongyanPinyinPatchContract.grammarMaxHomophones)",
+            "songyan_lm:",
+            "  sentence_prior_weight: \(SongyanPinyinPatchContract.lmSentencePriorWeight)",
+        ]
         return lines.joined(separator: "\n") + "\n"
     }
 
-    /// Parses a `songyan_app_settings.yaml` document back into `SongyanPinyinSettings`, or `nil` when invalid.
+    /// Parses a Contract v1 `songyan_app_settings.yaml` document back into `SongyanPinyinSettings`.
     public static func parseSettingsYAML(_ text: String) -> SongyanPinyinSettings? {
         guard let root = (try? BoundedYAML.load(yaml: text)) as? [String: Any],
-            let section = root["songyan_app_settings"] as? [String: Any]
+            let version = root[SongyanPinyinPatchContract.keyVersion] as? Int,
+            version == SongyanPinyinPatchContract.settingsVersion
         else { return nil }
         let scriptMode =
-            (section["script_mode"] as? String).flatMap(SongyanPinyinSettings.ScriptMode.init(rawValue:))
+            SongyanPinyinSettings.ScriptMode.fromResetValue(root[SongyanPinyinPatchContract.keyScriptReset] as? Int)
             ?? .simplified
-        let englishMixed = section["english_mixed"] as? Bool ?? true
-        let emojiEnabled = section["emoji_enabled"] as? Bool ?? true
+        let taiwanPhrases =
+            (root[SongyanPinyinPatchContract.keyZhTwOpenCC] as? String) == SongyanPinyinPatchContract.openCCTWPhrases
+        let fullShape = (root[SongyanPinyinPatchContract.keyFullShapeReset] as? Int ?? 0) != 0
         let punctuationMode =
-            (section["punctuation_mode"] as? String).flatMap(SongyanPinyinSettings.PunctuationMode.init(rawValue:))
+            SongyanPinyinSettings.PunctuationMode.fromResetValue(
+                root[SongyanPinyinPatchContract.keyASCIIPunctReset] as? Int)
             ?? .chineseFull
-        let smartPaired = section["smart_paired_punctuation"] as? Bool ?? true
-        let quickDateTime = section["quick_date_time"] as? Bool ?? true
-        let fuzzyPairs = section["fuzzy_pairs"] as? [String] ?? []
+        let punctInclude =
+            (root[SongyanPinyinPatchContract.keyPunctHalfShape] as? [String: Any])?["__include"] as? String
+        let pairedStyle =
+            SongyanPinyinSettings.PairedPunctuationStyle.fromIncludeRef(punctInclude)
+            ?? .paired
+        let emojiEnabled = (root[SongyanPinyinPatchContract.keyEmojiReset] as? Int ?? 0) != 0
+        let englishMixed =
+            (root[SongyanPinyinPatchContract.keyEnTag] as? String) != SongyanPinyinPatchContract.enTagDisabled
+        let quickDateTime = root[SongyanPinyinPatchContract.keyDateEnabled] as? Bool ?? true
+        let fuzzyRefs =
+            (root[SongyanPinyinPatchContract.keyFuzzyAlgebra] as? [String: Any])?["__patch"] as? [String] ?? []
+        let fuzzyIDs = fuzzyRefs.compactMap { SongyanPinyinSettings.FuzzyPair.byPatchRef($0)?.id }
         return SongyanPinyinSettings(
-            fuzzyPairs: fuzzyPairs,
+            fuzzyPairs: fuzzyIDs,
             scriptMode: scriptMode,
+            taiwanPhrases: taiwanPhrases,
+            fullShape: fullShape,
             englishMixed: englishMixed,
             emojiEnabled: emojiEnabled,
             punctuationMode: punctuationMode,
-            smartPairedPunctuation: smartPaired,
+            pairedPunctuationStyle: pairedStyle,
             quickDateTime: quickDateTime
         ).normalized()
-    }
-
-    private static func patchEntries(
-        for settings: SongyanPinyinSettings,
-        schemaID: String,
-        owned: Set<SongyanPinyinSettings.FeatureGroup>
-    ) -> [(String, String)] {
-        var entries: [(String, String)] = []
-        if SongyanPinyinScheme.supportsAlphabeticFuzzy(schemaID), !owned.contains(.fuzzyPinyin) {
-            entries += fuzzyPatchEntries(for: settings)
-        }
-        entries += commonPatchEntries(for: settings, owned: owned)
-        return entries
-    }
-
-    private static func fuzzyPatchEntries(for settings: SongyanPinyinSettings) -> [(String, String)] {
-        fuzzyRules(pairIDs: settings.fuzzyPairs).enumerated().map { index, rule in
-            (SongyanPinyinPatchContract.fuzzyInsertKey(index), FuzzyPinyin.quoted(rule))
-        }
-    }
-
-    private static func commonPatchEntries(
-        for settings: SongyanPinyinSettings,
-        owned: Set<SongyanPinyinSettings.FeatureGroup>
-    ) -> [(String, String)] {
-        var entries: [(String, String)] = []
-        if !owned.contains(.scriptMode) {
-            entries.append((SongyanPinyinPatchContract.scriptSwitchResetKey, String(settings.scriptMode.resetValue)))
-            entries.append(
-                (SongyanPinyinPatchContract.scriptOpenCCConfigKey, FuzzyPinyin.quoted(settings.scriptMode.openCCConfig))
-            )
-        }
-        if !owned.contains(.englishMixed) {
-            entries.append((SongyanPinyinPatchContract.englishMixedKey, settings.englishMixed ? "1" : "0"))
-        }
-        if !owned.contains(.emoji) {
-            entries.append((SongyanPinyinPatchContract.emojiEnabledKey, settings.emojiEnabled ? "1" : "0"))
-        }
-        if !owned.contains(.punctuation) {
-            entries.append(
-                (SongyanPinyinPatchContract.punctuationASCIIKey, String(settings.punctuationMode.asciiPunctReset)))
-            entries.append(
-                (SongyanPinyinPatchContract.pairedPunctuationKey, settings.smartPairedPunctuation ? "true" : "false"))
-        }
-        if !owned.contains(.quickTriggers) {
-            entries.append((SongyanPinyinPatchContract.quickDateTimeKey, settings.quickDateTime ? "true" : "false"))
-        }
-        return entries
     }
 }
