@@ -4,6 +4,7 @@
 
 ### 新增
 
+- 安装松烟拼音后，在输入方案详情页新增专属「松烟拼音设置」页面，无需编辑配置文件即可调整简繁输出、11 组模糊音、中英混输、表情与颜文字、标点及日期时间快捷输入，且与手写自定义配置互不覆盖。
 - 「语法模型」新增支持 `.sygr` 格式，提供松烟语法模型（6M）与松烟语法模型（2M）一键下载，与 `.gram` 自动互斥。
 - 设置中新增「语言模型（.sylm）」：支持一键下载、导入与切换端侧语言模型，并可单独关闭「上屏联想预测」仅保留打字时的候选重排。
 - 「键盘布局」里可以自己决定 14 键、18 键和 9 键哪几个编码合用一个键：在按键「轻点后」的「编码」里填写，标题只管显示；导入的布局也一样。编码只能是英文字母、数字或半角符号；不合规的编码和重复的编码会标出来，改好之前不能保存；比原来少了的编码会提示，「我的键盘」也会写明输入方案缺哪个键。
@@ -19,6 +20,7 @@
 
 ### New
 
+- Added a dedicated Songyan Pinyin settings page on the input scheme detail screen (shown only for Songyan Pinyin) to configure Simplified/Traditional output, 11 fuzzy pinyin pairs, mixed English, emoji & kaomoji, punctuation, and date/time shortcuts without touching hand-edited custom files.
 - Grammar model now supports `.sygr` alongside `.gram` with automatic mutual exclusion and one-tap downloads for Songyan grammar 6M (recommended) and 2M (light).
 - Added Language model (`.sylm`) in Settings: one-tap download, import, and switch on-device language models, with an independent toggle to disable post-commit prediction while keeping live typing reranking.
 - In Keyboard layouts you can choose which codes share a key on 14-, 18- and 9-key layouts: fill in Codes under a key's tap action, while its title only sets what it shows; imported layouts work the same way. Codes must be letters, digits or half-width marks; invalid or repeated codes are named and block saving until fixed, codes dropped from the original are pointed out, and My Keyboards says which keys an input scheme is missing.

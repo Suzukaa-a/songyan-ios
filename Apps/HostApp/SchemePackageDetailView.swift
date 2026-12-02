@@ -87,6 +87,15 @@ struct SchemePackageDetailView: View {
                     }
                 }
                 schemaSection(item)
+                if SongyanPinyinScheme.isSongyanPinyin(schemaIDs: item.schemas.map(\.id)) {
+                    Section(String(localized: "松烟拼音")) {
+                        NavigationLink {
+                            SongyanPinyinSettingsView(packageID: packageID)
+                        } label: {
+                            Label(String(localized: "松烟拼音设置"), systemImage: "slider.horizontal.3")
+                        }
+                    }
+                }
                 Section {
                     NavigationLink {
                         GrammarModelManagementView(packageID: packageID)

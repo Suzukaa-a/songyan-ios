@@ -691,6 +691,7 @@ struct ManagedPatchContext: Sendable {
 struct ManagedPatchPlan<Change: Sendable>: Sendable {
     let recipe: DeclarativeRecipe
     var resources: [String: RecipeFileResource] = [:]
+    var extraFiles: [String: Data] = [:]
     let change: Change
 }
 
@@ -740,6 +741,7 @@ extension SchemeImportCenter {
                 // A previous run archived a different body at the same path; the new recipe replaces it.
                 var files = sources.files
                 files[recipe.path] = recipe.source
+                files.merge(planned.extraFiles) { _, new in new }
                 var resources = sources.fileResources
                 resources.merge(planned.resources) { _, new in new }
                 let declarative = try DeclarativeRecipePlan(

@@ -16,6 +16,8 @@
 		3DA54DDAC3DDE85658093749 /* KeyboardPanelView+Pages.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5F1E220ADD55F43C194A7DB /* KeyboardPanelView+Pages.swift */; };
         FZ2610160000000000000003 /* FuzzyPinyinCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = FZ2610160000000000000001; };
         FZ2610160000000000000004 /* FuzzyPinyinSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FZ2610160000000000000002; };
+        SY2612030000000000000003 /* SongyanPinyinSettingsCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = SY2612030000000000000001; };
+        SY2612030000000000000004 /* SongyanPinyinSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SY2612030000000000000002; };
         KF2610160000000000000002 /* KeyFeedback in Resources */ = {isa = PBXBuildFile; fileRef = KF2610160000000000000001; };
         KF2610160000000000000003 /* KeyFeedback in Resources */ = {isa = PBXBuildFile; fileRef = KF2610160000000000000001; };
         SH2610160000000000000003 /* ShuangpinHintManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = SH2610160000000000000001; };
@@ -354,6 +356,8 @@
 		KA2611070000000000000003 /* KeyboardPanelView+Kana12.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KeyboardPanelView+Kana12.swift"; sourceTree = "<group>"; };
         FZ2610160000000000000001 /* FuzzyPinyinCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FuzzyPinyinCenter.swift; sourceTree = "<group>"; };
         FZ2610160000000000000002 /* FuzzyPinyinSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FuzzyPinyinSettingsView.swift; sourceTree = "<group>"; };
+        SY2612030000000000000001 /* SongyanPinyinSettingsCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongyanPinyinSettingsCenter.swift; sourceTree = "<group>"; };
+        SY2612030000000000000002 /* SongyanPinyinSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongyanPinyinSettingsView.swift; sourceTree = "<group>"; };
         KF2610160000000000000001 /* KeyFeedback */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "Resources/KeyFeedback"; sourceTree = "<group>"; };
         SH2610160000000000000001 /* ShuangpinHintManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShuangpinHintManager.swift; sourceTree = "<group>"; };
         SH2610160000000000000002 /* ShuangpinHintManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShuangpinHintManagementView.swift; sourceTree = "<group>"; };
@@ -665,6 +669,8 @@
                 SH2610160000000000000001 /* ShuangpinHintManager.swift */,
                 FZ2610160000000000000001 /* FuzzyPinyinCenter.swift */,
                 FZ2610160000000000000002 /* FuzzyPinyinSettingsView.swift */,
+                SY2612030000000000000001 /* SongyanPinyinSettingsCenter.swift */,
+                SY2612030000000000000002 /* SongyanPinyinSettingsView.swift */,
                 SH2610160000000000000002 /* ShuangpinHintManagementView.swift */,
 				G20400000000000000000002 /* SchemePackageDetailView.swift */,
 				G20500000000000000000002 /* SchemePackageImportView.swift */,
@@ -1233,6 +1239,8 @@
                 SH2610160000000000000003 /* ShuangpinHintManager.swift in Sources */,
                 FZ2610160000000000000003 /* FuzzyPinyinCenter.swift in Sources */,
                 FZ2610160000000000000004 /* FuzzyPinyinSettingsView.swift in Sources */,
+                SY2612030000000000000003 /* SongyanPinyinSettingsCenter.swift in Sources */,
+                SY2612030000000000000004 /* SongyanPinyinSettingsView.swift in Sources */,
                 SH2610160000000000000004 /* ShuangpinHintManagementView.swift in Sources */,
 				G20400000000000000000001 /* SchemePackageDetailView.swift in Sources */,
 				G20500000000000000000001 /* SchemePackageImportView.swift in Sources */,
