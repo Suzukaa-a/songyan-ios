@@ -62,10 +62,25 @@ extension SchemeImportCenter {
             }
             do {
                 let task = Task.detached { () throws -> DeclarativeRecipePlan in
+                    let homophoneNamespaces: [String: [String]]?
+                    if modelPath.hasSuffix(".sygr") {
+                        let buildDir = workspace.initialUserDataURL?.appendingPathComponent("build")
+                        var map: [String: [String]] = [:]
+                        for schemaID in changedBinding {
+                            map[schemaID] = GrammarBinding.scriptTranslatorNamespacesNeedingHomophones(
+                                schemaID: schemaID,
+                                buildDirectory: buildDir,
+                                fallbackSchemaData: workspace.snapshot.files["\(schemaID).schema.yaml"])
+                        }
+                        homophoneNamespaces = map
+                    } else {
+                        homophoneNamespaces = nil
+                    }
                     let recipe = try GrammarModelRecipe.make(
                         modelPath: modelPath,
                         bindingSchemaIDs: changedBinding, clearingSchemaIDs: changedClearing,
-                        sourceURL: sourceURL, displayName: modelDisplayName)
+                        sourceURL: sourceURL, displayName: modelDisplayName,
+                        homophoneNamespacesBySchema: homophoneNamespaces)
                     guard let model = provided[modelPath] ?? workspace.snapshot.fileResources[modelPath] else {
                         // Unbinding an already-installed model still needs its file reference so the
                         // unchanged install_files entry can be re-verified, not re-downloaded.

@@ -251,4 +251,45 @@ final class GrammarModelManagementTests: XCTestCase {
         XCTAssertFalse(disabledYaml.contains("translator/max_sentences"))
         XCTAssertTrue(disabledYaml.contains("songyan_lm/prediction: false"))
     }
+
+    func testSygrGrammarRecipeInjectsMaxHomophonesOnlyWhenUnset() throws {
+        let unsetSchema = Data(
+            """
+            engine:
+              translators:
+                - script_translator
+            translator:
+              dictionary: rime_ice
+            """.utf8)
+        let configuredSchema = Data(
+            """
+            engine:
+              translators:
+                - script_translator
+            translator:
+              dictionary: rime_ice
+              max_homophones: 4
+            """.utf8)
+        XCTAssertEqual(
+            GrammarBinding.scriptTranslatorNamespacesNeedingHomophones(in: unsetSchema),
+            ["translator"])
+        XCTAssertEqual(
+            GrammarBinding.scriptTranslatorNamespacesNeedingHomophones(in: configuredSchema),
+            [])
+
+        let recipe = try GrammarModelRecipe.make(
+            modelPath: "songyan_gram_2m.sygr",
+            bindingSchemaIDs: ["a", "b"],
+            homophoneNamespacesBySchema: [
+                "a": GrammarBinding.scriptTranslatorNamespacesNeedingHomophones(in: unsetSchema),
+                "b": GrammarBinding.scriptTranslatorNamespacesNeedingHomophones(in: configuredSchema),
+            ])
+        let yaml = try XCTUnwrap(String(data: recipe.source, encoding: .utf8))
+        let blockA = try XCTUnwrap(yaml.components(separatedBy: "b.custom.yaml:").first)
+        let blockB = try XCTUnwrap(yaml.components(separatedBy: "b.custom.yaml:").last)
+        XCTAssertTrue(blockA.contains("songyan_grammar/model: \"songyan_gram_2m.sygr\""))
+        XCTAssertTrue(blockA.contains("translator/max_homophones: 8"))
+        XCTAssertTrue(blockB.contains("songyan_grammar/model: \"songyan_gram_2m.sygr\""))
+        XCTAssertFalse(blockB.contains("max_homophones"))
+    }
 }

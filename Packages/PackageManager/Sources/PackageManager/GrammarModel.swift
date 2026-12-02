@@ -57,6 +57,42 @@ public struct GrammarBinding: Identifiable, Sendable {
             support: support(in: root))
     }
 
+    /// Returns `script_translator` namespaces whose compiled schema does not explicitly configure
+    /// `max_homophones`, so `.sygr` bindings raise librime's default of 1 without overriding schemas
+    /// that already pick their own value.
+    public static func scriptTranslatorNamespacesNeedingHomophones(in compiledYAML: Data) -> [String] {
+        guard let text = String(data: compiledYAML, encoding: .utf8),
+            let root = try? BoundedYAML.load(yaml: text) as? [String: Any],
+            let translators = (root["engine"] as? [String: Any])?["translators"] as? [String]
+        else { return [] }
+        var result: [String] = []
+        for spec in translators {
+            let parts = spec.split(separator: "@", maxSplits: 1).map(String.init).filter { !$0.isEmpty }
+            guard parts.first == "script_translator" else { continue }
+            let namespace = parts.count > 1 ? parts[1] : "translator"
+            let options = root[namespace] as? [String: Any]
+            if options?["max_homophones"] == nil, !result.contains(namespace) {
+                result.append(namespace)
+            }
+        }
+        return result
+    }
+
+    public static func scriptTranslatorNamespacesNeedingHomophones(
+        schemaID: String, buildDirectory: URL?, fallbackSchemaData: Data? = nil
+    ) -> [String] {
+        if let buildDirectory {
+            let url = InstalledPackageLayout.compiledSchemaURL(build: buildDirectory, id: schemaID)
+            if let data = try? Data(contentsOf: url) {
+                return scriptTranslatorNamespacesNeedingHomophones(in: data)
+            }
+        }
+        if let fallbackSchemaData {
+            return scriptTranslatorNamespacesNeedingHomophones(in: fallbackSchemaData)
+        }
+        return ["translator"]
+    }
+
     /// Whether this input method actually references `modelPath` in its deployed configuration.
     /// The relation is model → input-method set, read from the real `grammar.language` or
     /// `songyan_grammar.model` — never inferred from a filename, source recipe, brand or schema ID.
@@ -134,10 +170,13 @@ public enum GrammarModelRecipe {
     /// the same Rx, so one schema's binding never rewrites another's. A call with only
     /// `clearingSchemaIDs` leaves the model installed and clears exactly those bindings.
     /// An empty change set installs/replaces the file without binding an input method.
+    public static let defaultSygrMaxHomophones = 8
+
     public static func make(
         modelPath: String, bindingSchemaIDs: [String],
         clearingSchemaIDs: [String] = [], sourceURL: URL? = nil,
-        displayName: String? = nil
+        displayName: String? = nil,
+        homophoneNamespacesBySchema: [String: [String]]? = nil
     ) throws -> DeclarativeRecipe {
         guard literalModelPath(modelPath) else {
             throw RecipeInstallError.invalidResource(PackageText.string("grammar.error.pathUnsupported"))
@@ -185,6 +224,13 @@ public enum GrammarModelRecipe {
                 // so octagram never loads a .gram while .sygr is active for this schema.
                 lines.append("        grammar/language: \"\"")
                 lines.append("        songyan_grammar/model: \(modelPathValue)")
+                // librime defaults max_homophones to 1, which prunes homophones before .sygr
+                // can score them; inject default only for namespaces that did not set one.
+                let namespaces =
+                    homophoneNamespacesBySchema?[schemaID] ?? (homophoneNamespacesBySchema == nil ? ["translator"] : [])
+                for namespace in namespaces {
+                    lines.append("        \(namespace)/max_homophones: \(defaultSygrMaxHomophones)")
+                }
             } else {
                 lines.append("        grammar/language: \(languageValue)")
                 lines.append("        songyan_grammar/model: \"\"")
