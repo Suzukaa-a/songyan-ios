@@ -556,9 +556,10 @@ constexpr double kDefaultSygrEdgePenalty = -4.0;
 //   - Otherwise, if a standard `.gram` language is configured and octagram is registered,
 //     delegates exclusively to octagram and skips .sygr.
 //   - Optional `songyan_grammar/edge_penalty` (double in [-30, 0]) overrides the per-edge
-//     constant beta for .sygr (and no-model unless `no_model_edge_penalty` is set).
+//     constant beta for .sygr only (has no effect when no grammar model is loaded).
 //   - Optional `songyan_grammar/no_model_edge_penalty` (double in [-30, 0]) overrides the
-//     no-model constant beta independently so one schema can be tuned for both modes.
+//     per-edge constant beta when no grammar model is loaded; if unset, falls back to
+//     librime::Grammar::Evaluate's neutral penalty (-13.815510557964274).
 class SongyanGrammarComponent : public rime::Grammar {
  public:
   explicit SongyanGrammarComponent(rime::Config* config) {
@@ -629,10 +630,9 @@ class SongyanGrammarComponent : public rime::Grammar {
       double base = sygr_query(st.grammar, context.c_str(), word.c_str(), is_rear ? 1 : 0);
       return has_edge_penalty_ ? (base - kDefaultSygrEdgePenalty + edge_penalty_) : base;
     }
-    // Honor an explicit per-schema no_model_edge_penalty (or edge_penalty) in no-model mode;
-    // otherwise match librime::Grammar::Evaluate's neutral penalty (-13.8155).
-    if (has_no_model_edge_penalty_) return no_model_edge_penalty_;
-    return has_edge_penalty_ ? edge_penalty_ : -13.815510557964274;
+    // When no grammar model is active, honor only an explicit no_model_edge_penalty;
+    // otherwise match librime::Grammar::Evaluate's neutral penalty (-13.815510557964274).
+    return has_no_model_edge_penalty_ ? no_model_edge_penalty_ : -13.815510557964274;
   }
 
  private:
