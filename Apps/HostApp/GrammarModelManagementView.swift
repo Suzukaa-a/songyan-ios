@@ -317,13 +317,19 @@ struct GrammarModelManagementView: View {
     /// With one model the choice per input method is just on or off.
     private var singleModelPath: String? { models.count == 1 ? models.keys.first : nil }
 
-    private static let songyanGrammarURL = URL(
+    private static let songyanGrammar6mURL = URL(
+        string: "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_gram_6m.sygr")!
+    private static let songyanGrammar2mURL = URL(
         string: "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_gram_2m.sygr")!
 
     @ViewBuilder
     private var modelImportButtons: some View {
-        Button(String(localized: "下载松烟语法模型（约 29 MB）")) {
-            downloadSongyanGrammar()
+        Button(String(localized: "下载松烟语法模型（增强版 6M，推荐，约 68 MB）")) {
+            downloadSongyanGrammar(url: Self.songyanGrammar6mURL, filename: "songyan_gram_6m.sygr")
+        }.accessibilityIdentifier("sentence-model.download-songyan-6m")
+            .disabled(center.busy || applying)
+        Button(String(localized: "下载松烟语法模型（轻量版 2M，约 29 MB）")) {
+            downloadSongyanGrammar(url: Self.songyanGrammar2mURL, filename: "songyan_gram_2m.sygr")
         }.accessibilityIdentifier("sentence-model.download-songyan")
             .disabled(center.busy || applying)
         Button(String(localized: "从文件添加")) {
@@ -338,16 +344,16 @@ struct GrammarModelManagementView: View {
         }.disabled(center.busy || applying)
     }
 
-    private func downloadSongyanGrammar() {
+    private func downloadSongyanGrammar(url: URL, filename: String) {
         notice = nil
         Task {
             let firstModel = models.isEmpty
             let added = await center.addGrammarModel(
-                fileURL: nil, address: Self.songyanGrammarURL,
-                filename: "songyan_gram_2m.sygr", requirementPath: nil)
+                fileURL: nil, address: url,
+                filename: filename, requirementPath: nil)
             await finishModelImport(
                 added: added, firstModel: firstModel, requirementPath: nil, bindSchemaID: nil,
-                fallbackFilename: "songyan_gram_2m.sygr")
+                fallbackFilename: filename)
         }
     }
 
