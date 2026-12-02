@@ -93,7 +93,7 @@ struct SettingsAndAboutView: View {
         var keywords: String {
             switch self {
             case .inputOptions: return String(localized: "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 双拼 提示 单手 模糊音 弱 适中 强 符号页 分类符号")
-            case .grammarModel: return String(localized: "语法模型 模型")
+            case .grammarModel: return String(localized: "语法模型 模型 sygr")
             case .neuralModel: return String(localized: "语言模型 联想 候选 模型 sylm")
             case .quickContent: return String(localized: "常用语 快捷短语")
             case .keyboardAccess: return String(localized: "键盘 完全访问 权限 添加 引导")

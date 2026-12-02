@@ -115,7 +115,16 @@ struct GrammarModelManagementView: View {
     }
     private func modelTitle(_ path: String) -> String {
         let name = GrammarModelRecipe.displayName(for: path, sources: workspace?.sources?.files) ?? path
-        return developerOptions ? name : URL(fileURLWithPath: name).deletingPathExtension().lastPathComponent
+        if developerOptions { return name }
+        let file = URL(fileURLWithPath: name).lastPathComponent.lowercased()
+        switch file {
+        case "songyan_gram_6m.sygr":
+            return String(localized: "松烟语法模型（6M）")
+        case "songyan_gram_2m.sygr":
+            return String(localized: "松烟语法模型（2M）")
+        default:
+            return URL(fileURLWithPath: name).deletingPathExtension().lastPathComponent
+        }
     }
     private func modelPath(_ language: String) -> String? { GrammarModelPath.path(for: language) }
     private func savedSchemaIDs(for path: String) -> Set<String> {
@@ -188,6 +197,17 @@ struct GrammarModelManagementView: View {
                             Button(String(localized: "全部开启")) { applyAll(modelPath: only, to: off) }
                                 .disabled(center.busy || applying)
                         }
+                    } else if selectableBindings.count > 1 {
+                        Menu(String(localized: "全部输入方式改用…")) {
+                            ForEach(models.keys.sorted(), id: \.self) { path in
+                                let targets = selectableBindings.filter { !$0.binds(modelPath: path) }
+                                Button(modelTitle(path)) {
+                                    applyAll(modelPath: path, to: targets)
+                                }
+                                .disabled(targets.isEmpty)
+                            }
+                        }
+                        .disabled(center.busy || applying)
                     }
                 } header: {
                     Text(UserTerminology.inputMethod)
@@ -324,11 +344,11 @@ struct GrammarModelManagementView: View {
 
     @ViewBuilder
     private var modelImportButtons: some View {
-        Button(String(localized: "下载松烟语法模型（增强版 6M，推荐，约 68 MB）")) {
+        Button(String(localized: "下载松烟语法模型（6M，约 68 MB）")) {
             downloadSongyanGrammar(url: Self.songyanGrammar6mURL, filename: "songyan_gram_6m.sygr")
         }.accessibilityIdentifier("sentence-model.download-songyan-6m")
             .disabled(center.busy || applying)
-        Button(String(localized: "下载松烟语法模型（轻量版 2M，约 29 MB）")) {
+        Button(String(localized: "下载松烟语法模型（2M，约 29 MB）")) {
             downloadSongyanGrammar(url: Self.songyanGrammar2mURL, filename: "songyan_gram_2m.sygr")
         }.accessibilityIdentifier("sentence-model.download-songyan")
             .disabled(center.busy || applying)

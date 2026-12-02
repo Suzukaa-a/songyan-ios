@@ -8,6 +8,17 @@ struct NeuralModelSettingsView: View {
     private static let songyanLMURL = URL(
         string: "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_lm_18m_q4.sylm")!
 
+    private static func friendlyName(for displayName: String) -> String {
+        switch displayName.lowercased() {
+        case "songyan_lm_18m_q4.sylm":
+            return String(localized: "松烟语言模型（18M）")
+        case "songyan_lm_30m_q4.sylm":
+            return String(localized: "松烟语言模型（30M）")
+        default:
+            return displayName
+        }
+    }
+
     @ObservedObject private var center = SchemeImportCenter.shared
     @State private var settings = SongyanLMRuntime.Settings()
     @State private var showingImporter = false
@@ -74,7 +85,7 @@ struct NeuralModelSettingsView: View {
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(model.displayName)
+                                Text(Self.friendlyName(for: model.displayName))
                                     .foregroundStyle(.primary)
                                 Text(ByteCountFormatter.string(fromByteCount: model.size, countStyle: .file))
                                     .font(.caption)
@@ -108,7 +119,7 @@ struct NeuralModelSettingsView: View {
             }
 
             Section {
-                Button(String(localized: "下载松烟语言模型（约 11 MB）")) {
+                Button(String(localized: "下载松烟语言模型（18M，约 11 MB）")) {
                     downloadSongyanLM()
                 }
                 .accessibilityIdentifier("neural-model.download-songyan")
