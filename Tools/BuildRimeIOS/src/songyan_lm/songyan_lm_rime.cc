@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <string>
 #include <utility>
@@ -545,13 +546,19 @@ class SongyanLmPredictTranslator : public rime::Translator {
   }
 };
 
+// Default per-edge penalty baked into sygr_query() (must stay aligned with sygr_engine.cc).
+constexpr double kDefaultSygrEdgePenalty = -4.0;
+
 // Unified Grammar dispatcher enforcing strict mutual exclusion between Songyan Grammar (.sygr)
 // and librime-octagram (.gram):
-//   - If `songyan_grammar/model` is configured (or `grammar/language` ends with `.sygr`, or a
-//     .sygr model was hot-loaded via JNI while `grammar/language` is empty), runs sygr_query()
-//     exclusively and NEVER instantiates octagram.
+//   - If `songyan_grammar/model` is configured (or `grammar/language` ends with `.sygr`), runs
+//     sygr_query() exclusively and NEVER instantiates octagram.
 //   - Otherwise, if a standard `.gram` language is configured and octagram is registered,
 //     delegates exclusively to octagram and skips .sygr.
+//   - Optional `songyan_grammar/edge_penalty` (double in [-30, 0]) overrides the per-edge
+//     constant beta for .sygr (and no-model unless `no_model_edge_penalty` is set).
+//   - Optional `songyan_grammar/no_model_edge_penalty` (double in [-30, 0]) overrides the
+//     no-model constant beta independently so one schema can be tuned for both modes.
 class SongyanGrammarComponent : public rime::Grammar {
  public:
   explicit SongyanGrammarComponent(rime::Config* config) {
@@ -559,6 +566,18 @@ class SongyanGrammarComponent : public rime::Grammar {
     std::string sygr_model;
     std::string octagram_lang;
     if (config) {
+      double ep = 0.0;
+      if (config->GetDouble("songyan_grammar/edge_penalty", &ep) &&
+          std::isfinite(ep) && ep <= 0.0 && ep >= -30.0) {
+        has_edge_penalty_ = true;
+        edge_penalty_ = ep;
+      }
+      double nm_ep = 0.0;
+      if (config->GetDouble("songyan_grammar/no_model_edge_penalty", &nm_ep) &&
+          std::isfinite(nm_ep) && nm_ep <= 0.0 && nm_ep >= -30.0) {
+        has_no_model_edge_penalty_ = true;
+        no_model_edge_penalty_ = nm_ep;
+      }
       config->GetString("songyan_grammar/model", &sygr_model);
       config->GetString("grammar/language", &octagram_lang);
       if (sygr_model.empty() && octagram_lang.size() > 5 &&
@@ -607,15 +626,22 @@ class SongyanGrammarComponent : public rime::Grammar {
     }
     auto& st = state();
     if (use_sygr_ && st.grammar) {
-      return sygr_query(st.grammar, context.c_str(), word.c_str(), is_rear ? 1 : 0);
+      double base = sygr_query(st.grammar, context.c_str(), word.c_str(), is_rear ? 1 : 0);
+      return has_edge_penalty_ ? (base - kDefaultSygrEdgePenalty + edge_penalty_) : base;
     }
-    // Same neutral penalty as librime::Grammar::Evaluate when no grammar is active.
-    return -13.815510557964274;
+    // Honor an explicit per-schema no_model_edge_penalty (or edge_penalty) in no-model mode;
+    // otherwise match librime::Grammar::Evaluate's neutral penalty (-13.8155).
+    if (has_no_model_edge_penalty_) return no_model_edge_penalty_;
+    return has_edge_penalty_ ? edge_penalty_ : -13.815510557964274;
   }
 
  private:
   std::unique_ptr<rime::Grammar> octagram_delegate_;
   bool use_sygr_ = false;
+  bool has_edge_penalty_ = false;
+  double edge_penalty_ = kDefaultSygrEdgePenalty;
+  bool has_no_model_edge_penalty_ = false;
+  double no_model_edge_penalty_ = -13.815510557964274;
 };
 
 void RegisterComponents() {
