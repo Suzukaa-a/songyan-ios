@@ -93,8 +93,8 @@ public enum SongyanPinyinPatchContract {
 
     public static let fuzzyEmptyInclude = "songyan_algebra:/fuzzy_empty"
 
-    public static let grammarEdgePenalty = -4.0
-    public static let grammarNoModelEdgePenalty = -4.0
+    public static let grammarEdgePenalty = -8.0
+    public static let grammarNoModelEdgePenalty = -5.0
     public static let grammarMaxHomophones = 8
     public static let lmSentencePriorWeight = 0.25
 }

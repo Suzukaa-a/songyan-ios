@@ -83,7 +83,7 @@ final class SongyanPinyinSettingsTests: XCTestCase {
             defaultsYAML)
         XCTAssertTrue(
             defaultsYAML.contains(
-                "songyan_grammar:\n  edge_penalty: -4.0\n  no_model_edge_penalty: -4.0\n  max_homophones: 8\n"),
+                "songyan_grammar:\n  edge_penalty: -8.0\n  no_model_edge_penalty: -5.0\n  max_homophones: 8\n"),
             defaultsYAML)
         XCTAssertTrue(
             defaultsYAML.contains("songyan_lm:\n  sentence_prior_weight: 0.25\n"),
@@ -266,6 +266,77 @@ final class SongyanPinyinSettingsTests: XCTestCase {
         let merged14 = try XCTUnwrap(try plan.companion(fold: .merged14))
         XCTAssertTrue(String(decoding: phone9, as: UTF8.self).contains("songyan_pinyin"))
         XCTAssertTrue(String(decoding: merged14, as: UTF8.self).contains("songyan_pinyin"))
+    }
+
+    func testOptionBPackagedDirectoryEnablesOnlyFullPinyinWhileKeepingAllFourSchemasDiscoverable() throws {
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("songyan-option-b-\(UUID().uuidString)", isDirectory: true)
+        let packageDir = scratch.appendingPathComponent("songyan-pinyin", isDirectory: true)
+        let storeDir = scratch.appendingPathComponent("store", isDirectory: true)
+        try FileManager.default.createDirectory(at: packageDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        let manifestYAML = """
+            formatVersion: 1
+            id: songyan-pinyin
+            version: 1.0.0
+            kind: schema
+            name: 松烟拼音
+            schemaSettingsContractVersion: 1
+            settingsFile: songyan_app_settings.yaml
+            entrypoints:
+              primarySchema: songyan_pinyin
+              schemas:
+                - songyan_pinyin
+                - songyan_flypy
+                - songyan_double_pinyin
+                - songyan_mspy
+            """
+        let defaultYAML = """
+            config_version: "1.0"
+            schema_list:
+              - schema: songyan_pinyin
+            """
+        let dictYAML = "---\nname: songyan_pinyin\nversion: '1'\n...\n松\tsong\n烟\tyan\n"
+        func minimalSchema(_ id: String, _ name: String) -> String {
+            """
+            schema:
+              schema_id: \(id)
+              name: \(name)
+            engine:
+              translators:
+                - script_translator
+            translator:
+              dictionary: songyan_pinyin
+            """
+        }
+
+        let files: [String: String] = [
+            "manifest.yaml": manifestYAML + "\n",
+            "default.yaml": defaultYAML + "\n",
+            "songyan_app_settings.yaml": SongyanPinyinPatch.renderSettingsYAML(.default),
+            "songyan_algebra.yaml": "fuzzy_empty: []\n",
+            "songyan_symbols.yaml": "half_shape_paired: {}\n",
+            "songyan_pinyin.dict.yaml": dictYAML,
+            "songyan_pinyin.schema.yaml": minimalSchema("songyan_pinyin", "松烟拼音") + "\n",
+            "songyan_flypy.schema.yaml": minimalSchema("songyan_flypy", "松烟小鹤双拼") + "\n",
+            "songyan_double_pinyin.schema.yaml": minimalSchema("songyan_double_pinyin", "松烟自然码双拼") + "\n",
+            "songyan_mspy.schema.yaml": minimalSchema("songyan_mspy", "松烟微软双拼") + "\n",
+        ]
+        for (name, content) in files {
+            try Data(content.utf8).write(to: packageDir.appendingPathComponent(name))
+        }
+
+        let prepared = try RecipePackageManager(rootURL: storeDir).prepareSchemeImport(directory: packageDir)
+
+        // Option B: default.yaml enables ONLY songyan_pinyin while all 4 schemas remain discoverable.
+        XCTAssertEqual(prepared.offeredSchemaIDs, ["songyan_pinyin"])
+        XCTAssertEqual(Set(prepared.schemaIDs), Set(SongyanPinyinScheme.allSchemaIDs))
+        XCTAssertTrue(SongyanPinyinScheme.isSongyanPinyin(schemaIDs: prepared.offeredSchemaIDs))
+        XCTAssertTrue(SongyanPinyinScheme.isSongyanPinyin(sourceFiles: prepared.sourceFiles))
+        XCTAssertEqual(
+            SongyanPinyinScheme.targetSchemaIDs(in: prepared.schemaIDs),
+            ["songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy"])
     }
 
     func testNormalizationOrdersAndDeduplicatesElevenFuzzyPairs() {
