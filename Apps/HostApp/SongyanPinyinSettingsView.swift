@@ -53,7 +53,6 @@ struct SongyanPinyinSettingsView: View {
                 fuzzySection
                 candidatesSection
                 punctuationSection
-                modelsSection
                 actionsSection
             }
         }
@@ -163,6 +162,15 @@ struct SongyanPinyinSettingsView: View {
             } else if center.applyingTier {
                 ProgressView(String(localized: "正在切换档位…"))
             }
+
+            Toggle(
+                String(localized: "上屏联想预测"),
+                isOn: Binding(
+                    get: { center.saved.performanceTier != .off && center.saved.neuralPrediction },
+                    set: { center.setNeuralPrediction($0) }
+                )
+            )
+            .disabled(center.saved.performanceTier == .off || center.saving || center.tierBusy)
         } header: {
             Text(String(localized: "智能纠错与整句"))
         }
@@ -328,23 +336,6 @@ struct SongyanPinyinSettingsView: View {
             }
         } header: {
             Text(String(localized: "标点与快捷输入"))
-        }
-    }
-
-    private var modelsSection: some View {
-        Section {
-            NavigationLink {
-                GrammarModelManagementView(packageID: packageID)
-            } label: {
-                Label(UserTerminology.grammarModel, systemImage: "brain")
-            }
-            NavigationLink {
-                NeuralModelSettingsView()
-            } label: {
-                Label(String(localized: "语言模型"), systemImage: "cpu")
-            }
-        } header: {
-            Text(String(localized: "语法与语言模型"))
         }
     }
 

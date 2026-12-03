@@ -1,4 +1,5 @@
 import KeyboardCore
+import PackageManager
 import SwiftUI
 import UIKit
 
@@ -45,11 +46,20 @@ struct EngineStatusView: View {
 /// along with debug info and entry points to diagnostic pages (engine integration, resource check, runtime self-test).
 struct SettingsAndAboutView: View {
     @AppStorage(HostAppKeys.developerOptionsEnabled) private var developerOptions = false
+    @ObservedObject private var selectionCenter = KeyboardSelectionCenter.shared
+    @ObservedObject private var schemeImports = SchemeImportCenter.shared
     /// Consecutive-tap counter on the "Version" row; reaching the threshold enables Developer Options.
     @State private var versionTapCount = 0
     @State private var showingDeveloperEnabled = false
     @State private var searchText = ""
     private static let developerUnlockTaps = 7
+
+    private var isActiveSongyanPinyin: Bool {
+        guard let pkgID = selectionCenter.lastReadSnapshot?.packageID,
+            let pkg = schemeImports.installedPackages.first(where: { $0.id == pkgID })
+        else { return false }
+        return SongyanPinyinScheme.isSongyanPinyin(schemaIDs: pkg.schemas.map(\.id))
+    }
 
     private var bundleVersion: String {
         let info = Bundle.main.infoDictionary
@@ -109,7 +119,10 @@ struct SettingsAndAboutView: View {
 
     private var visibleRoutes: [Route] {
         Route.allCases.filter { route in
-            searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if isActiveSongyanPinyin && (route == .grammarModel || route == .neuralModel) {
+                return false
+            }
+            return searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? route.visibleByDefault : matches(route.keywords)
         }
     }

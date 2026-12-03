@@ -87,7 +87,8 @@ struct SchemePackageDetailView: View {
                     }
                 }
                 schemaSection(item)
-                if SongyanPinyinScheme.isSongyanPinyin(schemaIDs: item.schemas.map(\.id)) {
+                let isSongyanPinyin = SongyanPinyinScheme.isSongyanPinyin(schemaIDs: item.schemas.map(\.id))
+                if isSongyanPinyin {
                     Section(String(localized: "松烟拼音")) {
                         NavigationLink {
                             SongyanPinyinSettingsView(packageID: packageID)
@@ -95,12 +96,13 @@ struct SchemePackageDetailView: View {
                             Label(String(localized: "松烟拼音设置"), systemImage: "slider.horizontal.3")
                         }
                     }
-                }
-                Section {
-                    NavigationLink {
-                        GrammarModelManagementView(packageID: packageID)
-                    } label: {
-                        Label(UserTerminology.grammarModel, systemImage: "brain")
+                } else {
+                    Section {
+                        NavigationLink {
+                            GrammarModelManagementView(packageID: packageID)
+                        } label: {
+                            Label(UserTerminology.grammarModel, systemImage: "brain")
+                        }
                     }
                 }
                 // The built-in scheme comes with the app: it is updated with the app and cannot be deleted.

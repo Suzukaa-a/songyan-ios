@@ -115,6 +115,8 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
     /// Three-tier on-device grammar + neural LM performance preset (iOS omits desktop/Android `aggressive`
     /// to stay safely under iOS keyboard extension Jetsam memory limits).
     public var performanceTier: PerformanceTier
+    /// Whether next-word prediction from the neural LM is enabled when a model tier is active.
+    public var neuralPrediction: Bool
 
     public static let `default` = SongyanPinyinSettings()
 
@@ -128,7 +130,8 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
         punctuationMode: PunctuationMode = .chineseFull,
         pairedPunctuationStyle: PairedPunctuationStyle = .paired,
         quickDateTime: Bool = true,
-        performanceTier: PerformanceTier = .off
+        performanceTier: PerformanceTier = .off,
+        neuralPrediction: Bool = true
     ) {
         self.fuzzyPairs = fuzzyPairs
         self.scriptMode = scriptMode
@@ -140,6 +143,7 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
         self.pairedPunctuationStyle = pairedPunctuationStyle
         self.quickDateTime = quickDateTime
         self.performanceTier = performanceTier
+        self.neuralPrediction = neuralPrediction
     }
 
     public init(from decoder: Decoder) throws {
@@ -155,6 +159,7 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
             try c.decodeIfPresent(PairedPunctuationStyle.self, forKey: .pairedPunctuationStyle) ?? .paired
         quickDateTime = try c.decodeIfPresent(Bool.self, forKey: .quickDateTime) ?? true
         performanceTier = try c.decodeIfPresent(PerformanceTier.self, forKey: .performanceTier) ?? .off
+        neuralPrediction = try c.decodeIfPresent(Bool.self, forKey: .neuralPrediction) ?? true
     }
 
     /// iOS performance tiers for `songyan-pinyin`: `off` / `light` / `balance`.

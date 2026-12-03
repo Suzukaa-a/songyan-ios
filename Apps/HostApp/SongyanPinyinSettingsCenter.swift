@@ -54,6 +54,8 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         var rhs = saved.normalized()
         lhs.performanceTier = .off
         rhs.performanceTier = .off
+        lhs.neuralPrediction = true
+        rhs.neuralPrediction = true
         return lhs != rhs
     }
 
@@ -62,6 +64,8 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         var rhs = saved.normalized()
         lhs.performanceTier = .off
         rhs.performanceTier = .off
+        lhs.neuralPrediction = true
+        rhs.neuralPrediction = true
         return lhs != .default || rhs != .default
     }
 
@@ -80,10 +84,16 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         }
         let schemaIDs = item.schemas.map(\.id)
         let snapshot = await Self.readSnapshot(packageID: packageID, schemaIDs: schemaIDs)
+        let neuralDir = RimePaths.neuralModelsDirectory()
+        let lmPrediction = await Task.detached(priority: .userInitiated) {
+            SongyanLMRuntime.loadSettings(in: neuralDir).predictionEnabled
+        }.value
         loading = false
         available = true
-        saved = snapshot.settings.normalized()
-        draft = saved
+        var loaded = snapshot.settings.normalized()
+        loaded.neuralPrediction = lmPrediction
+        saved = loaded
+        draft = loaded
         displayedPerformanceTier = saved.performanceTier
         userOwned = snapshot.userOwned
     }
@@ -118,8 +128,65 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         guard !saving, available else { return }
         var reset = SongyanPinyinSettings.default
         reset.performanceTier = saved.performanceTier
+        reset.neuralPrediction = saved.neuralPrediction
         draft = reset
         notice = nil
+    }
+
+    /// Toggles language-model next-word prediction immediately when a model tier is active.
+    func setNeuralPrediction(_ enabled: Bool) {
+        guard available, !saving, !tierBusy, enabled != saved.neuralPrediction else { return }
+        failure = nil
+        notice = nil
+        tierTask?.cancel()
+        tierTask = Task { [weak self] in
+            guard let self else { return }
+            self.applyingTier = true
+            defer { self.applyingTier = false }
+            let neuralDir = RimePaths.neuralModelsDirectory()
+            let previousLMSettings = await Task.detached(priority: .userInitiated) {
+                SongyanLMRuntime.loadSettings(in: neuralDir)
+            }.value
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    var updated = previousLMSettings
+                    updated.predictionEnabled = enabled
+                    try SongyanLMRuntime.saveSettings(updated, in: neuralDir)
+                }.value
+                var targetSettings = self.saved.normalized()
+                targetSettings.neuralPrediction = enabled
+                let imports = SchemeImportCenter.shared
+                let outcome = try await imports.applySongyanPinyinSettings(
+                    packageID: self.packageID,
+                    settings: targetSettings,
+                    syncNeuralWiring: true,
+                    predictionEnabled: enabled)
+                if outcome.installed != nil {
+                    await imports.refresh()
+                    if let viewed = try? await SourcePublishedKeyboardProvider(source: .package(self.packageID))
+                        .snapshot(),
+                        viewed.activation?.packageID == self.packageID,
+                        !viewed.roster.isEmpty
+                    {
+                        _ = try await imports.performReplaceKeyboards(
+                            packageID: self.packageID,
+                            requested: viewed.roster,
+                            viewedActivation: viewed.activation,
+                            viewedRoster: viewed.roster,
+                            viewedSourceKey: viewed.sourceKey)
+                    }
+                }
+                self.saved = targetSettings
+                self.draft.neuralPrediction = enabled
+                self.notice = String(localized: "设置已保存并生效。")
+            } catch {
+                await Task.detached(priority: .utility) {
+                    try? SongyanLMRuntime.saveSettings(previousLMSettings, in: neuralDir)
+                }.value
+                HostLog.append("songyan pinyin prediction toggle failed: \(error.localizedDescription)")
+                self.failure = String(localized: "未能保存，请重试。")
+            }
+        }
     }
 
     // MARK: - Performance tier (off / light / balance)
@@ -375,6 +442,7 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         defer { saving = false }
         var targetSettings = draft.normalized()
         targetSettings.performanceTier = saved.performanceTier
+        targetSettings.neuralPrediction = saved.neuralPrediction
         let imports = SchemeImportCenter.shared
         do {
             let outcome = try await imports.applySongyanPinyinSettings(
