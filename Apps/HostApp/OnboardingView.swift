@@ -1,4 +1,5 @@
 import KeyboardCore
+import PackageManager
 import SwiftUI
 
 /// First-run setup guide (can be re-entered):
@@ -43,6 +44,7 @@ struct OnboardingView: View {
     @State private var statusLine = String(localized: "读取中…")
     @State private var hasRealScheme = false
     @State private var activeSupportsUserKeyboards = false
+    @State private var activeSongyanPinyinPackageID: String?
     /// Structured refresh tick: bumped on return to foreground / install-apply state changes, rerunning `.task(id:)`.
     @State private var refreshTick = 0
     /// Whether the keyboard has ever appeared with Full Access (judged by a presence marker the keyboard writes; refreshed on return to foreground).
@@ -161,6 +163,12 @@ struct OnboardingView: View {
         // changes, which only reacts to return-to-foreground and real install/apply changes; paging does not reread the scheme list.
         // Not `.onAppear { Task { ... } }`: that would run the first frame twice, and a bare `Task` is not cancelled when the view
         // disappears, leaving a late-write race on `statusLine`.
+        .task {
+            // Start installing the bundled Songyan Pinyin scheme while the user sets up the
+            // keyboard in Step 1 so it is ready by Step 2 without skipping onboarding.
+            await schemeImports.installBuiltinPackage().value
+            refreshTick &+= 1
+        }
         .task(id: refreshKey) { await refreshStatus() }
         .onChange(of: step) { _, value in
             if value != 2 { verificationFocused = false }
@@ -194,18 +202,41 @@ struct OnboardingView: View {
         }
     }
 
-    /// Steps: add the keyboard to the system first (the built-in scheme can type), then add an input scheme as needed, and finally try typing.
+    private var hasBundledSongyanPinyin: Bool {
+        SchemeImportCenter.bundledSongyanPinyinURL != nil
+    }
+
+    /// Steps: add the keyboard to the system first, review the bundled Songyan Pinyin (or add schemes), and finally try typing.
     private var steps: [(title: String, body: String)] {
-        [
+        let step2: (title: String, body: String)
+        if activeSongyanPinyinPackageID != nil {
+            step2 = (
+                String(localized: "松烟拼音已就绪"),
+                String(localized: "\(statusLine)\n\n松烟拼音已内置并默认启用，包含全拼以及小鹤、自然码、微软双拼，无需下载即可直接打字。")
+            )
+        } else if hasBundledSongyanPinyin && !hasRealScheme {
+            step2 = (
+                String(localized: "输入方式"),
+                String(localized: "正在准备内置的松烟拼音（包含全拼以及小鹤、自然码、微软双拼），稍候即可直接试打。")
+            )
+        } else if hasRealScheme {
+            step2 = (
+                String(localized: "输入方式"),
+                String(localized: "\(statusLine)\n\n你可以直接开始试打，或在这里调整键盘与输入方式。")
+            )
+        } else {
+            step2 = (
+                String(localized: "下载输入方式"),
+                String(localized: "\(statusLine)\n\n内置拼音已默认启用，可以直接试打。下载更多输入方式，获得更丰富的词库。")
+            )
+        }
+        return [
             (
                 String(localized: "添加键盘"),
                 String(
                     localized: "前往系统「设置」，轻点「键盘」并添加「松烟」。\n\n键盘不会连接网络，输入内容仅在设备端处理。不开启「允许完全访问」也能正常打字；按键声音、常用语等少数功能需要开启。")
             ),
-            (
-                String(localized: "下载输入方式"),
-                String(localized: "\(statusLine)\n\n内置拼音已默认启用，可以直接试打。下载更多输入方式，获得更丰富的词库。")
-            ),
+            step2,
             (
                 String(localized: "试一试"),
                 String(localized: "轻点下方输入框，长按 🌐 键并选择「松烟」。")
@@ -294,18 +325,31 @@ struct OnboardingView: View {
 
                 if index == 1 {
                     VStack(alignment: .leading, spacing: 12) {
-                        RecommendedInputMethodsView(center: schemeImports) { result in
-                            downloadedSource = result
-                            showingDownloadedScheme = true
-                        }
-                        NavigationLink {
-                            destinationView(.addScheme)
-                        } label: {
-                            Label(String(localized: "浏览更多输入方式"), systemImage: "arrow.down.circle.fill")
+                        if let songyanID = activeSongyanPinyinPackageID {
+                            NavigationLink {
+                                SongyanPinyinSettingsView(packageID: songyanID)
+                            } label: {
+                                HStack {
+                                    Label(String(localized: "松烟拼音设置"), systemImage: "sparkles")
+                                    Spacer()
+                                    Image(systemName: "chevron.forward")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+                        } else if hasBundledSongyanPinyin && !hasRealScheme && schemeImports.busy {
+                            ProgressView(String(localized: "正在安装…"))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 8)
+                        } else if !hasRealScheme {
+                            RecommendedInputMethodsView(center: schemeImports) { result in
+                                downloadedSource = result
+                                showingDownloadedScheme = true
+                            }
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
 
                         NavigationLink {
                             destinationView(selectionDestination)
@@ -325,6 +369,15 @@ struct OnboardingView: View {
                                     .foregroundStyle(.secondary)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+
+                        NavigationLink {
+                            destinationView(.addScheme)
+                        } label: {
+                            Label(String(localized: "浏览更多输入方式"), systemImage: "arrow.down.circle.fill")
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.large)
@@ -400,5 +453,13 @@ struct OnboardingView: View {
         activeSupportsUserKeyboards =
             summary.hasRealScheme
             && inputs?.resourceKind != KeyboardRecipeStore.ResourceKind.userDictionary.rawValue
+        if summary.hasRealScheme, let packageID = center.lastReadSnapshot?.packageID,
+            let pkg = schemeImports.installedPackages.first(where: { $0.id == packageID }),
+            SongyanPinyinScheme.isSongyanPinyin(schemaIDs: pkg.schemas.map(\.id))
+        {
+            activeSongyanPinyinPackageID = packageID
+        } else {
+            activeSongyanPinyinPackageID = nil
+        }
     }
 }

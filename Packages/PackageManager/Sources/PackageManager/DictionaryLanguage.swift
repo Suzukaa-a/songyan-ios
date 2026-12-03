@@ -81,11 +81,23 @@ public enum DictionaryLanguage {
     }
 
     private static func dictionaryFile(_ directory: URL, _ name: String) -> URL? {
-        guard !name.isEmpty, !name.contains("/"), !name.contains("\\"), name != ".", name != ".." else { return nil }
-        let file = directory.appendingPathComponent("\(name).dict.yaml")
+        guard !name.isEmpty, !name.contains("\\") else { return nil }
+        let segments = name.split(separator: "/", omittingEmptySubsequences: false)
+        guard !segments.isEmpty, !segments.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else {
+            return nil
+        }
+        let root = directory.standardizedFileURL.resolvingSymlinksInPath()
+        var candidate = root
+        for segment in segments.dropLast() {
+            candidate.appendPathComponent(String(segment), isDirectory: true)
+        }
+        candidate.appendPathComponent("\(segments.last!).dict.yaml", isDirectory: false)
+        let resolved = candidate.standardizedFileURL.resolvingSymlinksInPath()
+        let rootPrefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
+        guard resolved.path.hasPrefix(rootPrefix) else { return nil }
         var isDirectory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory) && !isDirectory.boolValue
-            ? file : nil
+        return FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory)
+            && !isDirectory.boolValue ? resolved : nil
     }
 
     /// The entries' text appended to `texts`; returns the tables the header imports, or nil when unreadable.

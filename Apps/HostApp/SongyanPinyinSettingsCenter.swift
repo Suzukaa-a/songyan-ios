@@ -141,8 +141,8 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         tierTask?.cancel()
         tierTask = Task { [weak self] in
             guard let self else { return }
-            self.applyingTier = true
-            defer { self.applyingTier = false }
+            self.saving = true
+            defer { self.saving = false }
             let neuralDir = RimePaths.neuralModelsDirectory()
             let previousLMSettings = await Task.detached(priority: .userInitiated) {
                 SongyanLMRuntime.loadSettings(in: neuralDir)

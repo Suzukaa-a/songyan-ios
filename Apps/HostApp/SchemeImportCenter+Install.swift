@@ -193,7 +193,10 @@ extension SchemeImportCenter {
     /// keyboard moves to the new version right away.
     func installBuiltinPackage() -> Task<Void, Never> {
         if let run = Self.builtinInstall { return run }
-        let run = Task { await installBuiltinPackageIfNeeded() }
+        let run = Task {
+            await installBuiltinPackageIfNeeded()
+            await installBundledSongyanPinyinIfNeeded()
+        }
         Self.builtinInstall = run
         return run
     }
@@ -269,6 +272,140 @@ extension SchemeImportCenter {
             _ = try await performReplaceKeyboards(packageID: id, requested: shared.keyboards)
         } catch {
             fail(.installedNotApplied, error)
+        }
+    }
+
+    /// URL of the CI-bundled `songyan-pinyin.zip` inside `HostApp.app`, when present.
+    nonisolated static var bundledSongyanPinyinURL: URL? {
+        Bundle.main.url(forResource: "songyan-pinyin", withExtension: "zip")
+    }
+
+    /// Computes SHA-256 hex digest of a file off the main actor.
+    nonisolated private static func fileSHA256Hex(_ url: URL) -> String? {
+        guard let stream = InputStream(url: url) else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var hasher = SHA256()
+        var buffer = [UInt8](repeating: 0, count: 65_536)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count < 0 { return nil }
+            if count == 0 { break }
+            hasher.update(data: Data(buffer[0..<count]))
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Installs and activates the CI-bundled `songyan-pinyin.zip` offline on first launch (and
+    /// updates it on app upgrade if the user still has it installed). Respects user deletion: once
+    /// a marker exists, removing `songyan-pinyin` will not silently reinstall it on subsequent runs.
+    private func installBundledSongyanPinyinIfNeeded() async {
+        guard let zipURL = Self.bundledSongyanPinyinURL,
+            let recommendation = RecommendedSchemeSource.catalog.first(where: { $0.id == "songyan-pinyin" })
+        else { return }
+        let marker = Self.storeRoot.appendingPathComponent(".bundled-songyan-pinyin-sha256")
+        let (digest, recorded) = await Task.detached(priority: .userInitiated) {
+            (
+                Self.fileSHA256Hex(zipURL),
+                try? String(contentsOf: marker, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+        }.value
+        guard let digest, recorded != digest else { return }
+
+        await refresh()
+        let existingSongyan = installedPackages.first {
+            SongyanPinyinScheme.isSongyanPinyin(schemaIDs: $0.schemas.map(\.id))
+        }
+        // If a previous bundled version was already processed and the user explicitly deleted
+        // Songyan Pinyin, record the new digest and do not resurrect it.
+        if recorded != nil, existingSongyan == nil {
+            await Task.detached { try? Data(digest.utf8).write(to: marker, options: .atomic) }.value
+            return
+        }
+        guard !busy else { return }
+
+        let known = installedPackages.map {
+            InstalledSchemeIdentity(id: $0.id, name: $0.name, entrySchemaID: $0.active.installation.schemaID)
+        }
+        let installedResources = Dictionary(
+            installedPackages.map { ($0.id, $0.active.resourceURL) }, uniquingKeysWith: { first, _ in first })
+        let reader = manager("bundled-songyan-pinyin")
+
+        busy = true
+        message = String(localized: "正在安装…")
+        let prepared: PreparedSchemeImport
+        let expectedGeneration: String?
+        do {
+            prepared = try await Task.detached(priority: .userInitiated) {
+                let imported = try reader.prepareRecommended(recommendation, archiveURLs: [zipURL])
+                guard
+                    let existing = SchemeReimport.replacing(
+                        entrySchemaID: imported.manifest.schemaID,
+                        importedID: imported.declaration.id,
+                        installed: known)
+                else { return imported }
+                let updated = try imported.updatingInstallation(id: existing.id, name: existing.name)
+                guard let location = installedResources[existing.id],
+                    let record = try? RecipePackageManager.readInstalledRecipeSources(resources: location)
+                else { return updated }
+                return try updated.carryingModels(from: record)
+            }.value
+            expectedGeneration =
+                installedPackages.first { $0.id == prepared.declaration.id }?.active.installation
+                .generation
+        } catch {
+            busy = false
+            message = nil
+            HostLog.append("bundled songyan-pinyin prepare failed: \(error.localizedDescription)")
+            return
+        }
+
+        let targetID = prepared.declaration.id
+        do {
+            let store = manager(targetID)
+            _ = try await EngineOwnershipCoordinator.shared.withExclusive {
+                try await store.installSchemeImport(prepared, expectedGeneration: expectedGeneration) { deployment in
+                    try await Self.verifyRecipeDeployment(
+                        deployment, packageID: targetID, packageName: prepared.declaration.name
+                    ).receipt
+                }
+            }
+            _ = saveSource(recommendation.url, packageID: targetID)
+            await Task.detached {
+                try? FileManager.default.createDirectory(
+                    at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? Data(digest.utf8).write(to: marker, options: .atomic)
+            }.value
+        } catch {
+            busy = false
+            message = nil
+            HostLog.append("bundled songyan-pinyin install failed: \(error.localizedDescription)")
+            return
+        }
+        busy = false
+        message = nil
+        await refresh()
+
+        // Activate automatically on first install (nothing published yet, or still on the internal
+        // built-in fallback), or republish keyboards when upgrading an already-active Songyan Pinyin.
+        let baseline = try? await AppliedSelectionLoader.loadWriteBaseline()
+        let isUnconfiguredOrBuiltin =
+            baseline == nil || baseline?.recipeEnabled != true
+            || baseline?.packageID == ProductionInputAvailability.builtinPackageID
+        if isUnconfiguredOrBuiltin {
+            do {
+                _ = try await useInputScheme(packageID: targetID)
+            } catch {
+                HostLog.append("bundled songyan-pinyin auto-activate failed: \(error.localizedDescription)")
+            }
+        } else if let shared = baseline, shared.recipeEnabled, shared.kind == .userScheme,
+            shared.packageID == targetID, !shared.keyboards.isEmpty
+        {
+            do {
+                _ = try await performReplaceKeyboards(packageID: targetID, requested: shared.keyboards)
+            } catch {
+                HostLog.append("bundled songyan-pinyin republish failed: \(error.localizedDescription)")
+            }
         }
     }
 

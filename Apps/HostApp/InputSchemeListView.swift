@@ -174,11 +174,17 @@ struct InputSchemeListView: View {
             rows.append(customPinyinRow(selectionReadable: selectionReadable))
         }
 
-        // Generic imported source: one row per installed package, the built-in scheme first.
+        // Hide the internal built-in fallback once a real scheme (such as bundled Songyan Pinyin)
+        // is installed and built-in is not currently active, so users only see real input schemes.
         let builtinID = ProductionInputAvailability.builtinPackageID
-        for package in schemeImports.installedPackages.filter({ $0.id == builtinID })
-            + schemeImports.installedPackages.filter({ $0.id != builtinID })
-        {
+        let nonBuiltinPackages = schemeImports.installedPackages.filter { $0.id != builtinID }
+        let builtinActive =
+            selectedRecipeEnabled != true
+            || (selectedKind == .userScheme && selectedPackageID == builtinID)
+        let visibleBuiltins =
+            (nonBuiltinPackages.isEmpty || builtinActive)
+            ? schemeImports.installedPackages.filter { $0.id == builtinID } : []
+        for package in nonBuiltinPackages + visibleBuiltins {
             rows.append(packageRow(package, selectionReadable: selectionReadable))
         }
         for package in schemeImports.dependencyPackages {

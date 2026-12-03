@@ -116,6 +116,8 @@ jobs:
         run: Tools/CI/scripts/build-app.sh Release device
       - name: Check the Release device bundle
         run: Tools/CI/scripts/check-device-app.sh ".local/ci/app-builds/Release-device/DerivedData/Build/Products/Release-iphoneos/HostApp.app"
+      - name: Fetch bundled Songyan Pinyin
+        run: Tools/CI/scripts/fetch-songyan-pinyin.sh
       # Signed for no team: the installer re-signs it under their own (package-ipa.sh).
       - name: Package IPA
         run: Tools/CI/scripts/package-ipa.sh "dist/Songyan-${{ steps.version.outputs.files }}.ipa"

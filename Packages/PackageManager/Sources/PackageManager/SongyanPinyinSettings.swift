@@ -248,7 +248,9 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
         }
 
         public var tier3Enabled: Bool { self == .balance }
-        public var tier3OnDemand: Bool { self == .balance }
+        // Synchronous confidence-gated Tier-3: candidates settle before display so top-1 never
+        // mutates under the user's thumb while typing fast.
+        public var tier3OnDemand: Bool { false }
 
         public var requiredFiles: [RequiredModelFile] {
             switch self {

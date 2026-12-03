@@ -37,6 +37,11 @@ mkdir -p "${STAGE}/Payload"
 ditto "${PRODUCT}" "${STAGE}/Payload/HostApp.app"
 APP="${STAGE}/Payload/HostApp.app"
 
+if [[ "${SONGYAN_SKIP_BUNDLED_PINYIN:-0}" != 1 ]]; then
+  PINYIN_ZIP="$("${SCRIPT_DIR}/fetch-songyan-pinyin.sh")"
+  cp "${PINYIN_ZIP}" "${APP}/songyan-pinyin.zip"
+fi
+
 # codesign does not expand build settings. Expand them before signing; an unexpanded setting is
 # refused instead of shipping a literal.
 python3 "${SCRIPT_DIR}/expand-device-entitlements.py" \

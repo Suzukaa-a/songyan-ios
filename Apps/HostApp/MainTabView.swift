@@ -1,5 +1,6 @@
 import KeyboardCore
 import LayoutKit
+import PackageManager
 import SwiftUI
 
 /// Home: input schemes and my keyboards / keyboard (appearance, try typing) / tools; settings at top right (including "Keyboard & Full Access").
@@ -18,6 +19,8 @@ struct MainTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// Scheme in use, for the 输入方案 row; nil until read.
     @State private var inUseSchemeName: String?
+    /// Active Songyan Pinyin package ID, when Songyan Pinyin is currently in use.
+    @State private var activeSongyanPinyinPackageID: String?
     /// The keyboard in use, for the 我的键盘 row.
     @State private var keyboardLine = String(localized: "正在读取…")
     @StateObject private var center = KeyboardSelectionCenter.shared
@@ -52,6 +55,16 @@ struct MainTabView: View {
                             title: String(localized: "输入选项"),
                             subtitle: String(localized: "按键声音、纠错、联想与键盘高度"),
                             systemImage: "slider.horizontal.3")
+                    }
+                    if let songyanID = activeSongyanPinyinPackageID {
+                        NavigationLink {
+                            SongyanPinyinSettingsView(packageID: songyanID)
+                        } label: {
+                            HomeRow(
+                                title: String(localized: "松烟拼音设置"),
+                                subtitle: String(localized: "智能模型档位、模糊音、简繁与快捷输入"),
+                                systemImage: "sparkles")
+                        }
                     }
                     NavigationLink {
                         TryInputView()
@@ -178,6 +191,7 @@ struct MainTabView: View {
         guard token == inUseGeneration else { return }
         guard let snapshot = result.snapshot else {
             inUseSchemeName = nil
+            activeSongyanPinyinPackageID = nil
             keyboardLine =
                 result.error == AppliedSelectionLoader.missingGroupMessage
                 ? String(localized: "暂时无法读取设置")
@@ -189,6 +203,9 @@ struct MainTabView: View {
                 snapshot.packageID.map {
                     ProductionInputAvailability.packageDisplayName(id: $0, declaredName: snapshot.displayConfigName)
                 } ?? snapshot.displayConfigName
+            activeSongyanPinyinPackageID =
+                SongyanPinyinScheme.isSongyanPinyin(schemaIDs: snapshot.schemas.map(\.id))
+                ? snapshot.packageID : nil
             let method = UserTerminology.inputMethodName(
                 schemaID: snapshot.selectedSchemaID, schemas: snapshot.schemas)
             let board = snapshot.selectedLayout.flatMap { layout -> String? in
@@ -205,6 +222,7 @@ struct MainTabView: View {
         } else {
             // Nothing published: the keyboard runs the built-in scheme's fallback input method.
             inUseSchemeName = ProductionInputAvailability.localizedBuiltinDisplayName
+            activeSongyanPinyinPackageID = nil
             keyboardLine =
                 UserTerminology.currentKeyboardSummary(
                     inputMethod: ProductionInputAvailability.fallbackInputMethodName, layout: nil)

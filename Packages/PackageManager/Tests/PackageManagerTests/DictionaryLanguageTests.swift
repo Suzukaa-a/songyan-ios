@@ -59,6 +59,19 @@ final class DictionaryLanguageTests: XCTestCase {
         XCTAssertEqual(DictionaryLanguage.read(sourceDirectory: dir, name: "main"), "zh-Hans")
     }
 
+    func testImportedTablesInSubdirectoriesAreReadWhileTraversalIsRefused() throws {
+        let dir = try temporaryDirectory()
+        let dicts = dir.appendingPathComponent("dicts", isDirectory: true)
+        try FileManager.default.createDirectory(at: dicts, withIntermediateDirectories: true)
+        try "---\nname: songyan_pinyin\nversion: \"1\"\nimport_tables:\n  - dicts/songyan_base\n...\n"
+            .write(to: dir.appendingPathComponent("songyan_pinyin.dict.yaml"), atomically: true, encoding: .utf8)
+        try ("---\nname: songyan_base\n...\n" + simplified.map { "\($0)\tx" }.joined(separator: "\n") + "\n")
+            .write(to: dicts.appendingPathComponent("songyan_base.dict.yaml"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(DictionaryLanguage.read(sourceDirectory: dir, name: "songyan_pinyin"), "zh-Hans")
+        XCTAssertNil(DictionaryLanguage.read(sourceDirectory: dir, name: "dicts/../escape"))
+        XCTAssertNil(DictionaryLanguage.read(sourceDirectory: dir, name: "/absolute"))
+    }
+
     func testAMissingDictionaryCannotBeTold() throws {
         let dir = try temporaryDirectory()
         XCTAssertNil(DictionaryLanguage.read(sourceDirectory: dir, name: "nothing"))

@@ -812,7 +812,7 @@ private struct RecommendedSchemeRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(source.name).font(.headline)
                 Text(source.detail).font(.subheadline).foregroundStyle(.secondary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : (prominent ? 3 : 2))
                 Text(Self.sizeAndLicenses(source)).font(.footnote).foregroundStyle(.secondary)
             }
             .fixedSize(horizontal: false, vertical: true)

@@ -385,7 +385,7 @@ final class SongyanPinyinSettingsTests: XCTestCase {
         XCTAssertTrue(balanceYAML.contains("  model: songyan_gram_12m.sygr\n"), balanceYAML)
         XCTAssertTrue(balanceYAML.contains("  model: songyan_lm_30m_q4.sylm\n"), balanceYAML)
         XCTAssertTrue(balanceYAML.contains("  tier3: true\n"), balanceYAML)
-        XCTAssertTrue(balanceYAML.contains("  tier3_on_demand: true\n"), balanceYAML)
+        XCTAssertTrue(balanceYAML.contains("  tier3_on_demand: false\n"), balanceYAML)
         XCTAssertEqual(SongyanPinyinPatch.parseSettingsYAML(balanceYAML), balanceSettings)
 
         // Legacy YAML without model/tier3 fields defaults cleanly to `.off`.

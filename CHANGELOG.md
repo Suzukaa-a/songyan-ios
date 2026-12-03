@@ -4,32 +4,40 @@
 
 ### 新增
 
-- 「推荐输入方案」置顶新增「松烟拼音」：支持全拼与主流双拼；安装后可在输入方案详情页的专属「松烟拼音设置」里调整「关闭 / 轻量 / 均衡」智能模型档位与独立的「上屏联想预测」开关（优先使用本地已有模型，缺失时先提示大小再下载，同时隐藏通用的语法与语言模型入口避免混淆），以及简繁输出、11 组模糊音、中英混输、表情与颜文字、标点及日期时间快捷输入，且与手写自定义配置互不覆盖。
+- 发布包现已内置「松烟拼音」（全拼与小鹤、自然码、微软双拼），首次打开自动准备并默认启用；引导页同步更新，且正在使用松烟拼音时，首页「键盘」分区新增「松烟拼音设置」直达入口，并隐藏调试用的内置方案。
+- 「松烟拼音设置」支持调整「关闭 / 轻量 / 均衡」智能模型档位与独立的「上屏联想预测」开关（优先使用本地已有模型，缺失时先提示大小再下载，同时隐藏通用的语法与语言模型入口避免混淆），以及简繁输出、11 组模糊音、中英混输、表情与颜文字、标点及日期时间快捷输入，且与手写自定义配置互不覆盖。
 - 「语法模型」新增支持 `.sygr` 格式导入与切换，与 `.gram` 自动互斥。
 - 设置中新增「语言模型（.sylm）」：支持导入、切换与删除端侧语言模型，并可单独关闭「上屏联想预测」仅保留打字时的候选重排。
 - 「键盘布局」里可以自己决定 14 键、18 键和 9 键哪几个编码合用一个键：在按键「轻点后」的「编码」里填写，标题只管显示；导入的布局也一样。编码只能是英文字母、数字或半角符号；不合规的编码和重复的编码会标出来，改好之前不能保存；比原来少了的编码会提示，「我的键盘」也会写明输入方案缺哪个键。
 
 ### 改进
 
-- 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的推理速度与候选重排，「均衡」档位在输入停顿瞬间自动补充更准确的整句候选。
+- 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的推理速度与候选重排，「均衡」档位改用同步置信度门控生成，候选显示后不再突然跳变。
+- 键盘长按语言切换键的弹出菜单现在只显示键盘列表与「更多工具」，全角、简繁等选项统一收拢在工具面板中。
 
 ### 修复
+
+- 词表位于子目录（如松烟拼音的 `dicts/`）的输入方案现在会正确识别为中文输入法，语言切换键显示「中/英」。
 
 - 万象拼音等输入方案在「我的键盘」里重新有标准 26 键，不再只剩带数字和符号键的 26 键。
 - 在闲鱼等应用里选候选或按空格上屏中文后，光标不再跳到输入框最前面，也不会残留拼音。
 
 ### New
 
-- Added Songyan Pinyin at the top of recommended Chinese input schemes, with a dedicated Songyan Pinyin settings page (shown only for Songyan Pinyin) featuring an Off / Light / Balanced model slider and an independent Next-word prediction toggle (reusing existing local models, asking before downloading missing files, and hiding generic Grammar/Language model entries while Songyan Pinyin is active) alongside Simplified/Traditional output, 11 fuzzy pinyin pairs, mixed English, emoji & kaomoji, punctuation, and date/time shortcuts without touching hand-edited custom files.
+- Release builds now bundle Songyan Pinyin (Full Pinyin plus Xiaohe, Ziranma, and Microsoft Shuangpin) so it installs and activates automatically on first launch; onboarding is updated accordingly, a direct "Songyan Pinyin settings" row appears on the home screen under Keyboard while Songyan Pinyin is active, and the internal starter scheme is hidden.
+- Added a dedicated Songyan Pinyin settings page (shown only for Songyan Pinyin) featuring an Off / Light / Balanced model slider and an independent Next-word prediction toggle (reusing existing local models, asking before downloading missing files, and hiding generic Grammar/Language model entries while Songyan Pinyin is active) alongside Simplified/Traditional output, 11 fuzzy pinyin pairs, mixed English, emoji & kaomoji, punctuation, and date/time shortcuts without touching hand-edited custom files.
 - Grammar model now supports importing and switching `.sygr` files alongside `.gram` with automatic mutual exclusion.
 - Added Language model (`.sylm`) in Settings to import, switch, and remove on-device language models, with an independent toggle to disable post-commit prediction while keeping live typing reranking.
 - In Keyboard layouts you can choose which codes share a key on 14-, 18- and 9-key layouts: fill in Codes under a key's tap action, while its title only sets what it shows; imported layouts work the same way. Codes must be letters, digits or half-width marks; invalid or repeated codes are named and block saving until fixed, codes dropped from the original are pointed out, and My Keyboards says which keys an input scheme is missing.
 
 ### Improved
 
-- Improved sentence scoring for grammar models (`.sygr`) and on-device inference speed and reranking for language models (`.sylm`); Balanced mode refines full-sentence candidates automatically during brief typing pauses.
+- Improved sentence scoring for grammar models (`.sygr`) and on-device inference speed and reranking for language models (`.sylm`); Balanced mode uses synchronous confidence-gated generation so top candidates never jump after appearing.
+- Long-pressing the language switch key on the keyboard now shows only keyboards and "More tools"; schema toggles such as full-width and script conversion stay in the tools panel.
 
 ### Fixed
+
+- Input schemes whose dictionaries live in subdirectories (such as Songyan Pinyin's `dicts/`) are now properly detected as Chinese input methods.
 
 - My Keyboards again offers the standard 26-key layout for input schemes such as 万象拼音, not only a 26-key layout with extra digit and symbol keys.
 - In apps such as Xianyu, committing Chinese with a candidate or Space no longer moves the cursor to the start of the field or leaves the spelling behind.
