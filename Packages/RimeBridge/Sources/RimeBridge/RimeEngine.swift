@@ -870,6 +870,40 @@ public final class RimeEngine: @unchecked Sendable {
         queue.sync { rb_lm_unload_grammar() }
     }
 
+    /// Sets a Rime context property on the active session (serialised on the engine queue).
+    public func setProperty(_ property: String, value: String) {
+        queue.sync {
+            guard engine != nil, session != 0, !snapshotRecoveryRequired,
+                let api = rime_get_api()
+            else { return }
+            property.withCString { propPtr in
+                value.withCString { valPtr in
+                    api.pointee.set_property(session, propPtr, valPtr)
+                }
+            }
+        }
+    }
+
+    /// Arms one-shot on-demand Tier-3 reranking via `songyan_lm.tier3_trigger` when the live
+    /// session is still composing `expectedInput`, and reads back the refreshed state atomically.
+    public func triggerTier3IfComposing(expectedInput: String, nonce: UInt64) -> RimeState? {
+        queue.sync {
+            guard engine != nil, session != 0, !snapshotRecoveryRequired,
+                !expectedInput.isEmpty,
+                let api = rime_get_api(),
+                let raw = api.pointee.get_input(session)
+            else { return nil }
+            guard String(cString: raw) == expectedInput else { return nil }
+            let token = String(nonce)
+            "songyan_lm.tier3_trigger".withCString { propPtr in
+                token.withCString { valPtr in
+                    api.pointee.set_property(session, propPtr, valPtr)
+                }
+            }
+            return snapshotOnQueue()
+        }
+    }
+
     // MARK: - Private helpers (must run on `queue`)
 
     private func validatePrebuiltDirectory(_ directory: URL) throws {

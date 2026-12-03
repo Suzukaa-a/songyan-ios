@@ -6,6 +6,12 @@ import LayoutKit
 import OSLog
 import UIKit
 
+/// Engine capability for on-demand Tier-3 reranking triggered after a brief typing pause.
+protocol Tier3OnDemandTriggering: AnyObject, Sendable {
+    var isTier3OnDemandActive: Bool { get }
+    func triggerTier3OnDemand(expectedInput: String, nonce: UInt64) -> EngineSnapshot?
+}
+
 extension KeyboardController {
     // MARK: Confirm / candidates
 
@@ -25,6 +31,7 @@ extension KeyboardController {
     }
 
     public func selectCandidate(_ index: Int) {
+        cancelTier3Trigger()
         let endStallWatch = KeyboardStallReport.begin("select")
         defer { endStallWatch() }
         session.selectCandidate(index)
@@ -36,6 +43,7 @@ extension KeyboardController {
 
     @discardableResult
     func selectCandidate(_ selection: PreparedCandidateSelection) -> Bool {
+        cancelTier3Trigger()
         let endStallWatch = KeyboardStallReport.begin("select")
         defer { endStallWatch() }
         return session.selectCandidate(selection)
@@ -44,6 +52,7 @@ extension KeyboardController {
     /// Real commit for cross-page accumulated candidates: page number + in-page index → engine absolute index.
     /// With an unpaged engine (pageSize == 0) it degrades to in-page selection on the current page, never guessing.
     public func selectCandidate(pageIndex: Int, pageLocalIndex: Int) {
+        cancelTier3Trigger()
         guard
             let absolute = BrowserCandidate.absoluteIndex(
                 pageIndex: pageIndex, pageLocalIndex: pageLocalIndex, pageSize: snapshot.pageSize)
@@ -62,6 +71,7 @@ extension KeyboardController {
     }
 
     public func selectCandidateAbsolute(_ index: Int) {
+        cancelTier3Trigger()
         let endStallWatch = KeyboardStallReport.begin("select")
         defer { endStallWatch() }
         session.selectCandidateAbsolute(index)
@@ -161,6 +171,7 @@ extension KeyboardController {
     ///  - Chinese composing: the engine deletes a code;
     ///  - Empty composition: delegates to the host.
     public func handleBackspaceTap() {
+        cancelTier3Trigger()
         guard inputUnavailableReason == nil else { return }
         // The newest press first: a key the engine has not decoded yet is just taken back.
         if session.removeLastPendingCode() { return }
@@ -362,6 +373,70 @@ extension KeyboardController {
             readingDebounceTask = nil
             scheduledReadingRead = nil
             setReadingQueryPending(false)
+        }
+        scheduleTier3TriggerIfNeeded()
+    }
+
+    /// Delay after settled composing input before arming one-shot on-demand Tier-3 reranking.
+    static let tier3PauseDelayNanoseconds: UInt64 = 100_000_000
+
+    public func cancelTier3Trigger() {
+        tier3DebounceTask?.cancel()
+        tier3DebounceTask = nil
+    }
+
+    private func scheduleTier3TriggerIfNeeded() {
+        cancelTier3Trigger()
+        guard !retired,
+            let trigger = session.engine as? any Tier3OnDemandTriggering,
+            trigger.isTier3OnDemandActive,
+            snapshot.isComposing, !snapshot.isPrediction,
+            !isEnglishMode, !snapshot.isAsciiMode,
+            session.pendingCodes.isEmpty,
+            !snapshot.rawInput.isEmpty
+        else {
+            if !snapshot.isComposing || snapshot.rawInput.isEmpty {
+                lastTier3TriggeredInput = nil
+            }
+            return
+        }
+        let expectedInput = snapshot.rawInput
+        if lastTier3TriggeredInput == expectedInput {
+            return
+        }
+        lastTier3TriggeredInput = nil
+        let expectedRevision = session.compositionRevision
+        let liveRevision = liveCompositionRevision
+        tier3DebounceTask = Task { @MainActor [weak self, weak trigger] in
+            do { try await Task.sleep(nanoseconds: Self.tier3PauseDelayNanoseconds) } catch { return }
+            guard let self, let trigger, !Task.isCancelled, !self.retired,
+                self.session.engine === trigger,
+                self.session.pendingCodes.isEmpty,
+                self.session.compositionRevision == expectedRevision,
+                self.snapshot.isComposing, !self.snapshot.isPrediction,
+                !self.isEnglishMode, !self.snapshot.isAsciiMode,
+                self.snapshot.rawInput == expectedInput,
+                trigger.isTier3OnDemandActive
+            else { return }
+            self.tier3DebounceTask = nil
+            self.tier3TriggerNonce &+= 1
+            let nonce = self.tier3TriggerNonce
+            let refreshed: EngineSnapshot? = try? await EngineOpQueue.async {
+                guard liveRevision.matches(expectedRevision) else { return nil }
+                return trigger.triggerTier3OnDemand(expectedInput: expectedInput, nonce: nonce)
+            }
+            guard !Task.isCancelled, !self.retired,
+                self.session.engine === trigger,
+                self.session.pendingCodes.isEmpty,
+                self.session.compositionRevision == expectedRevision,
+                self.snapshot.isComposing, !self.snapshot.isPrediction,
+                !self.isEnglishMode, !self.snapshot.isAsciiMode,
+                self.snapshot.rawInput == expectedInput
+            else { return }
+            self.lastTier3TriggeredInput = expectedInput
+            if let refreshed, refreshed != self.snapshot {
+                self.session.refresh()
+            }
         }
     }
 

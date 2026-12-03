@@ -83,6 +83,8 @@ extension KeyboardController {
 
     @discardableResult
     public func discardComposition() -> Bool {
+        cancelTier3Trigger()
+        lastTier3TriggeredInput = nil
         inputError = nil
         let completed = session.discardComposition()
         // Do not drop the only restore token before cancellation is proven.
@@ -93,6 +95,7 @@ extension KeyboardController {
 
     @discardableResult
     public func commitComposition(allowingPartial: Bool = false) -> Bool {
+        cancelTier3Trigger()
         inputError = nil
         if session.compactSpellingLayout && readingFilter.isFiltering { return confirmReadingTarget() }
         let completed = session.commitComposition(allowingPartial: allowingPartial)

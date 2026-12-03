@@ -9,7 +9,7 @@ public struct RecommendedSchemeArchive: Equatable, Sendable {
     public let id: String
     public let url: URL
     public let homepage: URL
-    public let sha256: String
+    public let sha256: String?
     public let byteCountHint: Int64
     public let licenses: [RecommendedSchemeLicense]
 }
@@ -56,6 +56,26 @@ public struct RecommendedSchemeSource: Identifiable, Equatable, Sendable {
     }
 
     public static let catalog: [RecommendedSchemeSource] = [
+        RecommendedSchemeSource(
+            id: "songyan-pinyin", nameKey: "catalog.songyanPinyin.name", detailKey: "catalog.songyanPinyin.detail",
+            languageTag: "zh-Hans",
+            archives: [
+                RecommendedSchemeArchive(
+                    id: "songyan-pinyin",
+                    url: URL(
+                        string:
+                            "https://github.com/Suzukaa-a/songyan-pinyin/releases/latest/download/songyan-pinyin-standard.zip"
+                    )!,
+                    homepage: URL(string: "https://github.com/Suzukaa-a/songyan-pinyin")!,
+                    sha256: nil,
+                    byteCountHint: 25_000_000,
+                    licenses: [
+                        RecommendedSchemeLicense(
+                            name: "GPL-3.0",
+                            url: URL(string: "https://github.com/Suzukaa-a/songyan-pinyin/blob/main/LICENSE")!)
+                    ])
+            ],
+            advertisedSchemaIDs: nil),
         RecommendedSchemeSource(
             id: "rime-ice", nameKey: "catalog.ice.name", detailKey: "catalog.ice.detail", languageTag: "zh-Hans",
             archives: [

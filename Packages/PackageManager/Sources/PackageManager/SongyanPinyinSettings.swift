@@ -112,6 +112,9 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
     public var punctuationMode: PunctuationMode
     public var pairedPunctuationStyle: PairedPunctuationStyle
     public var quickDateTime: Bool
+    /// Three-tier on-device grammar + neural LM performance preset (iOS omits desktop/Android `aggressive`
+    /// to stay safely under iOS keyboard extension Jetsam memory limits).
+    public var performanceTier: PerformanceTier
 
     public static let `default` = SongyanPinyinSettings()
 
@@ -124,7 +127,8 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
         emojiEnabled: Bool = false,
         punctuationMode: PunctuationMode = .chineseFull,
         pairedPunctuationStyle: PairedPunctuationStyle = .paired,
-        quickDateTime: Bool = true
+        quickDateTime: Bool = true,
+        performanceTier: PerformanceTier = .off
     ) {
         self.fuzzyPairs = fuzzyPairs
         self.scriptMode = scriptMode
@@ -135,6 +139,119 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
         self.punctuationMode = punctuationMode
         self.pairedPunctuationStyle = pairedPunctuationStyle
         self.quickDateTime = quickDateTime
+        self.performanceTier = performanceTier
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        fuzzyPairs = try c.decodeIfPresent([String].self, forKey: .fuzzyPairs) ?? []
+        scriptMode = try c.decodeIfPresent(ScriptMode.self, forKey: .scriptMode) ?? .simplified
+        taiwanPhrases = try c.decodeIfPresent(Bool.self, forKey: .taiwanPhrases) ?? false
+        fullShape = try c.decodeIfPresent(Bool.self, forKey: .fullShape) ?? false
+        englishMixed = try c.decodeIfPresent(Bool.self, forKey: .englishMixed) ?? true
+        emojiEnabled = try c.decodeIfPresent(Bool.self, forKey: .emojiEnabled) ?? false
+        punctuationMode = try c.decodeIfPresent(PunctuationMode.self, forKey: .punctuationMode) ?? .chineseFull
+        pairedPunctuationStyle =
+            try c.decodeIfPresent(PairedPunctuationStyle.self, forKey: .pairedPunctuationStyle) ?? .paired
+        quickDateTime = try c.decodeIfPresent(Bool.self, forKey: .quickDateTime) ?? true
+        performanceTier = try c.decodeIfPresent(PerformanceTier.self, forKey: .performanceTier) ?? .off
+    }
+
+    /// iOS performance tiers for `songyan-pinyin`: `off` / `light` / `balance`.
+    /// `light` and `balance` share `songyan_gram_12m.sygr` so switching between them never re-downloads it.
+    public enum PerformanceTier: String, CaseIterable, Equatable, Hashable, Codable, Sendable, Identifiable {
+        case off = "off"
+        case light = "light"
+        case balance = "balance"
+
+        public struct RequiredModelFile: Equatable, Hashable, Sendable, Identifiable {
+            public enum Kind: String, Equatable, Hashable, Sendable {
+                case grammar
+                case languageModel
+            }
+
+            public let fileName: String
+            public let kind: Kind
+            public let url: URL
+            public let approxBytes: Int64
+
+            public var id: String { fileName }
+
+            public init(fileName: String, kind: Kind, url: URL, approxBytes: Int64) {
+                self.fileName = fileName
+                self.kind = kind
+                self.url = url
+                self.approxBytes = approxBytes
+            }
+        }
+
+        public static let modelBaseURL = URL(
+            string: "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/")!
+        public static let grammar12mFileName = "songyan_gram_12m.sygr"
+        public static let lm18mFileName = "songyan_lm_18m_q4.sylm"
+        public static let lm30mFileName = "songyan_lm_30m_q4.sylm"
+
+        public static let grammar12m = RequiredModelFile(
+            fileName: grammar12mFileName,
+            kind: .grammar,
+            url: modelBaseURL.appendingPathComponent(grammar12mFileName),
+            approxBytes: 175_000_000)
+
+        public static let lm18m = RequiredModelFile(
+            fileName: lm18mFileName,
+            kind: .languageModel,
+            url: modelBaseURL.appendingPathComponent(lm18mFileName),
+            approxBytes: 11_000_000)
+
+        public static let lm30m = RequiredModelFile(
+            fileName: lm30mFileName,
+            kind: .languageModel,
+            url: modelBaseURL.appendingPathComponent(lm30mFileName),
+            approxBytes: 18_000_000)
+
+        public var id: String { rawValue }
+
+        public var sliderIndex: Int {
+            switch self {
+            case .off: return 0
+            case .light: return 1
+            case .balance: return 2
+            }
+        }
+
+        public static func fromSliderIndex(_ index: Int) -> PerformanceTier {
+            switch index {
+            case ..<1: return .off
+            case 1: return .light
+            default: return .balance
+            }
+        }
+
+        public var grammarModelFileName: String? {
+            switch self {
+            case .off: return nil
+            case .light, .balance: return Self.grammar12mFileName
+            }
+        }
+
+        public var lmModelFileName: String? {
+            switch self {
+            case .off: return nil
+            case .light: return Self.lm18mFileName
+            case .balance: return Self.lm30mFileName
+            }
+        }
+
+        public var tier3Enabled: Bool { self == .balance }
+        public var tier3OnDemand: Bool { self == .balance }
+
+        public var requiredFiles: [RequiredModelFile] {
+            switch self {
+            case .off: return []
+            case .light: return [Self.grammar12m, Self.lm18m]
+            case .balance: return [Self.grammar12m, Self.lm30m]
+            }
+        }
     }
 
     /// Output script conversion mode matching `script_reset` (0/1/2/3) in Contract v1.
@@ -376,19 +493,27 @@ public enum SongyanPinyinPatch {
         return normalized
     }
 
-    /// Builds a declarative recipe that installs ONLY `songyan_app_settings.yaml` and never touches
-    /// any `<schema_id>.custom.yaml` file. Returns `nil` when `schemaIDs` is not `songyan-pinyin`.
+    /// Builds a declarative recipe that installs `songyan_app_settings.yaml` (and optionally a
+    /// verified `.sygr` grammar model file) without modifying any `<schema_id>.custom.yaml` file.
+    /// Returns `nil` when `schemaIDs` is not `songyan-pinyin`.
     public static func makeRecipe(
-        schemaIDs: some Collection<String>
+        schemaIDs: some Collection<String>,
+        installGrammarFileName: String? = nil
     ) throws -> DeclarativeRecipe? {
         guard SongyanPinyinScheme.isSongyanPinyin(schemaIDs: schemaIDs) else { return nil }
-        let lines = [
+        var lines = [
             "recipe:",
             "  Rx: \(SongyanPinyinPatchContract.recipeName)",
             "  description: Songyan Pinyin settings",
             "install_files:",
             "  - \(SongyanPinyinScheme.settingsFileName)",
         ]
+        if let grammarFile = installGrammarFileName {
+            guard GrammarModelRecipe.validModelPath(grammarFile), grammarFile.hasSuffix(".sygr") else {
+                throw RecipeInstallError.invalidResource(PackageText.string("grammar.error.pathUnsupported"))
+            }
+            lines.append("  - \(grammarFile)")
+        }
         return try DeclarativeRecipe(
             path: SongyanPinyinPatchContract.recipeName + ".recipe.yaml",
             source: Data((lines.joined(separator: "\n") + "\n").utf8))
@@ -427,13 +552,20 @@ public enum SongyanPinyinPatch {
                 lines.append("    - \(ref)")
             }
         }
+        let tier = n.performanceTier
+        let grammarModelValue = tier.grammarModelFileName ?? "\"\""
+        let lmModelValue = tier.lmModelFileName ?? "\"\""
         lines += [
             "songyan_grammar:",
+            "  model: \(grammarModelValue)",
             "  edge_penalty: \(SongyanPinyinPatchContract.grammarEdgePenalty)",
             "  no_model_edge_penalty: \(SongyanPinyinPatchContract.grammarNoModelEdgePenalty)",
             "  max_homophones: \(SongyanPinyinPatchContract.grammarMaxHomophones)",
             "songyan_lm:",
+            "  model: \(lmModelValue)",
             "  sentence_prior_weight: \(SongyanPinyinPatchContract.lmSentencePriorWeight)",
+            "  tier3: \(tier.tier3Enabled ? "true" : "false")",
+            "  tier3_on_demand: \(tier.tier3OnDemand ? "true" : "false")",
         ]
         return lines.joined(separator: "\n") + "\n"
     }
@@ -466,6 +598,19 @@ public enum SongyanPinyinPatch {
         let fuzzyRefs =
             (root[SongyanPinyinPatchContract.keyFuzzyAlgebra] as? [String: Any])?["__patch"] as? [String] ?? []
         let fuzzyIDs = fuzzyRefs.compactMap { SongyanPinyinSettings.FuzzyPair.byPatchRef($0)?.id }
+        let grammarMap = root["songyan_grammar"] as? [String: Any]
+        let lmMap = root["songyan_lm"] as? [String: Any]
+        let grammarModel = (grammarMap?["model"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let lmModel = (lmMap?["model"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let tier3 = lmMap?["tier3"] as? Bool ?? false
+        let performanceTier: SongyanPinyinSettings.PerformanceTier
+        if tier3 || lmModel == SongyanPinyinSettings.PerformanceTier.lm30mFileName {
+            performanceTier = .balance
+        } else if !lmModel.isEmpty || !grammarModel.isEmpty {
+            performanceTier = .light
+        } else {
+            performanceTier = .off
+        }
         return SongyanPinyinSettings(
             fuzzyPairs: fuzzyIDs,
             scriptMode: scriptMode,
@@ -475,7 +620,8 @@ public enum SongyanPinyinPatch {
             emojiEnabled: emojiEnabled,
             punctuationMode: punctuationMode,
             pairedPunctuationStyle: pairedStyle,
-            quickDateTime: quickDateTime
+            quickDateTime: quickDateTime,
+            performanceTier: performanceTier
         ).normalized()
     }
 }

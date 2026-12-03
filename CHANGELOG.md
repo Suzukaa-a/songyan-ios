@@ -4,14 +4,14 @@
 
 ### 新增
 
-- 安装松烟拼音后，在输入方案详情页新增专属「松烟拼音设置」页面，无需编辑配置文件即可调整简繁输出、11 组模糊音、中英混输、表情与颜文字、标点及日期时间快捷输入，且与手写自定义配置互不覆盖。
-- 「语法模型」新增支持 `.sygr` 格式，提供松烟语法模型（6M）与松烟语法模型（2M）一键下载，与 `.gram` 自动互斥。
-- 设置中新增「语言模型（.sylm）」：支持一键下载、导入与切换端侧语言模型，并可单独关闭「上屏联想预测」仅保留打字时的候选重排。
+- 「推荐输入方案」置顶新增「松烟拼音」：支持全拼与主流双拼；安装后可在输入方案详情页的专属「松烟拼音设置」里调整「关闭 / 轻量 / 均衡」智能模型档位（优先使用本地已有模型，缺失时先提示大小再下载），以及简繁输出、11 组模糊音、中英混输、表情与颜文字、标点及日期时间快捷输入，且与手写自定义配置互不覆盖。
+- 「语法模型」新增支持 `.sygr` 格式导入与切换，与 `.gram` 自动互斥。
+- 设置中新增「语言模型（.sylm）」：支持导入、切换与删除端侧语言模型，并可单独关闭「上屏联想预测」仅保留打字时的候选重排。
 - 「键盘布局」里可以自己决定 14 键、18 键和 9 键哪几个编码合用一个键：在按键「轻点后」的「编码」里填写，标题只管显示；导入的布局也一样。编码只能是英文字母、数字或半角符号；不合规的编码和重复的编码会标出来，改好之前不能保存；比原来少了的编码会提示，「我的键盘」也会写明输入方案缺哪个键。
 
 ### 改进
 
-- 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的多候选整句重排，连续输入长句时的首选准确率更高，无需重新下载模型。
+- 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的推理速度与候选重排，「均衡」档位在输入停顿瞬间自动补充更准确的整句候选。
 
 ### 修复
 
@@ -20,14 +20,14 @@
 
 ### New
 
-- Added a dedicated Songyan Pinyin settings page on the input scheme detail screen (shown only for Songyan Pinyin) to configure Simplified/Traditional output, 11 fuzzy pinyin pairs, mixed English, emoji & kaomoji, punctuation, and date/time shortcuts without touching hand-edited custom files.
-- Grammar model now supports `.sygr` alongside `.gram` with automatic mutual exclusion and one-tap downloads for Songyan grammar 6M (recommended) and 2M (light).
-- Added Language model (`.sylm`) in Settings: one-tap download, import, and switch on-device language models, with an independent toggle to disable post-commit prediction while keeping live typing reranking.
+- Added Songyan Pinyin at the top of recommended Chinese input schemes, with a dedicated Songyan Pinyin settings page (shown only for Songyan Pinyin) featuring an Off / Light / Balanced model slider (reusing existing local models and asking before downloading missing files) alongside Simplified/Traditional output, 11 fuzzy pinyin pairs, mixed English, emoji & kaomoji, punctuation, and date/time shortcuts without touching hand-edited custom files.
+- Grammar model now supports importing and switching `.sygr` files alongside `.gram` with automatic mutual exclusion.
+- Added Language model (`.sylm`) in Settings to import, switch, and remove on-device language models, with an independent toggle to disable post-commit prediction while keeping live typing reranking.
 - In Keyboard layouts you can choose which codes share a key on 14-, 18- and 9-key layouts: fill in Codes under a key's tap action, while its title only sets what it shows; imported layouts work the same way. Codes must be letters, digits or half-width marks; invalid or repeated codes are named and block saving until fixed, codes dropped from the original are pointed out, and My Keyboards says which keys an input scheme is missing.
 
 ### Improved
 
-- Improved sentence scoring for grammar models (`.sygr`) and multi-sentence reranking for language models (`.sylm`), raising top-candidate accuracy on continuous typing with no model re-download needed.
+- Improved sentence scoring for grammar models (`.sygr`) and on-device inference speed and reranking for language models (`.sylm`); Balanced mode refines full-sentence candidates automatically during brief typing pauses.
 
 ### Fixed
 

@@ -352,8 +352,8 @@ public extension RecipePackageManager {
         for (index, url) in urls.enumerated() {
             let snapshot = workspace.appendingPathComponent("source-\(index).zip")
             try inputs[index].copy(to: snapshot)
-            if let expectedArchives {
-                try Self.verifyArchiveChecksum(snapshot, expected: expectedArchives[index].sha256)
+            if let expected = expectedArchives?[index].sha256 {
+                try Self.verifyArchiveChecksum(snapshot, expected: expected)
             }
             let archive = try Archive(url: snapshot, accessMode: .read)
             let entries = try Self.scanArchiveEntries(archive)

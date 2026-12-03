@@ -690,6 +690,7 @@ struct ManagedPatchContext: Sendable {
 /// A feature's planned recipe, the extra file resources it ships, and what verification needs.
 struct ManagedPatchPlan<Change: Sendable>: Sendable {
     let recipe: DeclarativeRecipe
+    var additionalRecipes: [DeclarativeRecipe] = []
     var resources: [String: RecipeFileResource] = [:]
     var extraFiles: [String: Data] = [:]
     let change: Change
@@ -741,10 +742,13 @@ extension SchemeImportCenter {
                 // A previous run archived a different body at the same path; the new recipe replaces it.
                 var files = sources.files
                 files[recipe.path] = recipe.source
+                for extraRecipe in planned.additionalRecipes {
+                    files[extraRecipe.path] = extraRecipe.source
+                }
                 files.merge(planned.extraFiles) { _, new in new }
                 var resources = sources.fileResources
                 resources.merge(planned.resources) { _, new in new }
-                let declarative = try DeclarativeRecipePlan(
+                var declarative = try DeclarativeRecipePlan(
                     recipe: recipe, packageReference: packageID,
                     selectedRecipe: recipe.declaredName ?? "", arguments: [], packageFiles: files,
                     existingFiles: snapshot.files, sourceRevision: active.installation.revision,
@@ -752,6 +756,13 @@ extension SchemeImportCenter {
                     packageFileResources: resources,
                     existingFileResources: snapshot.fileResources,
                     userCustomBaseline: snapshot.userCustomFiles, sharedOpenCCDirectory: openCC)
+                for extraRecipe in planned.additionalRecipes {
+                    declarative = try declarative.appending(
+                        recipe: extraRecipe, packageReference: packageID,
+                        selectedRecipe: extraRecipe.declaredName ?? "", arguments: [],
+                        packageFiles: files, sourceRevision: active.installation.revision,
+                        packageFileResources: resources)
+                }
                 return (declarative, planned.change)
             }
             let planned = try await withTaskCancellationHandler(

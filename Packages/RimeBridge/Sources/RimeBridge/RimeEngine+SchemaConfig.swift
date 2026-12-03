@@ -8,6 +8,19 @@ extension RimeEngine {
         queue.sync { schemaValueOnQueue(schemaID, key: key) }
     }
 
+    /// Reads a boolean key from a compiled schema config; nil when absent or unopenable.
+    public func schemaBool(_ schemaID: String, key: String) -> Bool? {
+        queue.sync {
+            guard engine != nil, let api = rime_get_api() else { return nil }
+            var config = RimeConfig()
+            guard schemaID.withCString({ api.pointee.schema_open($0, &config) }) != 0 else { return nil }
+            defer { _ = api.pointee.config_close(&config) }
+            var value: Int32 = 0
+            let found = key.withCString { api.pointee.config_get_bool(&config, $0, &value) != 0 }
+            return found ? (value != 0) : nil
+        }
+    }
+
     /// Must run on `queue`. One `schema_open` + one `config_get_cstring`, or a
     /// memoized answer for the same (schema, key) in immutable-prebuilt mode.
     private func schemaValueOnQueue(_ schemaID: String, key: String) -> String? {

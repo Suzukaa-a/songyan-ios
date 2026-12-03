@@ -3,11 +3,8 @@ import RimeBridge
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings > 语言模型: download, import, and choose an on-device SongyanLM (.sylm) model.
+/// Settings > 语言模型: import, select, and delete on-device SongyanLM (.sylm) models.
 struct NeuralModelSettingsView: View {
-    private static let songyanLMURL = URL(
-        string: "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_lm_18m_q4.sylm")!
-
     private static func friendlyName(for displayName: String) -> String {
         switch displayName.lowercased() {
         case "songyan_lm_18m_q4.sylm":
@@ -22,37 +19,16 @@ struct NeuralModelSettingsView: View {
     @ObservedObject private var center = SchemeImportCenter.shared
     @State private var settings = SongyanLMRuntime.Settings()
     @State private var showingImporter = false
-    @State private var downloading = false
-    @State private var downloadProgress: Double?
-    @State private var downloadTask: Task<Void, Never>?
     @State private var applying = false
     @State private var notice: String?
     @State private var errorMessage: String?
 
     private var directory: URL { RimePaths.neuralModelsDirectory() }
-    private var busy: Bool { downloading || applying || center.busy }
+    private var busy: Bool { applying || center.busy }
 
     var body: some View {
         List {
-            if downloading {
-                Section {
-                    if let progress = downloadProgress {
-                        ProgressView(value: progress)
-                    } else {
-                        ProgressView()
-                    }
-                    HStack {
-                        Text("正在下载…").font(.footnote).foregroundStyle(.secondary)
-                        Spacer()
-                        Button(String(localized: "取消"), role: .cancel) {
-                            downloadTask?.cancel()
-                            downloadTask = nil
-                            downloading = false
-                            downloadProgress = nil
-                        }
-                    }
-                }
-            } else if applying {
+            if applying {
                 Section {
                     ProgressView(String(localized: "正在保存…"))
                 }
@@ -119,14 +95,10 @@ struct NeuralModelSettingsView: View {
             }
 
             Section {
-                Button(String(localized: "下载松烟语言模型（18M，约 11 MB）")) {
-                    downloadSongyanLM()
-                }
-                .accessibilityIdentifier("neural-model.download-songyan")
-                .disabled(busy)
                 Button(String(localized: "导入语言模型（.sylm）")) {
                     showingImporter = true
                 }
+                .accessibilityIdentifier("neural-model.import-file")
                 .disabled(busy)
             }
 
@@ -141,10 +113,6 @@ struct NeuralModelSettingsView: View {
         .navigationTitle(String(localized: "语言模型"))
         .accessibilityIdentifier("neural-model.settings")
         .onAppear(perform: reload)
-        .onDisappear {
-            downloadTask?.cancel()
-            downloadTask = nil
-        }
         .fileImporter(
             isPresented: $showingImporter,
             allowedContentTypes: [.data, .item],
@@ -238,37 +206,6 @@ struct NeuralModelSettingsView: View {
             }
         } catch {
             errorMessage = String(localized: "删除语言模型失败，请重试。")
-        }
-    }
-
-    private func downloadSongyanLM() {
-        guard !busy else { return }
-        downloading = true
-        downloadProgress = nil
-        errorMessage = nil
-        notice = nil
-        downloadTask = Task {
-            defer {
-                downloading = false
-                downloadProgress = nil
-                downloadTask = nil
-            }
-            do {
-                let (tempURL, response) = try await URLSession.shared.download(from: Self.songyanLMURL)
-                try Task.checkCancellation()
-                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                    try? FileManager.default.removeItem(at: tempURL)
-                    errorMessage = String(localized: "下载失败（状态码 \(http.statusCode)），请重试。")
-                    return
-                }
-                defer { try? FileManager.default.removeItem(at: tempURL) }
-                try storeModelFile(from: tempURL, displayName: "songyan_lm_18m_q4.sylm")
-                notice = String(localized: "模型已下载，轻点列表中的模型即可启用。")
-            } catch is CancellationError {
-                // User cancelled download.
-            } catch {
-                errorMessage = String(localized: "下载失败，请检查网络后重试。")
-            }
         }
     }
 

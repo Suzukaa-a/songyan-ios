@@ -83,10 +83,13 @@ final class SongyanPinyinSettingsTests: XCTestCase {
             defaultsYAML)
         XCTAssertTrue(
             defaultsYAML.contains(
-                "songyan_grammar:\n  edge_penalty: -8.0\n  no_model_edge_penalty: -5.0\n  max_homophones: 8\n"),
+                "songyan_grammar:\n  model: \"\"\n  edge_penalty: -8.0\n  no_model_edge_penalty: -5.0\n  max_homophones: 8\n"
+            ),
             defaultsYAML)
         XCTAssertTrue(
-            defaultsYAML.contains("songyan_lm:\n  sentence_prior_weight: 0.25\n"),
+            defaultsYAML.contains(
+                "songyan_lm:\n  model: \"\"\n  sentence_prior_weight: 0.25\n  tier3: false\n  tier3_on_demand: false\n"
+            ),
             defaultsYAML)
         XCTAssertEqual(SongyanPinyinPatch.parseSettingsYAML(defaultsYAML), .default)
 
@@ -345,5 +348,67 @@ final class SongyanPinyinSettingsTests: XCTestCase {
         XCTAssertEqual(normalized.fuzzyPairs, ["z-zh", "ian-iang", "uan-uang"])
         XCTAssertEqual(SongyanPinyinSettings.FuzzyPair.allCases.count, 11)
         XCTAssertEqual(Set(SongyanPinyinSettings.FuzzyPair.allCases.map(\.patchRef)).count, 11)
+    }
+
+    func testPerformanceTiersExposeExactlyThreeIOSLevelsAndRoundTripYAML() throws {
+        // iOS intentionally excludes desktop/Android `aggressive` to stay under Jetsam memory limits.
+        XCTAssertEqual(
+            SongyanPinyinSettings.PerformanceTier.allCases,
+            [.off, .light, .balance])
+        XCTAssertEqual(SongyanPinyinSettings.PerformanceTier.off.requiredFiles, [])
+        XCTAssertEqual(
+            SongyanPinyinSettings.PerformanceTier.light.requiredFiles.map(\.fileName),
+            ["songyan_gram_12m.sygr", "songyan_lm_18m_q4.sylm"])
+        XCTAssertEqual(
+            SongyanPinyinSettings.PerformanceTier.balance.requiredFiles.map(\.fileName),
+            ["songyan_gram_12m.sygr", "songyan_lm_30m_q4.sylm"])
+        XCTAssertEqual(
+            SongyanPinyinSettings.PerformanceTier.grammar12m.url.absoluteString,
+            "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_gram_12m.sygr")
+        XCTAssertEqual(
+            SongyanPinyinSettings.PerformanceTier.lm18m.url.absoluteString,
+            "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_lm_18m_q4.sylm")
+        XCTAssertEqual(
+            SongyanPinyinSettings.PerformanceTier.lm30m.url.absoluteString,
+            "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_lm_30m_q4.sylm")
+
+        let lightSettings = SongyanPinyinSettings(performanceTier: .light)
+        let lightYAML = SongyanPinyinPatch.renderSettingsYAML(lightSettings)
+        XCTAssertTrue(lightYAML.contains("  model: songyan_gram_12m.sygr\n"), lightYAML)
+        XCTAssertTrue(lightYAML.contains("  model: songyan_lm_18m_q4.sylm\n"), lightYAML)
+        XCTAssertTrue(lightYAML.contains("  tier3: false\n"), lightYAML)
+        XCTAssertTrue(lightYAML.contains("  tier3_on_demand: false\n"), lightYAML)
+        XCTAssertEqual(SongyanPinyinPatch.parseSettingsYAML(lightYAML), lightSettings)
+
+        let balanceSettings = SongyanPinyinSettings(performanceTier: .balance)
+        let balanceYAML = SongyanPinyinPatch.renderSettingsYAML(balanceSettings)
+        XCTAssertTrue(balanceYAML.contains("  model: songyan_gram_12m.sygr\n"), balanceYAML)
+        XCTAssertTrue(balanceYAML.contains("  model: songyan_lm_30m_q4.sylm\n"), balanceYAML)
+        XCTAssertTrue(balanceYAML.contains("  tier3: true\n"), balanceYAML)
+        XCTAssertTrue(balanceYAML.contains("  tier3_on_demand: true\n"), balanceYAML)
+        XCTAssertEqual(SongyanPinyinPatch.parseSettingsYAML(balanceYAML), balanceSettings)
+
+        // Legacy YAML without model/tier3 fields defaults cleanly to `.off`.
+        let legacyYAML = """
+            schema_settings_version: 1
+            script_reset: 0
+            songyan_grammar:
+              edge_penalty: -8.0
+              no_model_edge_penalty: -5.0
+              max_homophones: 8
+            songyan_lm:
+              sentence_prior_weight: 0.25
+            """
+        XCTAssertEqual(SongyanPinyinPatch.parseSettingsYAML(legacyYAML)?.performanceTier, .off)
+
+        // Recipe with optional grammar file still has zero .custom.yaml patch targets.
+        let grammarRecipe = try XCTUnwrap(
+            try SongyanPinyinPatch.makeRecipe(
+                schemaIDs: SongyanPinyinScheme.allSchemaIDs,
+                installGrammarFileName: SongyanPinyinSettings.PerformanceTier.grammar12mFileName))
+        XCTAssertTrue(grammarRecipe.patchTargets.isEmpty)
+        XCTAssertEqual(
+            grammarRecipe.installPatterns,
+            [SongyanPinyinScheme.settingsFileName, "songyan_gram_12m.sygr"])
     }
 }

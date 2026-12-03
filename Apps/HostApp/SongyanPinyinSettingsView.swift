@@ -10,6 +10,7 @@ import SwiftUI
 struct SongyanPinyinSettingsView: View {
     let packageID: String
     @StateObject private var center: SongyanPinyinSettingsCenter
+    @State private var isDraggingSlider = false
 
     init(packageID: String) {
         self.packageID = packageID
@@ -47,6 +48,7 @@ struct SongyanPinyinSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
+                performanceTierSection
                 scriptSection
                 fuzzySection
                 candidatesSection
@@ -58,6 +60,112 @@ struct SongyanPinyinSettingsView: View {
         .navigationTitle(String(localized: "松烟拼音设置"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await center.load() }
+        .onDisappear { center.stopOngoingTasks() }
+        .alert(
+            String(localized: "需要下载模型"),
+            isPresented: Binding(
+                get: { center.pendingDownload != nil },
+                set: { presented in
+                    if !presented { center.cancelPendingDownloadConfirmation() }
+                }
+            ),
+            presenting: center.pendingDownload
+        ) { _ in
+            Button(String(localized: "取消"), role: .cancel) {
+                center.cancelPendingDownloadConfirmation()
+            }
+            Button(String(localized: "下载并启用")) {
+                center.confirmPendingDownload()
+            }
+        } message: { pending in
+            Text(SongyanPinyinSettingsCenter.downloadConfirmationMessage(for: pending))
+        }
+    }
+
+    private var performanceTierSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(String(localized: "档位"))
+                    Spacer()
+                    Text(SongyanPinyinSettingsCenter.tierTitle(center.displayedPerformanceTier))
+                        .foregroundStyle(.secondary)
+                }
+
+                Slider(
+                    value: Binding(
+                        get: { Double(center.displayedPerformanceTier.sliderIndex) },
+                        set: { newValue in
+                            let tier = SongyanPinyinSettings.PerformanceTier.fromSliderIndex(
+                                Int(newValue.rounded()))
+                            center.displayedPerformanceTier = tier
+                            if !isDraggingSlider {
+                                center.requestPerformanceTier(tier)
+                            }
+                        }
+                    ),
+                    in: 0...2,
+                    step: 1,
+                    onEditingChanged: { editing in
+                        isDraggingSlider = editing
+                        if !editing {
+                            center.requestPerformanceTier(center.displayedPerformanceTier)
+                        }
+                    }
+                )
+                .accessibilityIdentifier("songyan-pinyin.performance-slider")
+                .accessibilityValue(SongyanPinyinSettingsCenter.tierTitle(center.displayedPerformanceTier))
+                .disabled(center.tierBusy || center.saving)
+
+                HStack {
+                    ForEach(SongyanPinyinSettings.PerformanceTier.allCases) { tier in
+                        if tier != .off { Spacer() }
+                        Button {
+                            center.requestPerformanceTier(tier)
+                        } label: {
+                            Text(SongyanPinyinSettingsCenter.tierTitle(tier))
+                                .font(.caption)
+                                .fontWeight(center.displayedPerformanceTier == tier ? .semibold : .regular)
+                                .foregroundStyle(
+                                    center.displayedPerformanceTier == tier ? Color.accentColor : Color.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(center.tierBusy || center.saving)
+                        .accessibilityIdentifier("songyan-pinyin.tier.\(tier.rawValue)")
+                    }
+                }
+
+                Text(SongyanPinyinSettingsCenter.tierSummary(center.displayedPerformanceTier))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 2)
+
+            if center.downloadingTier != nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let progress = center.downloadProgress {
+                        ProgressView(value: progress)
+                    } else {
+                        ProgressView()
+                    }
+                    HStack {
+                        Text(center.downloadStatusText ?? String(localized: "正在下载模型…"))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button(String(localized: "取消"), role: .cancel) {
+                            center.cancelTierDownload()
+                        }
+                    }
+                }
+            } else if center.checkingTierFiles {
+                ProgressView(String(localized: "正在检查本地模型…"))
+            } else if center.applyingTier {
+                ProgressView(String(localized: "正在切换档位…"))
+            }
+        } header: {
+            Text(String(localized: "智能纠错与整句"))
+        }
     }
 
     private var scriptSection: some View {
@@ -78,7 +186,7 @@ struct SongyanPinyinSettingsView: View {
                     Text(String(localized: "香港")).tag(SongyanPinyinSettings.ScriptMode.traditionalHK)
                 }
                 .pickerStyle(.segmented)
-                .disabled(center.saving)
+                .disabled(center.saving || center.tierBusy)
                 if center.draft.scriptMode == .traditionalTW {
                     Toggle(
                         String(localized: "转换台湾常用词"),
@@ -87,7 +195,7 @@ struct SongyanPinyinSettingsView: View {
                             set: { center.draft.taiwanPhrases = $0 }
                         )
                     )
-                    .disabled(center.saving)
+                    .disabled(center.saving || center.tierBusy)
                 }
             }
         } header: {
@@ -105,13 +213,13 @@ struct SongyanPinyinSettingsView: View {
                         center.applyCommonFuzzyPreset()
                     }
                     .buttonStyle(.bordered)
-                    .disabled(center.saving)
+                    .disabled(center.saving || center.tierBusy)
                     if !center.draft.normalizedFuzzyPairs.isEmpty {
                         Button(String(localized: "清空")) {
                             center.clearFuzzyPairs()
                         }
                         .buttonStyle(.bordered)
-                        .disabled(center.saving)
+                        .disabled(center.saving || center.tierBusy)
                     }
                 }
                 ForEach(SongyanPinyinSettings.FuzzyPair.allCases) { pair in
@@ -122,7 +230,7 @@ struct SongyanPinyinSettingsView: View {
                             set: { _ in center.toggleFuzzyPair(pair.id) }
                         )
                     )
-                    .disabled(center.saving)
+                    .disabled(center.saving || center.tierBusy)
                 }
             }
         } header: {
@@ -144,7 +252,7 @@ struct SongyanPinyinSettingsView: View {
                         set: { center.draft.englishMixed = $0 }
                     )
                 )
-                .disabled(center.saving)
+                .disabled(center.saving || center.tierBusy)
             }
             if center.userOwned.contains(.emoji) {
                 LabeledRow(
@@ -158,7 +266,7 @@ struct SongyanPinyinSettingsView: View {
                         set: { center.draft.emojiEnabled = $0 }
                     )
                 )
-                .disabled(center.saving)
+                .disabled(center.saving || center.tierBusy)
             }
         } header: {
             Text(String(localized: "候选与混输"))
@@ -181,7 +289,7 @@ struct SongyanPinyinSettingsView: View {
                     Text(String(localized: "英文标点")).tag(SongyanPinyinSettings.PunctuationMode.englishHalf)
                 }
                 .pickerStyle(.segmented)
-                .disabled(center.saving)
+                .disabled(center.saving || center.tierBusy)
                 Picker(
                     String(localized: "引号与括号样式"),
                     selection: Binding(
@@ -194,7 +302,7 @@ struct SongyanPinyinSettingsView: View {
                     Text(String(localized: "候选选择")).tag(SongyanPinyinSettings.PairedPunctuationStyle.standard)
                 }
                 .pickerStyle(.segmented)
-                .disabled(center.saving)
+                .disabled(center.saving || center.tierBusy)
                 Toggle(
                     String(localized: "默认全角"),
                     isOn: Binding(
@@ -202,7 +310,7 @@ struct SongyanPinyinSettingsView: View {
                         set: { center.draft.fullShape = $0 }
                     )
                 )
-                .disabled(center.saving)
+                .disabled(center.saving || center.tierBusy)
             }
             if center.userOwned.contains(.quickTriggers) {
                 LabeledRow(
@@ -216,7 +324,7 @@ struct SongyanPinyinSettingsView: View {
                         set: { center.draft.quickDateTime = $0 }
                     )
                 )
-                .disabled(center.saving)
+                .disabled(center.saving || center.tierBusy)
             }
         } header: {
             Text(String(localized: "标点与快捷输入"))
@@ -248,12 +356,12 @@ struct SongyanPinyinSettingsView: View {
                 Text(String(localized: "保存"))
                     .frame(maxWidth: .infinity)
             }
-            .disabled(center.saving || !center.hasUnsavedChanges)
+            .disabled(center.saving || center.tierBusy || !center.hasUnsavedChanges)
 
             Button(String(localized: "恢复默认"), role: .destructive) {
                 center.resetDraftToDefaults()
             }
-            .disabled(center.saving || !center.canReset)
+            .disabled(center.saving || center.tierBusy || !center.canReset)
         } footer: {
             Text(String(localized: "这些设置会独立保存，不会改动你手写的自定义配置。"))
         }

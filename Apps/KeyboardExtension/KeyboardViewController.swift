@@ -697,6 +697,7 @@ class KeyboardViewController: UIInputViewController {
         routeTask = nil
         layoutReadGate.invalidate()
         if isActive {
+            session?.controller?.cancelTier3Trigger()
             (session?.backend as? RimeBackend)?.trimNeuralMemory()
             unbindSharedProxy()
         }
@@ -829,12 +830,14 @@ class KeyboardViewController: UIInputViewController {
 
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
+        session?.controller?.cancelTier3Trigger()
         (session?.backend as? RimeBackend)?.trimNeuralMemory()
     }
 
     private func syncNeuralContext() {
         guard let backend = session?.backend as? RimeBackend else { return }
         if textDocumentProxy.isSecureTextEntry == true {
+            session?.controller?.cancelTier3Trigger()
             backend.setNeuralEnabled(false)
             backend.trimNeuralMemory()
         } else {

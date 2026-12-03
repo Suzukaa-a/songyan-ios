@@ -23,7 +23,27 @@ final class RecommendedSchemeOrderTests: XCTestCase {
             XCTAssertEqual(
                 RecommendedSchemeSource.ordered(preferredLanguages: languages), RecommendedSchemeSource.catalog)
         }
-        XCTAssertEqual(Array(RecommendedSchemeSource.catalog.prefix(2).map(\.id)), ["rime-ice", "rime-wanxiang"])
+        XCTAssertEqual(
+            Array(RecommendedSchemeSource.catalog.prefix(3).map(\.id)),
+            ["songyan-pinyin", "rime-ice", "rime-wanxiang"])
+    }
+
+    func testSongyanPinyinIsPinnedAtTopOfChineseRecommendedCatalog() throws {
+        let first = try XCTUnwrap(RecommendedSchemeSource.catalog.first)
+        XCTAssertEqual(first.id, "songyan-pinyin")
+        XCTAssertEqual(first.languageTag, "zh-Hans")
+        XCTAssertEqual(first.nameKey, "catalog.songyanPinyin.name")
+        XCTAssertEqual(first.detailKey, "catalog.songyanPinyin.detail")
+        XCTAssertEqual(first.homepage.absoluteString, "https://github.com/Suzukaa-a/songyan-pinyin")
+        XCTAssertEqual(
+            first.url.absoluteString,
+            "https://github.com/Suzukaa-a/songyan-pinyin/releases/latest/download/songyan-pinyin-standard.zip")
+        XCTAssertEqual(first.byteCountHint, 25_000_000)
+        XCTAssertEqual(first.archives.count, 1)
+        XCTAssertNil(first.archives[0].sha256)
+        XCTAssertEqual(first.archives[0].licenses.map(\.name), ["GPL-3.0"])
+        XCTAssertNil(first.advertisedSchemaIDs)
+        XCTAssertEqual(RecommendedSchemeSource.ordered(preferredLanguages: ["zh-Hans-CN"]).first?.id, "songyan-pinyin")
     }
 
     func testJapanesePrefersJapaneseEntriesWithoutChangingTheOtherEntriesOrder() throws {
@@ -53,7 +73,7 @@ final class RecommendedSchemeOrderTests: XCTestCase {
             XCTAssertEqual(source.archives.count, requirement.archives, id)
             XCTAssertEqual(source.archives.first?.id, id, id)
             XCTAssertTrue(source.archives.allSatisfy { !$0.licenses.isEmpty && $0.byteCountHint > 0 })
-            XCTAssertTrue(source.archives.allSatisfy { $0.sha256.count == 64 && $0.url.scheme == "https" })
+            XCTAssertTrue(source.archives.allSatisfy { $0.sha256?.count == 64 && $0.url.scheme == "https" })
             XCTAssertEqual(source.byteCountHint, requirement.bytes, id)
             XCTAssertEqual(source.byteCountHint, source.archives.reduce(0) { $0 + $1.byteCountHint })
         }
@@ -79,7 +99,7 @@ final class RecommendedSchemeOrderTests: XCTestCase {
     }
 
     func testExistingPackagesKeepTheirOwnEnabledInputMethodList() {
-        for source in RecommendedSchemeSource.catalog.prefix(2) {
+        for source in RecommendedSchemeSource.catalog.prefix(3) {
             XCTAssertNil(source.advertisedSchemaIDs)
             XCTAssertEqual(source.archives.count, 1)
         }

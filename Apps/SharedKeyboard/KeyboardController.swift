@@ -151,6 +151,10 @@ public final class KeyboardController: ObservableObject {
     let liveAmbiguityRead = EngineQueryStamp<UUID>()
     let liveCompositionRevision = EngineQueryStamp<Int>()
     var ambiguityDebounceTask: Task<Void, Never>?
+    /// On-demand Tier-3 typing-pause debounce (100 ms after settled composing input).
+    var tier3DebounceTask: Task<Void, Never>?
+    var tier3TriggerNonce: UInt64 = 0
+    var lastTier3TriggeredInput: String?
 
     // MARK: Post-key completion coalescing state (see KeyboardController+Readings.swift)
 
@@ -615,6 +619,9 @@ public final class KeyboardController: ObservableObject {
         }
         session.onPendingCodesChanged = { [weak self] in
             guard let self else { return }
+            if !self.session.pendingCodes.isEmpty {
+                self.cancelTier3Trigger()
+            }
             self.publishPendingEcho()
             // A landed batch frees the next kana12 gesture to compute its keys.
             self.pumpKana12Intents()
@@ -659,6 +666,8 @@ public final class KeyboardController: ObservableObject {
         englishQueryTask?.cancel()
         readingDebounceTask?.cancel()
         ambiguityDebounceTask?.cancel()
+        cancelTier3Trigger()
+        lastTier3TriggeredInput = nil
         pendingEchoWork?.cancel()
         ambiguityReadID = nil
         ambiguityReportSource = nil
@@ -688,6 +697,7 @@ public final class KeyboardController: ObservableObject {
     /// semantics; digit/symbol keys (`.literal`) go through the common direct-insert entry `insertLiteral`.
     public func handle(_ action: KeyAction) {
         guard !retired else { return }
+        cancelTier3Trigger()
         onWillHandleKey?()
         // A key from another surface ends kana12's claim on the composition tail.
         invalidateKana12Ownership()

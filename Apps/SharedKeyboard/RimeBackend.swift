@@ -19,7 +19,7 @@ import RimeBridge
 ///  - State is snapshotted after each action; `currentSnapshot()` only reads the latest snapshot and does
 ///    not query engine state, so an idle query cannot swallow a pending commit.
 // Mutable state is guarded by `lock` / `hostSessionLock`; engine calls are serialized on EngineOpQueue.
-public final class RimeBackend: EngineBackend, @unchecked Sendable {
+public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @unchecked Sendable {
 
     public let kind: EngineBackendKind = .rime
 
@@ -89,6 +89,8 @@ public final class RimeBackend: EngineBackend, @unchecked Sendable {
     private let allowedSchemaIDs: Set<String>?
     private var storedLastState: RimeState = .empty
     private var storedActiveSchema = ""
+    private var storedTier3OnDemandActive = false
+    private var storedNeuralEnabled = true
     private var storedOptionDescriptors: [EngineOptionDescriptor] = []
     private var optionDescriptorCache: [String: [EngineOptionDescriptor]] = [:]
     private var sourceSchemaIDs: [String: String] = [:]
@@ -861,6 +863,8 @@ public final class RimeBackend: EngineBackend, @unchecked Sendable {
             storedEnabledSchemas = []
             storedLastState = .empty
             storedActiveSchema = ""
+            storedTier3OnDemandActive = false
+            storedNeuralEnabled = true
             storedOptionDescriptors = []
             optionDescriptorCache = [:]
             sourceSchemaIDs = [:]
@@ -896,23 +900,102 @@ public final class RimeBackend: EngineBackend, @unchecked Sendable {
 
     // MARK: - SongyanLM (.sylm) runtime sync
 
+    /// True only when a `.sylm` model is loaded, neural scoring is enabled (not a password field),
+    /// and the active schema enables on-demand Tier-3 (`songyan_lm/tier3` + `songyan_lm/tier3_on_demand`).
+    public var isTier3OnDemandActive: Bool {
+        locked { storedTier3OnDemandActive && storedNeuralEnabled }
+    }
+
     private func syncNeuralModel(on engine: RimeEngine) {
         let dir = RimePaths.neuralModelsDirectory()
         let settings = SongyanLMRuntime.loadSettings(in: dir)
         engine.setNeuralPredictionEnabled(settings.predictionEnabled)
-        if let active = settings.activeModel,
+
+        let runningSchema = engine.currentSchemaID ?? activeSchema
+        let sourceSchema = runningSchema.isEmpty ? "" : sourceSchemaID(runningSchema)
+        let declaredModel =
+            schemaString(engine: engine, running: runningSchema, source: sourceSchema, key: "songyan_lm/model")
+
+        var loaded = false
+        if let declaredModel {
+            let trimmed = declaredModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                engine.unloadNeuralModel()
+            } else if let resolved = resolveNeuralModelURL(named: trimmed, in: dir, settings: settings) {
+                loaded = engine.loadNeuralModel(at: resolved)
+            } else {
+                engine.unloadNeuralModel()
+            }
+        } else if let active = settings.activeModel,
             settings.models.contains(where: { $0.name == active })
         {
             let file = dir.appendingPathComponent(active)
             if FileManager.default.fileExists(atPath: file.path) {
-                _ = engine.loadNeuralModel(at: file)
-                return
+                loaded = engine.loadNeuralModel(at: file)
+            } else {
+                engine.unloadNeuralModel()
             }
+        } else {
+            engine.unloadNeuralModel()
         }
-        engine.unloadNeuralModel()
+
+        let tier3 =
+            schemaBool(engine: engine, running: runningSchema, source: sourceSchema, key: "songyan_lm/tier3") ?? false
+        let onDemand =
+            schemaBool(
+                engine: engine, running: runningSchema, source: sourceSchema, key: "songyan_lm/tier3_on_demand")
+            ?? false
+        update { storedTier3OnDemandActive = loaded && tier3 && onDemand }
+    }
+
+    private func schemaString(engine: RimeEngine, running: String, source: String, key: String) -> String? {
+        if !running.isEmpty, let val = engine.schemaValue(running, key: key) { return val }
+        if !source.isEmpty, source != running, let val = engine.schemaValue(source, key: key) { return val }
+        return nil
+    }
+
+    private func schemaBool(engine: RimeEngine, running: String, source: String, key: String) -> Bool? {
+        if !running.isEmpty, let val = engine.schemaBool(running, key: key) { return val }
+        if !source.isEmpty, source != running, let val = engine.schemaBool(source, key: key) { return val }
+        return nil
+    }
+
+    private func resolveNeuralModelURL(
+        named fileName: String, in neuralDir: URL, settings: SongyanLMRuntime.Settings
+    ) -> URL? {
+        let fm = FileManager.default
+        let lower = fileName.lowercased()
+        if let stored = settings.models.first(where: {
+            $0.displayName.lowercased() == lower || $0.name.lowercased() == lower
+        }) {
+            let candidate = neuralDir.appendingPathComponent(stored.name)
+            if fm.fileExists(atPath: candidate.path) { return candidate }
+        }
+        for directory in [neuralDir, userDirectory, sharedDirectory] {
+            let candidate = directory.appendingPathComponent(fileName)
+            if fm.fileExists(atPath: candidate.path) { return candidate }
+        }
+        return nil
+    }
+
+    /// Runs one-shot on-demand Tier-3 reranking on the serial engine queue when still composing
+    /// `expectedInput`, updating cached state and returning the refreshed snapshot (never commits).
+    public func triggerTier3OnDemand(expectedInput: String, nonce: UInt64) -> EngineSnapshot? {
+        guard hostInputIsReady, isTier3OnDemandActive, inputUnavailableReason == nil,
+            let engine = rime
+        else { return nil }
+        guard let state = engine.triggerTier3IfComposing(expectedInput: expectedInput, nonce: nonce),
+            state.isComposing, state.input == expectedInput, state.commitText.isEmpty
+        else { return nil }
+        publishState(state)
+        var snap = Self.snapshot(from: state)
+        applyDisplay(&snap, from: state)
+        snap.committed = ""
+        return snap
     }
 
     public func setNeuralEnabled(_ enabled: Bool) {
+        update { storedNeuralEnabled = enabled }
         guard let engine = rime else { return }
         EngineOpQueue.enqueue { engine.setNeuralEnabled(enabled) }
     }

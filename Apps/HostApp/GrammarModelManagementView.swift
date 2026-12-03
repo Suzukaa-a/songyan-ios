@@ -118,6 +118,8 @@ struct GrammarModelManagementView: View {
         if developerOptions { return name }
         let file = URL(fileURLWithPath: name).lastPathComponent.lowercased()
         switch file {
+        case "songyan_gram_12m.sygr":
+            return String(localized: "松烟语法模型（12M）")
         case "songyan_gram_6m.sygr":
             return String(localized: "松烟语法模型（6M）")
         case "songyan_gram_2m.sygr":
@@ -337,21 +339,8 @@ struct GrammarModelManagementView: View {
     /// With one model the choice per input method is just on or off.
     private var singleModelPath: String? { models.count == 1 ? models.keys.first : nil }
 
-    private static let songyanGrammar6mURL = URL(
-        string: "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_gram_6m.sygr")!
-    private static let songyanGrammar2mURL = URL(
-        string: "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_gram_2m.sygr")!
-
     @ViewBuilder
     private var modelImportButtons: some View {
-        Button(String(localized: "下载松烟语法模型（6M，约 68 MB）")) {
-            downloadSongyanGrammar(url: Self.songyanGrammar6mURL, filename: "songyan_gram_6m.sygr")
-        }.accessibilityIdentifier("sentence-model.download-songyan-6m")
-            .disabled(center.busy || applying)
-        Button(String(localized: "下载松烟语法模型（2M，约 29 MB）")) {
-            downloadSongyanGrammar(url: Self.songyanGrammar2mURL, filename: "songyan_gram_2m.sygr")
-        }.accessibilityIdentifier("sentence-model.download-songyan")
-            .disabled(center.busy || applying)
         Button(String(localized: "从文件添加")) {
             startImport(requirementPath: nil, bindSchemaID: nil)
         }.accessibilityIdentifier("sentence-model.import-file")
@@ -362,19 +351,6 @@ struct GrammarModelManagementView: View {
             address = ""
             enteringModelURL = true
         }.disabled(center.busy || applying)
-    }
-
-    private func downloadSongyanGrammar(url: URL, filename: String) {
-        notice = nil
-        Task {
-            let firstModel = models.isEmpty
-            let added = await center.addGrammarModel(
-                fileURL: nil, address: url,
-                filename: filename, requirementPath: nil)
-            await finishModelImport(
-                added: added, firstModel: firstModel, requirementPath: nil, bindSchemaID: nil,
-                fallbackFilename: filename)
-        }
     }
 
     @ViewBuilder
