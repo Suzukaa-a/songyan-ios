@@ -64,7 +64,7 @@ public struct RecommendedSchemeSource: Identifiable, Equatable, Sendable {
                     id: "songyan-pinyin",
                     url: URL(
                         string:
-                            "https://github.com/Suzukaa-a/songyan-pinyin/releases/latest/download/songyan-pinyin-standard.zip"
+                            "https://github.com/Suzukaa-a/songyan-pinyin/releases/latest/download/songyan-pinyin.zip"
                     )!,
                     homepage: URL(string: "https://github.com/Suzukaa-a/songyan-pinyin")!,
                     sha256: nil,

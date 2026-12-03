@@ -37,7 +37,7 @@ final class RecommendedSchemeOrderTests: XCTestCase {
         XCTAssertEqual(first.homepage.absoluteString, "https://github.com/Suzukaa-a/songyan-pinyin")
         XCTAssertEqual(
             first.url.absoluteString,
-            "https://github.com/Suzukaa-a/songyan-pinyin/releases/latest/download/songyan-pinyin-standard.zip")
+            "https://github.com/Suzukaa-a/songyan-pinyin/releases/latest/download/songyan-pinyin.zip")
         XCTAssertEqual(first.byteCountHint, 25_000_000)
         XCTAssertEqual(first.archives.count, 1)
         XCTAssertNil(first.archives[0].sha256)
