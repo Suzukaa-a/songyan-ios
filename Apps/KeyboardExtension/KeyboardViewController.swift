@@ -172,6 +172,11 @@ class KeyboardViewController: UIInputViewController {
     }
     /// The document this controller currently serves; nil until the first proxy contact.
     var activeDocumentID: UUID?
+    /// Last text synced into the on-device language model and the document it belonged to,
+    /// used to suppress duplicate UIKit callbacks and preserve internally tracked context
+    /// when a host app hides `documentContextBeforeInput`.
+    private var lastSyncedNeuralContext: String?
+    private var lastSyncedNeuralDocID: UUID?
     /// Orders asynchronous shared-selection saves. Only the newest request from
     /// the still-bound controller may publish a completion notice.
     var selectionSaveGeneration: UInt64 = 0
@@ -634,6 +639,7 @@ class KeyboardViewController: UIInputViewController {
                         ])
                     self.session.controller?.session.refresh()
                     self.cancelOrphanedMarked()
+                    self.syncNeuralContext(force: true)
                 }
             }
         }
@@ -767,6 +773,7 @@ class KeyboardViewController: UIInputViewController {
         }
         refreshRouteOncePerAppearance()
         refreshHostTraits()
+        syncNeuralContext(force: true)
         KeyboardLifecycleDiagnostics.emit(
             "viewDidAppear",
             [
@@ -835,17 +842,54 @@ class KeyboardViewController: UIInputViewController {
         (session?.backend as? RimeBackend)?.trimNeuralMemory()
     }
 
-    private func syncNeuralContext() {
-        guard let backend = session?.backend as? RimeBackend else { return }
+    func syncNeuralContext(force: Bool = false) {
+        guard !hostDocumentAttachPending, !proxyWriteInProgress, isBoundHost,
+            let backend = session?.backend as? RimeBackend
+        else { return }
         if textDocumentProxy.isSecureTextEntry == true {
             session?.controller?.cancelTier3Trigger()
+            lastSyncedNeuralContext = nil
             backend.setNeuralEnabled(false)
             backend.trimNeuralMemory()
-        } else {
-            backend.setNeuralEnabled(true)
-            let before = textDocumentProxy.documentContextBeforeInput ?? ""
-            backend.setNeuralContext(before)
+            return
         }
+        backend.setNeuralEnabled(true)
+        // Never overwrite LM context while composing, decoding, or holding inline marked text:
+        // UIKit fires textDidChange/selectionDidChange on every marked-text update, and
+        // documentContextBeforeInput includes the uncommitted preedit, which would both poison
+        // context and wipe cand_pool.
+        let isComposing =
+            markedDocument != nil || pendingMarked != nil || deferredMarked != nil
+            || session?.controller?.isComposingOrDecoding == true
+        if isComposing { return }
+
+        let docID = RimeDocumentIdentifier(textDocumentProxy) as UUID?
+        let switchedDocument = (docID != lastSyncedNeuralDocID)
+        if switchedDocument {
+            lastSyncedNeuralDocID = docID
+            lastSyncedNeuralContext = nil
+        }
+
+        let rawBefore = textDocumentProxy.documentContextBeforeInput
+        if rawBefore == nil {
+            // Some iOS hosts (WebViews, Flutter, custom editors) omit documentContextBeforeInput
+            // even while text is present (`hasText == true`). Keep Rime's commit-tracked context
+            // within the same document, and clear only when the field is genuinely empty or new.
+            if textDocumentProxy.hasText && !switchedDocument {
+                return
+            }
+            if !force && lastSyncedNeuralContext == "" { return }
+            lastSyncedNeuralContext = ""
+            backend.setNeuralContext("")
+            return
+        }
+
+        let before = rawBefore ?? ""
+        if !force && !switchedDocument && before == lastSyncedNeuralContext {
+            return
+        }
+        lastSyncedNeuralContext = before
+        backend.setNeuralContext(before)
     }
 
     override func viewWillLayoutSubviews() {

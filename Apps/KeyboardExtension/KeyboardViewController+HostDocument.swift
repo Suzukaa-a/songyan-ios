@@ -166,6 +166,7 @@ extension KeyboardViewController {
         DispatchQueue.main.async { [weak self] in
             self?.hostTraitsRefreshScheduled = false
             self?.refreshHostTraits()
+            self?.syncNeuralContext()
         }
     }
 

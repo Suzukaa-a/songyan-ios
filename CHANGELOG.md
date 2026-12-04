@@ -25,6 +25,7 @@
 
 ### 修复
 
+- 修复打字过程中输入框回调可能将未上屏拼音同步进语言模型或在隐藏上下文的应用中清空已记录上下文的问题，并在长文本连续输入时保持语言模型上下文缓存复用。
 - 修复上屏联想预测在粤语等生僻字后可能出现乱码方块的问题，以及内置松烟拼音随 App 升级时未原地更新并保留设置的问题。
 - 修复更新「松烟拼音」后，已保存的「松烟拼音设置」（智能模型档位、模糊音、简繁与标点等）和已下载的语法模型会被重置的问题。
 - 修复 9 键输入时左侧读音栏出现双层深色阴影方框的问题，统一为圆角单卡配细腻分割线，并恢复 9 键按键字母 `ABC`–`WXYZ` 均匀一致的显示效果；同时优化按键触感预热与冷启动回退，减少首次与切回输入时的震动迟滞。
@@ -60,6 +61,7 @@
 
 ### Fixed
 
+- Fixed host text callbacks overwriting language model context with uncommitted inline spelling or wiping tracked context in apps that hide text before the cursor, and preserved context cache reuse during continuous long-text typing.
 - Fixed post-commit next-word predictions occasionally showing garbled replacement glyphs after uncommon or Cantonese characters, and fixed bundled Songyan Pinyin failing to update in place while preserving settings on app upgrade.
 - Fixed saved Songyan Pinyin settings (model tier, fuzzy pinyin, script mode, punctuation, etc.) and downloaded grammar models being reset when updating Songyan Pinyin.
 - Fixed muddy double-layered shadow boxes in the 9-key left reading rail by rendering it as a unified card with crisp hairline dividers, restored uniform `ABC`–`WXYZ` key labels on 9-key, and pre-warmed key haptics with instant fallback to reduce cold-start haptic lag.
