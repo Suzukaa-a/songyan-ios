@@ -298,8 +298,29 @@ struct SongyanPinyinSettingsView: View {
                 )
                 .disabled(center.saving || center.tierBusy)
             }
+            if center.userOwned.contains(.cantoneseLexicon) {
+                LabeledRow(
+                    label: String(localized: "粤语词库"),
+                    value: String(localized: "由你的自定义配置控制"))
+            } else {
+                Toggle(
+                    String(localized: "粤语词库"),
+                    isOn: Binding(
+                        get: { center.cantoneseLexiconSupported && center.draft.cantoneseLexicon },
+                        set: { center.draft.cantoneseLexicon = $0 }
+                    )
+                )
+                .disabled(!center.cantoneseLexiconSupported || center.saving || center.tierBusy)
+                .accessibilityIdentifier("songyan-pinyin.cantoneseLexicon")
+            }
         } header: {
             Text(String(localized: "候选与混输"))
+        } footer: {
+            if center.cantoneseLexiconSupported {
+                Text(String(localized: "开启粤语词库后，用拼音或双拼可输入常见粤语字词。"))
+            } else {
+                Text(String(localized: "更新松烟拼音后可开启粤语词库。"))
+            }
         }
     }
 

@@ -183,6 +183,7 @@ final class SongyanPinyinSettingsTests: XCTestCase {
               emoji/opencc_config: my_emoji.json
               punctuator/half_shape: {}
               songyan_date/enabled: false
+              translator/dictionary: custom_dict
               menu/page_size: 8
             """.utf8)
         XCTAssertEqual(
@@ -321,6 +322,8 @@ final class SongyanPinyinSettingsTests: XCTestCase {
             "songyan_algebra.yaml": "fuzzy_empty: []\n",
             "songyan_symbols.yaml": "half_shape_paired: {}\n",
             "songyan_pinyin.dict.yaml": dictYAML,
+            "songyan_pinyin_yue.dict.yaml": dictYAML.replacingOccurrences(
+                of: "songyan_pinyin", with: "songyan_pinyin_yue"),
             "songyan_pinyin.schema.yaml": minimalSchema("songyan_pinyin", "松烟拼音") + "\n",
             "songyan_flypy.schema.yaml": minimalSchema("songyan_flypy", "松烟小鹤双拼") + "\n",
             "songyan_double_pinyin.schema.yaml": minimalSchema("songyan_double_pinyin", "松烟自然码双拼") + "\n",
@@ -347,9 +350,16 @@ final class SongyanPinyinSettingsTests: XCTestCase {
             scriptMode: .traditionalHK,
             englishMixed: false,
             emojiEnabled: true,
-            performanceTier: .balance
+            performanceTier: .balance,
+            cantoneseLexicon: true
         )
-        let customYAML = Data(SongyanPinyinPatch.renderSettingsYAML(customSettings).utf8)
+        let customYAMLString = SongyanPinyinPatch.renderSettingsYAML(customSettings)
+        XCTAssertTrue(customYAMLString.contains("dictionary: songyan_pinyin_yue"))
+        XCTAssertEqual(SongyanPinyinPatch.parseSettingsYAML(customYAMLString)?.cantoneseLexicon, true)
+        XCTAssertEqual(
+            SongyanPinyinPatch.parseSettingsYAML(SongyanPinyinPatch.renderSettingsYAML(.default))?.cantoneseLexicon,
+            false)
+        let customYAML = Data(customYAMLString.utf8)
         let modelURL = scratch.appendingPathComponent("songyan_gram_12m.sygr")
         try Data("SYGR_DUMMY".utf8).write(to: modelURL)
         let modelResource = try RecipeFileResource.reference(at: modelURL)

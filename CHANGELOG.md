@@ -4,6 +4,7 @@
 
 ### 新增
 
+- 「松烟拼音设置」中新增「粤语词库」开关（默认关闭），开启后用拼音或双拼可直接输入常见粤语字词。
 - 发布包现已内置「松烟拼音」（全拼与小鹤、自然码、微软双拼），首次打开自动准备并默认启用；引导页同步更新，且正在使用松烟拼音时，首页「键盘」分区新增「松烟拼音设置」直达入口，并隐藏调试用的内置方案。
 - 「松烟拼音设置」支持调整「关闭 / 轻量 / 均衡」智能模型档位与独立的「上屏联想预测」开关（优先使用本地已有模型，缺失时先提示大小再下载，同时隐藏通用的语法与语言模型入口避免混淆），以及简繁输出、11 组模糊音、中英混输、表情与颜文字、标点及日期时间快捷输入，且与手写自定义配置互不覆盖。
 - 「语法模型」新增支持 `.sygr` 格式导入与切换，与 `.gram` 自动互斥。
@@ -36,6 +37,7 @@
 
 ### New
 
+- Added a Cantonese lexicon toggle in Songyan Pinyin settings (off by default) so you can type everyday Cantonese words and phrases with full pinyin or double pinyin.
 - Release builds now bundle Songyan Pinyin (Full Pinyin plus Xiaohe, Ziranma, and Microsoft Shuangpin) so it installs and activates automatically on first launch; onboarding is updated accordingly, a direct "Songyan Pinyin settings" row appears on the home screen under Keyboard while Songyan Pinyin is active, and the internal starter scheme is hidden.
 - Added a dedicated Songyan Pinyin settings page (shown only for Songyan Pinyin) featuring an Off / Light / Balanced model slider and an independent Next-word prediction toggle (reusing existing local models, asking before downloading missing files, and hiding generic Grammar/Language model entries while Songyan Pinyin is active) alongside Simplified/Traditional output, 11 fuzzy pinyin pairs, mixed English, emoji & kaomoji, punctuation, and date/time shortcuts without touching hand-edited custom files.
 - Grammar model now supports importing and switching `.sygr` files alongside `.gram` with automatic mutual exclusion.

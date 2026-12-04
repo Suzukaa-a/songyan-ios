@@ -35,6 +35,7 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
     @Published private(set) var downloadProgress: Double?
     @Published private(set) var downloadStatusText: String?
     @Published private(set) var userOwned: Set<SongyanPinyinSettings.FeatureGroup> = []
+    @Published private(set) var cantoneseLexiconSupported = false
     @Published private(set) var notice: String?
     @Published private(set) var failure: String?
 
@@ -96,6 +97,7 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         draft = loaded
         displayedPerformanceTier = saved.performanceTier
         userOwned = snapshot.userOwned
+        cantoneseLexiconSupported = snapshot.cantoneseLexiconSupported
     }
 
     func toggleFuzzyPair(_ pairID: String) {
@@ -668,20 +670,27 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
     private struct LoadedSnapshot: Sendable {
         let settings: SongyanPinyinSettings
         let userOwned: Set<SongyanPinyinSettings.FeatureGroup>
+        let cantoneseLexiconSupported: Bool
     }
 
     private static func readSnapshot(packageID: String, schemaIDs: [String]) async -> LoadedSnapshot {
         let store = SchemeImportCenter.shared.manager(packageID)
         let active = try? await store.activeInstallation()
         return await Task.detached(priority: .userInitiated) {
-            guard let active else { return LoadedSnapshot(settings: .default, userOwned: []) }
+            guard let active else {
+                return LoadedSnapshot(settings: .default, userOwned: [], cantoneseLexiconSupported: false)
+            }
+            let yueDictURL = active.resourceURL.appendingPathComponent(
+                "\(SongyanPinyinPatchContract.dictionaryCantonese).dict.yaml")
+            let yueSupported = FileManager.default.fileExists(atPath: yueDictURL.path)
             let settingsURL = active.resourceURL.appendingPathComponent(SongyanPinyinScheme.settingsFileName)
             let userSettingsURL = active.userDataURL.appendingPathComponent(SongyanPinyinScheme.settingsFileName)
-            let parsed =
+            var parsed =
                 [userSettingsURL, settingsURL]
                 .compactMap { try? String(contentsOf: $0, encoding: .utf8) }
                 .compactMap(SongyanPinyinPatch.parseSettingsYAML)
                 .first ?? .default
+            if !yueSupported { parsed.cantoneseLexicon = false }
             var owned = Set<SongyanPinyinSettings.FeatureGroup>()
             for schemaID in SongyanPinyinScheme.targetSchemaIDs(in: schemaIDs) {
                 let userCustom = active.userDataURL.appendingPathComponent("\(schemaID).custom.yaml")
@@ -689,7 +698,7 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                 let data = (try? Data(contentsOf: userCustom)) ?? (try? Data(contentsOf: sharedCustom))
                 owned.formUnion(SongyanPinyinPatch.userOwnedFeatures(customYAML: data))
             }
-            return LoadedSnapshot(settings: parsed, userOwned: owned)
+            return LoadedSnapshot(settings: parsed, userOwned: owned, cantoneseLexiconSupported: yueSupported)
         }.value
     }
 }
@@ -898,7 +907,13 @@ extension SchemeImportCenter {
                     throw UserKeyboardPublicationError.unavailable(
                         String(localized: "只有松烟拼音支持这里的设置。"))
                 }
-                let settingsData = Data(SongyanPinyinPatch.renderSettingsYAML(settings).utf8)
+                var effectiveSettings = settings
+                if effectiveSettings.cantoneseLexicon,
+                    context.snapshot.files["\(SongyanPinyinPatchContract.dictionaryCantonese).dict.yaml"] == nil
+                {
+                    effectiveSettings.cantoneseLexicon = false
+                }
+                let settingsData = Data(SongyanPinyinPatch.renderSettingsYAML(effectiveSettings).utf8)
                 var resources: [String: RecipeFileResource] = [:]
                 if let grammarFileName, let grammarFileResource {
                     resources[grammarFileName] = grammarFileResource

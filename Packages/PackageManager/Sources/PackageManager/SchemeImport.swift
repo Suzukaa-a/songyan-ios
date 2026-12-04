@@ -109,12 +109,19 @@ public struct PreparedSchemeImport: Sendable {
         if SongyanPinyinScheme.isSongyanPinyin(schemaIDs: schemaIDs),
             let saved = installed.files[SongyanPinyinScheme.settingsFileName],
             let yaml = String(data: saved, encoding: .utf8),
-            SongyanPinyinPatch.parseSettingsYAML(yaml) != nil,
-            updatedBytes[SongyanPinyinScheme.settingsFileName] != saved
+            var parsed = SongyanPinyinPatch.parseSettingsYAML(yaml)
         {
-            updatedBytes[SongyanPinyinScheme.settingsFileName] = saved
-            updatedSources[SongyanPinyinScheme.settingsFileName] = saved
-            carriedSettings = true
+            if parsed.cantoneseLexicon,
+                updatedBytes["\(SongyanPinyinPatchContract.dictionaryCantonese).dict.yaml"] == nil
+            {
+                parsed.cantoneseLexicon = false
+            }
+            let rendered = Data(SongyanPinyinPatch.renderSettingsYAML(parsed).utf8)
+            if updatedBytes[SongyanPinyinScheme.settingsFileName] != rendered {
+                updatedBytes[SongyanPinyinScheme.settingsFileName] = rendered
+                updatedSources[SongyanPinyinScheme.settingsFileName] = rendered
+                carriedSettings = true
+            }
         }
         guard models.count != fileResources.count || carriedSettings else { return self }
         return try replacingContents(bytes: updatedBytes, sourceFiles: updatedSources, models: models)

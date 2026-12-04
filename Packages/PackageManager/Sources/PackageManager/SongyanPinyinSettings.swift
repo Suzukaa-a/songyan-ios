@@ -83,6 +83,11 @@ public enum SongyanPinyinPatchContract {
     public static let keyEnInitialQuality = "en_initial_quality"
     public static let keyDateEnabled = "date_enabled"
     public static let keyFuzzyAlgebra = "fuzzy_algebra"
+    public static let keyTranslatorPatch = "translator_patch"
+    public static let keyDictionary = "dictionary"
+
+    public static let dictionaryDefault = "songyan_pinyin"
+    public static let dictionaryCantonese = "songyan_pinyin_yue"
 
     public static let openCCTWStandard = "s2tw.json"
     public static let openCCTWPhrases = "s2twp.json"
@@ -117,6 +122,8 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
     public var performanceTier: PerformanceTier
     /// Whether next-word prediction from the neural LM is enabled when a model tier is active.
     public var neuralPrediction: Bool
+    /// Optional Cantonese lexicon expansion (`dicts/songyan_yue.dict.yaml`) via `songyan_pinyin_yue`.
+    public var cantoneseLexicon: Bool
 
     public static let `default` = SongyanPinyinSettings()
 
@@ -131,7 +138,8 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
         pairedPunctuationStyle: PairedPunctuationStyle = .paired,
         quickDateTime: Bool = true,
         performanceTier: PerformanceTier = .off,
-        neuralPrediction: Bool = true
+        neuralPrediction: Bool = true,
+        cantoneseLexicon: Bool = false
     ) {
         self.fuzzyPairs = fuzzyPairs
         self.scriptMode = scriptMode
@@ -144,6 +152,7 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
         self.quickDateTime = quickDateTime
         self.performanceTier = performanceTier
         self.neuralPrediction = neuralPrediction
+        self.cantoneseLexicon = cantoneseLexicon
     }
 
     public init(from decoder: Decoder) throws {
@@ -160,6 +169,7 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
         quickDateTime = try c.decodeIfPresent(Bool.self, forKey: .quickDateTime) ?? true
         performanceTier = try c.decodeIfPresent(PerformanceTier.self, forKey: .performanceTier) ?? .off
         neuralPrediction = try c.decodeIfPresent(Bool.self, forKey: .neuralPrediction) ?? true
+        cantoneseLexicon = try c.decodeIfPresent(Bool.self, forKey: .cantoneseLexicon) ?? false
     }
 
     /// iOS performance tiers for `songyan-pinyin`: `off` / `light` / `balance`.
@@ -328,6 +338,7 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
         case emoji
         case punctuation
         case quickTriggers
+        case cantoneseLexicon
     }
 
     /// One of the 11 frozen fuzzy-pinyin presets defined in `songyan_algebra.yaml`.
@@ -474,6 +485,11 @@ public enum SongyanPinyinPatch {
             || key == "songyan_date" || key.hasPrefix("songyan_date/")
         {
             out.insert(.quickTriggers)
+        } else if key == SongyanPinyinPatchContract.keyTranslatorPatch
+            || key.hasPrefix("\(SongyanPinyinPatchContract.keyTranslatorPatch)/")
+            || key == "translator/dictionary"
+        {
+            out.insert(.cantoneseLexicon)
         }
     }
 
@@ -574,6 +590,14 @@ public enum SongyanPinyinPatch {
             "  tier3: \(tier.tier3Enabled ? "true" : "false")",
             "  tier3_on_demand: \(tier.tier3OnDemand ? "true" : "false")",
         ]
+        if n.cantoneseLexicon {
+            lines += [
+                "\(SongyanPinyinPatchContract.keyTranslatorPatch):",
+                "  \(SongyanPinyinPatchContract.keyDictionary): \(SongyanPinyinPatchContract.dictionaryCantonese)",
+            ]
+        } else {
+            lines.append("\(SongyanPinyinPatchContract.keyTranslatorPatch): {}")
+        }
         return lines.joined(separator: "\n") + "\n"
     }
 
@@ -618,6 +642,10 @@ public enum SongyanPinyinPatch {
         } else {
             performanceTier = .off
         }
+        let translatorPatch = root[SongyanPinyinPatchContract.keyTranslatorPatch] as? [String: Any]
+        let cantoneseLexicon =
+            (translatorPatch?[SongyanPinyinPatchContract.keyDictionary] as? String)
+            == SongyanPinyinPatchContract.dictionaryCantonese
         return SongyanPinyinSettings(
             fuzzyPairs: fuzzyIDs,
             scriptMode: scriptMode,
@@ -628,7 +656,8 @@ public enum SongyanPinyinPatch {
             punctuationMode: punctuationMode,
             pairedPunctuationStyle: pairedStyle,
             quickDateTime: quickDateTime,
-            performanceTier: performanceTier
+            performanceTier: performanceTier,
+            cantoneseLexicon: cantoneseLexicon
         ).normalized()
     }
 }
