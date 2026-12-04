@@ -10,7 +10,6 @@ import SwiftUI
 struct SongyanPinyinSettingsView: View {
     let packageID: String
     @StateObject private var center: SongyanPinyinSettingsCenter
-    @State private var isDraggingSlider = false
 
     init(packageID: String) {
         self.packageID = packageID
@@ -92,55 +91,22 @@ struct SongyanPinyinSettingsView: View {
     private var performanceTierSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text(String(localized: "档位"))
-                    Spacer()
-                    Text(SongyanPinyinSettingsCenter.tierTitle(center.displayedPerformanceTier))
-                        .foregroundStyle(.secondary)
-                }
-
-                Slider(
-                    value: Binding(
-                        get: { Double(center.displayedPerformanceTier.sliderIndex) },
-                        set: { newValue in
-                            let tier = SongyanPinyinSettings.PerformanceTier.fromSliderIndex(
-                                Int(newValue.rounded()))
-                            center.displayedPerformanceTier = tier
-                            if !isDraggingSlider {
-                                center.requestPerformanceTier(tier)
-                            }
-                        }
-                    ),
-                    in: 0...2,
-                    step: 1,
-                    onEditingChanged: { editing in
-                        isDraggingSlider = editing
-                        if !editing {
-                            center.requestPerformanceTier(center.displayedPerformanceTier)
-                        }
-                    }
-                )
-                .accessibilityIdentifier("songyan-pinyin.performance-slider")
-                .accessibilityValue(SongyanPinyinSettingsCenter.tierTitle(center.displayedPerformanceTier))
-                .disabled(center.tierBusy || center.saving)
-
-                HStack {
-                    ForEach(SongyanPinyinSettings.PerformanceTier.allCases) { tier in
-                        if tier != .off { Spacer() }
-                        Button {
+                Picker(
+                    String(localized: "档位"),
+                    selection: Binding(
+                        get: { center.displayedPerformanceTier },
+                        set: { tier in
                             center.requestPerformanceTier(tier)
-                        } label: {
-                            Text(SongyanPinyinSettingsCenter.tierTitle(tier))
-                                .font(.caption)
-                                .fontWeight(center.displayedPerformanceTier == tier ? .semibold : .regular)
-                                .foregroundStyle(
-                                    center.displayedPerformanceTier == tier ? Color.accentColor : Color.secondary)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(center.tierBusy || center.saving)
-                        .accessibilityIdentifier("songyan-pinyin.tier.\(tier.rawValue)")
+                    )
+                ) {
+                    ForEach(SongyanPinyinSettings.PerformanceTier.allCases) { tier in
+                        Text(SongyanPinyinSettingsCenter.tierTitle(tier)).tag(tier)
                     }
                 }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("songyan-pinyin.performance-picker")
+                .disabled(center.tierBusy || center.saving)
 
                 Text(SongyanPinyinSettingsCenter.tierSummary(center.displayedPerformanceTier))
                     .font(.footnote)
