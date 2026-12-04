@@ -380,9 +380,8 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
             SongyanLMRuntime.loadSettings(in: neuralDir)
         }.value
 
-        let nextLMSettings: SongyanLMRuntime.Settings
         do {
-            nextLMSettings = try await Task.detached(priority: .userInitiated) {
+            _ = try await Task.detached(priority: .userInitiated) {
                 try Self.syncNeuralSettings(for: tier, in: neuralDir)
             }.value
         } catch {
