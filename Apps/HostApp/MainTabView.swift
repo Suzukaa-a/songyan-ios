@@ -32,6 +32,11 @@ struct MainTabView: View {
     var body: some View {
         NavigationStack {
             List {
+                if schemeImports.busy {
+                    Section {
+                        ProgressView(schemeImports.message ?? String(localized: "正在更新…"))
+                    }
+                }
                 // Mirrors the Android home: what you type with first, then what feeds it. Settings
                 // a new user looks for (sound, correction, height) sit here, not behind the gear.
                 Section {

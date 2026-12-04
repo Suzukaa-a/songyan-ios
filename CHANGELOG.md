@@ -24,6 +24,7 @@
 
 ### 修复
 
+- 修复上屏联想预测在粤语等生僻字后可能出现乱码方块的问题，以及内置松烟拼音随 App 升级时未原地更新并保留设置的问题。
 - 修复更新「松烟拼音」后，已保存的「松烟拼音设置」（智能模型档位、模糊音、简繁与标点等）和已下载的语法模型会被重置的问题。
 - 修复 9 键输入时左侧读音栏出现双层深色阴影方框的问题，统一为圆角单卡配细腻分割线，并恢复 9 键按键字母 `ABC`–`WXYZ` 均匀一致的显示效果；同时优化按键触感预热与冷启动回退，减少首次与切回输入时的震动迟滞。
 - 上屏后的联想预测候选第一位不再显示下划线（预测候选不能按空格确认，仅支持点按上屏）。
@@ -57,6 +58,7 @@
 
 ### Fixed
 
+- Fixed post-commit next-word predictions occasionally showing garbled replacement glyphs after uncommon or Cantonese characters, and fixed bundled Songyan Pinyin failing to update in place while preserving settings on app upgrade.
 - Fixed saved Songyan Pinyin settings (model tier, fuzzy pinyin, script mode, punctuation, etc.) and downloaded grammar models being reset when updating Songyan Pinyin.
 - Fixed muddy double-layered shadow boxes in the 9-key left reading rail by rendering it as a unified card with crisp hairline dividers, restored uniform `ABC`–`WXYZ` key labels on 9-key, and pre-warmed key haptics with instant fallback to reduce cold-start haptic lag.
 - Removed the primary-candidate underline from the first post-commit prediction candidate, since predictions are tap-only and cannot be confirmed with Space.

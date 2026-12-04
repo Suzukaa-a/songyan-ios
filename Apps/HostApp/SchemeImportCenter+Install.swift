@@ -123,6 +123,7 @@ extension SchemeImportCenter {
                                 }
                             let existing =
                                 explicit
+                                ?? known.first { $0.id == imported.declaration.id }
                                 ?? SchemeReimport.replacing(
                                     entrySchemaID: imported.manifest.schemaID,
                                     importedID: imported.declaration.id, installed: known)
@@ -195,7 +196,10 @@ extension SchemeImportCenter {
         if let run = Self.builtinInstall { return run }
         let run = Task {
             await installBuiltinPackageIfNeeded()
-            await installBundledSongyanPinyinIfNeeded()
+            let bundledCompleted = await installBundledSongyanPinyinIfNeeded()
+            if !bundledCompleted {
+                Self.builtinInstall = nil
+            }
         }
         Self.builtinInstall = run
         return run
@@ -299,10 +303,13 @@ extension SchemeImportCenter {
     /// Installs and activates the CI-bundled `songyan-pinyin.zip` offline on first launch (and
     /// updates it on app upgrade if the user still has it installed). Respects user deletion: once
     /// a marker exists, removing `songyan-pinyin` will not silently reinstall it on subsequent runs.
-    private func installBundledSongyanPinyinIfNeeded() async {
+    /// Returns `true` when up to date or successfully processed, `false` if skipped/failed so a
+    /// subsequent foreground cycle can retry.
+    @discardableResult
+    private func installBundledSongyanPinyinIfNeeded() async -> Bool {
         guard let zipURL = Self.bundledSongyanPinyinURL,
             let recommendation = RecommendedSchemeSource.catalog.first(where: { $0.id == "songyan-pinyin" })
-        else { return }
+        else { return true }
         let marker = Self.storeRoot.appendingPathComponent(".bundled-songyan-pinyin-sha256")
         let (digest, recorded) = await Task.detached(priority: .userInitiated) {
             (
@@ -310,7 +317,7 @@ extension SchemeImportCenter {
                 try? String(contentsOf: marker, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
             )
         }.value
-        guard let digest, recorded != digest else { return }
+        guard let digest, recorded != digest else { return true }
 
         await refresh()
         let existingSongyan = installedPackages.first {
@@ -320,11 +327,11 @@ extension SchemeImportCenter {
         // Songyan Pinyin, record the new digest and do not resurrect it.
         if recorded != nil, existingSongyan == nil {
             await Task.detached { try? Data(digest.utf8).write(to: marker, options: .atomic) }.value
-            return
+            return true
         }
-        guard !busy else { return }
+        guard !busy else { return false }
 
-        let known = installedPackages.map {
+        let existingIdentity = existingSongyan.map {
             InstalledSchemeIdentity(id: $0.id, name: $0.name, entrySchemaID: $0.active.installation.schemaID)
         }
         let installedResources = Dictionary(
@@ -332,18 +339,15 @@ extension SchemeImportCenter {
         let reader = manager("bundled-songyan-pinyin")
 
         busy = true
-        message = String(localized: "正在安装…")
+        message = existingSongyan != nil ? String(localized: "正在更新…") : String(localized: "正在安装…")
         let prepared: PreparedSchemeImport
         let expectedGeneration: String?
         do {
             prepared = try await Task.detached(priority: .userInitiated) {
                 let imported = try reader.prepareRecommended(recommendation, archiveURLs: [zipURL])
-                guard
-                    let existing = SchemeReimport.replacing(
-                        entrySchemaID: imported.manifest.schemaID,
-                        importedID: imported.declaration.id,
-                        installed: known)
-                else { return imported }
+                // Always target the existing Songyan Pinyin package in-place even if its ID matches
+                // `imported.declaration.id` or its active entry schema is a double-pinyin variant.
+                guard let existing = existingIdentity else { return imported }
                 let updated = try imported.updatingInstallation(id: existing.id, name: existing.name)
                 guard let location = installedResources[existing.id],
                     let record = try? RecipePackageManager.readInstalledRecipeSources(resources: location)
@@ -357,7 +361,7 @@ extension SchemeImportCenter {
             busy = false
             message = nil
             HostLog.append("bundled songyan-pinyin prepare failed: \(error.localizedDescription)")
-            return
+            return false
         }
 
         let targetID = prepared.declaration.id
@@ -380,7 +384,7 @@ extension SchemeImportCenter {
             busy = false
             message = nil
             HostLog.append("bundled songyan-pinyin install failed: \(error.localizedDescription)")
-            return
+            return false
         }
         busy = false
         message = nil
@@ -407,6 +411,7 @@ extension SchemeImportCenter {
                 HostLog.append("bundled songyan-pinyin republish failed: \(error.localizedDescription)")
             }
         }
+        return true
     }
 
     func install() {
