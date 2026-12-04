@@ -90,19 +90,27 @@ jobs:
             marketing="${release#v}"
             full="${marketing} (${build})" tag="v${marketing}-${build}" files="${marketing}-${build}" prerelease=true
             section=未发布
+            previous_tag="$(git describe --tags --abbrev=0 --match "v${marketing}-*" HEAD^ 2>/dev/null || true)"
           else
             [[ "${REF}" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] \
               || { echo "::error::tag ${REF} is not vX.Y.Z"; exit 1; }
             marketing="${REF#v}"
             full="${marketing}" tag="${REF}" files="${marketing}" prerelease=false section="${marketing}"
+            previous_tag=""
           fi
-          Tools/CI/scripts/changelog-section.sh "${section}" >/dev/null \
-            || { echo "::error::CHANGELOG.md has no notes under \"## ${section}\""; exit 1; }
+          if [[ -n "${previous_tag}" ]]; then
+            Tools/CI/scripts/changelog-section.sh --since "${previous_tag}" "${section}" >/dev/null \
+              || { echo "::error::CHANGELOG.md has no new notes under \"## ${section}\" since ${previous_tag}"; exit 1; }
+          else
+            Tools/CI/scripts/changelog-section.sh "${section}" >/dev/null \
+              || { echo "::error::CHANGELOG.md has no notes under \"## ${section}\""; exit 1; }
+          fi
           {
             echo "marketing=${marketing}"
             echo "full=${full}"
             echo "build=${build}"
             echo "section=${section}"
+            echo "previous_tag=${previous_tag}"
             echo "tag=${tag}"
             echo "files=${files}"
             echo "prerelease=${prerelease}"
@@ -128,9 +136,15 @@ jobs:
           VERSION: ${{ steps.version.outputs.full }}
           PRERELEASE: ${{ steps.version.outputs.prerelease }}
           SECTION: ${{ steps.version.outputs.section }}
+          PREVIOUS_TAG: ${{ steps.version.outputs.previous_tag }}
         # A pre-release has no pushed tag: the release creates it on the commit that was built.
         run: |
-          flags=(--title "松烟 ${VERSION}" --notes "$(Tools/CI/scripts/changelog-section.sh "${SECTION}")")
+          if [[ -n "${PREVIOUS_TAG}" ]]; then
+            notes="$(Tools/CI/scripts/changelog-section.sh --since "${PREVIOUS_TAG}" "${SECTION}")"
+          else
+            notes="$(Tools/CI/scripts/changelog-section.sh "${SECTION}")"
+          fi
+          flags=(--title "松烟 ${VERSION}" --notes "${notes}")
           if [[ "${PRERELEASE}" == true ]]; then
             flags+=(--prerelease --target "${GITHUB_SHA}")
           else
