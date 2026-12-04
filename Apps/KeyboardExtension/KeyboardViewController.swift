@@ -551,6 +551,7 @@ class KeyboardViewController: UIInputViewController {
         // cannot publish over this appearance or reopen a session after host loss.
         let appearanceBackend = session.backend
         let appearanceToken = appearanceBackend?.beginHostAppearance()
+        appearanceBackend?.reloadNeuralSettings()
         hostAppearanceToken = appearanceToken
         // Rebinding a **valid** host must never reuse the previous host's librime
         // composition — disappear→appear, cross-app return, and keyboard dismissed then

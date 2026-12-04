@@ -58,6 +58,14 @@ struct SongyanPinyinSettingsView: View {
         }
         .navigationTitle(String(localized: "松烟拼音设置"))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(String(localized: "保存")) {
+                    Task { await center.save() }
+                }
+                .disabled(center.saving || center.tierBusy || !center.hasUnsavedChanges)
+            }
+        }
         .task { await center.load() }
         .onDisappear { center.stopOngoingTasks() }
         .alert(
@@ -173,6 +181,10 @@ struct SongyanPinyinSettingsView: View {
             .disabled(center.saved.performanceTier == .off || center.saving || center.tierBusy)
         } header: {
             Text(String(localized: "智能纠错与整句"))
+        } footer: {
+            if center.displayedPerformanceTier == .off {
+                Text(String(localized: "开启「轻量」或「均衡」后可使用上屏联想预测。"))
+            }
         }
     }
 
@@ -341,11 +353,8 @@ struct SongyanPinyinSettingsView: View {
 
     private var actionsSection: some View {
         Section {
-            Button {
+            Button(String(localized: "保存")) {
                 Task { await center.save() }
-            } label: {
-                Text(String(localized: "保存"))
-                    .frame(maxWidth: .infinity)
             }
             .disabled(center.saving || center.tierBusy || !center.hasUnsavedChanges)
 

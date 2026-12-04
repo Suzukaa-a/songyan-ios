@@ -338,7 +338,7 @@ struct OnboardingView: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.bordered)
                             .controlSize(.large)
                         } else if hasBundledSongyanPinyin && !hasRealScheme && schemeImports.busy {
                             ProgressView(String(localized: "正在安装…"))
@@ -376,8 +376,14 @@ struct OnboardingView: View {
                         NavigationLink {
                             destinationView(.addScheme)
                         } label: {
-                            Label(String(localized: "浏览更多输入方式"), systemImage: "arrow.down.circle.fill")
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                            HStack {
+                                Label(String(localized: "浏览更多输入方案"), systemImage: "arrow.down.circle.fill")
+                                Spacer()
+                                Image(systemName: "chevron.forward")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.large)

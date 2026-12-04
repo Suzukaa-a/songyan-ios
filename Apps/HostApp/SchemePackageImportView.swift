@@ -785,6 +785,20 @@ private struct RecommendedSchemeRow: View {
 
     private var isDownloading: Bool { model.downloadingSourceID == source.id && downloadService.isDownloading }
 
+    private var isAlreadyInstalled: Bool {
+        center.installedPackages.contains { item in
+            if source.id == "songyan-pinyin",
+                SongyanPinyinScheme.isSongyanPinyin(schemaIDs: item.schemas.map(\.id))
+            {
+                return true
+            }
+            if let recorded = SchemeImportCenter.recordedSourceTarget(packageID: item.id) {
+                return recorded == source.url.absoluteString || recorded == source.homepage.absoluteString
+            }
+            return false
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             let layout =
@@ -793,7 +807,16 @@ private struct RecommendedSchemeRow: View {
                 : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
             layout {
                 summary.frame(maxWidth: .infinity, alignment: .leading)
-                if !isDownloading { downloadButton }
+                if !isDownloading {
+                    if isAlreadyInstalled {
+                        Text(String(localized: "已安装"))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("schemes.installed.\(source.id)")
+                    } else {
+                        downloadButton
+                    }
+                }
             }
             if isDownloading {
                 progress

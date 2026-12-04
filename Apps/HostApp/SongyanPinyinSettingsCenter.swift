@@ -134,6 +134,9 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
     }
 
     /// Toggles language-model next-word prediction immediately when a model tier is active.
+    /// When `songyan_lm_predictor` is already wired in the compiled schema (the default for all
+    /// active tiers), toggling only updates `SongyanLMRuntime.Settings.predictionEnabled` without
+    /// triggering a full Rime redeploy.
     func setNeuralPrediction(_ enabled: Bool) {
         guard available, !saving, !tierBusy, enabled != saved.neuralPrediction else { return }
         failure = nil
@@ -155,25 +158,28 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                 }.value
                 var targetSettings = self.saved.normalized()
                 targetSettings.neuralPrediction = enabled
-                let imports = SchemeImportCenter.shared
-                let outcome = try await imports.applySongyanPinyinSettings(
-                    packageID: self.packageID,
-                    settings: targetSettings,
-                    syncNeuralWiring: true,
-                    predictionEnabled: enabled)
-                if outcome.installed != nil {
-                    await imports.refresh()
-                    if let viewed = try? await SourcePublishedKeyboardProvider(source: .package(self.packageID))
-                        .snapshot(),
-                        viewed.activation?.packageID == self.packageID,
-                        !viewed.roster.isEmpty
-                    {
-                        _ = try await imports.performReplaceKeyboards(
-                            packageID: self.packageID,
-                            requested: viewed.roster,
-                            viewedActivation: viewed.activation,
-                            viewedRoster: viewed.roster,
-                            viewedSourceKey: viewed.sourceKey)
+                let needsWiring = await !Self.hasCompiledNeuralPredictor(packageID: self.packageID)
+                if needsWiring {
+                    let imports = SchemeImportCenter.shared
+                    let outcome = try await imports.applySongyanPinyinSettings(
+                        packageID: self.packageID,
+                        settings: targetSettings,
+                        syncNeuralWiring: true,
+                        predictionEnabled: true)
+                    if outcome.installed != nil {
+                        await imports.refresh()
+                        if let viewed = try? await SourcePublishedKeyboardProvider(source: .package(self.packageID))
+                            .snapshot(),
+                            viewed.activation?.packageID == self.packageID,
+                            !viewed.roster.isEmpty
+                        {
+                            _ = try await imports.performReplaceKeyboards(
+                                packageID: self.packageID,
+                                requested: viewed.roster,
+                                viewedActivation: viewed.activation,
+                                viewedRoster: viewed.roster,
+                                viewedSourceKey: viewed.sourceKey)
+                        }
                     }
                 }
                 self.saved = targetSettings
@@ -388,12 +394,14 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
 
         let imports = SchemeImportCenter.shared
         do {
+            // Wire `songyan_lm_predictor` whenever a neural tier is active so toggling post-commit
+            // prediction later is an instant runtime flag flip without another full Rime redeploy.
             let outcome = try await imports.applySongyanPinyinSettings(
                 packageID: packageID,
                 settings: targetSettings,
                 grammarFileResource: stagedGrammarResource,
                 syncNeuralWiring: true,
-                predictionEnabled: nextLMSettings.predictionEnabled)
+                predictionEnabled: tier != .off)
             if outcome.installed != nil {
                 await imports.refresh()
                 if let viewed = try? await SourcePublishedKeyboardProvider(source: .package(packageID)).snapshot(),
@@ -506,11 +514,10 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
     static func friendlyModelName(for fileName: String) -> String {
         switch fileName.lowercased() {
         case SongyanPinyinSettings.PerformanceTier.grammar12mFileName:
-            return String(localized: "松烟语法模型（12M）")
-        case SongyanPinyinSettings.PerformanceTier.lm18mFileName:
-            return String(localized: "松烟语言模型（18M）")
-        case SongyanPinyinSettings.PerformanceTier.lm30mFileName:
-            return String(localized: "松烟语言模型（30M）")
+            return String(localized: "松烟语法模型")
+        case SongyanPinyinSettings.PerformanceTier.lm18mFileName,
+            SongyanPinyinSettings.PerformanceTier.lm30mFileName:
+            return String(localized: "松烟语言模型")
         default:
             return fileName
         }
@@ -519,7 +526,20 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
     static func downloadConfirmationMessage(for pending: PendingTierDownload) -> String {
         let names = pending.missingFiles.map { friendlyModelName(for: $0.fileName) }.joined(separator: "、")
         let sizeText = ByteCountFormatter.string(fromByteCount: pending.totalApproxBytes, countStyle: .file)
-        return String(localized: "切换到「\(tierTitle(pending.tier))」需要下载 \(names)（约 \(sizeText)）。是否现在下载？")
+        return String(localized: "切换到「\(tierTitle(pending.tier))」需要下载\(names)（约 \(sizeText)），是否现在下载？")
+    }
+
+    private static func hasCompiledNeuralPredictor(packageID: String) async -> Bool {
+        let store = SchemeImportCenter.shared.manager(packageID)
+        let active = try? await store.activeInstallation()
+        return await Task.detached(priority: .userInitiated) {
+            guard let active else { return false }
+            let compiled = active.userDataURL
+                .appendingPathComponent("build")
+                .appendingPathComponent("songyan_pinyin.schema.yaml")
+            guard let text = try? String(contentsOf: compiled, encoding: .utf8) else { return false }
+            return text.contains("songyan_lm_predictor")
+        }.value
     }
 
     // MARK: - Local inspection & storage helpers (off main actor)

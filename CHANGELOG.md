@@ -14,9 +14,12 @@
 
 - 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的推理速度与候选重排，「均衡」档位改用同步置信度门控生成，候选显示后不再突然跳变。
 - 键盘长按语言切换键的弹出菜单现在只显示键盘列表与「更多工具」，全角、简繁等选项统一收拢在工具面板中。
+- 「松烟拼音设置」顶栏新增「保存」按钮，并优化「上屏联想预测」开关为即时生效，不再触发耗时的整包重新部署。
 
 ### 修复
 
+- 调优松烟拼音中英混输默认权重（搭配内置松烟拼音 v1.0.1），输入英文单词不再被纠错中文挤到后面，纯英文模式联想更全更准。
+- 「添加输入方案」的推荐列表中，已安装的方案（如松烟拼音）现在会正确显示「已安装」，不再继续显示「下载」。
 - 词表位于子目录（如松烟拼音的 `dicts/`）的输入方案现在会正确识别为中文输入法，语言切换键显示「中/英」。
 
 - 万象拼音等输入方案在「我的键盘」里重新有标准 26 键，不再只剩带数字和符号键的 26 键。
@@ -34,9 +37,12 @@
 
 - Improved sentence scoring for grammar models (`.sygr`) and on-device inference speed and reranking for language models (`.sylm`); Balanced mode uses synchronous confidence-gated generation so top candidates never jump after appearing.
 - Long-pressing the language switch key on the keyboard now shows only keyboards and "More tools"; schema toggles such as full-width and script conversion stay in the tools panel.
+- Added a top-bar Save button to Songyan Pinyin settings and made the Next-word prediction toggle take effect immediately without a full schema redeploy.
 
 ### Fixed
 
+- Tuned Songyan Pinyin's mixed-English default weight alongside bundled Songyan Pinyin v1.0.1 so English words surface accurately in mixed input and ABC English mode.
+- Recommended schemes in Add input scheme now display "Installed" instead of "Download" when already installed.
 - Input schemes whose dictionaries live in subdirectories (such as Songyan Pinyin's `dicts/`) are now properly detected as Chinese input methods.
 
 - My Keyboards again offers the standard 26-key layout for input schemes such as 万象拼音, not only a 26-key layout with extra digit and symbol keys.

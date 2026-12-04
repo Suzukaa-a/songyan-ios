@@ -39891,6 +39891,121 @@
           }
         }
       }
+    },
+    "松烟语法模型": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙文法モデル"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松烟语法模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙語法模型"
+          }
+        }
+      }
+    },
+    "松烟语言模型": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙言語モデル"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松烟语言模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙語言模型"
+          }
+        }
+      }
+    },
+    "切换到「%@」需要下载%@（约 %@），是否现在下载？": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」に切り替えるには%2$@（約 %3$@）をダウンロードする必要があります。今すぐダウンロードしますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换到「%1$@」需要下载%2$@（约 %3$@），是否现在下载？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切換到「%1$@」需要下載%2$@（約 %3$@），是否現在下載？"
+          }
+        }
+      }
+    },
+    "开启「轻量」或「均衡」后可使用上屏联想预测。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「軽量」または「バランス」を有効にすると確定後の次語予測が使えます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启「轻量」或「均衡」后可使用上屏联想预测。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟「輕量」或「均衡」後可使用上屏聯想預測。"
+          }
+        }
+      }
+    },
+    "浏览更多输入方案": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "さらに多くの入力方式を見る"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浏览更多输入方案"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "瀏覽更多輸入方案"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
