@@ -87,7 +87,7 @@ public struct KeyboardPanelView: View {
     /// Candidate-area presentation config (the third user-customizable layer: the candidate area beyond key layout and skin).
     /// The stored property is named apart from the same-named candidate bar view.
     private let candidateBarDefinition: CandidateBarDefinition
-    @State private var popupSurface = UIView()
+    @State private var popupSurface: UIView = KeyboardPopupHostView()
     @State var showsUtilitiesMenu = false
     @State var showsSymbolLibrary = false
     @State var showsToolPanel = false
@@ -1032,7 +1032,7 @@ public struct KeyboardPanelView: View {
         )
         .environment(\.candidateSkinToken, candidateSkinToken)
         .environment(\.keyboardInputLanguage, controller.inputLanguage.language)
-        .overlay { KeyboardPopupSurface(view: popupSurface).allowsHitTesting(false) }
+        .overlay { KeyboardPopupSurface(view: popupSurface) }
         .tint(appearance.accentForeground)
         // Text-bearing surfaces (status, candidate labels, tool rows) grow with the
         // user's text size. Key geometry stays fixed: keycaps use explicit metrics and

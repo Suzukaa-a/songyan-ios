@@ -71,6 +71,13 @@ extension AlternateCharacterKey.CharacterButton {
         holdTimer = nil
         scrollTimer?.invalidate()
         scrollTimer = nil
+        if let tap = popupTapRecognizer {
+            popup?.removeGestureRecognizer(tap)
+            popupTapRecognizer = nil
+        }
+        popupBackdrop?.removeFromSuperview()
+        popupBackdrop = nil
+        layoutPickerPinned = false
         (popupHost as? KeyCalloutView)?.removeFromSuperview()
         popup?.removeFromSuperview()
         popup = nil
@@ -192,10 +199,17 @@ extension AlternateCharacterKey.CharacterButton {
             layoutPicker
             ? max(12, appearance.keyCornerRadius)
             : max(10, appearance.keyCornerRadius)
+        scroll.layer.cornerCurve = .continuous
         scroll.layer.borderWidth = layoutPicker ? appearance.skin.keycap.borderWidth : 0
         scroll.layer.borderColor = appearance.uiColor("border").cgColor
         scroll.isUserInteractionEnabled = false
         scroll.accessibilityElementsHidden = true  // VoiceOver uses ordered custom actions.
+        if layoutPicker, let currentRow = defaultLayoutAlternate {
+            let offsetY = AlternateDragPicker.initialScrollOffset(
+                row: currentRow, rowHeight: Double(rowHeight),
+                contentHeight: Double(contentHeight), viewportHeight: Double(height))
+            scroll.contentOffset = CGPoint(x: 0, y: CGFloat(offsetY))
+        }
         // iOS 26 blurs scroll edges by default. The popup is clamped inside the
         // shorter 26-key panel, so the list scrolls and the top option was blurred.
         if #available(iOS 26.0, *) {
@@ -355,8 +369,13 @@ extension AlternateCharacterKey.CharacterButton {
             return
         }
         // A popup covering an unmoved finger must not scroll underneath it
-        // and manufacture a setting selection.
+        // and manufacture a setting selection. The language-switcher menu also
+        // opens above a finger resting on the bottom row; keep it still until
+        // the finger deliberately moves out of the hold dead zone.
         guard !requiresExplicitAlternateSelection || explicitSelection.hasDepartedInitialRegion else { return }
+        if layoutPicker, hypot(lastLocation.x - layoutHoldOrigin.x, lastLocation.y - layoutHoldOrigin.y) <= 14 {
+            return
+        }
         let point = popup.convert(lastLocation, from: window)
         // Nor may it scroll an ordinary key's opening default out of view
         // (a scrolled-out option can never commit) under an unmoved finger.
@@ -377,6 +396,51 @@ extension AlternateCharacterKey.CharacterButton {
         let step = CGFloat(speed * min(elapsed, 1.0 / 30))
         popup.contentOffset.y = min(limit, max(0, popup.contentOffset.y + step))
         updateSelection(at: lastLocation)
+    }
+
+    /// Keeps the language-switcher popup open after a stationary hold-and-release so users with
+    /// many keyboards can scroll freely and tap any entry, or tap outside to dismiss.
+    func pinLayoutPicker() {
+        guard layoutPicker, let popup, let host = popupHost else {
+            cancelPress()
+            return
+        }
+        scrollTimer?.invalidate()
+        scrollTimer = nil
+        isHighlighted = false
+        KeyRollover.release(self)
+        layoutPickerPinned = true
+
+        let backdrop = UIControl(frame: host.bounds)
+        backdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        backdrop.backgroundColor = .clear
+        backdrop.addTarget(self, action: #selector(dismissPinnedLayoutPicker), for: .touchDown)
+        host.insertSubview(backdrop, belowSubview: popup)
+        popupBackdrop = backdrop
+
+        popup.isUserInteractionEnabled = true
+        popup.alwaysBounceVertical = popup.contentSize.height > popup.bounds.height
+        popup.showsVerticalScrollIndicator = popup.contentSize.height > popup.bounds.height
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handlePinnedLayoutTap(_:)))
+        popup.addGestureRecognizer(tap)
+        popupTapRecognizer = tap
+        popup.flashScrollIndicators()
+    }
+
+    @objc private func dismissPinnedLayoutPicker() {
+        cancelPress()
+    }
+
+    @objc private func handlePinnedLayoutTap(_ recognizer: UITapGestureRecognizer) {
+        guard layoutPickerPinned, let popup else { return }
+        let local = recognizer.location(in: popup)
+        guard let index = popupLabels.firstIndex(where: { $0.frame.contains(local) }),
+            cellAlternates.indices.contains(index)
+        else { return }
+        let picked = alternates[cellAlternates[index]]
+        KeyboardFeedbackService.shared.selectionChanged()
+        cancelPress()
+        onSelect?(picked)
     }
 
     private func popupItem(at point: CGPoint) -> Int? {

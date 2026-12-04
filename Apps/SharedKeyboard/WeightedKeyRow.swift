@@ -51,10 +51,20 @@ extension EnvironmentValues {
 }
 
 /// The same clipped, panel-local overlay is used in both the app and the extension.
+/// Overlay host for key callouts and popups. Passes touches through to the keycaps beneath
+/// by default; only explicitly interactive subviews (such as a pinned scrollable keyboard
+/// switcher menu and its dismiss backdrop) claim hits.
+final class KeyboardPopupHostView: UIView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let hit = super.hitTest(point, with: event), hit !== self else { return nil }
+        return hit
+    }
+}
+
 struct KeyboardPopupSurface: UIViewRepresentable {
     let view: UIView
     func makeUIView(context: Context) -> UIView {
-        view.isUserInteractionEnabled = false
+        view.isUserInteractionEnabled = view is KeyboardPopupHostView
         view.clipsToBounds = true
         return view
     }

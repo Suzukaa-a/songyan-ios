@@ -74,6 +74,20 @@ public enum AlternateDragPicker {
         return 0
     }
 
+    /// Initial vertical content offset that brings `row` (e.g. the currently active keyboard in a
+    /// long-press switcher menu) cleanly into the popup viewport when the list overflows.
+    public static func initialScrollOffset(
+        row: Int, rowHeight: Double, contentHeight: Double, viewportHeight: Double
+    ) -> Double {
+        let maxOffset = max(0, contentHeight - viewportHeight)
+        guard maxOffset > 0, row >= 0, rowHeight > 0 else { return 0 }
+        let rowTop = Double(row) * rowHeight
+        let rowBottom = rowTop + rowHeight
+        if rowTop >= 0, rowBottom <= viewportHeight { return 0 }
+        let centered = rowTop + rowHeight / 2 - viewportHeight / 2
+        return min(maxOffset, max(0, centered))
+    }
+
     /// Static geometry of the option grid, in the popup's content coordinates
     /// (the same space `UIScrollView.convert(_:from:)` produces, so vertical
     /// auto-scroll is accounted for by the caller).

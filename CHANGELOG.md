@@ -12,6 +12,8 @@
 
 ### 改进
 
+- 长按语言切换键弹出键盘菜单后，松手不再立刻关闭：添加了 5 个以上键盘时可自由上下滑动浏览并点按切换，点按空白处关闭，同时保留按住直接滑动选择的快捷手势。
+- 优化键盘切换输入方案与多次重新载入时的内存回收，减少长时间使用后的内存上涨。
 - 全面优化默认键盘视觉观感：采用 iOS 连续圆角键帽与细腻底部阴影、精调浅深色键帽与强调色对比并移除深色模式功能键灰色边框、放宽键帽角标与「中/英」留白，并统一优化工具栏图标质感。
 - 重构「我的键盘」与「添加键盘」交互：主列表仅展示已添加键盘，轻点即可立即切换、左滑直接移除、右侧按钮直达「页面搭配」；点击「添加键盘」弹出按输入方式分组的多选面板，支持一次勾选多个布局并原子添加，不再出现草稿与保存混淆。
 - 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的推理速度与候选重排，「均衡」档位改用同步置信度门控生成，候选显示后不再突然跳变。
@@ -39,6 +41,8 @@
 
 ### Improved
 
+- Long-pressing the language switch key now keeps the keyboard menu open on stationary release so you can smoothly scroll and tap any keyboard when 5 or more keyboards are added (or tap outside to dismiss), while preserving one-stroke hold-and-slide selection.
+- Improved native memory reclamation across keyboard reloads and appearances to curb memory footprint growth during extended use.
 - Refined default iOS keyboard aesthetics with continuous squircle keycaps, subtle tactile shadows, balanced light/dark palettes (removing harsh dark-mode control-key outlines), cleaner corner-hint and language-key spacing, and polished toolbar icons.
 - Streamlined My Keyboards and Add Keyboard UX: My Keyboards now shows a clean flat list of added keyboards (tap to switch immediately, swipe to remove, trailing button for Page composition) paired with a dedicated multi-select Add Keyboard sheet grouped by input method, eliminating draft/save confusion.
 - Improved sentence scoring for grammar models (`.sygr`) and on-device inference speed and reranking for language models (`.sylm`); Balanced mode uses synchronous confidence-gated generation so top candidates never jump after appearing.

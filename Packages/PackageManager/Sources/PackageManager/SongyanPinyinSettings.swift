@@ -200,7 +200,7 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
             fileName: grammar12mFileName,
             kind: .grammar,
             url: modelBaseURL.appendingPathComponent(grammar12mFileName),
-            approxBytes: 175_000_000)
+            approxBytes: 187_000_000)
 
         public static let lm18m = RequiredModelFile(
             fileName: lm18mFileName,

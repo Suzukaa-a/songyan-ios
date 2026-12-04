@@ -6,6 +6,37 @@ import XCTest
 extension AlternateDragPickerTests {
     // MARK: Edges, cancel and fast swipes
 
+    func testInitialScrollOffsetKeepsActiveKeyboardVisible() {
+        // 9 items (8 keyboards + tools) at 44pt each inside a 5-row (220pt) popup.
+        let rowHeight = 44.0
+        let contentHeight = 9 * rowHeight
+        let viewportHeight = 5 * rowHeight
+        // Rows already visible at top (0..4) keep offset 0.
+        for row in 0..<5 {
+            XCTAssertEqual(
+                AlternateDragPicker.initialScrollOffset(
+                    row: row, rowHeight: rowHeight,
+                    contentHeight: contentHeight, viewportHeight: viewportHeight),
+                0, accuracy: 0.001)
+        }
+        // Row 5 (below the first 5 visible rows) centers cleanly inside the viewport.
+        let mid = AlternateDragPicker.initialScrollOffset(
+            row: 5, rowHeight: rowHeight,
+            contentHeight: contentHeight, viewportHeight: viewportHeight)
+        XCTAssertEqual(mid, 132, accuracy: 0.001)
+        // Last row clamps to maxOffset (contentHeight - viewportHeight = 176).
+        let end = AlternateDragPicker.initialScrollOffset(
+            row: 8, rowHeight: rowHeight,
+            contentHeight: contentHeight, viewportHeight: viewportHeight)
+        XCTAssertEqual(end, 176, accuracy: 0.001)
+        // Non-overflowing list always stays at 0.
+        XCTAssertEqual(
+            AlternateDragPicker.initialScrollOffset(
+                row: 3, rowHeight: rowHeight,
+                contentHeight: 4 * rowHeight, viewportHeight: viewportHeight),
+            0, accuracy: 0.001)
+    }
+
     func testCancelIsAnExclusiveEdge() {
         let g = singleRow
         let o = origin(below: g)

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import RimeKit
 import os
@@ -99,6 +100,15 @@ public final class RimeEngine: @unchecked Sendable {
     // Identity avoids retention and stays reserved until deinit's queued cleanup
     // finishes (weak references clear earlier).
     static let processOwnerID = OSAllocatedUnfairLock<ObjectIdentifier?>(initialState: nil)
+
+    /// Tracks the currently loaded process-wide `.sylm` model on `processQueue` so repeated
+    /// keyboard appearances and schema switches skip redundant teardown/reallocation churn.
+    private struct LoadedModelSignature: Equatable {
+        let path: String
+        let size: Int64
+        let mtime: TimeInterval
+    }
+    nonisolated(unsafe) private static var loadedNeuralModel: LoadedModelSignature?
 
     // Internal (not private) only so the RimeEngine+*.swift extensions can reach it;
     // like all engine state, touch it only on `queue`.
@@ -409,11 +419,15 @@ public final class RimeEngine: @unchecked Sendable {
 
     func cleanupEngineOnQueue() {
         destroyWordSessionOnQueue()
+        let hadEngine = engine != nil
         if let engine = engine {
             if session != 0 {
                 rb_session_destroy(engine, session)
                 session = 0
             }
+            rb_lm_unload_model()
+            rb_lm_unload_grammar()
+            Self.loadedNeuralModel = nil
             rb_engine_destroy(engine)
             self.engine = nil
         }
@@ -429,6 +443,11 @@ public final class RimeEngine: @unchecked Sendable {
         schemaFacts.removeAll()
         let owner = ObjectIdentifier(self)
         Self.processOwnerID.withLock { if $0 == owner { $0 = nil } }
+        if hadEngine {
+            // Return freed librime/OpenCC/Lua/LM small-zone pages to the OS immediately so
+            // in-process reloads do not accumulate dirty pages toward the extension Jetsam limit.
+            malloc_zone_pressure_relief(nil, 0)
+        }
     }
 
     // MARK: - State
@@ -824,12 +843,31 @@ public final class RimeEngine: @unchecked Sendable {
     @discardableResult
     public func loadNeuralModel(at url: URL) -> Bool {
         queue.sync {
-            url.path.withCString { rb_lm_load_model($0) != 0 }
+            let signature = Self.modelSignature(for: url)
+            if let signature, Self.loadedNeuralModel == signature, rb_lm_is_loaded() != 0 {
+                return true
+            }
+            let loaded = url.path.withCString { rb_lm_load_model($0) != 0 }
+            Self.loadedNeuralModel = loaded ? signature : nil
+            return loaded
         }
     }
 
     public func unloadNeuralModel() {
-        queue.sync { rb_lm_unload_model() }
+        queue.sync {
+            let wasLoaded = Self.loadedNeuralModel != nil || rb_lm_is_loaded() != 0
+            Self.loadedNeuralModel = nil
+            rb_lm_unload_model()
+            if wasLoaded { malloc_zone_pressure_relief(nil, 0) }
+        }
+    }
+
+    private static func modelSignature(for url: URL) -> LoadedModelSignature? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+            let size = attrs[.size] as? Int64,
+            let mtime = attrs[.modificationDate] as? Date
+        else { return nil }
+        return LoadedModelSignature(path: url.path, size: size, mtime: mtime.timeIntervalSince1970)
     }
 
     public func isNeuralModelLoaded() -> Bool {
@@ -856,7 +894,10 @@ public final class RimeEngine: @unchecked Sendable {
     }
 
     public func trimNeuralMemory() {
-        queue.sync { rb_lm_trim_memory() }
+        queue.sync {
+            rb_lm_trim_memory()
+            malloc_zone_pressure_relief(nil, 0)
+        }
     }
 
     @discardableResult
@@ -867,7 +908,10 @@ public final class RimeEngine: @unchecked Sendable {
     }
 
     public func unloadSongyanGrammar() {
-        queue.sync { rb_lm_unload_grammar() }
+        queue.sync {
+            rb_lm_unload_grammar()
+            malloc_zone_pressure_relief(nil, 0)
+        }
     }
 
     /// Sets a Rime context property on the active session (serialised on the engine queue).

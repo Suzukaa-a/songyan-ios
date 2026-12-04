@@ -157,9 +157,13 @@ struct AlternateCharacterKey: UIViewRepresentable {
         var cap: KeyCap?
         var alternates: [KeyCap] = []
         private var longPressDelay: TimeInterval = 0.35
-        private var onSelect: ((KeyCap) -> Void)?
+        var onSelect: ((KeyCap) -> Void)?
         var holdTimer: Timer?
         var popup: UIScrollView?
+        /// Full-surface transparent dismiss backdrop shown behind a pinned scrollable `layoutPicker` menu.
+        var popupBackdrop: UIControl?
+        var popupTapRecognizer: UITapGestureRecognizer?
+        var layoutPickerPinned = false
         weak var keyPreview: KeyCalloutView?
         var popupLabels: [UILabel] = []
         /// Trailing checkmark of the current keyboard in the language-key menu.
@@ -992,6 +996,13 @@ struct AlternateCharacterKey: UIViewRepresentable {
             } else if let popup {
                 let point = touch?.location(in: window) ?? lastLocation
                 if touch != nil { updateSelection(at: point, emitHighlight: false) }
+                // A stationary release on the language-switcher popup keeps the menu open so
+                // users with 5+ keyboards can scroll and tap any entry, like iOS's native globe menu.
+                let layoutTravel = hypot(point.x - layoutHoldOrigin.x, point.y - layoutHoldOrigin.y)
+                if layoutPicker, layoutTravel <= 14 {
+                    pinLayoutPicker()
+                    return
+                }
                 selected = popupReleaseSelection(at: point, in: popup)
                 if selected == nil, !layoutPicker,
                     AlternateDragPicker.dropProgress(dragDrop(at: point)) >= 1,

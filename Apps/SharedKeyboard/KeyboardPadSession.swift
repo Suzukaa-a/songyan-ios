@@ -652,6 +652,7 @@ public final class KeyboardPadSession: ObservableObject {
                     )
                 }
                 host?.updateMarked(nil)
+                inputRecoveryObservation = nil
                 controller?.retire()
                 controller = nil
                 if startTapped { phase = .starting }
