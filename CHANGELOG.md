@@ -13,6 +13,7 @@
 
 ### 改进
 
+- 改进语言模型（`.sylm`）的整句纠错与推理效率：新增复用缓存的局部微创补全与零误伤破音节/多键/换位/漏键修复，轻量与均衡档均可受益；同时优化上屏上下文缓存复用与前缀候选重排范围，进一步降低打字与上屏延迟。
 - 彻底移除「错键纠正」开关并自动清理旧配置，避免邻键纠错抢占准确输入的首选候选并降低打字延迟；同时移除「输入选项」中通用模糊音与旧版 `predict.db` 联想入口，正在使用松烟拼音时也不再重复显示简繁等方案开关。
 - 长按语言切换键弹出键盘菜单后，松手不再立刻关闭：添加了 5 个以上键盘时可自由上下滑动浏览并点按切换，点按空白处关闭，同时保留按住直接滑动选择的快捷手势。
 - 优化键盘切换输入方案与多次重新载入时的内存回收，减少长时间使用后的内存上涨。
@@ -47,6 +48,7 @@
 
 ### Improved
 
+- Upgraded on-device language model (`.sylm`) accuracy and typing speed across both Light and Balanced tiers with KV-cached surgical span patching, zero-hijack broken-keystroke typo repair (broken syllables, double-taps, transpositions, and omissions), faster commit-time KV-cache reuse, and leaner per-keystroke candidate reranking.
 - Retired the Typo correction toggle and automatically turned off any previously enabled typo correction so adjacent-key substitution no longer hijacks accurate candidates or slows down typing; also removed generic Fuzzy pinyin and legacy `predict.db` prediction entries from Input options and hid duplicate schema switches while Songyan Pinyin is active.
 - Long-pressing the language switch key now keeps the keyboard menu open on stationary release so you can smoothly scroll and tap any keyboard when 5 or more keyboards are added (or tap outside to dismiss), while preserving one-stroke hold-and-slide selection.
 - Improved native memory reclamation across keyboard reloads and appearances to curb memory footprint growth during extended use.

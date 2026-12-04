@@ -408,7 +408,7 @@ final class SongyanPinyinSettingsTests: XCTestCase {
         let lightYAML = SongyanPinyinPatch.renderSettingsYAML(lightSettings)
         XCTAssertTrue(lightYAML.contains("  model: songyan_gram_12m.sygr\n"), lightYAML)
         XCTAssertTrue(lightYAML.contains("  model: songyan_lm_18m_q4.sylm\n"), lightYAML)
-        XCTAssertTrue(lightYAML.contains("  tier3: false\n"), lightYAML)
+        XCTAssertTrue(lightYAML.contains("  tier3: true\n"), lightYAML)
         XCTAssertTrue(lightYAML.contains("  tier3_on_demand: false\n"), lightYAML)
         XCTAssertEqual(SongyanPinyinPatch.parseSettingsYAML(lightYAML), lightSettings)
 

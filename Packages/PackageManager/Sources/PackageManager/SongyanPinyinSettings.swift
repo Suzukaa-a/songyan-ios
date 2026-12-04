@@ -257,9 +257,9 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
             }
         }
 
-        public var tier3Enabled: Bool { self == .balance }
-        // Synchronous confidence-gated Tier-3: candidates settle before display so top-1 never
-        // mutates under the user's thumb while typing fast.
+        public var tier3Enabled: Bool { self != .off }
+        // Synchronous confidence-gated surgical Tier-3 (Mode 5a/5b, ~1.8 ms on 18M / ~3.1 ms on 30M):
+        // candidates settle before display so top-1 never mutates under the user's thumb.
         public var tier3OnDemand: Bool { false }
 
         public var requiredFiles: [RequiredModelFile] {
@@ -635,7 +635,11 @@ public enum SongyanPinyinPatch {
         let lmModel = (lmMap?["model"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let tier3 = lmMap?["tier3"] as? Bool ?? false
         let performanceTier: SongyanPinyinSettings.PerformanceTier
-        if tier3 || lmModel == SongyanPinyinSettings.PerformanceTier.lm30mFileName {
+        if lmModel == SongyanPinyinSettings.PerformanceTier.lm30mFileName {
+            performanceTier = .balance
+        } else if lmModel == SongyanPinyinSettings.PerformanceTier.lm18mFileName {
+            performanceTier = .light
+        } else if tier3 {
             performanceTier = .balance
         } else if !lmModel.isEmpty || !grammarModel.isEmpty {
             performanceTier = .light
