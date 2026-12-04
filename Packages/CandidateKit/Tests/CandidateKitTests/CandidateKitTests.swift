@@ -917,4 +917,27 @@ final class CandidateKitTests: XCTestCase {
             "a comment adds no width once it is off")
         XCTAssertFalse(ExpandedCandidateRows.reservesCommentLine([off]), "no blank comment line is reserved either")
     }
+
+    func testPredictionCandidatesAreNeverHighlighted() {
+        let candidate = Candidate(index: 0, text: "好")
+        let entry = BrowserCandidate(pageIndex: 0, pageLocalIndex: 0, candidate: candidate)
+        let sink = CandidateAreaActionSink { _ in }
+
+        let predictionState = CandidatePresentationState(
+            candidates: [candidate], highlightedIndex: 0, pageIndex: 0, pageSize: 5,
+            isComposing: false, isPrediction: true)
+        let predictionContext = CandidateAreaContext(
+            state: predictionState, bar: .systemDefault, actions: sink, typography: .standard)
+        XCTAssertFalse(
+            predictionContext.isHighlighted(entry),
+            "prediction candidates are tap-only and cannot be confirmed with Space")
+
+        let composingState = CandidatePresentationState(
+            preedit: "hao", rawInput: "hao", candidates: [candidate],
+            highlightedIndex: 0, pageIndex: 0, pageSize: 5,
+            isComposing: true, isPrediction: false)
+        let composingContext = CandidateAreaContext(
+            state: composingState, bar: .systemDefault, actions: sink, typography: .standard)
+        XCTAssertTrue(composingContext.isHighlighted(entry))
+    }
 }

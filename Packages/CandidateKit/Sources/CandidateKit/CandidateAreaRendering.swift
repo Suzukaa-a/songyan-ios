@@ -240,8 +240,11 @@ extension CandidateAreaContext {
         .selectOnPage(page: entry.pageIndex, index: entry.pageLocalIndex)
     }
 
+    /// Predictions are tap-only and never Space-confirmed, so no primary-candidate highlight is drawn for them.
     func isHighlighted(_ entry: BrowserCandidate) -> Bool {
-        entry.pageIndex == state.pageIndex && entry.pageLocalIndex == state.highlightedIndex
+        !state.isPrediction
+            && entry.pageIndex == state.pageIndex
+            && entry.pageLocalIndex == state.highlightedIndex
     }
 
     var scrollIdentity: CandidateScrollIdentity {

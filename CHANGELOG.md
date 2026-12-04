@@ -18,6 +18,8 @@
 
 ### 修复
 
+- 上屏后的联想预测候选第一位不再显示下划线（预测候选不能按空格确认，仅支持点按上屏）。
+- 「松烟拼音设置」的智能模型档位选择器改用原生分段控件，修复拖动时反复振动与卡顿的问题。
 - 调优松烟拼音中英混输默认权重（搭配内置松烟拼音 v1.0.1），输入英文单词不再被纠错中文挤到后面，纯英文模式联想更全更准。
 - 「添加输入方案」的推荐列表中，已安装的方案（如松烟拼音）现在会正确显示「已安装」，不再继续显示「下载」。
 - 词表位于子目录（如松烟拼音的 `dicts/`）的输入方案现在会正确识别为中文输入法，语言切换键显示「中/英」。
@@ -41,6 +43,8 @@
 
 ### Fixed
 
+- Removed the primary-candidate underline from the first post-commit prediction candidate, since predictions are tap-only and cannot be confirmed with Space.
+- Replaced the model tier slider in Songyan Pinyin settings with a native segmented picker to fix repeated haptics and stutter when switching tiers.
 - Tuned Songyan Pinyin's mixed-English default weight alongside bundled Songyan Pinyin v1.0.1 so English words surface accurately in mixed input and ABC English mode.
 - Recommended schemes in Add input scheme now display "Installed" instead of "Download" when already installed.
 - Input schemes whose dictionaries live in subdirectories (such as Songyan Pinyin's `dicts/`) are now properly detected as Chinese input methods.
