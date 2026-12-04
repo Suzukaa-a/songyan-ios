@@ -22,10 +22,9 @@ final class TypoCorrectionCenter: ObservableObject {
     static let preferenceKey = "app.songyan.settings.typoCorrection"
     private static let autoAttemptKey = "app.songyan.settings.typoCorrection.autoAttempt"
 
-    /// The user's choice; absent means the default (on).
-    static var preferred: Bool {
-        UserDefaults.standard.object(forKey: preferenceKey) as? Bool ?? true
-    }
+    /// Typo correction (librime `enable_correction`) is retired because NearSearch's -4.605 penalty
+    /// overrides exact multi-word segmentations and degrades sentence accuracy + latency.
+    static var preferred: Bool { false }
 
     enum State: Equatable, Sendable {
         case loading
@@ -157,23 +156,23 @@ final class TypoCorrectionCenter: ObservableObject {
         Task { await apply(enabled, automatic: false) }
     }
 
-    /// Default-on convergence for the source in use. Runs at most once per published
-    /// revision (a failure is not retried in a loop) and never while another install or
-    /// keyboard transaction is running.
+    /// One-shot cleanup for existing installations that previously received an app-managed
+    /// `# Rx: typo-correction` (`enable_correction: true`) block. Leaves user-handwritten
+    /// custom rules untouched and runs at most once per published revision.
     func scheduleReconcile(after previous: Task<Void, Never>? = nil) {
-        guard reconcileTask == nil, Self.preferred else { return }
+        guard reconcileTask == nil else { return }
         reconcileTask = Task {
             defer { reconcileTask = nil }
             await previous?.value
             await refresh()
-            guard state == .off,
+            guard state == .on,
                 !SchemeImportCenter.shared.busy, !KeyboardSelectionCenter.shared.isBusy,
                 let context = try? await Self.readPublished()
             else { return }
-            let token = (context.packageID ?? "-") + ":" + context.revision
+            let token = "off:" + (context.packageID ?? "-") + ":" + context.revision
             guard UserDefaults.standard.string(forKey: Self.autoAttemptKey) != token else { return }
             UserDefaults.standard.set(token, forKey: Self.autoAttemptKey)
-            await apply(true, automatic: true)
+            await apply(false, automatic: true)
         }
     }
 
