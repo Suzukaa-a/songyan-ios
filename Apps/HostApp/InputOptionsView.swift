@@ -20,6 +20,7 @@ struct InputOptionsView: View {
 
     @State private var rows: [OptionRow] = []
     @State private var hasActiveScheme = true
+    @State private var isSongyanPinyinActive = false
     @State private var loadError: String?
     @State private var saveErrors: [OptionPreferenceKey: String] = [:]
     @State private var saveRequests: [OptionPreferenceKey: UUID] = [:]
@@ -84,10 +85,6 @@ struct InputOptionsView: View {
     @State private var middleGapDraft = Double(WideMiddleGap.defaultPercent)
     @State private var splitModeDraft = KeyboardSplitMode.layout
     @State private var sideMarginPercentDraft = KeyboardWidthSettings.defaultSideMarginPercent
-    @StateObject private var typoCorrection = TypoCorrectionCenter.shared
-    @StateObject private var prediction = PredictionCenter.shared
-    @State private var importingPrediction = false
-    @State private var predictionImportError: String?
 
     var body: some View {
         List {
@@ -135,14 +132,12 @@ struct InputOptionsView: View {
             Section {
                 NavigationLink(String(localized: "双拼提示")) { ShuangpinHintManagementView() }
                     .accessibilityIdentifier("inputOptions.shuangpinHints")
-                NavigationLink(String(localized: "模糊音")) { FuzzyPinyinSettingsView() }
-                    .accessibilityIdentifier("inputOptions.fuzzyPinyin")
             }
-            typoCorrectionSection
-            predictionSection
             feedbackSection
             keyFeelSection
-            optionSection
+            if !isSongyanPinyinActive {
+                optionSection
+            }
         }
         .navigationTitle(String(localized: "输入选项"))
         .navigationBarTitleDisplayMode(.inline)
@@ -150,28 +145,11 @@ struct InputOptionsView: View {
             reloadWideDocks()
             reloadWidthSettings()
             await reload()
-            await typoCorrection.refresh()
-            await prediction.refresh()
         }
         .onDisappear {
             viewRevision = UUID()
             loadRequest = UUID()
             saveRequests = [:]
-        }
-        .fileImporter(
-            isPresented: $importingPrediction, allowedContentTypes: [.data],
-            allowsMultipleSelection: false
-        ) { result in
-            switch result {
-            case .success(let urls):
-                guard let url = urls.first else { return }
-                predictionImportError = nil
-                prediction.importDatabase(from: url)
-            case .failure(let error):
-                let failure = error as NSError
-                guard failure.domain != NSCocoaErrorDomain || failure.code != NSUserCancelledError else { return }
-                predictionImportError = String(localized: "无法打开所选文件，请重新选择。")
-            }
         }
     }
 
@@ -467,136 +445,6 @@ struct InputOptionsView: View {
 
     // MARK: - Typo correction (written by the normal install flow and proven by engine read-back; display trusts only the config the keyboard actually uses)
 
-    private var typoCorrectionSection: some View {
-        Section {
-            Toggle(
-                isOn: Binding(
-                    get: { typoCorrection.state == .on || typoCorrection.state == .userManaged(true) },
-                    set: { typoCorrection.setEnabled($0) })
-            ) {
-                Text("错键纠正")
-            }
-            .disabled(!typoCorrectionToggleable)
-            .accessibilityIdentifier("inputOptions.typoCorrection")
-            if typoCorrection.working {
-                ProgressView(String(localized: "正在保存…")).font(.footnote)
-            } else if let failure = typoCorrection.failure {
-                Label(failure, systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.red)
-            } else if let notice = typoCorrection.notice {
-                Text(notice).font(.caption).foregroundStyle(.secondary)
-            }
-            if let status = typoCorrectionStatus {
-                Text(status).font(.caption).foregroundStyle(.secondary)
-            }
-        } header: {
-            Text("纠错")
-        } footer: {
-            Text("自动纠正误按的相邻字母，仅适用于 26 键。")
-        }
-    }
-
-    private var typoCorrectionToggleable: Bool {
-        guard !typoCorrection.working else { return false }
-        switch typoCorrection.state {
-        case .on, .off: return true
-        case .loading, .noSource, .unavailable, .userManaged: return false
-        }
-    }
-
-    private var typoCorrectionStatus: String? {
-        switch typoCorrection.state {
-        case .loading: return String(localized: "正在读取…")
-        case .noSource: return String(localized: "未选择输入方案。")
-        case .unavailable(let reason): return reason
-        case .userManaged: return String(localized: "由输入方案决定")
-        case .on, .off: return nil
-        }
-    }
-
-    // MARK: - Commit prediction (librime-predict; the dictionary is user-imported, the app neither bundles nor downloads it)
-
-    private var predictionSection: some View {
-        Section {
-            if prediction.state == .schemeManaged || prediction.state == .userManaged {
-                LabeledContent(String(localized: "上屏联想"), value: String(localized: "由输入方案决定"))
-            } else {
-                Toggle(
-                    isOn: Binding(
-                        get: { prediction.state == .on },
-                        set: { prediction.setEnabled($0) })
-                ) {
-                    Text("上屏联想")
-                }
-                .disabled(!predictionToggleable)
-                .accessibilityIdentifier("inputOptions.nextWordPrediction")
-            }
-            if predictionImportable {
-                Button(
-                    prediction.databaseBytes == nil
-                        ? String(localized: "导入联想词库（predict.db）") : String(localized: "替换联想词库")
-                ) {
-                    predictionImportError = nil
-                    importingPrediction = true
-                }
-                .disabled(prediction.working)
-            }
-            if let predictionImportError {
-                Label(predictionImportError, systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.red)
-            }
-            if let bytes = prediction.databaseBytes {
-                Text("已导入联想词库（\(HostStorePaths.fileSizeText(bytes))）")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            if prediction.working {
-                ProgressView(String(localized: "正在保存…")).font(.footnote)
-            } else if let failure = prediction.failure {
-                Label(failure, systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.red)
-            } else if let notice = prediction.notice {
-                Text(notice).font(.caption).foregroundStyle(.secondary)
-            }
-            if let status = predictionStatus {
-                Text(status).font(.caption).foregroundStyle(.secondary)
-            }
-        } header: {
-            Text("联想")
-        } footer: {
-            Text(
-                prediction.state == .schemeManaged || prediction.state == .userManaged
-                    ? "联想由当前输入方案提供。"
-                    : "输入词语后推荐后续用词。需要先导入联想词库（predict.db）。")
-        }
-    }
-
-    private var predictionToggleable: Bool {
-        guard !prediction.working else { return false }
-        switch prediction.state {
-        case .on, .off: return true
-        default: return false
-        }
-    }
-
-    private var predictionImportable: Bool {
-        switch prediction.state {
-        case .on, .off, .noDatabase, .databaseMissing: return true
-        default: return false
-        }
-    }
-
-    private var predictionStatus: String? {
-        switch prediction.state {
-        case .loading: return String(localized: "正在读取…")
-        case .noSource: return String(localized: "未选择输入方案。")
-        case .unavailable(let reason): return reason
-        case .schemeManaged, .userManaged: return nil
-        case .noDatabase: return String(localized: "导入联想词库后即可开启。")
-        case .databaseMissing: return String(localized: "联想词库缺失或已损坏，请重新导入。")
-        case .on, .off: return nil
-        }
-    }
-
     // MARK: - Key feedback (sound/haptics with a strength level)
 
     private var feedbackSection: some View {
@@ -863,20 +711,26 @@ struct InputOptionsView: View {
         let scope = viewRevision
         loadError = nil
         do {
-            let source = try await KeyboardResourceReadQueue.async { () throws -> [(EngineOptionDescriptor, Bool)]? in
+            let source = try await KeyboardResourceReadQueue.async {
+                () throws -> (isSongyanPinyin: Bool, entries: [(EngineOptionDescriptor, Bool)])? in
                 guard let snapshot = try KeyboardRecipeStore.snapshot(selectedOnly: true) else { return nil }
                 let activation = snapshot.activation
+                let activeSchemas = Set(
+                    activation.requiredSchemaIDs + (activation.selectedSchemaID.map { [$0] } ?? []))
+                if SongyanPinyinScheme.isSongyanPinyin(schemaIDs: Array(activeSchemas)) {
+                    return (true, [])
+                }
                 // Only read capabilities of the selected schema; without a selection, the first required schema
                 // (same order as runtime selectSchema).
                 guard let schemaID = activation.selectedSchemaID ?? activation.requiredSchemaIDs.first else {
-                    return []
+                    return (false, [])
                 }
                 let descriptors = Self.readDescriptors(
                     resourceID: activation.resourceID,
                     buildDirectory: snapshot.build,
                     sharedDirectory: snapshot.resources,
                     schemaID: schemaID)
-                return descriptors.map { descriptor in
+                let entries = descriptors.map { descriptor in
                     (
                         descriptor,
                         SchemaOptionCapabilities.defaultValue(
@@ -884,12 +738,14 @@ struct InputOptionsView: View {
                             compiledDirectory: snapshot.build)
                     )
                 }
+                return (false, entries)
             }
             guard viewRevision == scope, loadRequest == request, !Task.isCancelled else { return }
             let loaded = try await OptionPersistenceIO.enqueue { () throws -> [OptionRow]? in
                 guard let source else { return nil }
+                guard !source.isSongyanPinyin else { return [] }
                 let store = OptionStore(directory: RimePaths.optionPreferencesDirectory())
-                return try source.map { descriptor, engineDefault in
+                return try source.entries.map { descriptor, engineDefault in
                     let saved = try store.value(for: descriptor)
                     return OptionRow(
                         state: EngineOptionState(
@@ -899,6 +755,7 @@ struct InputOptionsView: View {
                 }
             }.value
             guard viewRevision == scope, loadRequest == request, !Task.isCancelled else { return }
+            isSongyanPinyinActive = source?.isSongyanPinyin == true
             hasActiveScheme = loaded != nil
             rows = loaded ?? []
         } catch {

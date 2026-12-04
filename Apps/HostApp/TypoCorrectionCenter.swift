@@ -100,6 +100,14 @@ final class TypoCorrectionCenter: ObservableObject {
         let keyboard = activation.selectedLayout.map {
             PublishedKeyboard(schemaID: schemaID, layout: $0, board: activation.selectedBoard)
         }
+        // Typo correction is managed exclusively for Songyan Pinyin; third-party recipes are never patched.
+        let activeSchemas = Set(activation.requiredSchemaIDs + [schemaID])
+        guard SongyanPinyinScheme.isSongyanPinyin(schemaIDs: Array(activeSchemas)) else {
+            return PublishedContext(
+                packageID: packageID, revision: activation.revision, keyboard: keyboard,
+                schemaID: schemaID,
+                state: .unavailable(String(localized: "仅松烟拼音支持错键纠正。")), target: nil)
+        }
         let unavailable = State.unavailable(String(localized: "当前输入方式不支持错键纠正。"))
         guard
             let compiled = try? Data(

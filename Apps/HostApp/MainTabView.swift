@@ -53,7 +53,7 @@ struct MainTabView: View {
                     } label: {
                         HomeRow(
                             title: String(localized: "输入选项"),
-                            subtitle: String(localized: "按键声音、纠错、联想与键盘高度"),
+                            subtitle: String(localized: "按键声音、工具栏、手势与键盘高度"),
                             systemImage: "slider.horizontal.3")
                     }
                     if let songyanID = activeSongyanPinyinPackageID {
@@ -159,8 +159,6 @@ struct MainTabView: View {
                         await schemeImports.rebuildOutdatedAdapters().value
                         await imports.rebuildOutdatedAdapters()
                     })
-                // Commit prediction (on by default once a dictionary is imported) converges after typo correction so the two do not contend for the install transaction.
-                PredictionCenter.shared.scheduleReconcile(after: TypoCorrectionCenter.shared.reconcileTask)
                 // Read each source's keyboard list now so the scheme pages open with their layout lines complete.
                 for package in schemeImports.installedPackages where !Task.isCancelled {
                     if schemeImports.cachedAddableKeyboards(for: package) == nil {

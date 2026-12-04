@@ -10,6 +10,7 @@ import SwiftUI
 struct SongyanPinyinSettingsView: View {
     let packageID: String
     @StateObject private var center: SongyanPinyinSettingsCenter
+    @StateObject private var typoCorrection = TypoCorrectionCenter.shared
 
     init(packageID: String) {
         self.packageID = packageID
@@ -65,7 +66,10 @@ struct SongyanPinyinSettingsView: View {
                 .disabled(center.saving || center.tierBusy || !center.hasUnsavedChanges)
             }
         }
-        .task { await center.load() }
+        .task {
+            await center.load()
+            await typoCorrection.refresh()
+        }
         .onDisappear { center.stopOngoingTasks() }
         .alert(
             String(localized: "需要下载模型"),
@@ -145,12 +149,52 @@ struct SongyanPinyinSettingsView: View {
                 )
             )
             .disabled(center.saved.performanceTier == .off || center.saving || center.tierBusy)
+
+            Toggle(
+                String(localized: "错键纠正"),
+                isOn: Binding(
+                    get: { typoCorrection.state == .on || typoCorrection.state == .userManaged(true) },
+                    set: { typoCorrection.setEnabled($0) }
+                )
+            )
+            .disabled(!typoCorrectionToggleable || center.saving || center.tierBusy)
+            .accessibilityIdentifier("songyan-pinyin.typoCorrection")
+            if typoCorrection.working {
+                ProgressView(String(localized: "正在保存…")).font(.footnote)
+            } else if let failure = typoCorrection.failure {
+                Label(failure, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.red)
+            } else if let notice = typoCorrection.notice {
+                Text(notice).font(.caption).foregroundStyle(.secondary)
+            } else if let status = typoCorrectionStatus {
+                Text(status).font(.caption).foregroundStyle(.secondary)
+            }
         } header: {
             Text(String(localized: "智能纠错与整句"))
         } footer: {
             if center.displayedPerformanceTier == .off {
-                Text(String(localized: "开启「轻量」或「均衡」后可使用上屏联想预测。"))
+                Text(String(localized: "开启「轻量」或「均衡」后可使用上屏联想预测；错键纠正会自动纠正误按的相邻字母，仅适用于 26 键。"))
+            } else {
+                Text(String(localized: "错键纠正会自动纠正误按的相邻字母，仅适用于 26 键。"))
             }
+        }
+    }
+
+    private var typoCorrectionToggleable: Bool {
+        guard !typoCorrection.working else { return false }
+        switch typoCorrection.state {
+        case .on, .off: return true
+        case .loading, .noSource, .unavailable, .userManaged: return false
+        }
+    }
+
+    private var typoCorrectionStatus: String? {
+        switch typoCorrection.state {
+        case .loading: return String(localized: "正在读取…")
+        case .noSource: return nil
+        case .unavailable: return String(localized: "切换到松烟拼音 26 键后可调整。")
+        case .userManaged: return String(localized: "由你的自定义配置控制。")
+        case .on, .off: return nil
         }
     }
 
