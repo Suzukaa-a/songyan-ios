@@ -72,7 +72,7 @@ extension KeyboardPanelView {
         // choices on a side-key surface instead of keys with an empty hole below.
         .background {
             if showsReadingChoices {
-                let column = RoundedRectangle(cornerRadius: appearance.keyCornerRadius)
+                let column = RoundedRectangle(cornerRadius: appearance.keyCornerRadius, style: .continuous)
                 column
                     .fill(appearance.color("control"))
                     .overlay {

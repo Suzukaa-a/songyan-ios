@@ -797,13 +797,16 @@ public struct KeyboardPanelView: View {
             action()
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 19))
+                .font(.system(size: 18, weight: .regular))
+                .symbolRenderingMode(.hierarchical)
                 .frame(maxWidth: .infinity, minHeight: min(44, CGFloat(layoutPlan.headerHeight)))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KeyboardPressStyle())
         .foregroundStyle(
-            highlighted ? appearance.accentForeground : Color(uiColor: appearance.text(on: "panel", secondary: true))
+            highlighted
+                ? appearance.accentForeground
+                : Color(uiColor: appearance.text(on: "panel", secondary: true)).opacity(0.85)
         )
         .accessibilityLabel(title)
         .accessibilityValue(value ?? "")

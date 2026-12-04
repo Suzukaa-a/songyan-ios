@@ -469,7 +469,8 @@ struct CursorSpaceKey: UIViewRepresentable {
 
         override init(frame: CGRect) {
             super.init(frame: frame)
-            layer.cornerRadius = 6
+            layer.cornerRadius = 8
+            layer.cornerCurve = .continuous
             setTitleColor(.label, for: .normal)
             titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
             // One line: a long keyboard name shrinks, then truncates, instead of wrapping.
@@ -849,7 +850,8 @@ struct RepeatingDeleteKey: UIViewRepresentable {
 
         override init(frame: CGRect) {
             super.init(frame: frame)
-            layer.cornerRadius = 6
+            layer.cornerRadius = 8
+            layer.cornerCurve = .continuous
             addTarget(self, action: #selector(beginRepeating), for: .touchDown)
             addTarget(
                 self, action: #selector(stopRepeating),

@@ -48,22 +48,24 @@ public struct SkinDefinition: Codable, Equatable, Identifiable, Sendable {
         skin.typography.keySize = 22
         skin.typography.secondarySize = 10
         skin.typography.candidateSize = 21
-        skin.keycap.shadow = "none"
+        skin.keycap.cornerRadius = 8
+        skin.keycap.shadow = "subtle"
         // The visible gap is 4 plus twice the inset: 5.5 pt between keys and 9 pt between rows,
         // the same as the Android keyboard.
         skin.spacing.visualInsetX = 0.75
         skin.spacing.visualInsetY = 2.5
         var light = Variant()
         light.colors = [
-            "panel": "#DFE2E7", "key": "#FFFFFF", "control": "#CBD0D8",
-            "accent": "#44598F", "accentText": "#FFFFFF", "text": "#252930",
-            "secondaryText": "#505863", "selected": "#CCDBEE", "pressed": "#BEC8D6",
+            "panel": "#DFE2E8", "key": "#FFFFFF", "control": "#C3C8D1",
+            "accent": "#006CE6", "accentText": "#FFFFFF", "text": "#1C1E21",
+            "secondaryText": "#5E6570", "selected": "#D2E4FA", "pressed": "#CDD3DD",
         ]
         var dark = Variant()
         dark.colors = [
-            "panel": "#25272C", "key": "#44474E", "control": "#363940",
-            "accent": "#4C65A6", "accentText": "#F0F5FC", "text": "#F4F5F7",
-            "secondaryText": "#BDC3CD", "selected": "#3B536F", "pressed": "#5A626F",
+            "panel": "#222326", "key": "#585A60", "control": "#3B3D43",
+            "accent": "#0A74E6", "accentText": "#FFFFFF", "text": "#F7F8FA",
+            "secondaryText": "#B4B9C2", "selected": "#2B496E", "pressed": "#6E717A",
+            "border": "#4A4D55",
         ]
         skin.variants.light = light
         skin.variants.dark = dark

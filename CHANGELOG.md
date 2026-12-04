@@ -12,6 +12,8 @@
 
 ### 改进
 
+- 全面优化默认键盘视觉观感：采用 iOS 连续圆角键帽与细腻底部阴影、精调浅深色键帽与强调色对比并移除深色模式功能键灰色边框、放宽键帽角标与「中/英」留白，并统一优化工具栏图标质感。
+- 重构「我的键盘」与「添加键盘」交互：主列表仅展示已添加键盘，轻点即可立即切换、左滑直接移除、右侧按钮直达「页面搭配」；点击「添加键盘」弹出按输入方式分组的多选面板，支持一次勾选多个布局并原子添加，不再出现草稿与保存混淆。
 - 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的推理速度与候选重排，「均衡」档位改用同步置信度门控生成，候选显示后不再突然跳变。
 - 键盘长按语言切换键的弹出菜单现在只显示键盘列表与「更多工具」，全角、简繁等选项统一收拢在工具面板中。
 - 「松烟拼音设置」顶栏新增「保存」按钮，并优化「上屏联想预测」开关为即时生效，不再触发耗时的整包重新部署。
@@ -37,6 +39,8 @@
 
 ### Improved
 
+- Refined default iOS keyboard aesthetics with continuous squircle keycaps, subtle tactile shadows, balanced light/dark palettes (removing harsh dark-mode control-key outlines), cleaner corner-hint and language-key spacing, and polished toolbar icons.
+- Streamlined My Keyboards and Add Keyboard UX: My Keyboards now shows a clean flat list of added keyboards (tap to switch immediately, swipe to remove, trailing button for Page composition) paired with a dedicated multi-select Add Keyboard sheet grouped by input method, eliminating draft/save confusion.
 - Improved sentence scoring for grammar models (`.sygr`) and on-device inference speed and reranking for language models (`.sylm`); Balanced mode uses synchronous confidence-gated generation so top candidates never jump after appearing.
 - Long-pressing the language switch key on the keyboard now shows only keyboards and "More tools"; schema toggles such as full-width and script conversion stay in the tools panel.
 - Added a top-bar Save button to Songyan Pinyin settings and made the Next-word prediction toggle take effect immediately without a full schema redeploy.

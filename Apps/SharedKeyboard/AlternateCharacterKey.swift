@@ -547,6 +547,9 @@ struct AlternateCharacterKey: UIViewRepresentable {
             }
             let visual = appearance.visualRect(in: bounds)
             let content = visual.insetBy(dx: 3, dy: 2)
+            // Corner hints stay clear of the continuous squircle corner arc so digits/marks never crowd the edge.
+            let cornerInsetX = max(4.5, CGFloat(appearance.keyCornerRadius) * 0.55)
+            let cornerHintRect = visual.insetBy(dx: cornerInsetX, dy: 3)
             // Hint policy (`KeyHintLayoutPolicy`): every hint is one line and bottom-aligned, and a
             // key that shows or reserves a hint band puts its letter at the row's shared baseline.
             let hintHeight = bottomHintHeight
@@ -554,7 +557,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
             subtitle.frame = CGRect(
                 x: content.minX, y: content.maxY - subtitleHeight, width: content.width, height: subtitleHeight)
             alternateHint.frame = CGRect(
-                x: content.minX, y: content.minY, width: content.width,
+                x: cornerHintRect.minX, y: cornerHintRect.minY, width: cornerHintRect.width,
                 height: CGFloat(KeyHintLayoutPolicy.height(lineHeight: Double(alternateHint.font.lineHeight))))
             // Primary labels share one baseline even when a key has no secondary label. Every
             // appearance goes through the policy: a fixed title box overlapped the hint on short
@@ -620,8 +623,8 @@ struct AlternateCharacterKey: UIViewRepresentable {
             alpha = isEnabled ? 1 : 0.45
             title.textColor = appearance.text(on: role)
             subtitle.textColor = appearance.text(on: role, secondary: true)
-            // Corner hints recede behind the title, matching the Android keyboard.
-            alternateHint.textColor = appearance.text(on: role, secondary: true).withAlphaComponent(0.6)
+            // Corner hints recede gently behind the primary glyph so the letter grid reads cleanly.
+            alternateHint.textColor = appearance.text(on: role, secondary: true).withAlphaComponent(0.5)
             let base =
                 titleSize
                 ?? (isControl || phoneSideKey
@@ -651,9 +654,11 @@ struct AlternateCharacterKey: UIViewRepresentable {
             // Merged keys / letter clusters shrink to the actual available width (QQ scaling floor: see scaledFontSize),
             // while a single letter keeps the default key font size; the label's own adjustsFontSizeToFitWidth remains the fallback.
             // The font setter invalidates the label's layout even for an equal font.
+            // Give multi-character control labels (such as "中/英") extra horizontal breathing room inside the cap.
+            let titleHorizontalPadding: CGFloat = languageCurrentSideIsFirst != nil ? 14 : 10
             var titleFont = appearance.uiFont(
                 appearance.scaledFontSize(
-                    base, label: title.text ?? cap?.title ?? "", availableWidth: bounds.width - 10))
+                    base, label: title.text ?? cap?.title ?? "", availableWidth: bounds.width - titleHorizontalPadding))
             var referenceFont = appearance.uiFont(base)
             // Only when even the top margin leaves no room above the hint does the title shrink.
             let hintHeight = bottomHintHeight
@@ -710,7 +715,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
             let string = CandidateTextLanguage.attributed(cap.title, language: inputLanguage)
             guard string.length > 0 else { return }
             let full = title.textColor ?? UIColor.label
-            let dim = full.withAlphaComponent(full.cgColor.alpha * 0.6)
+            let dim = full.withAlphaComponent(full.cgColor.alpha * 0.5)
             let paragraph = NSMutableParagraphStyle()
             paragraph.alignment = title.textAlignment
             let whole = NSRange(location: 0, length: string.length)

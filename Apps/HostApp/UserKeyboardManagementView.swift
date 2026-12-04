@@ -2,11 +2,10 @@ import KeyboardCore
 import LayoutKit
 import SwiftUI
 
-/// 我的键盘: the only place to choose what is on the keyboard, for the input scheme in use (named under the
-/// title, with the way to change it). The added keyboards come first as a
-/// short list (each opens its 页面搭配); below, every input method folds into one row whose layouts
-/// are checked into a draft published once by "Save". "Use" publishes the draft plus that pair and
-/// switches to it right away. The pair in use is marked 正在使用.
+/// 我的键盘: flat list of the user's added keyboards for the active input scheme.
+/// Tapping a keyboard switches to it immediately; the trailing button opens its 页面搭配,
+/// swipe-to-delete removes it immediately (keeping at least one keyboard), and 「添加键盘」
+/// opens a dedicated multi-select sheet grouped by input method that publishes in one shot.
 struct UserKeyboardManagementView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -15,13 +14,11 @@ struct UserKeyboardManagementView: View {
     @State private var baselineIDs: Set<String> = []
     @State private var initialized = false
     @State private var hasEditedSelection = false
-    @State private var confirmingDiscard = false
     @State private var isSaving = false
+    @State private var showingAddSheet = false
     @State private var configuringKeyboard: UserKeyboard?
-    /// Input methods unfolded in the add list; seeded once so a later save does not refold them.
-    @State private var expandedGroupIDs: Set<String> = []
-    /// Input-method order from the first read: saving puts added keyboards first in `items`, and the
-    /// add list must not reshuffle under the finger.
+    /// Input-method order from the first read: publishing puts added keyboards first in `items`, and the
+    /// add sheet must not reshuffle under the finger.
     @State private var groupOrder: [String] = []
     @ObservedObject private var layoutManager = LayoutManager.shared
 
@@ -37,7 +34,7 @@ struct UserKeyboardManagementView: View {
                         InputSchemeListView()
                     } label: {
                         HStack(spacing: 8) {
-                            Text("这些键盘来自正在使用的输入方案「\(name)」。")
+                            Text("来自输入方案「\(name)」")
                                 .font(.footnote).foregroundStyle(.secondary)
                             Spacer(minLength: 4)
                             Text("更换").font(.footnote)
@@ -47,39 +44,30 @@ struct UserKeyboardManagementView: View {
             }
             statusSection
             if case .ready = center.phase {
-                // Sits at the top, next to the disabled Save button it explains.
-                if needsOneKeyboard {
-                    Section {
-                        Label(UserTerminology.userKeyboardSaveNeedsOne, systemImage: "exclamationmark.circle")
-                            .foregroundStyle(.orange)
-                    }
-                }
-                // Checked keyboards are always listed here, so folding an input method never hides one.
-                if !selectedItems.isEmpty {
-                    Section(UserTerminology.userKeyboardAdded) {
+                Section {
+                    if selectedItems.isEmpty {
+                        Text(UserTerminology.userKeyboardEmptyHint)
+                            .foregroundStyle(.secondary)
+                    } else {
                         ForEach(selectedItems) { item in addedRow(item) }
                     }
-                }
-                if !groups.isEmpty {
-                    Section {
-                        ForEach(groups, id: \.id) { group in
-                            DisclosureGroup(isExpanded: expansion(for: group.id)) {
-                                ForEach(group.items) { item in
-                                    // A keyboard saved before keyboards named their layout is shown as
-                                    // the row of the layout it types on.
-                                    if !isRepresentedByBoardRow(item) { pickRow(item, inputMethod: group.name) }
-                                }
-                            } label: {
-                                groupLabel(group)
-                            }
+                    if center.supportsManagement && !groups.isEmpty {
+                        Button {
+                            center.dismissMessages()
+                            showingAddSheet = true
+                        } label: {
+                            Label(UserTerminology.addUserKeyboard, systemImage: "plus.circle.fill")
+                                .font(.body.weight(.medium))
                         }
-                    } header: {
-                        Text(UserTerminology.addUserKeyboard)
-                    } footer: {
-                        Text(UserTerminology.userKeyboardFootnote)
+                        .disabled(isBusy)
+                        .accessibilityIdentifier("userKeyboard.add")
                     }
-                } else {
-                    Section { Text(UserTerminology.userKeyboardEmptyHint).foregroundStyle(.secondary) }
+                } header: {
+                    Text(UserTerminology.userKeyboardAdded)
+                } footer: {
+                    if !selectedItems.isEmpty {
+                        Text("轻点键盘即可立即切换，左滑可移除。长按键盘上的语言切换键也能随时切换。")
+                    }
                 }
                 Section(String(localized: "自定义键盘")) {
                     NavigationLink(UserTerminology.pageLibrary) {
@@ -106,32 +94,23 @@ struct UserKeyboardManagementView: View {
                     sourceSchemas: center.sourceSchemas)
             }
         }
-        // With unsaved changes, going back directly (discarding the draft) is not allowed: becomes "Cancel" with a second confirmation.
-        .navigationBarBackButtonHidden(hasChanges || isSaving || center.busyKeyboardID != nil)
-        .interactiveDismissDisabled(isSaving || center.busyKeyboardID != nil)
-        .confirmationDialog(String(localized: "放弃未保存的更改？"), isPresented: $confirmingDiscard, titleVisibility: .visible)
-        {
-            Button(String(localized: "放弃更改"), role: .destructive) {
-                guard !isSaving, center.busyKeyboardID == nil else { return }
-                resetDraft()
-                dismiss()
-            }
-            .disabled(isSaving || center.busyKeyboardID != nil)
-            Button(String(localized: "继续编辑"), role: .cancel) {}
+        .sheet(isPresented: $showingAddSheet) {
+            addKeyboardSheet
         }
+        .interactiveDismissDisabled(isSaving || center.busyKeyboardID != nil)
         .toolbar {
-            if hasChanges, !isSaving, center.busyKeyboardID == nil {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "取消")) {
-                        guard !isSaving, center.busyKeyboardID == nil else { return }
-                        confirmingDiscard = true
+            if case .ready = center.phase, center.supportsManagement, !groups.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        center.dismissMessages()
+                        showingAddSheet = true
+                    } label: {
+                        Image(systemName: "plus")
                     }
+                    .disabled(isBusy)
+                    .accessibilityLabel(UserTerminology.addUserKeyboard)
+                    .accessibilityIdentifier("userKeyboard.addToolbar")
                 }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button(String(localized: "保存")) { save() }
-                    .accessibilityIdentifier("userKeyboard.save")
-                    .disabled(!canSave)
             }
         }
         .task {
@@ -188,21 +167,37 @@ struct UserKeyboardManagementView: View {
                 NavigationLink(UserTerminology.inputScheme) { InputSchemeListView() }
             }
         case .ready:
-            if center.sourceNeedsUpdate {
+            if center.sourceNeedsUpdate || !center.sourceIsCurrent {
                 Section {
-                    Text("输入方案已更新，轻点「保存」即可使用新版本。")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        Text(
+                            center.sourceNeedsUpdate
+                                ? String(localized: "输入方案已更新，轻点即可应用新版本。")
+                                : String(localized: "当前正在使用其他输入方案的键盘。")
+                        )
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                        Button(
+                            center.sourceNeedsUpdate
+                                ? String(localized: "使用新版本") : UserTerminology.startUsing
+                        ) {
+                            save()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(!canSave)
+                        .accessibilityIdentifier("userKeyboard.save")
+                    }
                 }
             }
             if isSaving || center.busyKeyboardID != nil {
-                Section { ProgressView(UserTerminology.userKeyboardSaving) }
-            } else if center.resultMessage == nil,
-                let current = items.first(where: { $0.id == center.currentKeyboardID })
-            {
                 Section {
-                    LabeledContent(
-                        UserTerminology.statusInUse,
-                        value: boardTitle(current, board: ownLayoutName(current, main: mainLayout(for: current))))
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text(UserTerminology.userKeyboardSaving)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             if let result = center.resultMessage {
@@ -303,7 +298,7 @@ struct UserKeyboardManagementView: View {
         let rank = Dictionary(groupOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         let stable = order.enumerated().sorted {
             (rank[$0.element] ?? groupOrder.count + $0.offset, $0.offset)
-                < (rank[$1.element] ?? groupOrder.count + $1.offset, $1.offset)
+                < (rank[$1.element] ?? groupOrder.count + $0.offset, $0.offset)
         }
         return stable.map { _, id in
             Group(
@@ -312,7 +307,7 @@ struct UserKeyboardManagementView: View {
                 items: (grouped[id] ?? []).enumerated()
                     .sorted {
                         (Self.layoutRank($0.element.layout), $0.offset)
-                            < (Self.layoutRank($1.element.layout), $1.offset)
+                            < (Self.layoutRank($1.element.layout), $0.offset)
                     }
                     .map(\.element))
         }
@@ -328,9 +323,6 @@ struct UserKeyboardManagementView: View {
     private var selectedItems: [Item] { items.filter { selectedIDs.contains($0.id) } }
 
     private var selectedRoster: [UserKeyboard] { selectedItems.map(\.keyboard) }
-
-    /// No keyboard turned on after the change: cannot save, explained in place.
-    private var needsOneKeyboard: Bool { hasChanges && selectedRoster.isEmpty }
 
     /// The current source must be edited then saved; a non-current source can save its existing list to switch back; an empty list can never be published.
     private var canSave: Bool {
@@ -411,18 +403,18 @@ struct UserKeyboardManagementView: View {
         return legacy
     }
 
-    /// An added keyboard: the row opens its 页面搭配; the trailing control is 正在使用 or "Use".
+    /// An added keyboard: tap row to switch to it immediately; trailing button opens 页面搭配; swipe removes immediately.
     private func addedRow(_ item: Item) -> some View {
-        let inUse = center.currentKeyboardID == item.id
+        let inUse = center.currentKeyboardID == item.id && center.sourceIsCurrent
         let available = isAvailable(item)
         let main = mainLayout(for: item)
         let board = ownLayoutName(item, main: main)
         let title = boardTitle(item, board: board)
-        // The board name is already the row's title, so the caption only names a user-made main.
         let customMain = board == nil ? main.flatMap { customMainName(item, main: $0) } : nil
+        let canRemove = selectedItems.count > 1 && center.supportsManagement && !isBusy
         return HStack(spacing: 12) {
             Button {
-                configuringKeyboard = item.keyboard
+                if !inUse { use(item) }
             } label: {
                 HStack(spacing: 12) {
                     if let main {
@@ -433,154 +425,122 @@ struct UserKeyboardManagementView: View {
                             .frame(width: LayoutThumbnail.width)
                             .accessibilityHidden(true)
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-                        // Names the destination so the row reads as the way into 页面搭配.
-                        HStack(spacing: 3) {
-                            Image(systemName: "square.stack.3d.up").accessibilityHidden(true)
-                            Text(
-                                customMain.map {
-                                    String(localized: "\(UserTerminology.pageComposition) · \($0)")
-                                }
-                                    ?? UserTerminology.pageComposition)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title)
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if !available {
+                            Text("不可用")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else if inUse {
+                            HStack(spacing: 3) {
+                                Image(systemName: "checkmark.circle.fill")
+                                Text(UserTerminology.statusInUse)
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.green)
+                        } else if let customMain {
+                            Text(customMain)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
-                        .font(.caption)
-                        .foregroundStyle(Color.accentColor)
-                        .fixedSize(horizontal: false, vertical: true)
                         if !item.missingCodes.isEmpty {
                             Text("键盘上没有 \(item.missingCodes.joined(separator: " ")) 键，有些内容打不出来。可在「键盘布局」里加上。")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(isBusy || !available || !center.supportsManagement)
+            .accessibilityIdentifier("userKeyboard.use." + item.id)
+            .accessibilityLabel(inUse ? "\(title)，\(UserTerminology.statusInUse)" : title)
+            .accessibilityHint(inUse ? "" : String(localized: "轻点切换为当前键盘"))
+
+            Button {
+                configuringKeyboard = item.keyboard
+            } label: {
+                Image(systemName: "square.stack.3d.up")
+                    .font(.body)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
             .disabled(isBusy || !available)
             .accessibilityIdentifier("userKeyboard.pages." + item.id)
-            .accessibilityLabel(customMain.map { String(localized: "\(title)，\($0)") } ?? title)
+            .accessibilityLabel(String(localized: "\(title)，\(UserTerminology.pageComposition)"))
             .accessibilityHint(String(localized: "打开\(UserTerminology.pageComposition)"))
-            if !available {
-                Text("不可用")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-                    .accessibilityLabel(String(localized: "\(title)，不可用"))
-            } else if inUse {
-                HStack(spacing: 3) {
-                    Image(systemName: "checkmark")
-                    Text(UserTerminology.statusInUse)
-                }
-                .font(.footnote)
-                .foregroundStyle(.green)
-                .fixedSize()
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(String(localized: "\(title)，\(UserTerminology.statusInUse)"))
-            } else {
-                Button(UserTerminology.startUsing) { use(item) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(isBusy || !center.supportsManagement)
-                    .accessibilityIdentifier("userKeyboard.use." + item.id)
-                    .accessibilityLabel("\(UserTerminology.startUsing)\(title)")
-            }
         }
         .alignmentGuide(.listRowSeparatorLeading) { _ in LayoutThumbnail.width + 12 }
-        .swipeActions {
-            Button(String(localized: "移除"), role: .destructive) { binding(for: item.id).wrappedValue = false }
-                .disabled(isBusy || !center.supportsManagement)
-        }
-    }
-
-    private func groupLabel(_ group: Group) -> some View {
-        let added = group.items.filter { selectedIDs.contains($0.id) }.count
-        return HStack {
-            Text(group.name).foregroundStyle(.primary)
-            Spacer(minLength: 8)
-            if added > 0 {
-                Text("已添加 \(added) 个").font(.subheadline).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    /// One layout of an input method: the row checks it into the draft; long-press uses it or opens
-    /// its 页面搭配 without adding it first. A board row is one keyboard of its own, so checking it
-    /// never unchecks another board; the keyboard saved before boards were separate shows as the row of
-    /// the board it types on.
-    private func pickRow(_ item: Item, inputMethod: String) -> some View {
-        let legacy = legacyItem(behind: item)
-        // The keyboard this row really toggles, uses and opens.
-        let target = legacy ?? item
-        let selected = selectedIDs.contains(target.id)
-        let main = mainLayout(for: item)
-        let available = isAvailable(item)
-        let board = ownLayoutName(item, main: main)
-        let layoutTitle = board ?? UserTerminology.layoutName(item.layout)
-        let name = rowSpokenName(inputMethod: inputMethod, layoutTitle: layoutTitle)
-        // A shipped board is named by its own title; only a user-made main needs the caption.
-        let customMain = board == nil ? main.flatMap { customMainName(item, main: $0) } : nil
-        return Button {
-            binding(for: target.id).wrappedValue.toggle()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(layoutTitle).foregroundStyle(.primary)
-                    if let customMain {
-                        Text(customMain).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    } else if !available {
-                        Text("不可用").font(.caption).foregroundStyle(.secondary)
-                    }
-                    if !item.missingCodes.isEmpty {
-                        Text("键盘上没有 \(item.missingCodes.joined(separator: " ")) 键，有些内容打不出来。可在「键盘布局」里加上。")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 4)
-                if let main {
-                    LayoutThumbnail(definition: main).accessibilityHidden(true)
-                } else {
-                    Image(systemName: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
-                        .frame(width: LayoutThumbnail.width)
-                        .accessibilityHidden(true)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(isBusy || !center.supportsManagement || !available)
         .contextMenu {
-            if center.currentKeyboardID != target.id {
-                Button(UserTerminology.startUsing) { use(target) }
-                    .disabled(isBusy || !center.supportsManagement || !available)
+            if !inUse && available && center.supportsManagement {
+                Button {
+                    use(item)
+                } label: {
+                    Label(UserTerminology.startUsing, systemImage: "checkmark.circle")
+                }
             }
-            Button(UserTerminology.pageComposition) { configuringKeyboard = target.keyboard }
-                .disabled(isBusy || !available)
+            if available {
+                Button {
+                    configuringKeyboard = item.keyboard
+                } label: {
+                    Label(UserTerminology.pageComposition, systemImage: "square.stack.3d.up")
+                }
+            }
+            if canRemove {
+                Button(role: .destructive) {
+                    removeImmediately(item)
+                } label: {
+                    Label(String(localized: "移除"), systemImage: "trash")
+                }
+            }
         }
-        .accessibilityIdentifier("userKeyboard.card." + item.id)
-        .accessibilityLabel(customMain.map { String(localized: "\(name)，\($0)") } ?? name)
-        .accessibilityValue(
-            selected ? UserTerminology.userKeyboardSelected : UserTerminology.userKeyboardNotSelected
-        )
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-        .accessibilityHint(UserTerminology.userKeyboardDraftHint)
-        .accessibilityAction(named: UserTerminology.startUsing) { use(target) }
-        .accessibilityAction(named: UserTerminology.pageComposition) { configuringKeyboard = target.keyboard }
+        .swipeActions {
+            if canRemove {
+                Button(String(localized: "移除"), role: .destructive) {
+                    removeImmediately(item)
+                }
+                .accessibilityIdentifier("userKeyboard.remove." + item.id)
+            }
+        }
     }
 
-    private func expansion(for id: String) -> Binding<Bool> {
-        Binding(
-            get: { expandedGroupIDs.contains(id) },
-            set: { open in
-                if open { expandedGroupIDs.insert(id) } else { expandedGroupIDs.remove(id) }
+    private var addKeyboardSheet: some View {
+        AddUserKeyboardSheet(
+            groups: groups.map { group in
+                AddUserKeyboardSheet.GroupModel(
+                    id: group.id,
+                    name: group.name,
+                    rows: group.items.compactMap { item -> AddUserKeyboardSheet.RowModel? in
+                        guard !isRepresentedByBoardRow(item) else { return nil }
+                        let legacy = legacyItem(behind: item)
+                        let target = legacy ?? item
+                        let alreadyAdded = selectedIDs.contains(target.id)
+                        let main = mainLayout(for: item)
+                        let available = isAvailable(item)
+                        let board = ownLayoutName(item, main: main)
+                        let layoutTitle = board ?? UserTerminology.layoutName(item.layout)
+                        let customMain = board == nil ? main.flatMap { customMainName(item, main: $0) } : nil
+                        return AddUserKeyboardSheet.RowModel(
+                            id: target.id,
+                            cardIdentifier: "userKeyboard.card." + item.id,
+                            title: layoutTitle,
+                            spokenName: rowSpokenName(inputMethod: group.name, layoutTitle: layoutTitle),
+                            subtitle: customMain,
+                            missingCodes: item.missingCodes,
+                            available: available,
+                            alreadyAdded: alreadyAdded,
+                            layoutDefinition: main,
+                            keyboard: target.keyboard)
+                    })
+            },
+            onConfirm: { keyboardsToAdd in
+                showingAddSheet = false
+                addImmediately(keyboardsToAdd)
             })
     }
 
@@ -624,16 +584,6 @@ struct UserKeyboardManagementView: View {
                 for: item.keyboard.compositionKey, board: item.board, availability: availability))
     }
 
-    private func binding(for id: String) -> Binding<Bool> {
-        Binding(
-            get: { selectedIDs.contains(id) },
-            set: { enabled in
-                if enabled { selectedIDs.insert(id) } else { selectedIDs.remove(id) }
-                hasEditedSelection = true
-                center.dismissMessages()
-            })
-    }
-
     private func resetDraft() {
         let ids = Set(center.publishedKeyboards.map(\.id))
         // Offer one usable starting point without publishing a choice the user has not confirmed.
@@ -644,13 +594,7 @@ struct UserKeyboardManagementView: View {
         baselineIDs = ids
         hasEditedSelection = false
         if !initialized {
-            let all = groups
-            groupOrder = all.map(\.id)
-            // A short list stays open; a long one opens only where something is already added.
-            expandedGroupIDs = Set(
-                all.count <= 3
-                    ? all.map(\.id)
-                    : all.filter { $0.items.contains { selectedIDs.contains($0.id) } }.map(\.id))
+            groupOrder = groups.map(\.id)
         }
         initialized = true
     }
@@ -667,7 +611,37 @@ struct UserKeyboardManagementView: View {
         }
     }
 
-    /// "Use now": publishes the draft with this pair added and switches the keyboard to it.
+    /// Adds one or more keyboards selected in the Add sheet and publishes in a single atomic transaction.
+    @MainActor
+    private func addImmediately(_ keyboardsToAdd: [UserKeyboard]) {
+        guard case .ready = center.phase, initialized, !isBusy, center.supportsManagement,
+            !keyboardsToAdd.isEmpty
+        else { return }
+        let addedIDs = Set(keyboardsToAdd.map(\.id))
+        let nextIDs = selectedIDs.union(addedIDs)
+        let roster = items.filter { nextIDs.contains($0.id) }.map(\.keyboard)
+        guard !roster.isEmpty else { return }
+        isSaving = true
+        Task { @MainActor in
+            defer { isSaving = false }
+            if await center.apply(roster) { resetDraft() }
+        }
+    }
+
+    /// Removes one keyboard immediately (always keeping at least one keyboard published).
+    @MainActor
+    private func removeImmediately(_ item: Item) {
+        guard case .ready = center.phase, initialized, !isBusy, center.supportsManagement else { return }
+        let roster = selectedItems.filter { $0.id != item.id }.map(\.keyboard)
+        guard !roster.isEmpty else { return }
+        isSaving = true
+        Task { @MainActor in
+            defer { isSaving = false }
+            if await center.apply(roster) { resetDraft() }
+        }
+    }
+
+    /// "Use now": switches the keyboard to this pair immediately.
     @MainActor
     private func use(_ item: Item) {
         guard case .ready = center.phase, initialized, !isBusy, center.supportsManagement,
@@ -682,10 +656,132 @@ struct UserKeyboardManagementView: View {
     }
 }
 
+/// Dedicated multi-select sheet for adding keyboards, grouped by input method.
+/// Already-added keyboards are clearly marked and disabled so users never remove by mistake here.
+private struct AddUserKeyboardSheet: View {
+    struct RowModel: Identifiable {
+        let id: String
+        let cardIdentifier: String
+        let title: String
+        let spokenName: String
+        let subtitle: String?
+        let missingCodes: [String]
+        let available: Bool
+        let alreadyAdded: Bool
+        let layoutDefinition: LayoutDefinition?
+        let keyboard: UserKeyboard
+    }
+
+    struct GroupModel: Identifiable {
+        let id: String
+        let name: String
+        let rows: [RowModel]
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    let groups: [GroupModel]
+    let onConfirm: ([UserKeyboard]) -> Void
+    @State private var pendingIDs: Set<String> = []
+
+    private var selectedKeyboards: [UserKeyboard] {
+        groups.flatMap(\.rows).filter { pendingIDs.contains($0.id) }.map(\.keyboard)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(groups) { group in
+                    if !group.rows.isEmpty {
+                        Section(group.name) {
+                            ForEach(group.rows) { row in
+                                rowView(row)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(UserTerminology.addUserKeyboard)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "取消")) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(
+                        pendingIDs.isEmpty
+                            ? String(localized: "添加")
+                            : String(localized: "添加 (\(pendingIDs.count))")
+                    ) {
+                        onConfirm(selectedKeyboards)
+                    }
+                    .disabled(pendingIDs.isEmpty)
+                    .accessibilityIdentifier("userKeyboard.sheet.confirm")
+                }
+            }
+        }
+    }
+
+    private func rowView(_ row: RowModel) -> some View {
+        let checked = row.alreadyAdded || pendingIDs.contains(row.id)
+        return Button {
+            guard !row.alreadyAdded, row.available else { return }
+            if pendingIDs.contains(row.id) {
+                pendingIDs.remove(row.id)
+            } else {
+                pendingIDs.insert(row.id)
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(
+                        row.alreadyAdded
+                            ? Color.secondary.opacity(0.6)
+                            : (checked ? Color.accentColor : Color.secondary))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(row.title)
+                            .foregroundStyle(row.alreadyAdded || !row.available ? .secondary : .primary)
+                        if row.alreadyAdded {
+                            Text("已添加")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if let subtitle = row.subtitle {
+                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    } else if !row.available {
+                        Text("不可用").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if !row.missingCodes.isEmpty {
+                        Text("键盘上没有 \(row.missingCodes.joined(separator: " ")) 键，有些内容打不出来。可在「键盘布局」里加上。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 4)
+                if let def = row.layoutDefinition {
+                    LayoutThumbnail(definition: def)
+                        .opacity(row.alreadyAdded ? 0.45 : 1)
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(row.alreadyAdded || !row.available)
+        .accessibilityIdentifier(row.cardIdentifier)
+        .accessibilityLabel(row.spokenName)
+        .accessibilityValue(
+            row.alreadyAdded
+                ? String(localized: "已添加")
+                : (checked ? UserTerminology.userKeyboardSelected : UserTerminology.userKeyboardNotSelected))
+    }
+}
+
 /// The layout's shape as bars as wide as its keys, with no labels: at list-row size, text only
 /// blurred the outline that tells 26, 14, 18 and 9 keys apart.
 private struct LayoutThumbnail: View {
-    static let width: CGFloat = 64
+    nonisolated static let width: CGFloat = 64
     let definition: LayoutDefinition
 
     var body: some View {

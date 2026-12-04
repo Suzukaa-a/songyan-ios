@@ -340,11 +340,14 @@ final class KeyboardPerformanceTests: XCTestCase {
         keyboards.tap()
         let nine = "songyan_quanpin:phone9#phone9"
         let added = app.buttons["userKeyboard.pages." + nine]
-        XCTAssertTrue(app.buttons["userKeyboard.save"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["userKeyboard.add"].waitForExistence(timeout: 5))
         if on {
             if !added.exists {
-                app.buttons["userKeyboard.card." + nine].tap()
-                app.buttons["userKeyboard.save"].tap()
+                app.buttons["userKeyboard.add"].tap()
+                let card = app.buttons["userKeyboard.card." + nine]
+                XCTAssertTrue(card.waitForExistence(timeout: 5))
+                card.tap()
+                app.buttons["userKeyboard.sheet.confirm"].tap()
                 XCTAssertTrue(added.waitForExistence(timeout: 5))
             }
             let use = app.buttons["userKeyboard.use." + nine]
@@ -355,11 +358,10 @@ final class KeyboardPerformanceTests: XCTestCase {
             let use = app.buttons["userKeyboard.use.songyan_quanpin:qwerty26#qwerty26"]
             if use.waitForExistence(timeout: 2) { use.tap() }
             XCTAssertTrue(app.buttons["userKeyboard.use." + nine].waitForExistence(timeout: 5))
-            // The cards below the added keyboards are lazy rows; scroll until the card exists.
-            let card = app.buttons["userKeyboard.card." + nine]
-            for _ in 0..<6 where !card.exists || !card.isHittable { app.swipeUp() }
-            card.tap()
-            app.buttons["userKeyboard.save"].tap()
+            let nineRow = app.buttons["userKeyboard.use." + nine]
+            nineRow.swipeLeft()
+            let remove = app.buttons["userKeyboard.remove." + nine]
+            if remove.waitForExistence(timeout: 2) { remove.tap() }
             XCTAssertTrue(added.waitForNonExistence(timeout: 5))
         }
         app.terminate()

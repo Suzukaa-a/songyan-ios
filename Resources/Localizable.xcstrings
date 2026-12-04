@@ -40006,6 +40006,160 @@
           }
         }
       }
+    },
+    "来自输入方案「%@」": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力方式「%@」のキーボード"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来自输入方案「%@」"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "來自輸入方案「%@」"
+          }
+        }
+      }
+    },
+    "轻点键盘即可立即切换，左滑可移除。长按键盘上的语言切换键也能随时切换。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーボードをタップしてすぐ切り替え、左スワイプで削除できます。キーボードの言語切替キー長押しでも切り替えられます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点键盘即可立即切换，左滑可移除。长按键盘上的语言切换键也能随时切换。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "點一下鍵盤即可立即切換，左滑可移除。長按鍵盤上的語言切換鍵也能隨時切換。"
+          }
+        }
+      }
+    },
+    "输入方案已更新，轻点即可应用新版本。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力方式が更新されました。タップして新しいバージョンを適用します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入方案已更新，轻点即可应用新版本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入方案已更新，點一下即可應用新版本。"
+          }
+        }
+      }
+    },
+    "当前正在使用其他输入方案的键盘。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在は別の入力方式のキーボードを使用しています。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前正在使用其他输入方案的键盘。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當前正在使用其他輸入方案的鍵盤。"
+          }
+        }
+      }
+    },
+    "轻点切换为当前键盘": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップしてこのキーボードに切り替え"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点切换为当前键盘"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "點一下切換為當前鍵盤"
+          }
+        }
+      }
+    },
+    "添加 (%lld)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "追加 (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加 (%lld)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增 (%lld)"
+          }
+        }
+      }
+    },
+    "已添加": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "追加済み"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已添加"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已新增"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

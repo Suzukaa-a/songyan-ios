@@ -822,10 +822,14 @@ public struct KeyboardAppearance: Equatable, Sendable {
         // The rail already paints the column; a second translucent fill per choice showed as boxes.
         name == Self.railChoiceRole ? .clear : palette.fill(name)
     }
-    /// The function keys of a dark, borderless skin get a hairline; see `outlinesFunctionKeys`.
+    /// Flat dark borderless skins draw a subtle hairline around function keys so they remain distinct
+    /// from the tray; skins that already separate keys via subtle elevation shadow skip the outline.
     public func borderWidth(for role: String) -> Double {
         if role == Self.railChoiceRole { return 0 }
-        return (role == "control" || role == "accent") && palette.outlinesControls ? 1 : skin.keycap.borderWidth
+        if (role == "control" || role == "accent") && palette.outlinesControls && skin.keycap.shadow == "none" {
+            return 0.5
+        }
+        return skin.keycap.borderWidth
     }
     public func text(on role: String, secondary: Bool = false) -> UIColor {
         palette.text(on: Self.paletteRole(role), secondary: secondary)
@@ -1013,15 +1017,16 @@ struct SkinKeyBackground: View {
     @Environment(\.keyboardKeyPressed) private var pressed
     var role = "key"
     var body: some View {
-        RoundedRectangle(cornerRadius: appearance.keyCornerRadius)
+        let shape = RoundedRectangle(cornerRadius: appearance.keyCornerRadius, style: .continuous)
+        shape
             .fill(appearance.color(role))
             .overlay(
-                RoundedRectangle(cornerRadius: appearance.keyCornerRadius).stroke(
+                shape.stroke(
                     appearance.color("border"), lineWidth: appearance.borderWidth(for: role))
             )
             .shadow(
                 color: .black.opacity(restShadowOpacity),
-                radius: 0,
+                radius: appearance.skin.keycap.shadow == "subtle" ? 0.25 : 0,
                 y: pressed ? KeyboardPressPhysics.shadowOffsetY(from: 1) : 1
             )
             .padding(.horizontal, appearance.keyInsetX)
@@ -1030,7 +1035,7 @@ struct SkinKeyBackground: View {
     }
 
     private var restShadowOpacity: Double {
-        let rest = appearance.skin.keycap.shadow == "subtle" ? 0.18 : 0
+        let rest: Double = appearance.skin.keycap.shadow == "subtle" ? (appearance.dark ? 0.36 : 0.20) : 0
         return pressed ? Double(KeyboardPressPhysics.shadowOpacity(from: Float(rest))) : rest
     }
 }
@@ -1046,22 +1051,42 @@ extension EnvironmentValues {
 
 /// Visual layer is inset; the UIControl bounds and tracking remain full-sized.
 final class SkinCapLayer: CALayer {
+    private var lastShadowSize: CGSize = .zero
+    private var lastShadowRadius: CGFloat = -1
+
     @MainActor func update(in view: UIView, appearance: KeyboardAppearance, role: String, pressed: Bool = false) {
         if superlayer == nil { view.layer.insertSublayer(self, at: 0) }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        frame = appearance.visualRect(in: view.bounds)
-        cornerRadius = appearance.keyCornerRadius
+        let visual = appearance.visualRect(in: view.bounds)
+        let radius = CGFloat(appearance.keyCornerRadius)
+        frame = visual
+        cornerRadius = radius
+        cornerCurve = .continuous
         backgroundColor = appearance.uiColor(role).cgColor
         borderWidth = appearance.borderWidth(for: role)
         borderColor = appearance.uiColor("border").cgColor
-        let restOpacity: Float = appearance.skin.keycap.shadow == "subtle" ? 0.18 : 0
+        let hasShadow = appearance.skin.keycap.shadow == "subtle"
+        let restOpacity: Float = hasShadow ? (appearance.dark ? 0.36 : 0.20) : 0
         shadowColor = UIColor.black.cgColor
         shadowOpacity = pressed ? KeyboardPressPhysics.shadowOpacity(from: restOpacity) : restOpacity
         shadowOffset = CGSize(
             width: 0,
             height: pressed ? KeyboardPressPhysics.shadowOffsetY(from: 1) : 1)
-        shadowRadius = 0
+        shadowRadius = hasShadow ? 0.25 : 0
+        // Cache an explicit shadowPath so CoreAnimation avoids offscreen shadow rasterization per frame.
+        if hasShadow, visual.width > 0, visual.height > 0 {
+            if lastShadowSize != visual.size || lastShadowRadius != radius {
+                shadowPath =
+                    UIBezierPath(roundedRect: CGRect(origin: .zero, size: visual.size), cornerRadius: radius).cgPath
+                lastShadowSize = visual.size
+                lastShadowRadius = radius
+            }
+        } else if shadowPath != nil {
+            shadowPath = nil
+            lastShadowSize = .zero
+            lastShadowRadius = -1
+        }
         view.backgroundColor = .clear
         view.layer.borderWidth = 0
         CATransaction.commit()
