@@ -547,7 +547,7 @@ struct KeyboardMainLayoutPreview: View {
             alternates: options,
             phoneKey: usesStandardT9,
             phoneSideKey: usesStandardT9 && !id.hasPrefix("row-"),
-            letterGroup: letterGroup.count > 1
+            letterGroup: !usesStandardT9 && letterGroup.count > 1
                 ? letterGroup.map { bundledMergedFace ? String($0).lowercased() : String($0) } : []
         ) { _ in select() }
         .opacity(separatorIdle ? 0.45 : 1)

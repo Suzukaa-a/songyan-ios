@@ -622,7 +622,9 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 isHighlighted
                 ? "pressed"
                 : visualRole ?? (cap?.action == .enter ? "accent" : ((isControl || phoneSideKey) ? "control" : "key"))
-            capLayer.update(in: self, appearance: appearance, role: role, pressed: isHighlighted)
+            capLayer.update(
+                in: self, appearance: appearance, role: role, pressed: isHighlighted,
+                suppressShadow: visualRole == KeyboardAppearance.railChoiceRole)
             // A disabled key (e.g. "Search" with an empty search field) must be visibly untappable.
             alpha = isEnabled ? 1 : 0.45
             title.textColor = appearance.text(on: role)
@@ -747,11 +749,17 @@ struct AlternateCharacterKey: UIViewRepresentable {
             let primary = swipeChoice ?? 0
             let text = NSMutableAttributedString()
             for (index, letter) in letterGroup.enumerated() {
-                // The pressed cap draws both tones alike, so a swipe fades the letters it leaves out.
-                let colour =
-                    swipeChoice == nil
-                    ? appearance.text(on: role, secondary: index != primary)
-                    : index == primary ? appearance.text(on: role) : appearance.text(on: role).withAlphaComponent(0.3)
+                // On 9-key phone caps all letters carry equal weight; on 14/18-key merged caps the
+                // first letter leads and secondary letters step back until a sideways swipe picks one.
+                let colour: UIColor
+                if let _ = swipeChoice {
+                    colour =
+                        index == primary ? appearance.text(on: role) : appearance.text(on: role).withAlphaComponent(0.3)
+                } else if phoneKey {
+                    colour = appearance.text(on: role)
+                } else {
+                    colour = appearance.text(on: role, secondary: index != primary)
+                }
                 text.append(NSAttributedString(string: letter, attributes: [.font: font, .foregroundColor: colour]))
             }
             let widths = letterGroup.map { KeyboardTextMeasure.width(of: $0, font: font) }
@@ -765,7 +773,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 // Centre to centre: one column plus the gap between columns.
                 let kern =
                     columnHints.isEmpty
-                    ? font.pointSize * 0.4
+                    ? font.pointSize * (phoneKey ? 0.08 : 0.4)
                     : max(0, columns + CGFloat(KeyHintLayoutPolicy.columnGap) - (widths[index] + widths[index + 1]) / 2)
                 text.addAttribute(.kern, value: kern, range: NSRange(location: offset + length - 1, length: 1))
                 offset += length

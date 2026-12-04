@@ -58,6 +58,12 @@ extension KeyboardPanelView {
                     LazyVStack(spacing: CGFloat(metrics.spacing)) { t9ReadingChoices(metrics, displayed: displayed) }
                 }
                 .sharpCandidateScrollEdges()
+                // Clip scrolled items to the unified card's rounded edges without shrinking key hit boxes.
+                .mask {
+                    RoundedRectangle(cornerRadius: keyAppearance.keyCornerRadius, style: .continuous)
+                        .padding(.horizontal, keyAppearance.keyInsetX)
+                        .padding(.vertical, keyAppearance.keyInsetY)
+                }
             } else {
                 // The first three type directly; from the fourth on, there is no long press here: tapping the main-area first key cycles through them.
                 KeyboardPhoneSymbolRail(
@@ -69,18 +75,12 @@ extension KeyboardPanelView {
         }
         .id(showsReadingChoices)
         // Readings rarely fill all three slots. The rail reads as one column of
-        // choices on a side-key surface instead of keys with an empty hole below.
+        // choices on a side-key surface (with the same elevation shadow and insets as the
+        // neighboring control keys) instead of separate caps with an empty hole below.
         .background {
             if showsReadingChoices {
-                let column = RoundedRectangle(cornerRadius: appearance.keyCornerRadius, style: .continuous)
-                column
-                    .fill(appearance.color("control"))
-                    .overlay {
-                        column.strokeBorder(
-                            appearance.color("border"), lineWidth: appearance.borderWidth(for: "control"))
-                    }
-                    .padding(.horizontal, keyAppearance.keyInsetX)
-                    .padding(.vertical, appearance.keyInsetY)
+                SkinKeyBackground(role: "control")
+                    .environment(\.keyboardAppearance, keyAppearance)
             }
         }
         // Outside the identity switch above: entering or leaving a composition
@@ -105,33 +105,44 @@ extension KeyboardPanelView {
         if controller.snapshot.isComposing {
             let displayed = resolved ?? displayedT9RailChoices
             let choices = displayed.choices
+            let lockOptions = choices.canUndoLock ? [] : choices.lockOptions
+            let hasLocked = choices.lockedOption != nil
+            let hasFiltering = choices.isFiltering
+            let totalRows =
+                (hasLocked ? 1 : 0) + (hasFiltering ? 1 : 0) + lockOptions.count + choices.readings.count
+            let filteringRow = hasLocked ? 1 : 0
+            let lockStartRow = filteringRow + (hasFiltering ? 1 : 0)
+            let readingStartRow = lockStartRow + lockOptions.count
             // Undo is the delete key (`KeyboardController.handleBackspaceTap`): the rail
             // only offers choices, never a separate back button.
             Group {
                 // What is already chosen stays visible (accent, not tappable), so the
                 // rail never goes blank once every typed syllable has a reading.
                 if let locked = choices.lockedOption {
-                    t9RailSelection(locked, metrics: metrics)
+                    t9RailSelection(locked, metrics: metrics, showsDivider: totalRows > 1)
                         .accessibilityLabel(String(localized: "已锁定组合 \(locked)"))
                 }
                 if choices.isFiltering {
-                    t9RailSelection(choices.readingPrefix.joined(separator: " "), metrics: metrics)
-                        .accessibilityLabel(String(localized: "已选读音 \(choices.readingPrefix.joined(separator: " "))"))
+                    t9RailSelection(
+                        choices.readingPrefix.joined(separator: " "), metrics: metrics,
+                        showsDivider: filteringRow + 1 < totalRows
+                    )
+                    .accessibilityLabel(String(localized: "已选读音 \(choices.readingPrefix.joined(separator: " "))"))
                 }
-                if !choices.canUndoLock {
-                    ForEach(Array(choices.lockOptions.enumerated()), id: \.offset) { index, option in
-                        t9RailChoiceKey(
-                            option, id: "lock-\(option)", slot: "lock-\(index)",
-                            hint: String(localized: "锁定组合"), metrics: metrics
-                        ) {
-                            controller.selectRailSpelling(option)
-                        }
+                ForEach(Array(lockOptions.enumerated()), id: \.offset) { index, option in
+                    t9RailChoiceKey(
+                        option, id: "lock-\(option)", slot: "lock-\(index)",
+                        hint: String(localized: "锁定组合"), metrics: metrics,
+                        showsDivider: lockStartRow + index + 1 < totalRows
+                    ) {
+                        controller.selectRailSpelling(option)
                     }
                 }
                 ForEach(Array(choices.readings.enumerated()), id: \.offset) { index, reading in
                     t9RailChoiceKey(
                         reading, id: "reading-\(index)-\(reading)", slot: "reading-\(index)",
-                        hint: String(localized: "选择读音"), metrics: metrics
+                        hint: String(localized: "选择读音"), metrics: metrics,
+                        showsDivider: readingStartRow + index + 1 < totalRows
                     ) {
                         controller.selectRailReading(reading, expectedPrefix: choices.readingPrefix)
                     }
@@ -148,10 +159,25 @@ extension KeyboardPanelView {
         }
     }
 
+    /// Subtle inset separator placed between rail rows via overlay so slot pitch stays exact.
+    @ViewBuilder
+    private func t9RailDivider(metrics: PhoneKeypadMetrics, visible: Bool) -> some View {
+        if visible {
+            Rectangle()
+                .fill(Color(uiColor: appearance.text(on: "control")).opacity(appearance.dark ? 0.14 : 0.10))
+                .frame(height: 0.5)
+                .padding(.horizontal, keyAppearance.keyInsetX + 8)
+                .offset(y: CGFloat(metrics.spacing) / 2)
+                .allowsHitTesting(false)
+        }
+    }
+
     /// An applied choice in the rail slot rhythm; the delete key undoes it.
-    private func t9RailSelection(_ text: String, metrics: PhoneKeypadMetrics) -> some View {
+    private func t9RailSelection(
+        _ text: String, metrics: PhoneKeypadMetrics, showsDivider: Bool = false
+    ) -> some View {
         Text(text)
-            .font(appearance.font(Self.t9RailChoiceTitleSize))
+            .font(appearance.font(Self.t9RailChoiceTitleSize).weight(.medium))
             .foregroundStyle(appearance.accentForeground)
             .lineLimit(2)
             .multilineTextAlignment(.center)
@@ -159,6 +185,13 @@ extension KeyboardPanelView {
             .padding(.horizontal, 4)
             .frame(maxWidth: .infinity)
             .frame(height: t9RailSlotHeight(metrics))
+            .background {
+                RoundedRectangle(cornerRadius: max(4, keyAppearance.keyCornerRadius - 2), style: .continuous)
+                    .fill(appearance.accentForeground.opacity(appearance.dark ? 0.18 : 0.11))
+                    .padding(.horizontal, keyAppearance.keyInsetX + 4)
+                    .padding(.vertical, keyAppearance.keyInsetY + 3)
+            }
+            .overlay(alignment: .bottom) { t9RailDivider(metrics: metrics, visible: showsDivider) }
             .accessibilityHint(String(localized: "按删除键撤销"))
     }
 
@@ -166,6 +199,7 @@ extension KeyboardPanelView {
     private func t9RailChoiceKey(
         _ title: String, id: String, slot: String, hint: String,
         metrics: PhoneKeypadMetrics,
+        showsDivider: Bool = false,
         perform: @escaping () -> Void
     ) -> some View {
         AlternateCharacterKey(
@@ -182,6 +216,7 @@ extension KeyboardPanelView {
         // `configure` swaps in the new action.
         .id(slot)
         .frame(height: t9RailSlotHeight(metrics))
+        .overlay(alignment: .bottom) { t9RailDivider(metrics: metrics, visible: showsDivider) }
     }
 
     private func t9ImportedReadingRail(_ metrics: PhoneKeypadMetrics) -> some View {

@@ -533,7 +533,7 @@ extension KeyboardPanelView {
                     && key.action.type == .code
                     && (key.action.value?.count ?? 0) == 1
                     && key.label.count == 1,
-                letterGroup: letterGroup.count > 1
+                letterGroup: !usesStandardT9 && letterGroup.count > 1
                     ? letterGroup.map { bundledMergedFace ? String($0).lowercased() : String($0) }
                     : [],
                 groupHints: mergedHints,

@@ -22,6 +22,7 @@
 
 ### 修复
 
+- 修复 9 键输入时左侧读音栏出现双层深色阴影方框的问题，统一为圆角单卡配细腻分割线，并恢复 9 键按键字母 `ABC`–`WXYZ` 均匀一致的显示效果；同时优化按键触感预热与冷启动回退，减少首次与切回输入时的震动迟滞。
 - 上屏后的联想预测候选第一位不再显示下划线（预测候选不能按空格确认，仅支持点按上屏）。
 - 「松烟拼音设置」的智能模型档位选择器改用原生分段控件，修复拖动时反复振动与卡顿的问题。
 - 调优松烟拼音中英混输默认权重（搭配内置松烟拼音 v1.0.1），输入英文单词不再被纠错中文挤到后面，纯英文模式联想更全更准。
@@ -51,6 +52,7 @@
 
 ### Fixed
 
+- Fixed muddy double-layered shadow boxes in the 9-key left reading rail by rendering it as a unified card with crisp hairline dividers, restored uniform `ABC`–`WXYZ` key labels on 9-key, and pre-warmed key haptics with instant fallback to reduce cold-start haptic lag.
 - Removed the primary-candidate underline from the first post-commit prediction candidate, since predictions are tap-only and cannot be confirmed with Space.
 - Replaced the model tier slider in Songyan Pinyin settings with a native segmented picker to fix repeated haptics and stutter when switching tiers.
 - Tuned Songyan Pinyin's mixed-English default weight alongside bundled Songyan Pinyin v1.0.1 so English words surface accurately in mixed input and ABC English mode.

@@ -1054,7 +1054,10 @@ final class SkinCapLayer: CALayer {
     private var lastShadowSize: CGSize = .zero
     private var lastShadowRadius: CGFloat = -1
 
-    @MainActor func update(in view: UIView, appearance: KeyboardAppearance, role: String, pressed: Bool = false) {
+    @MainActor func update(
+        in view: UIView, appearance: KeyboardAppearance, role: String, pressed: Bool = false,
+        suppressShadow: Bool = false
+    ) {
         if superlayer == nil { view.layer.insertSublayer(self, at: 0) }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -1063,10 +1066,17 @@ final class SkinCapLayer: CALayer {
         frame = visual
         cornerRadius = radius
         cornerCurve = .continuous
-        backgroundColor = appearance.uiColor(role).cgColor
+        let fill = appearance.uiColor(role)
+        backgroundColor = fill.cgColor
         borderWidth = appearance.borderWidth(for: role)
         borderColor = appearance.uiColor("border").cgColor
-        let hasShadow = appearance.skin.keycap.shadow == "subtle"
+        // Transparent caps (such as 9-key rail choices sitting on the unified rail card) must
+        // never attach an explicit shadowPath, or the solid shadow rect bleeds straight through.
+        let hasShadow =
+            appearance.skin.keycap.shadow == "subtle"
+            && !suppressShadow
+            && role != KeyboardAppearance.railChoiceRole
+            && fill.cgColor.alpha > 0.01
         let restOpacity: Float = hasShadow ? (appearance.dark ? 0.36 : 0.20) : 0
         shadowColor = UIColor.black.cgColor
         shadowOpacity = pressed ? KeyboardPressPhysics.shadowOpacity(from: restOpacity) : restOpacity

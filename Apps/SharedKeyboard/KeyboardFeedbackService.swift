@@ -273,6 +273,9 @@ public final class KeyboardFeedbackService {
     public func setHapticLevel(_ level: KeyboardFeedbackLevel) {
         KeyboardFeedbackPreferences.hapticLevel = level
         hapticLevel = level
+        if hapticEnabled, hapticsAllowedInProcess {
+            keyHaptics.warm(level: level)
+        }
     }
 
     /// One settings-preview tap at `level`. Unlike a real key it also sounds in the host app,
@@ -295,14 +298,14 @@ public final class KeyboardFeedbackService {
             KeyboardClickAudio.shared.prepare(level: soundLevel)
         }
         guard hapticEnabled, hapticsAllowedInProcess else { return lifecycleToken }
-        keyHaptics.warm()
-        if !keyHaptics.isAvailable {
-            if impactGenerator == nil || fallbackGeneratorLevel != hapticLevel {
-                impactGenerator = UIImpactFeedbackGenerator(style: hapticLevel.fallbackImpactStyle)
-                fallbackGeneratorLevel = hapticLevel
-            }
-            impactGenerator?.prepare()
+        keyHaptics.warm(level: hapticLevel)
+        // Keep the lightweight UIImpactFeedbackGenerator primed so a tap arriving before
+        // CoreHaptics finishes starting (or right after a server reset) still fires with zero wait.
+        if impactGenerator == nil || fallbackGeneratorLevel != hapticLevel {
+            impactGenerator = UIImpactFeedbackGenerator(style: hapticLevel.fallbackImpactStyle)
+            fallbackGeneratorLevel = hapticLevel
         }
+        impactGenerator?.prepare()
         if selectionGenerator == nil { selectionGenerator = UISelectionFeedbackGenerator() }
         selectionGenerator?.prepare()
         return lifecycleToken
@@ -375,16 +378,21 @@ public final class KeyboardFeedbackService {
     }
 
     private func playKeyHaptic(level: KeyboardFeedbackLevel) {
-        if keyHaptics.isAvailable {
+        if keyHaptics.isReady(for: level) {
             keyHaptics.play(level: level)
             return
         }
+        // CoreHaptics is still cold or rebuilding: fire UIImpactFeedbackGenerator immediately so
+        // this tap never stalls behind CHHapticEngine.start() or gets dropped, while warming in background.
         if impactGenerator == nil || fallbackGeneratorLevel != level {
             impactGenerator = UIImpactFeedbackGenerator(style: level.fallbackImpactStyle)
             fallbackGeneratorLevel = level
         }
         impactGenerator?.impactOccurred(intensity: level.fallbackImpactIntensity)
         impactGenerator?.prepare()
+        if keyHaptics.isAvailable {
+            keyHaptics.warm(level: level)
+        }
     }
 
     /// One candidate selection / candidate page turn / list selection: the same click as keys,
@@ -444,10 +452,12 @@ final class KeyboardKeyHaptics: @unchecked Sendable {
     private let queue = DispatchQueue(label: "app.songyan.keyboard.keyHaptics", qos: .userInteractive)
     private let lock = NSLock()
     private var available = KeyboardKeyHaptics.hardwareSupported
+    private var readyLevel: KeyboardFeedbackLevel?
     // Confined to `queue`.
     private var engine: CHHapticEngine?
     private var player: CHHapticPatternPlayer?
     private var playerLevel: KeyboardFeedbackLevel?
+    private var warmLevel: KeyboardFeedbackLevel?
     private var running = false
     private var idleStop: DispatchWorkItem?
     private var startRetry: DispatchWorkItem?
@@ -459,20 +469,40 @@ final class KeyboardKeyHaptics: @unchecked Sendable {
         return available
     }
 
+    func isReady(for level: KeyboardFeedbackLevel) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return available && readyLevel == level
+    }
+
     private func setAvailable(_ value: Bool) {
         lock.lock()
         available = value
+        if !value { readyLevel = nil }
         lock.unlock()
     }
 
-    /// Start the engine ahead of the first tap (keyboard appearance). Also clears an
-    /// earlier failure so a transient error does not pin the fallback for the process.
-    func warm() {
+    private func setReadyLevel(_ level: KeyboardFeedbackLevel?) {
+        lock.lock()
+        readyLevel = level
+        lock.unlock()
+    }
+
+    /// Start the engine and pre-build the pattern player ahead of the first tap (keyboard appearance).
+    /// Also clears an earlier failure so a transient error does not pin the fallback for the process.
+    func warm(level: KeyboardFeedbackLevel? = nil) {
         guard Self.hardwareSupported else { return }
         setAvailable(true)
         queue.async {
+            if let level { self.warmLevel = level }
+            let target = level ?? self.warmLevel
+            if self.running, self.player != nil, target == nil || self.playerLevel == target {
+                self.setReadyLevel(self.playerLevel)
+                self.scheduleIdleStop()
+                return
+            }
             self.startRetriesLeft = Self.startRetryLimit
-            guard self.startIfNeeded(level: nil) else { return }
+            guard self.startIfNeeded(level: target) else { return }
             self.scheduleIdleStop()
         }
     }
@@ -487,6 +517,7 @@ final class KeyboardKeyHaptics: @unchecked Sendable {
                 self.running = false
                 self.player = nil
                 self.playerLevel = nil
+                self.setReadyLevel(nil)
                 if self.startIfNeeded(level: level), let player = self.player {
                     try? player.start(atTime: CHHapticTimeImmediate)
                 }
@@ -496,6 +527,7 @@ final class KeyboardKeyHaptics: @unchecked Sendable {
     }
 
     func stop() {
+        setReadyLevel(nil)
         queue.async {
             self.cancelStartRetry()
             self.stopEngine()
@@ -504,7 +536,10 @@ final class KeyboardKeyHaptics: @unchecked Sendable {
 
     /// `level == nil` warms the engine without binding a pattern; a level change rebuilds the player.
     private func startIfNeeded(level: KeyboardFeedbackLevel?) -> Bool {
-        if running, player != nil, level == nil || playerLevel == level { return true }
+        if running, player != nil, level == nil || playerLevel == level {
+            setReadyLevel(playerLevel)
+            return true
+        }
         do {
             let engine = try self.engine ?? makeEngine()
             self.engine = engine
@@ -522,6 +557,7 @@ final class KeyboardKeyHaptics: @unchecked Sendable {
                 player = try engine.makePlayer(with: CHHapticPattern(events: [tap], parameters: []))
                 playerLevel = level
             }
+            setReadyLevel(player != nil ? playerLevel : nil)
             return true
         } catch {
             stopEngine()
@@ -538,7 +574,7 @@ final class KeyboardKeyHaptics: @unchecked Sendable {
         let item = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.startRetry = nil
-            guard self.startIfNeeded(level: nil) else { return }
+            guard self.startIfNeeded(level: self.warmLevel) else { return }
             self.setAvailable(true)
             self.scheduleIdleStop()
         }
@@ -560,11 +596,13 @@ final class KeyboardKeyHaptics: @unchecked Sendable {
         engine.isAutoShutdownEnabled = false
         engine.stoppedHandler = { [weak self] _ in
             guard let self else { return }
+            self.setReadyLevel(nil)
             self.queue.async { self.running = false }
         }
         engine.resetHandler = { [weak self] in
             guard let self else { return }
             // Players do not survive a server reset; the next tap rebuilds both.
+            self.setReadyLevel(nil)
             self.queue.async {
                 self.running = false
                 self.player = nil
@@ -584,6 +622,7 @@ final class KeyboardKeyHaptics: @unchecked Sendable {
     private func stopEngine() {
         idleStop?.cancel()
         idleStop = nil
+        setReadyLevel(nil)
         guard running else { return }
         running = false
         engine?.stop(completionHandler: nil)
