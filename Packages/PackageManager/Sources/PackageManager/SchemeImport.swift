@@ -91,23 +91,44 @@ public struct PreparedSchemeImport: Sendable {
         return try replacingModels(models)
     }
 
-    /// An update keeps the grammar models of the installed version that the new files do not bring.
-    /// A model is added by the user (they are far too large to ship in a package), and the keyboard
-    /// settings that point at it live in the user's own configuration, which an update keeps. Models
-    /// the new files carry themselves win; the same files over the same models give the same revision.
+    /// An update keeps the grammar models (`.gram` and `.sygr`) of the installed version that the
+    /// new files do not bring, plus `songyan_app_settings.yaml` for Songyan Pinyin so upgrading the
+    /// scheme package never resets the user's tier, fuzzy pinyin, or script settings. Models the new
+    /// files carry themselves win; the same files over the same models and settings give the same revision.
     public func carryingModels(from installed: InstalledRecipeSources) throws -> PreparedSchemeImport {
         var models = fileResources
         for (path, model) in installed.fileResources
-        where path.hasSuffix(".gram") && !path.hasPrefix("source-repositories/")
+        where RecipeResourceBudget.isModel(path) && !path.hasPrefix("source-repositories/")
             && bytes[path] == nil && models[path] == nil
         {
             models[path] = model
         }
-        guard models.count != fileResources.count else { return self }
-        return try replacingModels(models)
+        var updatedBytes = bytes
+        var updatedSources = sourceFiles
+        var carriedSettings = false
+        if SongyanPinyinScheme.isSongyanPinyin(schemaIDs: schemaIDs),
+            let saved = installed.files[SongyanPinyinScheme.settingsFileName],
+            let yaml = String(data: saved, encoding: .utf8),
+            SongyanPinyinPatch.parseSettingsYAML(yaml) != nil,
+            updatedBytes[SongyanPinyinScheme.settingsFileName] != saved
+        {
+            updatedBytes[SongyanPinyinScheme.settingsFileName] = saved
+            updatedSources[SongyanPinyinScheme.settingsFileName] = saved
+            carriedSettings = true
+        }
+        guard models.count != fileResources.count || carriedSettings else { return self }
+        return try replacingContents(bytes: updatedBytes, sourceFiles: updatedSources, models: models)
     }
 
     private func replacingModels(_ models: [String: RecipeFileResource]) throws -> PreparedSchemeImport {
+        try replacingContents(bytes: bytes, sourceFiles: sourceFiles, models: models)
+    }
+
+    private func replacingContents(
+        bytes: [String: Data],
+        sourceFiles: [String: Data],
+        models: [String: RecipeFileResource]
+    ) throws -> PreparedSchemeImport {
         try RecipeResourceBudget.validate(bytes.mapValues(\.count).merging(models.mapValues(\.size)) { _, new in new })
         let records = Set(bytes.keys).union(models.keys).sorted().map { path in
             if let model = models[path] {

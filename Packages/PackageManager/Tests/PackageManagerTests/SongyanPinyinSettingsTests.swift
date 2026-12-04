@@ -340,6 +340,28 @@ final class SongyanPinyinSettingsTests: XCTestCase {
         XCTAssertEqual(
             SongyanPinyinScheme.targetSchemaIDs(in: prepared.schemaIDs),
             ["songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy"])
+
+        // Updating Songyan Pinyin must carry over both `.sygr` models and user `songyan_app_settings.yaml`.
+        let customSettings = SongyanPinyinSettings(
+            fuzzyPairs: ["z-zh", "n-l"],
+            scriptMode: .traditionalHK,
+            englishMixed: false,
+            emojiEnabled: true,
+            performanceTier: .balance
+        )
+        let customYAML = Data(SongyanPinyinPatch.renderSettingsYAML(customSettings).utf8)
+        let modelURL = scratch.appendingPathComponent("songyan_gram_12m.sygr")
+        try Data("SYGR_DUMMY".utf8).write(to: modelURL)
+        let modelResource = try RecipeFileResource.reference(at: modelURL)
+        let installed = InstalledRecipeSources(
+            files: [SongyanPinyinScheme.settingsFileName: customYAML],
+            fileResources: ["songyan_gram_12m.sygr": modelResource],
+            receipts: [])
+        let carried = try prepared.carryingModels(from: installed)
+        let carriedBytes = try XCTUnwrap(carried.preparedBytes(for: SongyanPinyinScheme.settingsFileName))
+        let carriedYAML = try XCTUnwrap(String(data: carriedBytes, encoding: .utf8))
+        XCTAssertEqual(SongyanPinyinPatch.parseSettingsYAML(carriedYAML), customSettings.normalized())
+        XCTAssertEqual(carried.fileResources["songyan_gram_12m.sygr"]?.sha256, modelResource.sha256)
     }
 
     func testNormalizationOrdersAndDeduplicatesElevenFuzzyPairs() {
