@@ -42,6 +42,10 @@ public protocol EngineBackend: AnyObject {
     /// The result's snapshot carries every key's commit text in order.
     func processKeys(_ keys: [String], gate: any EngineKeyGate) -> EngineKeyBatch
 
+    /// Lock-free hint telling the engine how many follow-up keys are queued behind the
+    /// currently executing key/batch so intermediate burst keys can skip heavy neural work.
+    func setPendingKeyCount(_ count: Int)
+
     /// Cancels the current composition (no commit, no commit text) and returns the *validated* post-cancel snapshot.
     ///
     /// Must be distinct from `processKey("Esc")`: a synthesized Esc goes through the
@@ -162,6 +166,7 @@ public protocol EngineBackend: AnyObject {
 }
 
 public extension EngineBackend {
+    func setPendingKeyCount(_ count: Int) {}
     func readCandidatesWithReadings(fromIndex: Int, count: Int) throws -> [ReadingCandidate]? { nil }
     func wordCompletions(prefix: String, schemaID: String, limit: Int) throws -> [String]? { nil }
     func wordCompletionSchemas(sourceSchemaID: String) throws -> [String] { [] }

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <string>
@@ -172,6 +173,104 @@ std::string CanonicalSyllableToFlypy(const std::string& syl) {
   return std::string{init, f};
 }
 
+// Static zero-I/O Mandarin syllable & Xiaohe Double Pinyin lookup tables so strict input
+// classification never loads a duplicate 65 MB Rime dictionary on keystroke #1.
+struct StaticPinyinTables {
+  std::unordered_set<std::string> full_syls;
+  std::unordered_set<std::string> full_prefixes;
+  std::unordered_set<std::string> flypy_codes;
+};
+
+const StaticPinyinTables& GetStaticPinyinTables() {
+  static const StaticPinyinTables kTables = []() {
+    static const char kSyllables[] =
+        "a ai an ang ao ba bai ban bang bao bei ben beng bi bian biao bie bin bing bo bu "
+        "ca cai can cang cao ce cen ceng cha chai chan chang chao che chen cheng chi chong chou "
+        "chu chua chuai chuan chuang chui chun chuo ci cong cou cu cuan cui cun cuo "
+        "da dai dan dang dao de dei den deng di dia dian diao die ding diu dong dou du duan dui dun duo "
+        "e ei en eng er fa fan fang fei fen feng fiao fo fou fu "
+        "ga gai gan gang gao ge gei gen geng gong gou gu gua guai guan guang gui gun guo "
+        "ha hai han hang hao he hei hen heng hong hou hu hua huai huan huang hui hun huo "
+        "ji jia jian jiang jiao jie jin jing jiong jiu ju juan jue jun "
+        "ka kai kan kang kao ke kei ken keng kong kou ku kua kuai kuan kuang kui kun kuo "
+        "la lai lan lang lao le lei leng li lia lian liang liao lie lin ling liu lo long lou lu luan lue lun luo lv lve "
+        "ma mai man mang mao me mei men meng mi mian miao mie min ming miu mo mou mu "
+        "na nai nan nang nao ne nei nen neng ni nian niang niao nie nin ning niu nong nou nu nuan nue nun nuo nv nve "
+        "o ou pa pai pan pang pao pei pen peng pi pian piao pie pin ping po pou pu "
+        "qi qia qian qiang qiao qie qin qing qiong qiu qu quan que qun "
+        "ran rang rao re ren reng ri rong rou ru rua ruan rui run ruo "
+        "sa sai san sang sao se sen seng sha shai shan shang shao she shei shen sheng shi shou "
+        "shu shua shuai shuan shuang shui shun shuo si song sou su suan sui sun suo "
+        "ta tai tan tang tao te tei teng ti tian tiao tie ting tong tou tu tuan tui tun tuo "
+        "wa wai wan wang wei wen weng wo wu "
+        "xi xia xian xiang xiao xie xin xing xiong xiu xu xuan xue xun "
+        "ya yan yang yao ye yi yin ying yo yong you yu yuan yue yun "
+        "za zai zan zang zao ze zei zen zeng zha zhai zhan zhang zhao zhe zhei zhen zheng zhi "
+        "zhong zhou zhu zhua zhuai zhuan zhuang zhui zhun zhuo zi zong zou zu zuan zui zun zuo";
+    StaticPinyinTables t;
+    t.full_syls.reserve(512);
+    t.full_prefixes.reserve(512);
+    t.flypy_codes.reserve(512);
+    const char* p = kSyllables;
+    while (*p) {
+      while (*p == ' ') ++p;
+      const char* s = p;
+      while (*p && *p != ' ') ++p;
+      if (p > s) {
+        std::string syl(s, static_cast<size_t>(p - s));
+        t.full_syls.insert(syl);
+        for (size_t l = 1; l < syl.size(); ++l) {
+          t.full_prefixes.insert(syl.substr(0, l));
+        }
+        std::string fc = CanonicalSyllableToFlypy(syl);
+        if (fc.size() == 2) t.flypy_codes.insert(std::move(fc));
+      }
+    }
+    return t;
+  }();
+  return kTables;
+}
+
+// Stack-allocated zero-heap forward reachability check over static Mandarin syllables.
+size_t StaticFullPinyinMaxFwd(const std::string& keys, const std::unordered_set<std::string>& syls) {
+  const size_t n = keys.size();
+  if (n > 63) return 0;
+  bool fwd[64] = {};
+  fwd[0] = true;
+  size_t max_fwd = 0;
+  for (size_t i = 0; i < n; ++i) {
+    if (!fwd[i]) continue;
+    const size_t lim = std::min<size_t>(6, n - i);
+    for (size_t l = 1; l <= lim; ++l) {
+      if (syls.find(keys.substr(i, l)) != syls.end()) {
+        fwd[i + l] = true;
+        if (i + l > max_fwd) max_fwd = i + l;
+      }
+    }
+  }
+  return max_fwd;
+}
+
+// Stack-allocated zero-heap minimum syllable count (returns 0 if unparseable).
+int StaticFullPinyinMinSyls(const std::string& keys, const std::unordered_set<std::string>& syls) {
+  const size_t n = keys.size();
+  if (n == 0 || n > 63) return 0;
+  constexpr int kInf = 1000000;
+  int dp[64];
+  for (size_t i = 0; i <= n; ++i) dp[i] = kInf;
+  dp[0] = 0;
+  for (size_t i = 0; i < n; ++i) {
+    if (dp[i] >= kInf) continue;
+    const size_t lim = std::min<size_t>(6, n - i);
+    for (size_t l = 1; l <= lim; ++l) {
+      if (syls.find(keys.substr(i, l)) != syls.end() && dp[i] + 1 < dp[i + l]) {
+        dp[i + l] = dp[i] + 1;
+      }
+    }
+  }
+  return (dp[n] < kInf) ? dp[n] : 0;
+}
+
 struct GlobalLmState {
   sylm_model_t* model = nullptr;
   sylm_session_t* session = nullptr;
@@ -187,6 +286,9 @@ struct GlobalLmState {
   std::atomic<int> tier3_on_demand_mode{-1};
   std::atomic<bool> tier3_trigger_armed{false};
   std::atomic<int> pending_keys{0};
+  std::atomic<bool> last_key_was_backspace{false};
+  std::chrono::steady_clock::time_point last_backspace_time{};
+  uint32_t consecutive_backspaces = 0;
   std::string context_utf8;
   std::vector<std::string> last_predictions;
   // Pointer to the CommitRecord already appended during the current commit_notifier dispatch,
@@ -288,9 +390,15 @@ void SyncInitialProperties(rime::Context* ctx) {
 // Appends a newly committed record from librime's commit_notifier() exactly once per commit.
 // Never called speculatively during typing, so stale commits from an earlier input box cannot
 // leak after the host frontend pushes empty cursor context via sylm_rime_set_context("").
+void ResetBackspaceStreak(GlobalLmState& st) {
+  st.last_key_was_backspace.store(false, std::memory_order_release);
+  st.consecutive_backspaces = 0;
+}
+
 void OnCommitFromNotifier(rime::Context* ctx) {
   if (!ctx) return;
   auto& st = state();
+  ResetBackspaceStreak(st);
   if (!st.session || !st.enabled.load(std::memory_order_acquire)) return;
   const auto& history = ctx->commit_history();
   if (history.empty()) return;
@@ -321,6 +429,33 @@ size_t CountUtf8Codepoints(const std::string& s) {
 bool IsAuxCandidateType(const std::string& type) {
   return type == "completion" || type == "raw" || type == "punct" ||
          type == "echo" || type == "prediction";
+}
+
+bool IsAsciiEnglishWord(const std::string& s) {
+  if (s.empty()) return false;
+  bool has_alpha = false;
+  for (unsigned char c : s) {
+    if (c >= 0x80) return false;
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) has_alpha = true;
+  }
+  return has_alpha;
+}
+
+// Returns true when an exact full-span English dictionary match (table_translator@songyan_en)
+// is already present near the top of the candidate pool, so broken-pinyin typo repair does not
+// hijack valid English words like "apple", "chrome", "code", "token", or "hello" into Chinese.
+bool HasTopExactEnglishMatch(const std::vector<rime::an<rime::Candidate>>& pool, size_t input_len) {
+  const size_t check_n = std::min<size_t>(pool.size(), 4);
+  for (size_t i = 0; i < check_n; ++i) {
+    const auto& c = pool[i];
+    if (!c || c->start() != 0 || c->end() != input_len) continue;
+    auto genuine = rime::Candidate::GetGenuineCandidate(c);
+    const std::string& ctype = genuine ? genuine->type() : c->type();
+    if (ctype == "table" && IsAsciiEnglishWord(c->text())) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // Allows any desktop/mobile Rime frontend (Squirrel, Weasel, fcitx5-rime, ibus-rime, Trime,
@@ -451,12 +586,12 @@ class SongyanLmFilter : public rime::Filter {
       if (cfg->GetDouble("songyan_lm/tier3_sync_min_avg_lm", &min_avg) && std::isfinite(min_avg)) {
         tier3_sync_min_avg_lm_ = std::clamp(min_avg, -15.0, 0.0);
       }
-      double spike_th = -7.0;
+      double spike_th = -7.5;
       if (cfg->GetDouble("songyan_lm/tier3_patch_spike_thresh", &spike_th) &&
           std::isfinite(spike_th)) {
         tier3_patch_spike_thresh_ = static_cast<float>(std::clamp(spike_th, -15.0, -3.0));
       }
-      double homo_m = 1.8;
+      double homo_m = 3.5;
       if (cfg->GetDouble("songyan_lm/tier3_homophone_margin", &homo_m) && std::isfinite(homo_m)) {
         tier3_homophone_margin_ = static_cast<float>(std::clamp(homo_m, 0.0, 10.0));
       }
@@ -472,6 +607,8 @@ class SongyanLmFilter : public rime::Filter {
       auto* ctx = engine_->context();
       SyncInitialProperties(ctx);
       commit_conn_ = ctx->commit_notifier().connect([this](rime::Context* c) {
+        prev_input_.clear();
+        shrink_streak_ = 0;
         last_tier3_input_.clear();
         last_repair_input_.clear();
         last_repair_texts_.clear();
@@ -492,12 +629,49 @@ class SongyanLmFilter : public rime::Filter {
   rime::an<rime::Translation> Apply(rime::an<rime::Translation> translation,
                                     rime::CandidateList* /*candidates*/) override {
     auto& st = state();
-    if (!translation || translation->exhausted() || !st.session ||
+    if (!translation || !st.session ||
         !st.enabled.load(std::memory_order_acquire) ||
         st.pending_keys.load(std::memory_order_acquire) > 0) {
       return translation;
     }
     st.last_commit_record = nullptr;
+
+    const std::string cur_input =
+        (engine_ && engine_->context()) ? engine_->context()->input() : std::string();
+    const bool input_shrank =
+        !prev_input_.empty() && cur_input.size() < prev_input_.size() &&
+        prev_input_.compare(0, cur_input.size(), cur_input) == 0;
+    if (cur_input.size() > prev_input_.size()) {
+      ResetBackspaceStreak(st);
+      shrink_streak_ = 0;
+    } else if (input_shrank) {
+      const auto now = std::chrono::steady_clock::now();
+      const bool rapid =
+          shrink_streak_ > 0 &&
+          std::chrono::duration_cast<std::chrono::milliseconds>(now - last_shrink_time_)
+                  .count() <= 220;
+      shrink_streak_ = rapid ? (shrink_streak_ + 1) : 1;
+      last_shrink_time_ = now;
+    }
+    prev_input_ = cur_input;
+    const bool is_deleting =
+        input_shrank || st.last_key_was_backspace.load(std::memory_order_acquire);
+    // On rapid/held backspace (2+ deletes within 220 ms), skip all neural work so deletion
+    // stays sub-millisecond on Rime + .sygr even when each tick finishes faster than repeat rate.
+    if (is_deleting && (st.consecutive_backspaces >= 2 || shrink_streak_ >= 2)) {
+      return translation;
+    }
+
+    const InputParseKind parse_kind =
+        cur_input.empty() ? InputParseKind::kOther : ClassifyInputParse(cur_input);
+    const bool can_broken_repair =
+        typo_repair_enabled_ && !is_deleting && parse_kind == InputParseKind::kBroken &&
+        cur_input.size() >= 3;
+    // Allow broken-input repair to rescue empty translations (e.g. first-syllable Xiaohe typo
+    // like "iwdmqi" for "isdmqi" where Rime produces 0 candidates).
+    if (translation->exhausted() && !can_broken_repair) {
+      return translation;
+    }
 
     // Pull top-K candidates while keeping original rime::an<Candidate> pointers intact.
     std::vector<rime::an<rime::Candidate>> pool;
@@ -507,11 +681,40 @@ class SongyanLmFilter : public rime::Filter {
       if (cand) pool.push_back(cand);
       translation->Next();
     }
-    if (pool.empty()) {
-      return rime::New<RerankedTranslation>(std::move(pool), translation);
-    }
+
     const bool tier3_active = IsTier3Active();
-    if (pool.size() == 1 && !tier3_active) {
+    if (!last_tier3_input_.empty() && cur_input != last_tier3_input_) {
+      last_tier3_input_.clear();
+    }
+    const bool is_incomplete_trailing = (parse_kind == InputParseKind::kIncompleteTrailing);
+    const bool tier3_on_demand = IsTier3OnDemand();
+    bool tier3_ran = false;
+
+    // 0. Hard-gated broken-input typo repair (triggers ONLY when raw ASCII input fails strict
+    //    syllable/flypy parsing, e.g. broken neighbor key, double-tap, swap, or omission;
+    //    skips backspace retraction, mid-syllable incomplete prefixes, intentional abbrevs,
+    //    and inputs that already matched an exact full-span English word in songyan_en).
+    std::vector<rime::an<rime::Candidate>> broken_repairs;
+    if (can_broken_repair && !HasTopExactEnglishMatch(pool, cur_input.size())) {
+      MaybeRepairBrokenInput(st.session, st.grammar, cur_input, pool, broken_repairs);
+    }
+    // When broken-input repair already produced top neural-ranked repairs, keep Rime's broken
+    // fallback pool below them in Rime+.sygr order without spending a second neural pass and
+    // evicting cand_pool on low-value fallback candidates.
+    if (!broken_repairs.empty()) {
+      std::unordered_set<std::string> seen;
+      std::vector<rime::an<rime::Candidate>> merged;
+      merged.reserve(broken_repairs.size() + pool.size());
+      for (auto& c : broken_repairs) {
+        if (seen.insert(c->text()).second) merged.push_back(std::move(c));
+      }
+      for (auto& c : pool) {
+        if (seen.insert(c->text()).second) merged.push_back(std::move(c));
+      }
+      return rime::New<RerankedTranslation>(std::move(merged), translation);
+    }
+
+    if (pool.empty() || (pool.size() == 1 && !tier3_active)) {
       return rime::New<RerankedTranslation>(std::move(pool), translation);
     }
 
@@ -551,21 +754,6 @@ class SongyanLmFilter : public rime::Filter {
 
     std::vector<rime::an<rime::Candidate>> reranked;
     reranked.reserve(pool.size() + 4);
-    const std::string cur_input =
-        (engine_ && engine_->context()) ? engine_->context()->input() : std::string();
-    if (!last_tier3_input_.empty() && cur_input != last_tier3_input_) {
-      last_tier3_input_.clear();
-    }
-    const bool tier3_on_demand = IsTier3OnDemand();
-    bool tier3_ran = false;
-
-    // 0. Hard-gated broken-input typo repair (triggers ONLY when raw ASCII input fails strict
-    //    syllable/flypy parsing, e.g. broken neighbor key, double-tap, swap, or omission;
-    //    0.00% clean hijack, 0.00 ms clean overhead, and skips intentional abbreviations).
-    std::vector<rime::an<rime::Candidate>> broken_repairs;
-    if (typo_repair_enabled_ && !cur_input.empty()) {
-      MaybeRepairBrokenInput(st.session, st.grammar, cur_input, pool, broken_repairs);
-    }
 
     for (auto& g : groups) {
       if (g.is_aux) {
@@ -585,7 +773,8 @@ class SongyanLmFilter : public rime::Filter {
       }
 
       const bool tier3_eligible =
-          tier3_active && !tier3_ran && !g.indices.empty() &&
+          tier3_active && !tier3_ran && !is_deleting && !is_incomplete_trailing &&
+          !g.indices.empty() &&
           (g.is_sentence || (tier3_surgical_ && is_primary_span)) &&
           g.char_len >= static_cast<size_t>(tier3_min_syllables_) &&
           g.char_len <= static_cast<size_t>(tier3_max_syllables_);
@@ -638,15 +827,24 @@ class SongyanLmFilter : public rime::Filter {
         }
 
         // 1. Score existing Rime candidates first (fast incremental cand_pool KV-cache).
+        // While mid-syllable or on unrepaired broken fallback pools (e.g. an earlier typo plus
+        // an unfinished trailing syllable), cap neural scoring to the top 6 visible candidates
+        // so cand_pool is not thrashed mid-word.
+        constexpr size_t kMaxPartialRerankCount = 6;
+        const bool cap_rerank =
+            is_incomplete_trailing || (parse_kind == InputParseKind::kBroken);
+        const size_t score_n =
+            cap_rerank ? std::min(tier_ranks.size(), kMaxPartialRerankCount)
+                       : tier_ranks.size();
         std::vector<std::string> texts;
         std::vector<const char*> cstrs;
-        texts.reserve(tier_ranks.size());
-        cstrs.reserve(tier_ranks.size());
-        for (size_t rank : tier_ranks) {
-          texts.push_back(pool[g.indices[rank]]->text());
+        texts.reserve(score_n);
+        cstrs.reserve(score_n);
+        for (size_t k = 0; k < score_n; ++k) {
+          texts.push_back(pool[g.indices[tier_ranks[k]]]->text());
           cstrs.push_back(texts.back().c_str());
         }
-        std::vector<float> lm_scores(tier_ranks.size(), -1e9f);
+        std::vector<float> lm_scores(score_n, -1e9f);
         if (sylm_score_candidates(st.session, cstrs.data(), cstrs.size(), lm_scores.data(),
                                   /*length_norm=*/0) != 0) {
           for (size_t rank : tier_ranks) reranked.push_back(pool[g.indices[rank]]);
@@ -654,12 +852,12 @@ class SongyanLmFilter : public rime::Filter {
         }
 
         std::vector<std::pair<float, size_t>> scored;
-        scored.reserve(tier_ranks.size() + 4);
+        scored.reserve(score_n + 4);
         float best_blended = -1e30f;
         float second_blended = -1e30f;
         float best_lm = -1e30f;
         size_t best_pool_idx = g.indices[tier_ranks[0]];
-        for (size_t k = 0; k < tier_ranks.size(); ++k) {
+        for (size_t k = 0; k < score_n; ++k) {
           size_t rank = tier_ranks[k];
           float w_prior = 0.0f;
           if (has_phrase_weights) {
@@ -760,20 +958,10 @@ class SongyanLmFilter : public rime::Filter {
         for (const auto& item : scored) {
           reranked.push_back(pool[item.second]);
         }
+        for (size_t k = score_n; k < tier_ranks.size(); ++k) {
+          reranked.push_back(pool[g.indices[tier_ranks[k]]]);
+        }
       }
-    }
-
-    if (!broken_repairs.empty()) {
-      std::unordered_set<std::string> seen;
-      std::vector<rime::an<rime::Candidate>> merged;
-      merged.reserve(broken_repairs.size() + reranked.size());
-      for (auto& c : broken_repairs) {
-        if (seen.insert(c->text()).second) merged.push_back(std::move(c));
-      }
-      for (auto& c : reranked) {
-        if (seen.insert(c->text()).second) merged.push_back(std::move(c));
-      }
-      reranked = std::move(merged);
     }
 
     return rime::New<RerankedTranslation>(std::move(reranked), translation);
@@ -811,12 +999,17 @@ class SongyanLmFilter : public rime::Filter {
   const std::string& GetAllowedCharsForSyllableId(rime::SyllableId sid) {
     auto it = sid_chars_cache_.find(sid);
     if (it != sid_chars_cache_.end()) return it->second;
+    // Table::QueryWords entries are sorted by descending weight; surgical Tier-3 only consumes
+    // at most 48 exact / 24 neighbor characters, so capping at 96 avoids scanning hundreds of
+    // rare CJK Extension entries on common syllables.
+    constexpr size_t kMaxCachedCharsPerSyllable = 96;
     std::string chars;
     std::unordered_set<std::string> seen;
+    seen.reserve(kMaxCachedCharsPerSyllable * 2);
     for (const auto& table : dict_->tables()) {
       if (!table || !table->IsOpen()) continue;
       rime::TableAccessor a = table->QueryWords(sid);
-      while (!a.exhausted()) {
+      while (!a.exhausted() && seen.size() < kMaxCachedCharsPerSyllable) {
         if (const auto* e = a.entry()) {
           std::string txt = table->GetEntryText(*e);
           if (CountUtf8Codepoints(txt) == 1 && seen.insert(txt).second) {
@@ -825,6 +1018,7 @@ class SongyanLmFilter : public rime::Filter {
         }
         a.Next();
       }
+      if (seen.size() >= kMaxCachedCharsPerSyllable) break;
     }
     auto [ins_it, _] = sid_chars_cache_.emplace(sid, std::move(chars));
     return ins_it->second;
@@ -834,6 +1028,7 @@ class SongyanLmFilter : public rime::Filter {
     if (syl_index_built_ || !dict_ || !dict_->primary_table()) return;
     syl_index_built_ = true;
     auto* tbl = dict_->primary_table().get();
+    const bool need_flypy = (schema_id_ == "songyan_flypy");
     // Table syllable IDs are dense [0 .. syllabary_size); query until empty.
     for (rime::SyllableId sid = 0; sid < 2048; ++sid) {
       std::string syl = tbl->GetSyllableById(sid);
@@ -846,16 +1041,19 @@ class SongyanLmFilter : public rime::Filter {
         continue;
       }
       syl_to_id_.emplace(syl, sid);
-      std::string fc = CanonicalSyllableToFlypy(syl);
-      if (fc.size() == 2) {
-        flypy_to_sids_[fc].push_back(sid);
-        // Estimate syllable log-frequency from top entry weight for omission repair ranking.
-        rime::TableAccessor acc = tbl->QueryWords(sid);
-        if (!acc.exhausted()) {
-          if (const auto* e = acc.entry()) {
-            float lf = static_cast<float>(std::max<double>(0.0, static_cast<double>(e->weight)));
-            auto it = flypy_logfreq_.find(fc);
-            if (it == flypy_logfreq_.end() || lf > it->second) flypy_logfreq_[fc] = lf;
+      if (need_flypy) {
+        std::string fc = CanonicalSyllableToFlypy(syl);
+        if (fc.size() == 2) {
+          flypy_to_sids_[fc].push_back(sid);
+          // Estimate syllable log-frequency from top entry weight for omission repair ranking.
+          rime::TableAccessor acc = tbl->QueryWords(sid);
+          if (!acc.exhausted()) {
+            if (const auto* e = acc.entry()) {
+              float lf =
+                  static_cast<float>(std::max<double>(0.0, static_cast<double>(e->weight)));
+              auto it = flypy_logfreq_.find(fc);
+              if (it == flypy_logfreq_.end() || lf > it->second) flypy_logfreq_[fc] = lf;
+            }
           }
         }
       }
@@ -933,6 +1131,52 @@ class SongyanLmFilter : public rime::Filter {
     return !out_groups.empty();
   }
 
+  enum class InputParseKind { kOther, kCleanComplete, kIncompleteTrailing, kBroken };
+
+  // Single-pass zero-I/O strict parse classification for Songyan Pinyin / Xiaohe schemas:
+  //   - kCleanComplete: cleanly parses into complete syllables/pairs (skip broken repair).
+  //   - kIncompleteTrailing: cleanly formed up to an unfinished trailing syllable (skip both
+  //     broken repair and surgical Tier-3 while mid-syllable).
+  //   - kBroken: fails strict parsing and is not a clean trailing prefix (eligible for repair).
+  InputParseKind ClassifyInputParse(const std::string& cur_input) const {
+    const bool is_flypy = (schema_id_ == "songyan_flypy");
+    const bool is_full = (schema_id_ == "songyan_pinyin");
+    if (!is_flypy && !is_full) return InputParseKind::kOther;
+
+    const size_t n = cur_input.size();
+    if (n < 2 || n > 48) return InputParseKind::kOther;
+    for (char ch : cur_input) {
+      if (ch < 'a' || ch > 'z') return InputParseKind::kOther;
+    }
+
+    const auto& tbl = GetStaticPinyinTables();
+    if (is_flypy) {
+      if ((n % 2) == 0) {
+        for (size_t i = 0; i < n; i += 2) {
+          if (tbl.flypy_codes.find(cur_input.substr(i, 2)) == tbl.flypy_codes.end()) {
+            return InputParseKind::kBroken;
+          }
+        }
+        return InputParseKind::kCleanComplete;
+      }
+      for (size_t i = 0; i + 1 < n; i += 2) {
+        if (tbl.flypy_codes.find(cur_input.substr(i, 2)) == tbl.flypy_codes.end()) {
+          return InputParseKind::kBroken;
+        }
+      }
+      return InputParseKind::kIncompleteTrailing;
+    }
+
+    const size_t max_fwd = StaticFullPinyinMaxFwd(cur_input, tbl.full_syls);
+    if (max_fwd == n) return InputParseKind::kCleanComplete;
+    const size_t tail_len = n - max_fwd;
+    if (tail_len > 0 && tail_len <= 5 &&
+        tbl.full_prefixes.find(cur_input.substr(max_fwd)) != tbl.full_prefixes.end()) {
+      return InputParseKind::kIncompleteTrailing;
+    }
+    return InputParseKind::kBroken;
+  }
+
   // Fast beam=2 phrase Viterbi decoder over dict_->tables() + .sygr (~0.25 ms, zero re-entrancy).
   void DecodeSyllableGroupsViterbi(const std::vector<std::vector<rime::SyllableId>>& groups,
                                    const SygrModel* grammar,
@@ -986,11 +1230,35 @@ class SongyanLmFilter : public rime::Filter {
             rime::TableAccessor acc =
                 (len == 1) ? table->QueryWords(code[0]) : table->QueryPhrases(code);
             size_t taken = 0;
+            size_t scanned = 0;
             const size_t limit = (len == 1) ? 5 : 3;
-            while (!acc.exhausted() && taken < limit) {
+            const size_t max_scan = (len > 3) ? 2048 : 48;
+            while (!acc.exhausted() && taken < limit && scanned < max_scan) {
+              ++scanned;
+              // Table::QueryPhrases only indexes the first 3 syllables (Code::kIndexCodeMaxLength)
+              // and returns the entire TailIndex bucket for len >= 4; verify extra_code exactly
+              // before decoding text so 4-syllable lookups never match a different 4th syllable.
+              if (len > 3) {
+                const auto* ec = acc.extra_code();
+                if (!ec || ec->size != len - 3) {
+                  acc.Next();
+                  continue;
+                }
+                bool match = true;
+                for (size_t j = 0; j < len - 3; ++j) {
+                  if (ec->at[j] != code[3 + j]) {
+                    match = false;
+                    break;
+                  }
+                }
+                if (!match) {
+                  acc.Next();
+                  continue;
+                }
+              }
               if (const auto* e = acc.entry()) {
                 std::string txt = table->GetEntryText(*e);
-                if (!txt.empty()) {
+                if (!txt.empty() && CountUtf8Codepoints(txt) == len) {
                   auto it = best_w.find(txt);
                   if (it == best_w.end() || e->weight > it->second) {
                     best_w[txt] = e->weight;
@@ -1063,6 +1331,7 @@ class SongyanLmFilter : public rime::Filter {
     if (!EnsureDictionaryLoaded()) return;
     EnsureSyllableReverseIndex();
 
+    const auto& static_tbl = GetStaticPinyinTables();
     struct KeyRepair {
       std::string keys;
       float cost;
@@ -1070,10 +1339,17 @@ class SongyanLmFilter : public rime::Filter {
     };
     std::unordered_map<std::string, std::pair<float, int>> repair_map;
     auto add_repair = [&](const std::string& cand, float cost) {
-      std::vector<std::vector<rime::SyllableId>> tmp;
-      bool ok = is_flypy ? ParseFlypyToSids(cand, tmp) : ParseFullPinyinToSids(cand, tmp);
-      if (!ok) return;
-      int sc = static_cast<int>(tmp.size());
+      int sc = 0;
+      if (is_flypy) {
+        if (cand.empty() || (cand.size() % 2) != 0) return;
+        for (size_t i = 0; i < cand.size(); i += 2) {
+          if (flypy_to_sids_.find(cand.substr(i, 2)) == flypy_to_sids_.end()) return;
+        }
+        sc = static_cast<int>(cand.size() / 2);
+      } else {
+        sc = StaticFullPinyinMinSyls(cand, static_tbl.full_syls);
+        if (sc <= 0) return;
+      }
       auto it = repair_map.find(cand);
       if (it == repair_map.end() || cost < it->second.first) {
         repair_map[cand] = {cost, sc};
@@ -1200,28 +1476,57 @@ class SongyanLmFilter : public rime::Filter {
             (p + 1 < n && cur_input[p] == cur_input[p + 1]);
         add_repair(cur_input.substr(0, p) + cur_input.substr(p + 1), is_dup ? 0.80f : 1.20f);
       }
-      static const char kInsChars[] = "aeiounrgh";
-      for (size_t p = lo; p <= hi; ++p) {
-        for (const char* q = kInsChars; *q != '\0'; ++q) {
-          add_repair(cur_input.substr(0, p) + *q + cur_input.substr(p), 1.35f);
+      size_t ins_lo = (std::min(max_fwd, min_bwd) > 2) ? (std::min(max_fwd, min_bwd) - 2) : 0;
+      size_t ins_hi = std::min(n, std::max(max_fwd, min_bwd) + 2);
+      for (size_t p = ins_lo; p <= ins_hi; ++p) {
+        for (char ch = 'a'; ch <= 'z'; ++ch) {
+          add_repair(cur_input.substr(0, p) + ch + cur_input.substr(p), 1.35f);
         }
       }
     }
 
     if (repair_map.empty()) return;
-    std::vector<KeyRepair> ranked;
-    ranked.reserve(repair_map.size());
+    // Keep a balanced top-8 across non-insertion edits and omission insertions so cheaper
+    // single-key deletions/substitutions never starve omission repairs (e.g. Xiaohe odd-length
+    // omissions or Full Pinyin omitted vowels/consonants like "meiweti" -> "meiwenti").
+    std::vector<KeyRepair> non_ins;
+    std::vector<KeyRepair> ins_only;
+    non_ins.reserve(repair_map.size());
+    ins_only.reserve(repair_map.size());
     for (const auto& kv : repair_map) {
-      ranked.push_back({kv.first, kv.second.first, kv.second.second});
+      KeyRepair kr{kv.first, kv.second.first, kv.second.second};
+      if (kr.keys.size() > n) {
+        ins_only.push_back(std::move(kr));
+      } else {
+        non_ins.push_back(std::move(kr));
+      }
     }
-    std::sort(ranked.begin(), ranked.end(), [&](const KeyRepair& a, const KeyRepair& b) {
-      if (!is_flypy && a.syl_count != b.syl_count) return a.syl_count < b.syl_count;
-      return a.cost < b.cost;
-    });
-    if (ranked.size() > 6) ranked.resize(6);
+    auto cmp_repair = [&](const KeyRepair& a, const KeyRepair& b) {
+      float sa = a.cost + (is_flypy ? 0.0f : 0.18f * static_cast<float>(a.syl_count));
+      float sb = b.cost + (is_flypy ? 0.0f : 0.18f * static_cast<float>(b.syl_count));
+      return sa < sb;
+    };
+    std::sort(non_ins.begin(), non_ins.end(), cmp_repair);
+    std::sort(ins_only.begin(), ins_only.end(), cmp_repair);
 
-    // Decode top-6 repaired keystrings via fast in-filter Table+.sygr Viterbi.
+    std::vector<KeyRepair> ranked;
+    ranked.reserve(8);
+    const size_t ins_quota = is_flypy ? 5 : 3;
+    const size_t non_ins_take = std::min(non_ins.size(), 8 - std::min(ins_only.size(), ins_quota));
+    for (size_t i = 0; i < non_ins_take; ++i) ranked.push_back(std::move(non_ins[i]));
+    const size_t ins_take = std::min(ins_only.size(), 8 - ranked.size());
+    for (size_t i = 0; i < ins_take; ++i) ranked.push_back(std::move(ins_only[i]));
+    for (size_t i = non_ins_take; i < non_ins.size() && ranked.size() < 8; ++i) {
+      ranked.push_back(std::move(non_ins[i]));
+    }
+
+    // Decode top-8 repaired keystrings via fast in-filter Table+.sygr Viterbi: take the best
+    // sentence from every ranked keystring first so earlier keystrings never crowd out later
+    // omission insertions, then backfill runner-up beam hypotheses up to 10 unique sentences.
     std::unordered_map<std::string, float> cand_cost;
+    std::vector<std::string> ordered_texts;
+    std::vector<std::pair<std::string, float>> secondary_texts;
+    ordered_texts.reserve(10);
     std::vector<std::vector<rime::SyllableId>> groups;
     std::vector<std::string> decoded;
     for (const auto& kr : ranked) {
@@ -1230,21 +1535,38 @@ class SongyanLmFilter : public rime::Filter {
       if (!ok) continue;
       decoded.clear();
       DecodeSyllableGroupsViterbi(groups, grammar, decoded);
-      for (const auto& s : decoded) {
-        auto it = cand_cost.find(s);
-        if (it == cand_cost.end() || kr.cost < it->second) cand_cost[s] = kr.cost;
+      for (size_t di = 0; di < decoded.size(); ++di) {
+        const std::string& s = decoded[di];
+        if (di == 0) {
+          auto it = cand_cost.find(s);
+          if (it == cand_cost.end()) {
+            cand_cost[s] = kr.cost;
+            ordered_texts.push_back(s);
+          } else if (kr.cost < it->second) {
+            it->second = kr.cost;
+          }
+        } else {
+          secondary_texts.push_back({s, kr.cost});
+        }
       }
     }
-    if (cand_cost.empty()) return;
-
-    std::vector<std::string> texts;
-    std::vector<const char*> cstrs;
-    texts.reserve(cand_cost.size());
-    cstrs.reserve(cand_cost.size());
-    for (const auto& kv : cand_cost) {
-      texts.push_back(kv.first);
-      cstrs.push_back(texts.back().c_str());
+    for (const auto& [s, cost] : secondary_texts) {
+      auto it = cand_cost.find(s);
+      if (it == cand_cost.end()) {
+        if (ordered_texts.size() < 10) {
+          cand_cost[s] = cost;
+          ordered_texts.push_back(s);
+        }
+      } else if (cost < it->second) {
+        it->second = cost;
+      }
     }
+    if (ordered_texts.empty()) return;
+
+    std::vector<std::string> texts = std::move(ordered_texts);
+    std::vector<const char*> cstrs;
+    cstrs.reserve(texts.size());
+    for (const auto& s : texts) cstrs.push_back(s.c_str());
     std::vector<float> lm_scores(texts.size(), -1e9f);
     if (sylm_score_candidates(session, cstrs.data(), cstrs.size(), lm_scores.data(), 0) != 0) {
       return;
@@ -1260,10 +1582,14 @@ class SongyanLmFilter : public rime::Filter {
     std::sort(best.begin(), best.end(),
               [](const auto& a, const auto& b) { return a.first > b.first; });
 
-    // Avoid overriding if Rime's pool[0] already produced an identical top text.
+    // If Rime's pool[0] already produced the #1 neural repair, do not override pool[0] with
+    // a lower-scoring #2 repair.
     const size_t emit_n = std::min<size_t>(2, best.size());
     last_repair_input_ = cur_input;
     last_repair_texts_.clear();
+    if (!best.empty() && !pool.empty() && pool[0]->text() == texts[best[0].second]) {
+      return;
+    }
     for (size_t i = 0; i < emit_n; ++i) {
       const std::string& txt = texts[best[i].second];
       if (!pool.empty() && pool[0]->text() == txt) continue;
@@ -1288,8 +1614,7 @@ class SongyanLmFilter : public rime::Filter {
     if (char_len < 2 || char_len > 32) return false;
     auto genuine = rime::Candidate::GetGenuineCandidate(pool[best_pool_idx]);
     auto top_phrase = std::dynamic_pointer_cast<rime::Phrase>(genuine);
-    if (!top_phrase || !top_phrase->is_exact_match() || !EnsureDictionaryLoaded()) return false;
-    if (dict_->tables().empty() || !dict_->primary_table()) return false;
+    if (!top_phrase || !top_phrase->is_exact_match()) return false;
 
     const rime::Code& code = top_phrase->code();
     if (code.size() != char_len) return false;
@@ -1307,8 +1632,11 @@ class SongyanLmFilter : public rime::Filter {
       if (prof[i] < prof[worst_idx]) worst_idx = i;
     }
     if (prof[worst_idx] >= tier3_patch_spike_thresh_) {
-      return false;  // High-confidence fluent sentence: 0.003 ms fast exit!
+      return false;  // High-confidence fluent sentence: 0.003 ms fast exit (no dict load)!
     }
+
+    if (!EnsureDictionaryLoaded()) return false;
+    if (dict_->tables().empty() || !dict_->primary_table()) return false;
 
     // Center a tight 2-char (or 3-char if adjacent also spikes) surgical window around worst_idx.
     size_t w_start = (worst_idx > 0) ? (worst_idx - 1) : 0;
@@ -1323,91 +1651,18 @@ class SongyanLmFilter : public rime::Filter {
     const std::string suffix = best_text.substr(cp_offs[w_end]);
 
     if (tier3_neighbor_patch_) EnsureSyllableReverseIndex();
-    const bool is_flypy = (schema_id_ == "songyan_flypy");
-    constexpr float kNbrPenaltyScale = 2.6f;
 
-    std::vector<std::string> allow_strs(w_len);
-    std::vector<std::vector<float>> allow_pens(w_len);
-    std::vector<std::unordered_set<std::string>> exact_sets(w_len);
     std::vector<const char*> allow_ptrs(w_len);
     std::vector<const float*> pen_ptrs(w_len);
-
-    auto append_chars_from_sid = [](const std::string& chars_utf8, float pen, size_t max_take,
-                                    std::unordered_map<std::string, float>& best_pen,
-                                    std::unordered_set<std::string>* exact_out) {
-      std::vector<size_t> offs = Utf8CodepointOffsets(chars_utf8);
-      size_t n_ch = offs.size() > 0 ? (offs.size() - 1) : 0;
-      size_t take = std::min(n_ch, max_take);
-      for (size_t i = 0; i < take; ++i) {
-        std::string ch = chars_utf8.substr(offs[i], offs[i + 1] - offs[i]);
-        auto it = best_pen.find(ch);
-        if (it == best_pen.end() || pen > it->second) best_pen[ch] = pen;
-        if (exact_out) exact_out->insert(ch);
-      }
-    };
+    std::vector<const CachedSurgicalAllow*> cached_entries(w_len, nullptr);
 
     for (size_t k = 0; k < w_len; ++k) {
-      const rime::SyllableId sid = code[w_start + k];
-      const std::string& exact_chars = GetAllowedCharsForSyllableId(sid);
-      if (exact_chars.empty()) return false;
-
-      std::unordered_map<std::string, float> char_pen;
-      append_chars_from_sid(exact_chars, 0.0f, 48, char_pen, &exact_sets[k]);
-
-      if (tier3_neighbor_patch_) {
-        std::string syl = dict_->primary_table()->GetSyllableById(sid);
-        if (!syl.empty()) {
-          if (is_flypy) {
-            std::string fc = CanonicalSyllableToFlypy(syl);
-            if (fc.size() == 2) {
-              for (size_t off = 0; off < 2; ++off) {
-                for (const auto& nb : GetQwertyNeighbors(fc[off])) {
-                  std::string mut = fc;
-                  mut[off] = nb.key;
-                  auto fit = flypy_to_sids_.find(mut);
-                  if (fit == flypy_to_sids_.end()) continue;
-                  for (rime::SyllableId nsid : fit->second) {
-                    append_chars_from_sid(GetAllowedCharsForSyllableId(nsid),
-                                          -kNbrPenaltyScale * nb.dist, 24, char_pen, nullptr);
-                  }
-                }
-              }
-              if (fc[0] != fc[1]) {
-                std::string sw{fc[1], fc[0]};
-                auto fit = flypy_to_sids_.find(sw);
-                if (fit != flypy_to_sids_.end()) {
-                  for (rime::SyllableId nsid : fit->second) {
-                    append_chars_from_sid(GetAllowedCharsForSyllableId(nsid),
-                                          -kNbrPenaltyScale * 1.05f, 24, char_pen, nullptr);
-                  }
-                }
-              }
-            }
-          } else {
-            for (size_t off = 0; off < syl.size(); ++off) {
-              for (const auto& nb : GetQwertyNeighbors(syl[off])) {
-                std::string mut = syl;
-                mut[off] = nb.key;
-                if (mut == syl) continue;
-                auto sit = syl_to_id_.find(mut);
-                if (sit != syl_to_id_.end()) {
-                  append_chars_from_sid(GetAllowedCharsForSyllableId(sit->second),
-                                        -kNbrPenaltyScale * nb.dist, 24, char_pen, nullptr);
-                }
-              }
-            }
-          }
-        }
-      }
-
-      allow_strs[k].reserve(char_pen.size() * 3);
-      allow_pens[k].reserve(char_pen.size());
-      for (const auto& kv : char_pen) {
-        allow_strs[k].append(kv.first);
-        allow_pens[k].push_back(kv.second);
-      }
-      allow_ptrs[k] = allow_strs[k].c_str();
-      pen_ptrs[k] = allow_pens[k].data();
+      const CachedSurgicalAllow* entry =
+          GetSurgicalAllowForSyllableId(code[w_start + k], tier3_neighbor_patch_);
+      if (!entry || entry->chars.empty()) return false;
+      cached_entries[k] = entry;
+      allow_ptrs[k] = entry->chars.c_str();
+      pen_ptrs[k] = entry->pens.data();
     }
 
     sylm_hypothesis_t hyps[8] = {};
@@ -1432,7 +1687,7 @@ class SongyanLmFilter : public rime::Filter {
       for (size_t k = 0; k < w_len; ++k) {
         size_t pos = w_start + k;
         std::string ch = txt.substr(h_offs[pos], h_offs[pos + 1] - h_offs[pos]);
-        if (exact_sets[k].find(ch) == exact_sets[k].end()) {
+        if (cached_entries[k]->exact_set.find(ch) == cached_entries[k]->exact_set.end()) {
           used_neighbor = true;
           break;
         }
@@ -1526,16 +1781,114 @@ class SongyanLmFilter : public rime::Filter {
     }
   }
 
+  struct CachedSurgicalAllow {
+    std::string chars;
+    std::vector<float> pens;
+    std::unordered_set<std::string> exact_set;
+  };
+
+  // Lazily builds and caches exact (+ optional 1-edit QWERTY neighbor) allowed characters and
+  // prior penalties per syllable ID, avoiding per-trigger dictionary scans and hash-map rebuilds.
+  const CachedSurgicalAllow* GetSurgicalAllowForSyllableId(rime::SyllableId sid,
+                                                           bool include_neighbors) {
+    auto& cache = include_neighbors ? sid_neighbor_allow_cache_ : sid_exact_allow_cache_;
+    auto cit = cache.find(sid);
+    if (cit != cache.end()) return &cit->second;
+
+    const std::string& exact_chars = GetAllowedCharsForSyllableId(sid);
+    if (exact_chars.empty()) return nullptr;
+
+    CachedSurgicalAllow entry;
+    std::unordered_map<std::string, float> char_pen;
+    auto append_chars_from_sid = [](const std::string& chars_utf8, float pen, size_t max_take,
+                                    std::unordered_map<std::string, float>& best_pen,
+                                    std::unordered_set<std::string>* exact_out) {
+      std::vector<size_t> offs = Utf8CodepointOffsets(chars_utf8);
+      size_t n_ch = offs.size() > 0 ? (offs.size() - 1) : 0;
+      size_t take = std::min(n_ch, max_take);
+      for (size_t i = 0; i < take; ++i) {
+        std::string ch = chars_utf8.substr(offs[i], offs[i + 1] - offs[i]);
+        auto it = best_pen.find(ch);
+        if (it == best_pen.end() || pen > it->second) best_pen[ch] = pen;
+        if (exact_out) exact_out->insert(ch);
+      }
+    };
+
+    append_chars_from_sid(exact_chars, 0.0f, 48, char_pen, &entry.exact_set);
+
+    if (include_neighbors && dict_ && dict_->primary_table()) {
+      constexpr float kNbrPenaltyScale = 2.6f;
+      const bool is_flypy = (schema_id_ == "songyan_flypy");
+      std::string syl = dict_->primary_table()->GetSyllableById(sid);
+      if (!syl.empty()) {
+        if (is_flypy) {
+          std::string fc = CanonicalSyllableToFlypy(syl);
+          if (fc.size() == 2) {
+            for (size_t off = 0; off < 2; ++off) {
+              for (const auto& nb : GetQwertyNeighbors(fc[off])) {
+                std::string mut = fc;
+                mut[off] = nb.key;
+                auto fit = flypy_to_sids_.find(mut);
+                if (fit == flypy_to_sids_.end()) continue;
+                for (rime::SyllableId nsid : fit->second) {
+                  append_chars_from_sid(GetAllowedCharsForSyllableId(nsid),
+                                        -kNbrPenaltyScale * nb.dist, 24, char_pen, nullptr);
+                }
+              }
+            }
+            if (fc[0] != fc[1]) {
+              std::string sw{fc[1], fc[0]};
+              auto fit = flypy_to_sids_.find(sw);
+              if (fit != flypy_to_sids_.end()) {
+                for (rime::SyllableId nsid : fit->second) {
+                  append_chars_from_sid(GetAllowedCharsForSyllableId(nsid),
+                                        -kNbrPenaltyScale * 1.05f, 24, char_pen, nullptr);
+                }
+              }
+            }
+          }
+        } else {
+          for (size_t off = 0; off < syl.size(); ++off) {
+            for (const auto& nb : GetQwertyNeighbors(syl[off])) {
+              std::string mut = syl;
+              mut[off] = nb.key;
+              if (mut == syl) continue;
+              auto sit = syl_to_id_.find(mut);
+              if (sit != syl_to_id_.end()) {
+                append_chars_from_sid(GetAllowedCharsForSyllableId(sit->second),
+                                      -kNbrPenaltyScale * nb.dist, 24, char_pen, nullptr);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    entry.chars.reserve(char_pen.size() * 3);
+    entry.pens.reserve(char_pen.size());
+    for (const auto& kv : char_pen) {
+      entry.chars.append(kv.first);
+      entry.pens.push_back(kv.second);
+    }
+    auto [ins_it, _] = cache.emplace(sid, std::move(entry));
+    return &ins_it->second;
+  }
+
   rime::connection commit_conn_;
   rime::connection prop_conn_;
   std::unique_ptr<rime::Dictionary> dict_;
   bool dict_attempted_ = false;
   std::unordered_map<rime::SyllableId, std::string> sid_chars_cache_;
+  std::unordered_map<rime::SyllableId, CachedSurgicalAllow> sid_exact_allow_cache_;
+  std::unordered_map<rime::SyllableId, CachedSurgicalAllow> sid_neighbor_allow_cache_;
   std::unordered_map<std::string, rime::SyllableId> syl_to_id_;
   std::unordered_map<std::string, std::vector<rime::SyllableId>> flypy_to_sids_;
   std::unordered_map<std::string, float> flypy_logfreq_;
   bool syl_index_built_ = false;
   std::string schema_id_;
+  std::string prev_input_;
+  std::chrono::steady_clock::time_point last_shrink_time_{};
+  uint32_t shrink_streak_ = 0;
   std::string last_tier3_input_;
   std::string last_repair_input_;
   std::vector<std::string> last_repair_texts_;
@@ -1551,8 +1904,8 @@ class SongyanLmFilter : public rime::Filter {
   double tier3_prior_offset_ = 0.0;
   double tier3_sync_margin_ = 2.5;
   double tier3_sync_min_avg_lm_ = -3.2;
-  float tier3_patch_spike_thresh_ = -7.0f;
-  float tier3_homophone_margin_ = 1.8f;
+  float tier3_patch_spike_thresh_ = -7.5f;
+  float tier3_homophone_margin_ = 3.5f;
   float tier3_typo_margin_ = 3.0f;
 };
 
@@ -1578,6 +1931,7 @@ class SongyanLmPredictor : public rime::Processor {
       });
       select_conn_ = ctx->select_notifier().connect([this](rime::Context*) {
         last_action_ = kSelect;
+        ResetBackspaceStreak(state());
       });
       update_conn_ = ctx->update_notifier().connect([this](rime::Context* c) {
         OnContextUpdate(c);
@@ -1598,7 +1952,21 @@ class SongyanLmPredictor : public rime::Processor {
 
   rime::ProcessResult ProcessKeyEvent(const rime::KeyEvent& key_event) override {
     if (!engine_) return rime::kNoop;
+    if (key_event.release()) return rime::kNoop;
     const int keycode = key_event.keycode();
+    auto& st = state();
+    if (keycode == XK_BackSpace) {
+      const auto now = std::chrono::steady_clock::now();
+      const bool rapid =
+          st.consecutive_backspaces > 0 &&
+          std::chrono::duration_cast<std::chrono::milliseconds>(now - st.last_backspace_time)
+                  .count() <= 220;
+      st.consecutive_backspaces = rapid ? (st.consecutive_backspaces + 1) : 1;
+      st.last_backspace_time = now;
+      st.last_key_was_backspace.store(true, std::memory_order_release);
+    } else {
+      ResetBackspaceStreak(st);
+    }
     if (keycode == XK_BackSpace || keycode == XK_Escape) {
       last_action_ = kDelete;
       pending_predict_ = false;
@@ -1623,6 +1991,7 @@ class SongyanLmPredictor : public rime::Processor {
     if (self_updating_ || !pending_predict_ || !ctx || !st.session ||
         !st.enabled.load(std::memory_order_acquire) ||
         !st.prediction_enabled.load(std::memory_order_acquire) ||
+        st.pending_keys.load(std::memory_order_acquire) > 0 ||
         !schema_prediction_enabled_ ||
         !ctx->composition().empty() ||
         ctx->get_option("ascii_mode") ||
@@ -1990,6 +2359,31 @@ SYLM_API int sylm_rime_set_context(const char* utf8_before_cursor, size_t byte_l
                                           st.context_utf8.size());
         }
         return static_cast<int>(st.context_utf8.size());
+      }
+    }
+    // Backward-delete sliding-window preservation: when deleting already-committed text in a long
+    // (>96-char) document shifts the host's trailing slice left by 1 char, locate incoming's tail
+    // inside st.context_utf8 and truncate in place so sylm_session_set_context keeps the cached
+    // prefix KV-cache (1 token step instead of a full 96-token prefill on every backspace).
+    if (st.context_utf8.size() >= kMinOverlap && incoming.size() >= kMinOverlap) {
+      const size_t probe_len = std::min<size_t>(48, incoming.size());
+      size_t probe_start = incoming.size() - probe_len;
+      while (probe_start < incoming.size() &&
+             (static_cast<unsigned char>(incoming[probe_start]) & 0xC0) == 0x80) {
+        ++probe_start;
+      }
+      if (incoming.size() - probe_start >= kMinOverlap) {
+        const std::string tail_probe = incoming.substr(probe_start);
+        size_t pos = st.context_utf8.rfind(tail_probe);
+        if (pos != std::string::npos) {
+          size_t new_end = pos + tail_probe.size();
+          if (new_end >= kMinOverlap && new_end < st.context_utf8.size()) {
+            st.context_utf8.resize(new_end);
+            st.last_commit_record = nullptr;
+            return sylm_session_set_context(st.session, st.context_utf8.data(),
+                                            st.context_utf8.size());
+          }
+        }
       }
     }
   }

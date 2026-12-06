@@ -117,6 +117,7 @@ extension InputSession {
         pendingCodesRevision &+= 1
         onPendingCodesChanged?()
         startCodeBatch()
+        syncPendingKeyCount()
     }
 
     /// Queues one gesture's engine code keys and starts the same asynchronous batch as every
@@ -137,6 +138,13 @@ extension InputSession {
         pendingCodesRevision &+= 1
         onPendingCodesChanged?()
         startCodeBatch()
+        syncPendingKeyCount()
+    }
+
+    private func syncPendingKeyCount() {
+        let inFlight = batch?.keys.count ?? 0
+        let trailing = max(0, pendingCodes.count - inFlight)
+        engine.setPendingKeyCount(trailing)
     }
 
     private func startCodeBatch() {
@@ -145,6 +153,7 @@ extension InputSession {
             keys: pendingCodes, engine: engine, lookaheadPages: codeBatchLookaheadPages,
             readsHighlightedReading: codeBatchReadsHighlightedReading && compactSpellingLayout && mode == .chinese)
         batch = next
+        syncPendingKeyCount()
         queue.async { [weak self] in
             next.run()
             DispatchQueue.main.async { self?.finishCodeBatch(next) }
@@ -155,8 +164,12 @@ extension InputSession {
     private func finishCodeBatch(_ finished: CodeBatch) {
         guard batch === finished, finished.isDone else { return }
         batch = nil
-        guard !retired else { return }
+        guard !retired else {
+            engine.setPendingKeyCount(0)
+            return
+        }
         landBatch(finished)
+        syncPendingKeyCount()
         onPendingCodesChanged?()
         startCodeBatch()
     }
@@ -199,7 +212,10 @@ extension InputSession {
         if !rest.isEmpty, !retired {
             pendingCodes = []
             pendingCodesRevision &+= 1
+            engine.setPendingKeyCount(0)
             processSynchronously(rest)
+        } else {
+            engine.setPendingKeyCount(0)
         }
         onPendingCodesChanged?()
     }
@@ -215,13 +231,17 @@ extension InputSession {
     /// Drops the deferred keys without delivering them (a clear, a discard, the host
     /// going away). No dropped key reaches the engine after this returns.
     public func cancelPendingCodes() {
-        guard batch != nil || !pendingCodes.isEmpty else { return }
+        guard batch != nil || !pendingCodes.isEmpty else {
+            engine.setPendingKeyCount(0)
+            return
+        }
         if let current = batch {
             batch = nil
             _ = current.stop(discarding: true)
         }
         pendingCodes = []
         pendingCodesRevision &+= 1
+        engine.setPendingKeyCount(0)
         onPendingCodesChanged?()
     }
 
@@ -253,11 +273,31 @@ extension InputSession {
         enqueueCodeKeys([EngineCodeKeyToken.backspace])
     }
 
-    /// Backspace on a key the engine has not seen yet just takes it back.
+    /// True when an additional backspace is guaranteed to stay strictly inside the active
+    /// composition (never crossing into host text deletion), so rapid or held deletes can be
+    /// coalesced onto `codeKeyQueue` without blocking the main thread on `settlePendingCodes()`.
+    public var canCoalesceComposingBackspace: Bool {
+        guard codeKeyQueue != nil, mode == .chinese, !snapshot.isAsciiMode,
+            snapshot.isComposing, !snapshot.isPrediction,
+            !compactSpellingLayout, !numericTransportLayout,
+            !pendingCodes.isEmpty,
+            pendingCodes.allSatisfy({ $0 == EngineCodeKeyToken.backspace })
+        else { return false }
+        return snapshot.rawInput.count > pendingCodes.count + 1
+    }
+
+    /// Backspace on a key the engine has not seen yet just takes it back. Control tokens
+    /// (queued backspaces / caret moves) are never popped so rapid deletes accumulate properly.
     public func removeLastPendingCode() -> Bool {
-        guard pendingCodes.count > (batch?.keys.count ?? 0) else { return false }
+        guard pendingCodes.count > (batch?.keys.count ?? 0),
+            let last = pendingCodes.last,
+            last != EngineCodeKeyToken.backspace,
+            last != EngineCodeKeyToken.cursorLeft,
+            last != EngineCodeKeyToken.cursorRight
+        else { return false }
         pendingCodes.removeLast()
         pendingCodesRevision &+= 1
+        syncPendingKeyCount()
         onPendingCodesChanged?()
         return true
     }

@@ -22,6 +22,17 @@ final class DeferredCodeKeyTests: XCTestCase {
             defer { lock.unlock() }
             return storedClosingReads
         }
+        private var storedPendingKeyHistory: [Int] = []
+        var pendingKeyHistory: [Int] {
+            lock.lock()
+            defer { lock.unlock() }
+            return storedPendingKeyHistory
+        }
+        func setPendingKeyCount(_ count: Int) {
+            lock.lock()
+            storedPendingKeyHistory.append(count)
+            lock.unlock()
+        }
 
         func setup(sharedDirectory: URL, userDirectory: URL) throws {}
         func selectSchema(_ schemaID: String) throws {}
@@ -514,5 +525,61 @@ final class DeferredCodeKeyTests: XCTestCase {
         XCTAssertEqual(batch.processed, keys.count)
         XCTAssertNil(batch.error)
         XCTAssertEqual(batch.snapshot, last)
+    }
+
+    func testBurstReportsPendingKeyCountAndClearsOnSettle() {
+        let (session, engine, queue) = makePlainSession(delay: 0)
+        session.tap(.code("n"))
+        session.tap(.code("i"))
+        session.tap(.code("h"))
+        // First key is in-flight in the first batch; trailing keys report > 0 pending.
+        XCTAssertTrue(engine.pendingKeyHistory.contains(where: { $0 > 0 }))
+        while !queue.queued.isEmpty {
+            queue.runAll()
+            deliverMainQueue()
+        }
+        XCTAssertEqual(engine.pendingKeyHistory.last, 0)
+        XCTAssertEqual(session.snapshot.rawInput, "nih")
+    }
+
+    func testRapidComposingBackspacesCoalesceAndNeverPopQueuedDeletes() {
+        let (session, engine, queue) = makePlainSession(delay: 0)
+        for ch in ["z", "h", "o", "n", "g", "g"] {
+            session.tap(.code(ch))
+        }
+        while !queue.queued.isEmpty {
+            queue.runAll()
+            deliverMainQueue()
+        }
+        XCTAssertEqual(session.snapshot.rawInput, "zhongg")
+
+        session.deleteInComposition()
+        XCTAssertFalse(session.removeLastPendingCode(), "queued backspace must not be popped")
+        XCTAssertTrue(session.canCoalesceComposingBackspace)
+        session.enqueueCodeKeys([EngineCodeKeyToken.backspace])
+        XCTAssertTrue(session.canCoalesceComposingBackspace)
+        session.enqueueCodeKeys([EngineCodeKeyToken.backspace])
+        XCTAssertTrue(engine.pendingKeyHistory.contains(where: { $0 >= 2 }))
+        XCTAssertFalse(session.removeLastPendingCode(), "trailing queued backspaces must not be popped")
+
+        while !queue.queued.isEmpty {
+            queue.runAll()
+            deliverMainQueue()
+        }
+        XCTAssertEqual(session.snapshot.rawInput, "zho")
+        XCTAssertEqual(engine.pendingKeyHistory.last, 0)
+
+        // Near the composition boundary (rawInput length 3 -> 2 queued deletes leaves 1 char),
+        // coalescing stops so the final boundary delete settles safely before touching host text.
+        session.deleteInComposition()
+        XCTAssertTrue(session.canCoalesceComposingBackspace)
+        session.enqueueCodeKeys([EngineCodeKeyToken.backspace])
+        XCTAssertFalse(session.canCoalesceComposingBackspace)
+        while !queue.queued.isEmpty {
+            queue.runAll()
+            deliverMainQueue()
+        }
+        XCTAssertEqual(session.snapshot.rawInput, "z")
+        XCTAssertEqual(engine.pendingKeyHistory.last, 0)
     }
 }

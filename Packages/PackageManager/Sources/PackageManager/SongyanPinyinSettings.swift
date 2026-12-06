@@ -94,7 +94,7 @@ public enum SongyanPinyinPatchContract {
 
     public static let enTagEnabled = "abc"
     public static let enTagDisabled = "songyan_en_disabled"
-    public static let enInitialQualityDefault = 1.1
+    public static let enInitialQualityDefault = 1.2
 
     public static let fuzzyEmptyInclude = "songyan_algebra:/fuzzy_empty"
 

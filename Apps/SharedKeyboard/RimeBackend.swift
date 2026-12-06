@@ -91,6 +91,8 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     private var storedActiveSchema = ""
     private var storedTier3OnDemandActive = false
     private var storedNeuralEnabled = true
+    private var storedInBatchRemaining = 0
+    private var storedTrailingPendingKeys = 0
     private var storedOptionDescriptors: [EngineOptionDescriptor] = []
     private var optionDescriptorCache: [String: [EngineOptionDescriptor]] = [:]
     private var sourceSchemaIDs: [String: String] = [:]
@@ -534,15 +536,37 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     /// on (consumed, composing, empty input, commit text) and the full state is read
     /// once at the end. Commits are consumed key by key so unconsumed-key literals
     /// keep their place among them.
+    public func setPendingKeyCount(_ count: Int) {
+        let clamped = max(0, count)
+        let total = locked {
+            storedTrailingPendingKeys = clamped
+            return storedInBatchRemaining + storedTrailingPendingKeys
+        }
+        RimeEngine.setNeuralPendingKeys(total)
+    }
+
     public func processKeys(_ keys: [String], gate: any EngineKeyGate) -> EngineKeyBatch {
         var batch = EngineKeyBatch()
         var committed = ""
         var committedBeforeLastKey = ""
         var predicting: Bool?
         var fed = false
-        for keyValue in keys {
+        defer {
+            let trailing = locked {
+                storedInBatchRemaining = 0
+                return storedTrailingPendingKeys
+            }
+            RimeEngine.setNeuralPendingKeys(trailing)
+        }
+        for (index, keyValue) in keys.enumerated() {
             do {
+                let remainingInBatch = keys.count - 1 - index
                 let admitted = try gate.admit {
+                    let total = locked {
+                        storedInBatchRemaining = remainingInBatch
+                        return storedInBatchRemaining + storedTrailingPendingKeys
+                    }
+                    RimeEngine.setNeuralPendingKeys(total)
                     committedBeforeLastKey = committed
                     try requireAvailableInput()
                     guard let engine = rime else { throw EngineBackendError.engineNotStarted }
@@ -858,6 +882,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             hostSessionSuspended = false
             pendingHostRestoreState = nil
         }
+        RimeEngine.setNeuralPendingKeys(0)
         let engine: RimeEngine? = locked {
             isShutDown = true
             storedEnabledSchemas = []
@@ -865,6 +890,8 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             storedActiveSchema = ""
             storedTier3OnDemandActive = false
             storedNeuralEnabled = true
+            storedInBatchRemaining = 0
+            storedTrailingPendingKeys = 0
             storedOptionDescriptors = []
             optionDescriptorCache = [:]
             sourceSchemaIDs = [:]

@@ -13,6 +13,7 @@
 
 ### 改进
 
+- 优化快速连打与长按退格时的端侧语言模型响应速度，调优松烟拼音中英混输默认权重，日常英文词与缩写在中文输入时更容易排在前面。
 - 改进语言模型（`.sylm`）的整句纠错与推理效率：新增复用缓存的局部微创补全与零误伤破音节/多键/换位/漏键修复，轻量与均衡档均可受益；同时优化上屏上下文缓存复用与前缀候选重排范围，进一步降低打字与上屏延迟。
 - 彻底移除「错键纠正」开关并自动清理旧配置，避免邻键纠错抢占准确输入的首选候选并降低打字延迟；同时移除「输入选项」中通用模糊音与旧版 `predict.db` 联想入口，正在使用松烟拼音时也不再重复显示简繁等方案开关。
 - 长按语言切换键弹出键盘菜单后，松手不再立刻关闭：添加了 5 个以上键盘时可自由上下滑动浏览并点按切换，点按空白处关闭，同时保留按住直接滑动选择的快捷手势。
@@ -25,6 +26,7 @@
 
 ### 修复
 
+- 修复中文输入完整英文单词时可能被误纠错为汉字，以及多音节错键无法修复的问题。
 - 修复打字过程中输入框回调可能将未上屏拼音同步进语言模型或在隐藏上下文的应用中清空已记录上下文的问题，并在长文本连续输入时保持语言模型上下文缓存复用。
 - 修复上屏联想预测在粤语等生僻字后可能出现乱码方块的问题，以及内置松烟拼音随 App 升级时未原地更新并保留设置的问题。
 - 修复更新「松烟拼音」后，已保存的「松烟拼音设置」（智能模型档位、模糊音、简繁与标点等）和已下载的语法模型会被重置的问题。
@@ -49,6 +51,7 @@
 
 ### Improved
 
+- Improved on-device language model responsiveness during fast typing and held Backspace, and tuned Songyan Pinyin's mixed-English default weight so everyday English words and abbreviations rank higher during Chinese input.
 - Upgraded on-device language model (`.sylm`) accuracy and typing speed across both Light and Balanced tiers with KV-cached surgical span patching, zero-hijack broken-keystroke typo repair (broken syllables, double-taps, transpositions, and omissions), faster commit-time KV-cache reuse, and leaner per-keystroke candidate reranking.
 - Retired the Typo correction toggle and automatically turned off any previously enabled typo correction so adjacent-key substitution no longer hijacks accurate candidates or slows down typing; also removed generic Fuzzy pinyin and legacy `predict.db` prediction entries from Input options and hid duplicate schema switches while Songyan Pinyin is active.
 - Long-pressing the language switch key now keeps the keyboard menu open on stationary release so you can smoothly scroll and tap any keyboard when 5 or more keyboards are added (or tap outside to dismiss), while preserving one-stroke hold-and-slide selection.
@@ -61,6 +64,7 @@
 
 ### Fixed
 
+- Fixed exact English words occasionally being miscorrected into Chinese during mixed input, and fixed multi-syllable typo repair misses.
 - Fixed host text callbacks overwriting language model context with uncommitted inline spelling or wiping tracked context in apps that hide text before the cursor, and preserved context cache reuse during continuous long-text typing.
 - Fixed post-commit next-word predictions occasionally showing garbled replacement glyphs after uncommon or Cantonese characters, and fixed bundled Songyan Pinyin failing to update in place while preserving settings on app upgrade.
 - Fixed saved Songyan Pinyin settings (model tier, fuzzy pinyin, script mode, punctuation, etc.) and downloaded grammar models being reset when updating Songyan Pinyin.

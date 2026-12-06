@@ -175,6 +175,18 @@ extension KeyboardController {
         guard inputUnavailableReason == nil else { return }
         // The newest press first: a key the engine has not decoded yet is just taken back.
         if session.removeLastPendingCode() { return }
+        // While rapid/held backspaces are already deleting strictly inside a non-empty composition
+        // (well away from the last code unit), coalesce directly onto the engine queue without
+        // blocking the main thread so intermediate deletes skip neural reranking.
+        if inputMode != .english,
+            !(session.compactSpellingLayout && readingFilter.isFiltering
+                && readingFilter.revision == session.compositionRevision),
+            !(ambiguityPicker.phase == .locked && ambiguityEligible),
+            session.canCoalesceComposingBackspace
+        {
+            session.enqueueCodeKeys([EngineCodeKeyToken.backspace])
+            return
+        }
         // A key already decoding settles first: it may have composed (engine backspace) or
         // committed the letter directly (delete it from the host). Having waited for the engine
         // anyway, that press deletes synchronously too.

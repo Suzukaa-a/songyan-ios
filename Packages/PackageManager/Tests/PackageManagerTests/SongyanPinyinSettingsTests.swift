@@ -76,7 +76,7 @@ final class SongyanPinyinSettingsTests: XCTestCase {
             defaultsYAML)
         XCTAssertTrue(defaultsYAML.contains("emoji_reset: 0\n"), defaultsYAML)
         XCTAssertTrue(defaultsYAML.contains("en_tag: abc\n"), defaultsYAML)
-        XCTAssertTrue(defaultsYAML.contains("en_initial_quality: 1.1\n"), defaultsYAML)
+        XCTAssertTrue(defaultsYAML.contains("en_initial_quality: 1.2\n"), defaultsYAML)
         XCTAssertTrue(defaultsYAML.contains("date_enabled: true\n"), defaultsYAML)
         XCTAssertTrue(
             defaultsYAML.contains("fuzzy_algebra:\n  __include: songyan_algebra:/fuzzy_empty\n  __patch: []\n"),

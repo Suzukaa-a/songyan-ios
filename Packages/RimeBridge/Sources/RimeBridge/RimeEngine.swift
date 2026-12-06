@@ -882,6 +882,12 @@ public final class RimeEngine: @unchecked Sendable {
         queue.sync { rb_lm_set_prediction_enabled(enabled ? 1 : 0) }
     }
 
+    /// Lock-free atomic hint telling SongyanLM how many follow-up keys are already queued behind
+    /// the current keystroke so mid-burst intermediate keys skip neural reranking.
+    public static func setNeuralPendingKeys(_ count: Int) {
+        rb_lm_set_pending_keys(Int32(max(0, count)))
+    }
+
     public func setNeuralContext(_ textBeforeCursor: String) {
         queue.sync {
             let suffix = String(textBeforeCursor.suffix(96))
