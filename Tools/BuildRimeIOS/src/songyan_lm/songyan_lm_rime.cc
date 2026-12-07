@@ -65,6 +65,21 @@ constexpr float kRimeRankPriorWeight = 0.15f;
 // Downweight Rime's cumulative multi-segment Sentence weight relative to SongyanLM so
 // max_sentences alternatives can be promoted without double-counting edge/grammar penalties.
 constexpr float kSentenceRimePriorWeight = 0.25f;
+// Empirically calibrated (eval_synergy.py across 18M/30M .sylm x 2M/6M .sygr): when .sygr is
+// active with non-empty host context, scaling phrase relative weight to 0.30 avoids double-counting
+// .sygr while preserving .sygr's +2.36% slang/entity precision edge.
+constexpr float kPhraseWithGrammarPriorWeight = 0.30f;
+// Clamp relative Rime/grammar weight drop so an OOV cliff cannot override neural LM semantics.
+constexpr float kMinRelativeRimeWeight = -10.0f;
+// Gentle protection for UserDictionary-learned phrases (custom names / workplace jargon) so a
+// compact 18M/30M model does not demote explicitly learned user vocabulary.
+constexpr float kUserPhraseProtectionBonus = 1.0f;
+// Temporary penalty when the user commits a candidate and immediately backspaces it away.
+constexpr float kRejectedCandidatePenalty = 4.0f;
+// In-memory session recency personalization cap (never persisted; wiped on privacy disable).
+constexpr size_t kMaxSessionPhraseEntries = 128;
+constexpr float kSessionRecencyStepBonus = 0.5f;
+constexpr float kSessionRecencyMaxBonus = 1.5f;
 // Natural-log weight gap separating exact matches from heavily penalized typo corrections
 // (librime kCorrectionCredibility = log(0.01) ≈ -4.605). Applied to non-sentence phrases only.
 constexpr double kCorrectionWeightGap = 3.5;
@@ -289,6 +304,16 @@ struct GlobalLmState {
   std::atomic<bool> last_key_was_backspace{false};
   std::chrono::steady_clock::time_point last_backspace_time{};
   uint32_t consecutive_backspaces = 0;
+  // Backspace-aware session suppression: tracks the most recent commit so immediately deleting it
+  // suppresses that rejected candidate on the next retype.
+  std::string last_committed_text;
+  size_t last_committed_chars = 0;
+  std::chrono::steady_clock::time_point last_commit_time{};
+  size_t deleted_committed_chars = 0;
+  std::string suppressed_candidate;
+  std::chrono::steady_clock::time_point suppressed_until{};
+  // In-memory session recency map (2-6 char phrases); never persisted, cleared on privacy disable.
+  std::unordered_map<std::string, uint16_t> session_phrase_counts;
   std::string context_utf8;
   std::vector<std::string> last_predictions;
   // Pointer to the CommitRecord already appended during the current commit_notifier dispatch,
@@ -390,9 +415,26 @@ void SyncInitialProperties(rime::Context* ctx) {
 // Appends a newly committed record from librime's commit_notifier() exactly once per commit.
 // Never called speculatively during typing, so stale commits from an earlier input box cannot
 // leak after the host frontend pushes empty cursor context via sylm_rime_set_context("").
+size_t CountUtf8Codepoints(const std::string& s) {
+  size_t n = 0;
+  for (unsigned char c : s) {
+    if ((c & 0xC0) != 0x80) ++n;
+  }
+  return n;
+}
+
 void ResetBackspaceStreak(GlobalLmState& st) {
   st.last_key_was_backspace.store(false, std::memory_order_release);
   st.consecutive_backspaces = 0;
+}
+
+void ClearSessionPersonalization(GlobalLmState& st) {
+  st.last_committed_text.clear();
+  st.last_committed_chars = 0;
+  st.deleted_committed_chars = 0;
+  st.suppressed_candidate.clear();
+  st.suppressed_until = {};
+  st.session_phrase_counts.clear();
 }
 
 void OnCommitFromNotifier(rime::Context* ctx) {
@@ -411,19 +453,28 @@ void OnCommitFromNotifier(rime::Context* ctx) {
   if (last.text.empty() || last.type == "raw" || last.type == "thru") {
     return;
   }
+  const size_t committed_chars = CountUtf8Codepoints(last.text);
+  st.last_committed_text = last.text;
+  st.last_committed_chars = committed_chars;
+  st.last_commit_time = std::chrono::steady_clock::now();
+  st.deleted_committed_chars = 0;
+  if (!st.suppressed_candidate.empty() && last.text != st.suppressed_candidate) {
+    st.suppressed_candidate.clear();
+    st.suppressed_until = {};
+  }
+  if (last.type != "punct" && committed_chars >= 2 && committed_chars <= 6) {
+    auto it = st.session_phrase_counts.find(last.text);
+    if (it != st.session_phrase_counts.end()) {
+      if (it->second < 1000) ++it->second;
+    } else if (st.session_phrase_counts.size() < kMaxSessionPhraseEntries) {
+      st.session_phrase_counts.emplace(last.text, 1);
+    }
+  }
   st.context_utf8.append(last.text);
   if (st.context_utf8.size() > kMaxContextBytes) {
     TrimUtf8Prefix(st.context_utf8, kTrimContextBytes);
   }
   sylm_session_set_context(st.session, st.context_utf8.data(), st.context_utf8.size());
-}
-
-size_t CountUtf8Codepoints(const std::string& s) {
-  size_t n = 0;
-  for (unsigned char c : s) {
-    if ((c & 0xC0) != 0x80) ++n;
-  }
-  return n;
 }
 
 bool IsAuxCandidateType(const std::string& type) {
@@ -853,25 +904,57 @@ class SongyanLmFilter : public rime::Filter {
 
         std::vector<std::pair<float, size_t>> scored;
         scored.reserve(score_n + 4);
+        const auto now_tp = std::chrono::steady_clock::now();
+        const bool suppression_active =
+            (tier_ranks.size() >= 2) && !st.suppressed_candidate.empty() &&
+            (now_tp < st.suppressed_until);
+        const bool use_grammar_phrase_scale =
+            !g.is_sentence && (st.grammar != nullptr) && !st.context_utf8.empty();
         float best_blended = -1e30f;
         float second_blended = -1e30f;
         float best_lm = -1e30f;
         size_t best_pool_idx = g.indices[tier_ranks[0]];
         for (size_t k = 0; k < score_n; ++k) {
           size_t rank = tier_ranks[k];
+          size_t pool_idx = g.indices[rank];
+          const auto& cand = pool[pool_idx];
+          const std::string& ctext = cand->text();
+          auto genuine = rime::Candidate::GetGenuineCandidate(cand);
+          const std::string& ctype = genuine ? genuine->type() : cand->type();
           float w_prior = 0.0f;
-          if (has_phrase_weights) {
-            float rel_w = static_cast<float>(rime_weights[rank] - top_weight);
-            w_prior = g.is_sentence ? (kSentenceRimePriorWeight * rel_w) : rel_w;
+          if (has_phrase_weights && !IsAsciiEnglishWord(ctext)) {
+            float rel_w = std::max(kMinRelativeRimeWeight,
+                                   static_cast<float>(rime_weights[rank] - top_weight));
+            if (g.is_sentence) {
+              w_prior = kSentenceRimePriorWeight * rel_w;
+            } else if (use_grammar_phrase_scale) {
+              w_prior = kPhraseWithGrammarPriorWeight * rel_w;
+            } else {
+              w_prior = rel_w;
+            }
           }
-          float blended =
-              lm_scores[k] + w_prior - kRimeRankPriorWeight * static_cast<float>(k);
-          scored.push_back({blended, g.indices[rank]});
+          float user_bonus = (ctype == "user_phrase") ? kUserPhraseProtectionBonus : 0.0f;
+          float recency_bonus = 0.0f;
+          if (!st.session_phrase_counts.empty()) {
+            auto rit = st.session_phrase_counts.find(ctext);
+            if (rit != st.session_phrase_counts.end() && rit->second >= 2) {
+              recency_bonus = std::min(
+                  kSessionRecencyMaxBonus,
+                  kSessionRecencyStepBonus * static_cast<float>(rit->second - 1));
+            }
+          }
+          float reject_penalty =
+              (suppression_active && ctext == st.suppressed_candidate)
+                  ? kRejectedCandidatePenalty
+                  : 0.0f;
+          float blended = lm_scores[k] + w_prior + user_bonus + recency_bonus - reject_penalty -
+                          kRimeRankPriorWeight * static_cast<float>(k);
+          scored.push_back({blended, pool_idx});
           if (blended > best_blended) {
             second_blended = best_blended;
             best_blended = blended;
             best_lm = lm_scores[k];
-            best_pool_idx = g.indices[rank];
+            best_pool_idx = pool_idx;
           } else if (blended > second_blended) {
             second_blended = blended;
           }
@@ -1599,13 +1682,15 @@ class SongyanLmFilter : public rime::Filter {
     }
   }
 
-  // Surgical KV-cached local Tier-3 (Mode 5a + Mode 5b):
+  // Surgical KV-cached local Tier-3 (Mode 5a + Mode 5b, up to 2 passes):
   //   1. Reads 0.003 ms per-char conditional logP profile of Tier-1's winner from cand_pool.
   //   2. Exits immediately if no sharp surprise spike (`min_step >= tier3_patch_spike_thresh_`).
-  //   3. Runs `sylm_patch_span` over ONLY the 2-3 char spike window, reusing cand_pool KV-cache
-  //      for the prefix and verifying the suffix in one batched Trie-GEMM (~3 ms total).
+  //   3. Picks a directional 2-3 char window expanding toward the more-surprised neighbor so
+  //      broken 2-char words (`添堵` -> `甜度`) are covered rather than grabbing a fluent prefix.
   //   4. Unions exact syllable chars (penalty 0) with 1-edit QWERTY neighbor chars (penalty -2.6*d)
-  //      and promotes ONLY when beating Tier-1 top-1 by a strict anti-hijack margin.
+  //      and promotes ONLY when beating Tier-1 top-1 by a strict anti-hijack margin (with a local
+  //      .sygr known-word guard against hijacking valid slang/entities into OOV homophones).
+  //   5. When pass 1 succeeds, runs at most one follow-up pass to repair a second independent error.
   bool MaybeSurgicalPatchTier3(sylm_session_t* session, size_t span_start, size_t span_end,
                                size_t char_len, size_t best_pool_idx, float best_lm,
                                float best_blended, std::vector<size_t>& indices,
@@ -1619,101 +1704,169 @@ class SongyanLmFilter : public rime::Filter {
     const rime::Code& code = top_phrase->code();
     if (code.size() != char_len) return false;
 
-    const std::string best_text = pool[best_pool_idx]->text();
-    std::vector<size_t> cp_offs = Utf8CodepointOffsets(best_text);
-    if (cp_offs.size() != char_len + 1) return false;
-
-    std::vector<float> prof(char_len, 0.0f);
-    int n_prof = sylm_score_token_profile(session, best_text.c_str(), prof.data(), char_len);
-    if (n_prof != static_cast<int>(char_len)) return false;
-
-    size_t worst_idx = 0;
-    for (size_t i = 1; i < char_len; ++i) {
-      if (prof[i] < prof[worst_idx]) worst_idx = i;
-    }
-    if (prof[worst_idx] >= tier3_patch_spike_thresh_) {
-      return false;  // High-confidence fluent sentence: 0.003 ms fast exit (no dict load)!
-    }
-
-    if (!EnsureDictionaryLoaded()) return false;
-    if (dict_->tables().empty() || !dict_->primary_table()) return false;
-
-    // Center a tight 2-char (or 3-char if adjacent also spikes) surgical window around worst_idx.
-    size_t w_start = (worst_idx > 0) ? (worst_idx - 1) : 0;
-    size_t w_end = std::min(char_len, std::max(w_start + 2, worst_idx + 1));
-    if (w_end < char_len && prof[w_end] < tier3_patch_spike_thresh_ + 0.8f) {
-      w_end = std::min(char_len, w_end + 1);
-    }
-    const size_t w_len = w_end - w_start;
-    if (w_len == 0 || w_len > 4) return false;
-
-    const std::string prefix = best_text.substr(0, cp_offs[w_start]);
-    const std::string suffix = best_text.substr(cp_offs[w_end]);
-
-    if (tier3_neighbor_patch_) EnsureSyllableReverseIndex();
-
-    std::vector<const char*> allow_ptrs(w_len);
-    std::vector<const float*> pen_ptrs(w_len);
-    std::vector<const CachedSurgicalAllow*> cached_entries(w_len, nullptr);
-
-    for (size_t k = 0; k < w_len; ++k) {
-      const CachedSurgicalAllow* entry =
-          GetSurgicalAllowForSyllableId(code[w_start + k], tier3_neighbor_patch_);
-      if (!entry || entry->chars.empty()) return false;
-      cached_entries[k] = entry;
-      allow_ptrs[k] = entry->chars.c_str();
-      pen_ptrs[k] = entry->pens.data();
-    }
-
-    sylm_hypothesis_t hyps[8] = {};
-    int n_hyps = sylm_patch_span(session, prefix.c_str(), allow_ptrs.data(), pen_ptrs.data(),
-                                 w_len, suffix.c_str(), tier3_beam_width_, tier3_top_k_, hyps);
-    if (n_hyps <= 0) return false;
-
     std::unordered_set<std::string> existing;
-    existing.reserve(indices.size() * 2);
+    existing.reserve(indices.size() * 2 + 4);
     for (size_t idx : indices) existing.insert(pool[idx]->text());
 
+    std::string cur_text = pool[best_pool_idx]->text();
+    float cur_lm = best_lm;
+    float cur_blended = best_blended;
     bool added_any = false;
-    for (int i = 0; i < n_hyps; ++i) {
-      if (hyps[i].text[0] == '\0') continue;
-      std::string txt(hyps[i].text);
-      if (txt == best_text) continue;
-      std::vector<size_t> h_offs = Utf8CodepointOffsets(txt);
-      if (h_offs.size() != char_len + 1) continue;
-      if (!existing.insert(txt).second) continue;
+    SygrModel* grammar = state().grammar;
 
-      bool used_neighbor = false;
-      for (size_t k = 0; k < w_len; ++k) {
-        size_t pos = w_start + k;
-        std::string ch = txt.substr(h_offs[pos], h_offs[pos + 1] - h_offs[pos]);
-        if (cached_entries[k]->exact_set.find(ch) == cached_entries[k]->exact_set.end()) {
-          used_neighbor = true;
-          break;
+    for (int pass = 0; pass < 2; ++pass) {
+      std::vector<size_t> cp_offs = Utf8CodepointOffsets(cur_text);
+      if (cp_offs.size() != char_len + 1) break;
+
+      std::vector<float> prof(char_len, 0.0f);
+      int n_prof = sylm_score_token_profile(session, cur_text.c_str(), prof.data(), char_len);
+      if (n_prof != static_cast<int>(char_len)) break;
+
+      size_t worst_idx = 0;
+      for (size_t i = 1; i < char_len; ++i) {
+        if (prof[i] < prof[worst_idx]) worst_idx = i;
+      }
+      if (prof[worst_idx] >= tier3_patch_spike_thresh_) {
+        break;  // High-confidence fluent sentence: 0.003 ms fast exit (no dict load)!
+      }
+
+      if (!EnsureDictionaryLoaded()) break;
+      if (dict_->tables().empty() || !dict_->primary_table()) break;
+
+      // Directional 2-char (or 3-char when both sides spike) window around worst_idx.
+      size_t w_start = 0;
+      size_t w_end = char_len;
+      if (worst_idx == 0) {
+        w_start = 0;
+        w_end = std::min<size_t>(char_len, 2);
+      } else if (worst_idx + 1 >= char_len) {
+        w_start = (char_len >= 2) ? (char_len - 2) : 0;
+        w_end = char_len;
+      } else {
+        const float left_p = prof[worst_idx - 1];
+        const float right_p = prof[worst_idx + 1];
+        if (left_p < -4.5f && right_p < -4.5f) {
+          w_start = worst_idx - 1;
+          w_end = worst_idx + 2;
+        } else if (right_p < left_p) {
+          w_start = worst_idx;
+          w_end = worst_idx + 2;
+        } else {
+          w_start = worst_idx - 1;
+          w_end = worst_idx + 1;
         }
       }
-      const float req_margin = used_neighbor ? tier3_typo_margin_ : tier3_homophone_margin_;
-      const float gain = hyps[i].score - best_lm;
-      if (gain <= req_margin) {
-        // Strict anti-hijack bar: never inject weak neighbor edits; allow strong homophones
-        // only when they clear the homophone margin.
-        continue;
-      }
+      const size_t w_len = w_end - w_start;
+      if (w_len == 0 || w_len > 4) break;
 
-      auto entry = rime::New<rime::DictEntry>();
-      entry->text = std::move(txt);
-      entry->code = code;
-      entry->preedit = top_phrase->preedit();
-      entry->weight = top_phrase->weight() + tier3_prior_offset_;
-      auto cand = rime::New<rime::Phrase>(
-          top_phrase->language(), used_neighbor ? "songyan_lm_patch" : "songyan_lm_tier3",
-          span_start, span_end, entry);
-      size_t new_pool_idx = pool.size();
-      indices.push_back(new_pool_idx);
-      pool.push_back(std::move(cand));
-      // Promote strictly above best_blended by excess margin above req_margin.
-      scored.push_back({best_blended + (gain - req_margin) + 0.01f, new_pool_idx});
-      added_any = true;
+      const std::string prefix = cur_text.substr(0, cp_offs[w_start]);
+      const std::string suffix = cur_text.substr(cp_offs[w_end]);
+      const std::string orig_win = cur_text.substr(cp_offs[w_start], cp_offs[w_end] - cp_offs[w_start]);
+      const bool orig_win_known_in_sygr =
+          (grammar != nullptr) && (sygr_query(grammar, "", orig_win.c_str(), 0) > -10.0);
+
+      const bool allow_neighbor_this_pass = tier3_neighbor_patch_ && (prof[worst_idx] < -7.5f);
+      if (allow_neighbor_this_pass) EnsureSyllableReverseIndex();
+
+      std::vector<const char*> allow_ptrs(w_len);
+      std::vector<const float*> pen_ptrs(w_len);
+      std::vector<const CachedSurgicalAllow*> cached_entries(w_len, nullptr);
+
+      bool allow_ok = true;
+      for (size_t k = 0; k < w_len; ++k) {
+        const CachedSurgicalAllow* entry =
+            GetSurgicalAllowForSyllableId(code[w_start + k], allow_neighbor_this_pass);
+        if (!entry || entry->chars.empty()) {
+          allow_ok = false;
+          break;
+        }
+        cached_entries[k] = entry;
+        allow_ptrs[k] = entry->chars.c_str();
+        pen_ptrs[k] = entry->pens.data();
+      }
+      if (!allow_ok) break;
+
+      sylm_hypothesis_t hyps[8] = {};
+      int n_hyps = sylm_patch_span(session, prefix.c_str(), allow_ptrs.data(), pen_ptrs.data(),
+                                   w_len, suffix.c_str(), tier3_beam_width_, tier3_top_k_, hyps);
+      if (n_hyps <= 0) break;
+
+      std::string best_pass_text;
+      float best_pass_blended = cur_blended;
+      bool pass_added = false;
+      for (int i = 0; i < n_hyps; ++i) {
+        if (hyps[i].text[0] == '\0') continue;
+        std::string txt(hyps[i].text);
+        if (txt == cur_text) continue;
+        std::vector<size_t> h_offs = Utf8CodepointOffsets(txt);
+        if (h_offs.size() != char_len + 1) continue;
+        if (!existing.insert(txt).second) continue;
+
+        bool used_neighbor = false;
+        for (size_t k = 0; k < w_len; ++k) {
+          size_t pos = w_start + k;
+          std::string ch = txt.substr(h_offs[pos], h_offs[pos + 1] - h_offs[pos]);
+          if (cached_entries[k]->exact_set.find(ch) == cached_entries[k]->exact_set.end()) {
+            used_neighbor = true;
+            break;
+          }
+        }
+        if (!used_neighbor && char_len < 3) {
+          // 2-char exact words are already enumerated by Rime's dictionary + Tier-1 reranking;
+          // skipping homophone-only patching prevents short-word hijacks like 谢谢 -> 蟹蟹.
+          continue;
+        }
+        float req_margin = used_neighbor ? tier3_typo_margin_ : tier3_homophone_margin_;
+        if (orig_win_known_in_sygr) {
+          if (used_neighbor) {
+            // Guard known .sygr phrases (e.g. 拖着, 显眼, 图个) against neighbor-key hijacks.
+            req_margin += 1.5f;
+          } else {
+            const std::string new_win =
+                txt.substr(h_offs[w_start], h_offs[w_end] - h_offs[w_start]);
+            if (sygr_query(grammar, "", new_win.c_str(), 0) <= -13.0) {
+              // Guard valid .sygr slang/entities (e.g. 显眼包, 端侧) against OOV homophone hijacks.
+              req_margin += 1.5f;
+            }
+          }
+        }
+        const float gain = hyps[i].score - cur_lm;
+        if (gain <= req_margin) {
+          continue;
+        }
+
+        auto entry = rime::New<rime::DictEntry>();
+        entry->text = txt;
+        entry->code = code;
+        entry->preedit = top_phrase->preedit();
+        entry->weight = top_phrase->weight() + tier3_prior_offset_;
+        auto cand = rime::New<rime::Phrase>(
+            top_phrase->language(), used_neighbor ? "songyan_lm_patch" : "songyan_lm_tier3",
+            span_start, span_end, entry);
+        size_t new_pool_idx = pool.size();
+        indices.push_back(new_pool_idx);
+        pool.push_back(std::move(cand));
+        const float promoted = cur_blended + (gain - req_margin) + 0.01f;
+        scored.push_back({promoted, new_pool_idx});
+        added_any = true;
+        pass_added = true;
+        if (promoted > best_pass_blended) {
+          best_pass_blended = promoted;
+          best_pass_text = std::move(txt);
+        }
+      }
+      if (!pass_added || best_pass_text.empty() || pass == 1) {
+        break;
+      }
+      // Warm cand_pool with the pass-1 winner so pass 2 can read its updated token profile.
+      const char* p2_cstr = best_pass_text.c_str();
+      float p2_lm = -1e9f;
+      if (sylm_score_candidates(session, &p2_cstr, 1, &p2_lm, /*length_norm=*/0) != 0) {
+        break;
+      }
+      cur_text = std::move(best_pass_text);
+      cur_lm = p2_lm;
+      cur_blended = best_pass_blended;
     }
     return added_any;
   }
@@ -1904,8 +2057,8 @@ class SongyanLmFilter : public rime::Filter {
   double tier3_prior_offset_ = 0.0;
   double tier3_sync_margin_ = 2.5;
   double tier3_sync_min_avg_lm_ = -3.2;
-  float tier3_patch_spike_thresh_ = -7.5f;
-  float tier3_homophone_margin_ = 3.5f;
+  float tier3_patch_spike_thresh_ = -6.8f;
+  float tier3_homophone_margin_ = 2.5f;
   float tier3_typo_margin_ = 3.0f;
 };
 
@@ -1964,6 +2117,25 @@ class SongyanLmPredictor : public rime::Processor {
       st.consecutive_backspaces = rapid ? (st.consecutive_backspaces + 1) : 1;
       st.last_backspace_time = now;
       st.last_key_was_backspace.store(true, std::memory_order_release);
+
+      // If deleting already-committed text immediately after a commit, track how many chars were
+      // deleted so erasing the full last commit suppresses that rejected candidate on retype.
+      auto* ctx = engine_->context();
+      if (ctx && ctx->composition().empty() && st.last_committed_chars > 0 &&
+          std::chrono::duration_cast<std::chrono::seconds>(now - st.last_commit_time).count() <=
+              6) {
+        ++st.deleted_committed_chars;
+        if (st.deleted_committed_chars == st.last_committed_chars &&
+            !st.last_committed_text.empty()) {
+          st.suppressed_candidate = st.last_committed_text;
+          st.suppressed_until = now + std::chrono::seconds(15);
+          // Undo the recency increment for the rejected candidate.
+          auto rit = st.session_phrase_counts.find(st.last_committed_text);
+          if (rit != st.session_phrase_counts.end() && rit->second > 0) {
+            --rit->second;
+          }
+        }
+      }
     } else {
       ResetBackspaceStreak(st);
     }
@@ -2254,6 +2426,7 @@ SYLM_API void sylm_rime_unload_model(void) {
   st.last_predictions.clear();
   st.context_utf8.clear();
   st.last_commit_record = nullptr;
+  ClearSessionPersonalization(st);
   if (st.session) {
     sylm_session_free(st.session);
     st.session = nullptr;
@@ -2274,6 +2447,7 @@ SYLM_API void sylm_rime_set_enabled(int enabled) {
     state().tier3_trigger_armed.store(false, std::memory_order_release);
     state().last_predictions.clear();
     state().context_utf8.clear();
+    ClearSessionPersonalization(state());
   }
 }
 
@@ -2400,6 +2574,7 @@ SYLM_API void sylm_rime_trim_memory(void) {
   state().last_predictions.clear();
   state().context_utf8.clear();
   state().last_commit_record = nullptr;
+  ClearSessionPersonalization(state());
   if (state().session) {
     sylm_session_trim_memory(state().session);
   }

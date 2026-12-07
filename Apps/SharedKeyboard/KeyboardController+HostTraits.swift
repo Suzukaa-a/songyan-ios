@@ -16,12 +16,14 @@ extension KeyboardController {
         autocapitalizationType: UITextAutocapitalizationType? = nil,
         enablesReturnKeyAutomatically: Bool? = nil,
         beforeCursor: String? = nil,
-        documentIsEmpty: Bool? = nil
+        documentIsEmpty: Bool? = nil,
+        isSecureTextEntry: Bool = false
     ) {
         let kindChanged = self.keyboardType != keyboardType
         let capitalization = autocapitalizationType.map(HostKeyboardTypePolicy.AutoCapitalization.init)
         let contextChanged = hostContextBeforeInput != beforeCursor
         let capitalizationChanged = hostCapitalization != capitalization
+        let secureChanged = self.hostIsSecureTextEntry != isSecureTextEntry
         let returnEnabledChanged =
             self.enablesReturnKeyAutomatically != enablesReturnKeyAutomatically
             || hostDocumentIsEmpty != documentIsEmpty
@@ -42,6 +44,8 @@ extension KeyboardController {
         hostContextBeforeInput = beforeCursor
         self.enablesReturnKeyAutomatically = enablesReturnKeyAutomatically
         hostDocumentIsEmpty = documentIsEmpty
+        self.hostIsSecureTextEntry = isSecureTextEntry
+        if secureChanged, isSecureTextEntry { resetEnglishWord() }
         if kindChanged { reconcileHostInput() }
         if kindChanged || capitalizationChanged || contextChanged { reconcileAutomaticShift() }
         // The return key reads `isReturnKeyEnabled` while rendering; repaint the panel

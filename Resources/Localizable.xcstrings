@@ -9046,6 +9046,22 @@
         }
       }
     },
+    "在松烟拼音的 26 键布局上连滑字母输入全拼、双拼或英文。开启后将关闭「横滑移动光标」，空格键仍可滑动移光标。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙拼音の26キー配列で文字をなぞって全拼・双拼・英語を入力します。オンにすると「スライドでカーソルを移動」はオフになります（スペースキーでの移動は使えます）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在松煙拼音的 26 鍵佈局上連滑字母輸入全拼、雙拼或英文。開啟後將關閉「橫滑移動游標」，空格鍵仍可滑動移游標。"
+          }
+        }
+      }
+    },
     "在线许可全文": {
       "localizations": {
         "ja": {
@@ -10318,6 +10334,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "大螢幕上拆分"
+          }
+        }
+      }
+    },
+    "大屏与拆分": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大画面と分割"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大屏與拆分"
           }
         }
       }
@@ -13606,12 +13638,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "オン · %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已开启 · %@"
           }
         },
         "zh-Hant": {
@@ -22407,13 +22433,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "その他の入力パック（%lld）"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "更多输入方式（%lld）"
+            "value": "その他の入力方式（%lld）"
           }
         },
         "zh-Hant": {
@@ -25041,6 +25061,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "橫屏、展開的摺疊屏和 iPad 上，按鍵間距、字號和圓角隨按鍵一起變大。"
+          }
+        }
+      }
+    },
+    "横屏与宽屏下的键盘位置、拆分方式与两侧留白": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横画面やワイド画面での位置・分割・左右の余白"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "橫屏與寬屏下的鍵盤位置、拆分方式與兩側留白"
           }
         }
       }
@@ -28167,6 +28203,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "滑動輸入角上的字元"
+          }
+        }
+      }
+    },
+    "滑行输入": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スライド入力"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "滑行輸入"
           }
         }
       }
@@ -40223,6 +40275,144 @@
           "stringUnit": {
             "state": "translated",
             "value": "，換掉後才能移除。"
+          }
+        }
+      }
+    },
+    "横屏和 iPad 上，按键间距、字号和圆角随按键一起变大。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横屏和 iPad 上，按键间距、字号和圆角随按键一起变大。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横向きや iPad では、キー間隔・文字サイズ・角丸がキーに合わせて拡大されます。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "橫屏和 iPad 上，按鍵間距、字號和圓角隨按鍵一起變大。"
+          }
+        }
+      }
+    },
+    "在按键后方显示外观的键盘底色和背景；候选栏保持系统外观。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在按键后方显示外观的键盘底色和背景；候选栏保持系统外观。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーの背面に外観のキーボード背景色と背景画像を表示します。候補バーはシステム外観のままになります。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在按鍵後方顯示外觀的鍵盤底色和背景；候選列保持系統外觀。"
+          }
+        }
+      }
+    },
+    "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 双拼 提示 单手 滑行输入 滑动输入 光标 弱 适中 强 符号页 分类符号": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 双拼 提示 单手 滑行输入 滑动输入 光标 弱 适中 强 符号页 分类符号"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力オプション 音 触覚 補正 予測 テンキー 綴り 高さ コンパクト ゆったり 双拼 ヒント 片手 グライド入力 スライド入力 カーソル 弱 中 強 記号ページ 記号分類"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入選項 聲音 觸感 糾錯 聯想 九鍵 拼寫 高度 緊湊 寬鬆 雙拼 提示 單手 滑行輸入 滑動輸入 游標 弱 適中 強 符號頁 分類符號"
+          }
+        }
+      }
+    },
+    "松烟拼音 设置 模糊音 简繁 繁体 智能模型 档位 标点 引号 粤语 表情 快捷输入": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松烟拼音 设置 模糊音 简繁 繁体 智能模型 档位 标点 引号 粤语 表情 快捷输入"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松烟拼音 設定 曖昧音 簡体字 繁体字 モデル 句読点 引用符 広東語 絵文字 クイック入力"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙拼音 設定 模糊音 簡繁 繁體 智慧模型 檔位 標點 引號 粵語 表情 快捷輸入"
+          }
+        }
+      }
+    },
+    "有未保存的更改": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有未保存的更改"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未保存の変更があります"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有未儲存的更改"
+          }
+        }
+      }
+    },
+    "保存并离开": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存并离开"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存して戻る"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存並離開"
           }
         }
       }

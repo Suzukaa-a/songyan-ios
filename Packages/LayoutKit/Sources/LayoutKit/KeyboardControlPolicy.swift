@@ -295,10 +295,10 @@ public struct KeyboardControlPolicy: Equatable, Sendable {
         }
     }
 
-    /// The mark left of the space bar: the comma, or `:` in a URL and `@` in an email field.
+    /// The mark left of the space bar: the comma, `.` in a URL, or `@` in an email field.
     public var markLeftText: String {
         switch fieldMarks {
-        case .url: return ":"
+        case .url: return "."
         case .email: return "@"
         case .sentence: return utilityText
         }
@@ -306,7 +306,7 @@ public struct KeyboardControlPolicy: Equatable, Sendable {
 
     public var markLeftAlternates: [String] {
         switch fieldMarks {
-        case .url: return [".", "-", "_", "@"]
+        case .url: return [":", "-", "_", "@"]
         case .email: return ["_", "-", "+"]
         case .sentence: return utilityAlternates
         }

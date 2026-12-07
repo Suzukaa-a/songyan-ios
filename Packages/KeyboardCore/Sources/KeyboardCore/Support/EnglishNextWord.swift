@@ -1,14 +1,43 @@
 import Foundation
 
-/// Next-word guesses for the ABC page after a finished word (`I've` → been, got,
-/// never). The engine's own post-commit prediction (librime-predict, or a scheme's)
-/// works on engine commits only, never on letters typed directly on the ABC page, so
-/// the keyboard carries a small built-in table of common English continuations. It also remembers word pairs the user
-/// actually typed during this process lifetime; those rank first. Nothing is
-/// written to disk. Pure value.
+/// Learned English single-word frequency + next-word bigrams for ABC and guarded mixed-English input.
+///
+/// The engine's own post-commit prediction (librime-predict, or a scheme's) works on engine commits
+/// only, never on letters typed directly on the ABC page, so the keyboard carries a small built-in
+/// table alongside guarded user learning (words and word pairs). Callers persist snapshots
+/// asynchronously off the main thread through `EnglishMemoryStore`. Pure value.
 public struct EnglishNextWordModel: Equatable, Sendable {
+    /// One learned English word with its preferred display casing and commit count.
+    public struct LearnedWord: Codable, Equatable, Sendable {
+        public let display: String
+        public let count: Int
+        public init(display: String, count: Int) {
+            self.display = display
+            self.count = count
+        }
+    }
+
+    /// Serializable snapshot of learned words and next-word bigrams.
+    public struct Snapshot: Codable, Equatable, Sendable {
+        public let words: [LearnedWord]
+        public let bigrams: [String: [String: Int]]
+        public init(words: [LearnedWord] = [], bigrams: [String: [String: Int]] = [:]) {
+            self.words = words
+            self.bigrams = bigrams
+        }
+    }
+
+    /// Learned single English words kept, oldest dropped first.
+    public static let wordCapacity = 2048
     /// Learned pairs kept, oldest dropped first.
     public static let learnedCapacity = 512
+    public static let minWordLength = 2
+    public static let maxWordLength = 32
+    private static let maxBigramLength = 24
+    private static let maxCount = 100_000
+
+    private var words: [String: LearnedWord] = [:]
+    private var wordOrder: [String] = []
     private var learned: [String: [String: Int]] = [:]
     private var learnedOrder: [String] = []
 
@@ -20,8 +49,9 @@ public struct EnglishNextWordModel: Equatable, Sendable {
         guard !key.isEmpty, limit > 0 else { return [] }
         var result: [String] = []
         let typed = (learned[key] ?? [:]).sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
-        for (word, _) in typed where !result.contains(word) {
-            result.append(word)
+        for (word, _) in typed {
+            let display = words[word]?.display ?? word
+            if !result.contains(display) { result.append(display) }
         }
         for word in Self.seed[key] ?? [] where !result.contains(word) {
             result.append(word)
@@ -29,23 +59,150 @@ public struct EnglishNextWordModel: Equatable, Sendable {
         return Array(result.prefix(limit))
     }
 
+    /// Up to `limit` learned words starting with `prefix` (case-insensitive), ranked by exact match then frequency.
+    public func wordMatches(prefix: String, limit: Int = 3) -> [String] {
+        let key = Self.normalized(prefix)
+        guard !key.isEmpty, limit > 0 else { return [] }
+        let matched = words.filter { $0.key.hasPrefix(key) }.sorted { lhs, rhs in
+            let lExact = lhs.key == key
+            let rExact = rhs.key == key
+            if lExact != rExact { return lExact }
+            if lhs.value.count != rhs.value.count { return lhs.value.count > rhs.value.count }
+            if lhs.key.count != rhs.key.count { return lhs.key.count < rhs.key.count }
+            return lhs.key < rhs.key
+        }
+        return Array(matched.prefix(limit).map(\.value.display))
+    }
+
+    /// Records a guarded single English word (preserving intentional mixed casing like `HyperOS`).
+    @discardableResult
+    public mutating func learnWord(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.isLearnableWord(trimmed) else { return false }
+        let key = Self.normalized(trimmed)
+        guard !key.isEmpty else { return false }
+        if let existing = words[key] {
+            words[key] = LearnedWord(
+                display: Self.preferredDisplay(existing: existing.display, incoming: trimmed),
+                count: min(existing.count + 1, Self.maxCount))
+        } else {
+            wordOrder.append(key)
+            if wordOrder.count > Self.wordCapacity {
+                words[wordOrder.removeFirst()] = nil
+            }
+            words[key] = LearnedWord(
+                display: Self.preferredDisplay(existing: nil, incoming: trimmed),
+                count: 1)
+        }
+        return true
+    }
+
     /// Remember that the user typed `next` right after `previous`.
     public mutating func learn(_ previous: String, _ next: String) {
         let key = Self.normalized(previous), value = Self.normalized(next)
-        guard !key.isEmpty, !value.isEmpty, value.count <= 24 else { return }
+        guard !key.isEmpty, !value.isEmpty, value.count <= Self.maxBigramLength else { return }
         if learned[key] == nil {
             learnedOrder.append(key)
             if learnedOrder.count > Self.learnedCapacity {
                 learned[learnedOrder.removeFirst()] = nil
             }
         }
-        learned[key, default: [:]][value, default: 0] += 1
+        let updated = min((learned[key]?[value] ?? 0) + 1, Self.maxCount)
+        learned[key, default: [:]][value] = updated
+    }
+
+    /// Produces an immutable snapshot for off-thread persistence.
+    public func snapshot() -> Snapshot {
+        let orderedWords = wordOrder.compactMap { words[$0] }
+        var orderedBigrams: [String: [String: Int]] = [:]
+        for key in learnedOrder {
+            if let map = learned[key], !map.isEmpty {
+                orderedBigrams[key] = map
+            }
+        }
+        return Snapshot(words: orderedWords, bigrams: orderedBigrams)
+    }
+
+    /// Merges a persisted snapshot into memory without discarding words learned during startup.
+    public mutating func load(_ snapshot: Snapshot) {
+        for entry in snapshot.words.suffix(Self.wordCapacity) {
+            guard Self.isLearnableWord(entry.display), entry.count > 0 else { continue }
+            let key = Self.normalized(entry.display)
+            guard !key.isEmpty else { continue }
+            if let existing = words[key] {
+                words[key] = LearnedWord(
+                    display: Self.preferredDisplay(existing: entry.display, incoming: existing.display),
+                    count: min(existing.count + entry.count, Self.maxCount))
+            } else {
+                wordOrder.append(key)
+                if wordOrder.count > Self.wordCapacity {
+                    words[wordOrder.removeFirst()] = nil
+                }
+                words[key] = LearnedWord(display: entry.display, count: min(entry.count, Self.maxCount))
+            }
+        }
+        for (prev, nexts) in snapshot.bigrams {
+            let key = Self.normalized(prev)
+            guard !key.isEmpty, key.count <= Self.maxWordLength else { continue }
+            if learned[key] == nil {
+                learnedOrder.append(key)
+                if learnedOrder.count > Self.learnedCapacity {
+                    learned[learnedOrder.removeFirst()] = nil
+                }
+            }
+            for (next, count) in nexts where count > 0 {
+                let nKey = Self.normalized(next)
+                guard !nKey.isEmpty, nKey.count <= Self.maxWordLength else { continue }
+                let merged = min((learned[key]?[nKey] ?? 0) + count, Self.maxCount)
+                learned[key, default: [:]][nKey] = merged
+            }
+        }
+    }
+
+    /// Guardrail for English word learning: ASCII letters with optional inner apostrophe or
+    /// hyphen, 2..32 chars, at least 2 letters, no digits or symbols.
+    public static func isLearnableWord(_ word: String) -> Bool {
+        guard word.count >= minWordLength, word.count <= maxWordLength,
+            let first = word.first, let last = word.last,
+            isASCIILetter(first), isASCIILetter(last)
+        else { return false }
+        var letters = 0
+        for ch in word {
+            if isASCIILetter(ch) {
+                letters += 1
+            } else if ch == "'" || ch == "’" || ch == "-" {
+                continue
+            } else {
+                return false
+            }
+        }
+        return letters >= 2
+    }
+
+    private static func isASCIILetter(_ ch: Character) -> Bool {
+        ch.isASCII && ch.isLetter
+    }
+
+    private static func preferredDisplay(existing: String?, incoming: String) -> String {
+        let tail = incoming.dropFirst()
+        let hasInternalUpper = tail.contains { $0.isUppercase }
+        let isAllUpper = incoming.count > 1 && incoming.allSatisfy { !$0.isLetter || $0.isUppercase }
+        guard let existing else {
+            let sentenceInitialOnly =
+                incoming.first?.isUppercase == true && tail.allSatisfy { !$0.isLetter || $0.isLowercase }
+            return sentenceInitialOnly ? incoming.lowercased() : incoming
+        }
+        let existingHasInternalUpper = existing.dropFirst().contains { $0.isUppercase }
+        if hasInternalUpper && !isAllUpper { return incoming }
+        if existingHasInternalUpper { return existing }
+        if isAllUpper && incoming.count <= 6 { return incoming }
+        return existing
     }
 
     /// Lowercased with typographic apostrophes folded, so `I’ve` and `i've` match.
-    static func normalized(_ word: String) -> String {
+    public static func normalized(_ word: String) -> String {
         word.replacingOccurrences(of: "’", with: "'").lowercased()
-            .trimmingCharacters(in: CharacterSet(charactersIn: "'-"))
+            .trimmingCharacters(in: CharacterSet(charactersIn: "'- "))
     }
 
     /// Common continuations of frequent English words and contractions.

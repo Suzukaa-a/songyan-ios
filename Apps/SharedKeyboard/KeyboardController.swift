@@ -319,6 +319,19 @@ public final class KeyboardController: ObservableObject {
     /// guesses while no new word is being typed. nil after punctuation or a reset.
     var previousEnglishWord: String?
     var nextWords = EnglishNextWordModel()
+    var englishMemoryStore: EnglishMemoryStore?
+    var englishMemorySaveTask: Task<Void, Never>?
+    /// Last English glide commit so single Backspace deletes the whole word (+ auto-space)
+    /// and tapping an alternate suggestion swaps it in place.
+    struct LastGlideEnglishCommit {
+        let inserted: String
+        let hadLeadingSpace: Bool
+        let alternates: [String]
+    }
+    var lastGlideEnglishCommit: LastGlideEnglishCommit?
+    var lastGlideComposing = false
+    var lastGlideSyllableCount = 0
+    var glideGeneration: UInt64 = 0
     /// The row shows next-word guesses (commit as is), not completions of `englishWord`.
     var englishSuggestionsArePredictions = false
     /// The row shows the engine's post-commit predictions (page-local candidate indices,
@@ -438,6 +451,7 @@ public final class KeyboardController: ObservableObject {
     var hostContextBeforeInput: String?
     var enablesReturnKeyAutomatically: Bool?
     var hostDocumentIsEmpty: Bool?
+    var hostIsSecureTextEntry = false
     var automaticShiftArmed = false
     /// Fires only when a host text-field trait actually changes (not on every keystroke),
     /// so appearance consumers can refresh without observing the whole snapshot.
@@ -500,8 +514,18 @@ public final class KeyboardController: ObservableObject {
         let previousLayout = layout
         let previousSchema = selectedSchemaID
         let previousBoard = selectedBoard
+        let previousMode = inputMode
         selectLayout(keyboard.layout, boundSchemaID: keyboard.inputMethodID, board: keyboard.board)
-        return layout != previousLayout || selectedSchemaID != previousSchema || selectedBoard != previousBoard
+        if isEnglishMode,
+            HostKeyboardTypePolicy.preferredInput(HostKeyboardTypeKind(keyboardType)) != .english
+        {
+            hostRestoredMode = nil
+            automaticShiftArmed = false
+            if snapshot.isAsciiMode { setOption("ascii_mode", value: false) }
+            if inputMode == .english { setInputMode(.chinese) }
+        }
+        return layout != previousLayout || selectedSchemaID != previousSchema
+            || selectedBoard != previousBoard || inputMode != previousMode
     }
 
     /// Callback for engine commit text (host text field / text proxy insertion).
@@ -664,6 +688,11 @@ public final class KeyboardController: ObservableObject {
         retired = true
         deferredRailSelection = nil
         englishQueryTask?.cancel()
+        englishMemorySaveTask?.cancel()
+        glideGeneration &+= 1
+        lastGlideEnglishCommit = nil
+        lastGlideComposing = false
+        lastGlideSyllableCount = 0
         readingDebounceTask?.cancel()
         ambiguityDebounceTask?.cancel()
         cancelTier3Trigger()
@@ -723,6 +752,11 @@ public final class KeyboardController: ObservableObject {
         let documentGeneration = englishDocumentGeneration
         lastEnglishInputWasWordChar = false
         doubleSpaceArmedAt = nil
+        if action != .backspace {
+            lastGlideEnglishCommit = nil
+            lastGlideComposing = false
+            lastGlideSyllableCount = 0
+        }
         switch action {
         case .switchKeyboard:
             onRequestSwitchKeyboard?()

@@ -10,6 +10,8 @@ import SwiftUI
 struct SongyanPinyinSettingsView: View {
     let packageID: String
     @StateObject private var center: SongyanPinyinSettingsCenter
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingUnsavedAlert = false
 
     init(packageID: String) {
         self.packageID = packageID
@@ -57,13 +59,40 @@ struct SongyanPinyinSettingsView: View {
         }
         .navigationTitle(String(localized: "松烟拼音设置"))
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(center.hasUnsavedChanges)
         .toolbar {
+            if center.hasUnsavedChanges {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showingUnsavedAlert = true
+                    } label: {
+                        Image(systemName: "chevron.backward")
+                    }
+                    .accessibilityLabel(String(localized: "返回"))
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button(String(localized: "保存")) {
                     Task { await center.save() }
                 }
                 .disabled(center.saving || center.tierBusy || !center.hasUnsavedChanges)
             }
+        }
+        .confirmationDialog(
+            String(localized: "有未保存的更改"),
+            isPresented: $showingUnsavedAlert,
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "保存并离开")) {
+                Task {
+                    await center.save()
+                    if !center.hasUnsavedChanges { dismiss() }
+                }
+            }
+            Button(String(localized: "放弃更改"), role: .destructive) {
+                dismiss()
+            }
+            Button(String(localized: "继续编辑"), role: .cancel) {}
         }
         .task {
             await center.load()

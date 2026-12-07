@@ -1132,6 +1132,12 @@ final class ManualQueue: EngineWorkQueue {
         precondition(controller.selectedBoard == "kana12")
         precondition(changes.map(\.board) == ["kana12", "romaji26", "kana12"])
 
+        // Picking a user keyboard while in English mode exits English mode on normal fields.
+        controller.setInputMode(.english)
+        precondition(controller.isEnglishMode)
+        precondition(controller.selectUserKeyboard(keyboards[0]), "picking a keyboard from English mode switches back")
+        precondition(!controller.isEnglishMode && controller.selectedBoard == "romaji26")
+
         // A switch that names no board (layout key of another shape, schema pick) lands on no board.
         controller.selectLayout(.qwerty26, boundSchemaID: "jp", board: nil)
         precondition(controller.selectedBoard == nil, "naming no board is a switch to the keyboard without one")

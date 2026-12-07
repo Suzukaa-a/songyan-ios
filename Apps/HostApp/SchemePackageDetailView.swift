@@ -719,7 +719,12 @@ final class InputSchemeSwitch: ObservableObject {
                     unknownCodes: schema.profile?.kind == .unknown))
         }
         groups = result
-        checked = Set(result.compactMap { $0.choices.first?.id })
+        if SongyanPinyinScheme.isSongyanPinyin(schemaIDs: result.map(\.id)) {
+            let primary = result.first(where: { $0.id == SongyanPinyinScheme.primarySchemaID }) ?? result.first
+            checked = Set([primary?.choices.first?.id].compactMap { $0 })
+        } else {
+            checked = Set(result.compactMap { $0.choices.first?.id })
+        }
     }
 
     func toggle(_ choice: KeyboardChoice) {
@@ -757,12 +762,31 @@ struct UseInputSchemeRows: View {
     let title: String
     let disabled: Bool
     var offersKeyboards = false
+    @State private var showMoreMethods = false
 
     var body: some View {
         if offersKeyboards, !switcher.groups.isEmpty {
             Text("选择键盘").font(.subheadline).foregroundStyle(.secondary)
-            ForEach(switcher.groups) { group in
+            let primaryGroups = Array(switcher.groups.prefix(1))
+            let extraGroups = Array(switcher.groups.dropFirst())
+            ForEach(primaryGroups) { group in
                 KeyboardChoiceRows(switcher: switcher, group: group, disabled: disabled || switcher.isWorking)
+            }
+            if !extraGroups.isEmpty {
+                let anyExtraChecked = extraGroups.contains { group in
+                    group.choices.contains { switcher.checked.contains($0.id) }
+                }
+                DisclosureGroup(
+                    String(localized: "更多输入方式（\(extraGroups.count)）"),
+                    isExpanded: Binding(
+                        get: { showMoreMethods || anyExtraChecked },
+                        set: { showMoreMethods = $0 }
+                    )
+                ) {
+                    ForEach(extraGroups) { group in
+                        KeyboardChoiceRows(switcher: switcher, group: group, disabled: disabled || switcher.isWorking)
+                    }
+                }
             }
         }
         if switcher.isWorking {

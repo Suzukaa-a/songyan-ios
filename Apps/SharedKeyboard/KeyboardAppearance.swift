@@ -375,6 +375,47 @@ public enum KeyboardCursorSwipePreferences {
     public static var isEnabled: Bool {
         (SharedPreferences.object(forKey: key, in: KeyboardOneHandPreferences.defaults) as? Bool) ?? false
     }
+    public static func setEnabled(_ enabled: Bool) {
+        let defaults = KeyboardOneHandPreferences.defaults
+        SharedPreferences.set(enabled, forKey: key, in: defaults)
+        if enabled {
+            SharedPreferences.set(false, forKey: KeyboardGlideTypingPreferences.key, in: defaults)
+        }
+    }
+}
+
+/// Songyan Pinyin–exclusive glide typing on 26-key layouts (full pinyin, double pinyin, and English); off by default.
+/// Mutually exclusive with `KeyboardCursorSwipePreferences` while spacebar cursor drag stays available.
+public enum KeyboardGlideTypingPreferences {
+    public static let key = "keyboard.glideTyping.v1"
+    public static var isEnabled: Bool {
+        (SharedPreferences.object(forKey: key, in: KeyboardOneHandPreferences.defaults) as? Bool) ?? false
+    }
+    public static func setEnabled(_ enabled: Bool) {
+        let defaults = KeyboardOneHandPreferences.defaults
+        SharedPreferences.set(enabled, forKey: key, in: defaults)
+        if enabled {
+            SharedPreferences.set(false, forKey: KeyboardCursorSwipePreferences.key, in: defaults)
+        }
+    }
+}
+
+/// Panel-level glide typing hook passed through SwiftUI environment to `KeyboardGlideSurface`.
+struct KeyboardGlideTyping {
+    let isActive: @MainActor () -> Bool
+    let isIdle: @MainActor () -> Bool
+    let onFinish: @MainActor ([GlidePoint], [GlideKeyCenter]) -> Void
+}
+
+private struct KeyboardGlideTypingKey: EnvironmentKey {
+    static let defaultValue: KeyboardGlideTyping? = nil
+}
+
+extension EnvironmentValues {
+    var keyboardGlideTyping: KeyboardGlideTyping? {
+        get { self[KeyboardGlideTypingKey.self] }
+        set { self[KeyboardGlideTypingKey.self] = newValue }
+    }
 }
 
 /// Holding Delete and sliding left marks text to delete on release; off by default.

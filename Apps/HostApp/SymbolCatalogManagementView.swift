@@ -437,8 +437,9 @@ struct QuickContentManagementView: View {
                 Button(String(localized: "导入")) { showingImporter = true }.accessibilityIdentifier(
                     "quickContent.importPhrases")
                 Spacer()
-                Button(String(localized: "导出")) { model.exportPhrases() }.accessibilityIdentifier(
-                    "quickContent.exportPhrases")
+                Button(String(localized: "导出")) { model.exportPhrases() }
+                    .disabled(model.content.phrases.isEmpty)
+                    .accessibilityIdentifier("quickContent.exportPhrases")
             }
         } header: {
             Text("常用语")

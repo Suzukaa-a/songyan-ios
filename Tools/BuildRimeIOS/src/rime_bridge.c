@@ -60,6 +60,10 @@ struct rb_engine {
  * serialized by the wrapper; only the owner may initialize/finalize it. */
 static rb_engine* rb_owner;
 static int rb_setup_done;
+/* glog caches traits.app_name as a raw process-global pointer on the first
+ * RimeSetup() call; keep a static copy so rb_engine_destroy() never leaves
+ * glog dereferencing freed heap memory across engine restarts. */
+static char rb_setup_app_name[128];
 
 /* Keep librime's commit allocation until snapshot_free: no fallible bridge
  * allocation is allowed after get_commit consumes the pending text. */
@@ -207,8 +211,12 @@ static rb_engine* rb_engine_create_impl(const char* shared_data_dir,
   engine->deploy_state = RB_DEPLOY_NONE;
   rb_owner = engine;
   if (!rb_setup_done) {
+    snprintf(rb_setup_app_name, sizeof(rb_setup_app_name), "%s", engine->app_name);
+    traits.app_name = rb_setup_app_name;
     engine->api->setup(&traits);
     rb_setup_done = 1;
+  } else if (rb_setup_app_name[0] != '\0') {
+    traits.app_name = rb_setup_app_name;
   }
   engine->api->set_notification_handler(&rb_notify, engine);
   engine->api->initialize(&traits);

@@ -32,6 +32,11 @@ extension KeyboardController {
 
     public func selectCandidate(_ index: Int) {
         cancelTier3Trigger()
+        lastGlideComposing = false
+        lastGlideSyllableCount = 0
+        if index >= 0 && index < snapshot.candidates.count {
+            learnExplicitEnglishCandidate(snapshot.candidates[index].text)
+        }
         let endStallWatch = KeyboardStallReport.begin("select")
         defer { endStallWatch() }
         session.selectCandidate(index)
@@ -44,6 +49,9 @@ extension KeyboardController {
     @discardableResult
     func selectCandidate(_ selection: PreparedCandidateSelection) -> Bool {
         cancelTier3Trigger()
+        lastGlideComposing = false
+        lastGlideSyllableCount = 0
+        learnExplicitEnglishCandidate(selection.text)
         let endStallWatch = KeyboardStallReport.begin("select")
         defer { endStallWatch() }
         return session.selectCandidate(selection)
@@ -53,6 +61,8 @@ extension KeyboardController {
     /// With an unpaged engine (pageSize == 0) it degrades to in-page selection on the current page, never guessing.
     public func selectCandidate(pageIndex: Int, pageLocalIndex: Int) {
         cancelTier3Trigger()
+        lastGlideComposing = false
+        lastGlideSyllableCount = 0
         guard
             let absolute = BrowserCandidate.absoluteIndex(
                 pageIndex: pageIndex, pageLocalIndex: pageLocalIndex, pageSize: snapshot.pageSize)
@@ -65,6 +75,7 @@ extension KeyboardController {
         let seen = candidateBrowser.entries.first {
             $0.pageIndex == pageIndex && $0.pageLocalIndex == pageLocalIndex
         }?.text
+        if let seen { learnExplicitEnglishCandidate(seen) }
         let endStallWatch = KeyboardStallReport.begin("select")
         defer { endStallWatch() }
         session.selectCandidateAbsolute(absolute, seenText: seen)
@@ -173,6 +184,7 @@ extension KeyboardController {
     public func handleBackspaceTap() {
         cancelTier3Trigger()
         guard inputUnavailableReason == nil else { return }
+        if tryUndoGlideOnBackspace() { return }
         // The newest press first: a key the engine has not decoded yet is just taken back.
         if session.removeLastPendingCode() { return }
         // While rapid/held backspaces are already deleting strictly inside a non-empty composition

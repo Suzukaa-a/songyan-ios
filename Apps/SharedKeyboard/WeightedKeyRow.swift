@@ -430,3 +430,332 @@ final class KeyboardCursorDragRecognizer: UIGestureRecognizer {
         translation = .zero
     }
 }
+
+/// Songyan Pinyin–exclusive glide typing touch overlay mounted beside `KeyboardCursorDragSurface`.
+/// Draws a tapered comet trail on `popupSurface` and hands completed gestures to `KeyboardGlideTyping`.
+struct KeyboardGlideSurface: UIViewRepresentable {
+    @Environment(\.keyboardGlideTyping) private var glideTyping
+    @Environment(\.keyboardPopupSurface) private var popupSurface
+    @Environment(\.keyboardAppearance) private var appearance
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeUIView(context: Context) -> KeyboardGlideAnchor { KeyboardGlideAnchor() }
+    func updateUIView(_ view: KeyboardGlideAnchor, context: Context) {
+        view.glideTyping = isEnabled ? glideTyping : nil
+        view.trailHost = popupSurface
+        view.trailColor = appearance.uiAccentForeground
+    }
+    static func dismantleUIView(_ view: KeyboardGlideAnchor, coordinator: ()) { view.detach() }
+}
+
+final class KeyboardGlideAnchor: UIView, UIGestureRecognizerDelegate {
+    var glideTyping: KeyboardGlideTyping? {
+        didSet {
+            if glideTyping == nil { recognizer.yieldToInteraction() }
+        }
+    }
+    weak var trailHost: UIView?
+    var trailColor: UIColor = .systemBlue
+
+    private lazy var recognizer = KeyboardGlideRecognizer(target: self, action: #selector(handleGlide))
+    private var trailLayer: CAShapeLayer?
+    private var fadeWorkItem: DispatchWorkItem?
+    private var activeCenters: [GlideKeyCenter] = []
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        recognizer.delegate = self
+        recognizer.cancelsTouchesInView = true
+        recognizer.delaysTouchesBegan = false
+        recognizer.delaysTouchesEnded = false
+        recognizer.anchor = self
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(keyInteractionDidEngage), name: .keyboardKeyInteractionDidEngage, object: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        detach()
+        guard window != nil else { return }
+        var root: UIView = self
+        while let parent = root.superview, !(parent is UIWindow), !(root is FeedbackInputView) { root = parent }
+        root.addGestureRecognizer(recognizer)
+    }
+
+    func detach() {
+        recognizer.view?.removeGestureRecognizer(recognizer)
+        clearTrail(animated: false)
+    }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    @objc private func keyInteractionDidEngage(_ notification: Notification) {
+        guard let key = notification.object as? UIView, let root = recognizer.view, key.isDescendant(of: root) else {
+            return
+        }
+        recognizer.yieldToInteraction()
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard glideTyping?.isActive() == true, glideTyping?.isIdle() == true,
+            bounds.contains(touch.location(in: self)),
+            let keyButton = letterButton(for: touch.view),
+            let startChar = Self.glideChar(of: keyButton),
+            !keyButton.ownsSidewaysGesture
+        else { return false }
+        let centers = collectKeyCenters(in: recognizer.view)
+        guard !centers.isEmpty else { return false }
+        activeCenters = centers
+        recognizer.prepare(startButton: keyButton, startChar: startChar, keyCenters: centers)
+        return true
+    }
+
+    private func letterButton(for view: UIView?) -> AlternateCharacterKey.CharacterButton? {
+        var current = view
+        while let v = current {
+            if let button = v as? AlternateCharacterKey.CharacterButton { return button }
+            if v === recognizer.view { break }
+            current = v.superview
+        }
+        return nil
+    }
+
+    static func glideChar(of button: AlternateCharacterKey.CharacterButton) -> Character? {
+        guard let action = button.cap?.action else { return nil }
+        let text: String
+        switch action {
+        case .code(let s), .literal(let s): text = s
+        default: return nil
+        }
+        guard text.count == 1, let ch = text.first, GlideGeometry.keyIndex(ch) >= 0 else { return nil }
+        return ch.lowercased().first
+    }
+
+    private func collectKeyCenters(in root: UIView?) -> [GlideKeyCenter] {
+        guard let root else { return [] }
+        var out: [GlideKeyCenter] = []
+        out.reserveCapacity(GlideGeometry.keyCount)
+        func visit(_ view: UIView) {
+            guard !view.isHidden, view.alpha > 0 else { return }
+            if let button = view as? AlternateCharacterKey.CharacterButton,
+                let ch = Self.glideChar(of: button)
+            {
+                let rect = button.convert(button.bounds, to: self)
+                if rect.width > 4 && rect.height > 4 {
+                    out.append(
+                        GlideKeyCenter(
+                            ch: ch, x: Float(rect.midX), y: Float(rect.midY),
+                            width: Float(rect.width), height: Float(rect.height)))
+                }
+                return
+            }
+            for sub in view.subviews { visit(sub) }
+        }
+        visit(root)
+        return out
+    }
+
+    @objc private func handleGlide() {
+        switch recognizer.state {
+        case .began:
+            fadeWorkItem?.cancel()
+            updateTrail(points: recognizer.points)
+        case .changed:
+            updateTrail(points: recognizer.points)
+        case .ended:
+            let points = recognizer.points
+            let centers = activeCenters
+            clearTrail(animated: true)
+            if points.count >= 2, !centers.isEmpty {
+                glideTyping?.onFinish(points, centers)
+            }
+        case .cancelled, .failed:
+            clearTrail(animated: false)
+        default:
+            break
+        }
+    }
+
+    private func updateTrail(points: [GlidePoint]) {
+        guard let host = trailHost ?? superview, points.count >= 2 else { return }
+        let layer =
+            trailLayer
+            ?? {
+                let shape = CAShapeLayer()
+                shape.fillColor = UIColor.clear.cgColor
+                shape.lineCap = .round
+                shape.lineJoin = .round
+                shape.lineWidth = 6
+                host.layer.addSublayer(shape)
+                trailLayer = shape
+                return shape
+            }()
+        layer.removeAllAnimations()
+        layer.opacity = 1
+        layer.strokeColor = trailColor.withAlphaComponent(0.72).cgColor
+        // Keep the visible comet tail crisp over the most recent 26 samples.
+        let tail = points.suffix(26)
+        let path = UIBezierPath()
+        for (idx, pt) in tail.enumerated() {
+            let converted = convert(CGPoint(x: CGFloat(pt.x), y: CGFloat(pt.y)), to: host)
+            if idx == 0 {
+                path.move(to: converted)
+            } else {
+                path.addLine(to: converted)
+            }
+        }
+        layer.path = path.cgPath
+    }
+
+    private func clearTrail(animated: Bool) {
+        fadeWorkItem?.cancel()
+        guard let layer = trailLayer else { return }
+        if !animated {
+            layer.removeFromSuperlayer()
+            trailLayer = nil
+            return
+        }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = layer.opacity
+        fade.toValue = 0
+        fade.duration = 0.16
+        fade.fillMode = .forwards
+        fade.isRemovedOnCompletion = false
+        layer.add(fade, forKey: "glideFade")
+        let work = DispatchWorkItem { [weak self, weak layer] in
+            layer?.removeFromSuperlayer()
+            if self?.trailLayer === layer { self?.trailLayer = nil }
+        }
+        fadeWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.17, execute: work)
+    }
+}
+
+final class KeyboardGlideRecognizer: UIGestureRecognizer {
+    weak var anchor: KeyboardGlideAnchor?
+    private weak var startButton: AlternateCharacterKey.CharacterButton?
+    private var startChar: Character?
+    private var firstOtherChar: Character?
+    private var enteredSecondLetter = false
+    private var origin: CGPoint = .zero
+    private var keyCenters: [GlideKeyCenter] = []
+    private(set) var points: [GlidePoint] = []
+
+    func prepare(
+        startButton: AlternateCharacterKey.CharacterButton,
+        startChar: Character,
+        keyCenters: [GlideKeyCenter]
+    ) {
+        self.startButton = startButton
+        self.startChar = startChar
+        self.firstOtherChar = nil
+        self.enteredSecondLetter = false
+        self.keyCenters = keyCenters
+        self.points = []
+    }
+
+    func yieldToInteraction() {
+        if state == .possible { state = .failed }
+    }
+
+    private func nearestChar(at pt: CGPoint) -> Character? {
+        var bestChar: Character?
+        var bestDist: Float = .greatestFiniteMagnitude
+        let px = Float(pt.x), py = Float(pt.y)
+        for k in keyCenters {
+            let dx = (px - k.x) / max(k.width, 1)
+            let dy = (py - k.y) / max(k.height, 1)
+            let d = hypot(dx, dy)
+            if d < bestDist && d <= 0.72 {
+                bestDist = d
+                bestChar = k.ch
+            }
+        }
+        return bestChar
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard touches.count == 1, numberOfTouches == 1, let touch = touches.first, let anchor else {
+            state = state == .possible ? .failed : .cancelled
+            return
+        }
+        let loc = touch.location(in: anchor)
+        origin = loc
+        points = [GlidePoint(x: Float(loc.x), y: Float(loc.y), timestampMs: Int64(touch.timestamp * 1000))]
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch = touches.first, let anchor else { return }
+        let loc = touch.location(in: anchor)
+        let ts = Int64(touch.timestamp * 1000)
+        if let last = points.last {
+            let dist = hypot(Float(loc.x) - last.x, Float(loc.y) - last.y)
+            if dist >= 3 {
+                points.append(GlidePoint(x: Float(loc.x), y: Float(loc.y), timestampMs: ts))
+            }
+        } else {
+            points.append(GlidePoint(x: Float(loc.x), y: Float(loc.y), timestampMs: ts))
+        }
+
+        if state == .possible {
+            guard let startChar, let startButton, !startButton.didHold, startButton.popup == nil else {
+                state = .failed
+                return
+            }
+            if let cur = nearestChar(at: loc), cur != startChar {
+                if firstOtherChar == nil {
+                    firstOtherChar = cur
+                } else if cur != firstOtherChar {
+                    enteredSecondLetter = true
+                }
+            }
+            let flick = KeyboardKeyFeelPreferences.flick
+            let flickEnabled = flick != .off
+            let dxPt = Float(loc.x - origin.x)
+            let dyPt = Float(loc.y - origin.y)
+            let flickArmed = startButton.flickDirection != nil
+            let flickVoid =
+                (flick == .up && dyPt > 8) || (flick == .down && dyPt < -8)
+            if GlideArbitration.shouldStart(
+                glideEnabled: true,
+                startedOnLetter: true,
+                enteredDifferentLetter: firstOtherChar != nil,
+                enteredSecondLetter: enteredSecondLetter,
+                flickEnabled: flickEnabled,
+                flickArmed: flickArmed,
+                flickVoid: flickVoid,
+                dxPt: dxPt,
+                dyPt: dyPt)
+            {
+                state = .began
+            }
+        } else if state == .began || state == .changed {
+            state = .changed
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let touch = touches.first, let anchor, state == .began || state == .changed {
+            let loc = touch.location(in: anchor)
+            points.append(GlidePoint(x: Float(loc.x), y: Float(loc.y), timestampMs: Int64(touch.timestamp * 1000)))
+        }
+        state = state == .possible ? .failed : .ended
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        state = .cancelled
+    }
+
+    override func reset() {
+        super.reset()
+        startButton = nil
+        startChar = nil
+        firstOtherChar = nil
+        enteredSecondLetter = false
+        keyCenters = []
+        points = []
+    }
+}

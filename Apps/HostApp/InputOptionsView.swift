@@ -61,6 +61,9 @@ struct InputOptionsView: View {
     @State private var oneHandWidthDraft: Double?
     @AppStorage(KeyboardCursorSwipePreferences.key, store: KeyboardOneHandPreferences.defaults)
     private var cursorSwipeEnabled = false
+    @AppStorage(KeyboardGlideTypingPreferences.key, store: KeyboardOneHandPreferences.defaults)
+    private var glideTypingEnabled = false
+    @ObservedObject private var shuangpinHintManager = ShuangpinHintManager.shared
     @AppStorage(KeyboardDeleteSwipePreferences.key, store: KeyboardOneHandPreferences.defaults)
     private var deleteSwipeEnabled = false
     @AppStorage(KeyboardReadingPlacementPreferences.key, store: KeyboardReadingPlacementPreferences.defaults)
@@ -105,7 +108,36 @@ struct InputOptionsView: View {
                 .accessibilityIdentifier("inputOptions.idleToolbarLayout")
             }
             Section {
-                Toggle(isOn: $cursorSwipeEnabled) {
+                if isSongyanPinyinActive {
+                    Toggle(
+                        isOn: Binding(
+                            get: { glideTypingEnabled },
+                            set: { on in
+                                KeyboardGlideTypingPreferences.setEnabled(on)
+                                glideTypingEnabled = on
+                                if on { cursorSwipeEnabled = false }
+                            }
+                        )
+                    ) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("滑行输入")
+                            Text("在松烟拼音的 26 键布局上连滑字母输入全拼、双拼或英文。开启后将关闭「横滑移动光标」，空格键仍可滑动移光标。")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("inputOptions.glideTyping")
+                }
+                Toggle(
+                    isOn: Binding(
+                        get: { cursorSwipeEnabled },
+                        set: { on in
+                            KeyboardCursorSwipePreferences.setEnabled(on)
+                            cursorSwipeEnabled = on
+                            if on { glideTypingEnabled = false }
+                        }
+                    )
+                ) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("横滑移动光标")
                         Text("没在打字时，在键盘上左右拖动来移动光标。")
@@ -126,12 +158,43 @@ struct InputOptionsView: View {
             }
             keyboardHeightSection
             readingPlacementSection
-            wideDockSection
-            keyboardWidthSection
-            if UIDevice.current.userInterfaceIdiom == .phone { oneHandSection }
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                oneHandSection
+                Section {
+                    NavigationLink {
+                        List {
+                            wideDockSection
+                            keyboardWidthSection
+                        }
+                        .navigationTitle(String(localized: "大屏与拆分"))
+                        .navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("大屏与拆分")
+                            Text("横屏与宽屏下的键盘位置、拆分方式与两侧留白")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("inputOptions.largeScreen")
+                }
+            } else {
+                wideDockSection
+                keyboardWidthSection
+            }
             Section {
-                NavigationLink(String(localized: "双拼提示")) { ShuangpinHintManagementView() }
-                    .accessibilityIdentifier("inputOptions.shuangpinHints")
+                NavigationLink {
+                    ShuangpinHintManagementView()
+                } label: {
+                    HStack {
+                        Text("双拼提示")
+                        Spacer()
+                        Text(shuangpinStatusSummary)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("inputOptions.shuangpinHints")
             }
             feedbackSection
             keyFeelSection
@@ -153,6 +216,15 @@ struct InputOptionsView: View {
         }
     }
 
+    private var shuangpinStatusSummary: String {
+        guard shuangpinHintManager.isEnabled else { return String(localized: "已关闭") }
+        let name =
+            shuangpinHintManager.presets
+            .first(where: { $0.id == shuangpinHintManager.selectedPresetID })?.name
+            ?? String(localized: "已开启")
+        return String(localized: "已开启 · \(name)")
+    }
+
     private var oneHandSection: some View {
         Section {
             Picker(
@@ -167,25 +239,27 @@ struct InputOptionsView: View {
                 Text("右手").tag(KeyboardOneHandMode.right)
             }
             .accessibilityIdentifier("inputOptions.oneHandMode")
-            let width = oneHandWidthDraft ?? Double(oneHandWidthValue)
-            widthRow(
-                title: String(localized: "键盘宽度"),
-                subtitle: String(localized: "屏幕宽度的 \(Int(width))%"),
-                value: Binding(get: { width }, set: { oneHandWidthDraft = $0 }),
-                range: Double(
-                    KeyboardOneHandLayoutPolicy.widthPercentRange.lowerBound)...Double(
-                        KeyboardOneHandLayoutPolicy.widthPercentRange.upperBound),
-                step: Double(KeyboardOneHandLayoutPolicy.widthPercentStep),
-                isDefault: Int(width) == KeyboardOneHandLayoutPolicy.defaultWidthPercent,
-                identifier: "inputOptions.oneHandWidth",
-                commit: {
-                    oneHandWidthValue = KeyboardOneHandLayoutPolicy.clampedWidthPercent(Int($0.rounded()))
-                    oneHandWidthDraft = nil
-                },
-                reset: {
-                    oneHandWidthValue = KeyboardOneHandLayoutPolicy.defaultWidthPercent
-                    oneHandWidthDraft = nil
-                })
+            if KeyboardOneHandMode.resolve(oneHandValue) != .off {
+                let width = oneHandWidthDraft ?? Double(oneHandWidthValue)
+                widthRow(
+                    title: String(localized: "键盘宽度"),
+                    subtitle: String(localized: "屏幕宽度的 \(Int(width))%"),
+                    value: Binding(get: { width }, set: { oneHandWidthDraft = $0 }),
+                    range: Double(
+                        KeyboardOneHandLayoutPolicy.widthPercentRange.lowerBound)...Double(
+                            KeyboardOneHandLayoutPolicy.widthPercentRange.upperBound),
+                    step: Double(KeyboardOneHandLayoutPolicy.widthPercentStep),
+                    isDefault: Int(width) == KeyboardOneHandLayoutPolicy.defaultWidthPercent,
+                    identifier: "inputOptions.oneHandWidth",
+                    commit: {
+                        oneHandWidthValue = KeyboardOneHandLayoutPolicy.clampedWidthPercent(Int($0.rounded()))
+                        oneHandWidthDraft = nil
+                    },
+                    reset: {
+                        oneHandWidthValue = KeyboardOneHandLayoutPolicy.defaultWidthPercent
+                        oneHandWidthDraft = nil
+                    })
+            }
         } header: {
             Text("单手模式")
         } footer: {

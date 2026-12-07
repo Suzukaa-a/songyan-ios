@@ -872,6 +872,14 @@ public final class KeyboardPadSession: ObservableObject {
         let ctrl = KeyboardController(
             layout: bootLayout, board: plan.board, engine: engine, resourceSet: bootSet)
         ctrl.drawnLayouts = drawnLayouts
+        let fallbackDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+            .first?.appendingPathComponent("EnglishMemory", isDirectory: true)
+        if let memoryDir = (try? KeyboardRecipeStore.readRoot())?
+            .appendingPathComponent("EnglishMemory", isDirectory: true) ?? fallbackDir
+        {
+            ctrl.attachEnglishMemoryStore(
+                EnglishMemoryStore(directory: memoryDir, fallbackDirectory: fallbackDir))
+        }
         // A boot can span a disappear; the backend was not yet published, so the disappearance could not
         // suspend it directly. Read the real schema at construction and apply the latest visibility before handoff, keeping the same engine.
         if hostIsVisible == false, let backend = engine as? RimeBackend {

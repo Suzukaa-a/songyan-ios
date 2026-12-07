@@ -17,6 +17,7 @@ struct SystemKeyboardTestView: View {
     @State private var clearRevision = 0
     @State private var inputKind = InputKind.text
     @FocusState private var focused: Bool
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private enum InputKind: CaseIterable, Identifiable, Hashable {
         case text, url, number
@@ -46,25 +47,27 @@ struct SystemKeyboardTestView: View {
 
     var body: some View {
         List {
-            Section {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "info.circle.fill")
-                        .foregroundStyle(Color.accentColor)
-                        .font(.subheadline)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("轻点输入框并长按 🌐 选择「松烟键盘」。若未找到，请先在「设置」>「键盘与完全访问」中添加。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                        if let context {
-                            Text(context).font(.footnote).foregroundStyle(.secondary)
-                        } else {
-                            // The home entry belongs to no source: explains that the input scheme in use is what gets typed, and how to switch keyboards.
-                            Text(UserTerminology.tryUsesCurrentScheme)
-                                .font(.footnote).foregroundStyle(.secondary)
+            if verticalSizeClass != .compact {
+                Section {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "info.circle.fill")
+                            .foregroundStyle(Color.accentColor)
+                            .font(.subheadline)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("轻点输入框并长按 🌐 选择「松烟键盘」。若未找到，请先在「设置」>「键盘与完全访问」中添加。")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            if let context {
+                                Text(context).font(.footnote).foregroundStyle(.secondary)
+                            } else {
+                                // The home entry belongs to no source: explains that the input scheme in use is what gets typed, and how to switch keyboards.
+                                Text(UserTerminology.tryUsesCurrentScheme)
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
                         }
                     }
+                    .padding(.vertical, 2)
                 }
-                .padding(.vertical, 2)
             }
             Section(String(localized: "输入框")) {
                 Picker(String(localized: "输入类型"), selection: $inputKind) {
@@ -78,7 +81,7 @@ struct SystemKeyboardTestView: View {
                     .focused($focused)
                     .keyboardType(inputKind.keyboardType)
                     .task(id: inputKind) { focused = true }
-                    .frame(minHeight: 180)
+                    .frame(minHeight: verticalSizeClass == .compact ? 88 : 180)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .accessibilityLabel(String(localized: "试打输入框"))

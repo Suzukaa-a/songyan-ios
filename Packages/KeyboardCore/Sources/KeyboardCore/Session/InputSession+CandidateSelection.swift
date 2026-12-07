@@ -18,7 +18,7 @@ struct CandidateSelectionContext: Equatable, Sendable {
 public struct PreparedCandidateSelection: Sendable {
     let index: Int
     let page: Int
-    let text: String
+    public let text: String
     let context: CandidateSelectionContext
 }
 

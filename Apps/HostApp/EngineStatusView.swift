@@ -54,11 +54,16 @@ struct SettingsAndAboutView: View {
     @State private var searchText = ""
     private static let developerUnlockTaps = 7
 
-    private var isActiveSongyanPinyin: Bool {
+    private var activeSongyanPackageID: String? {
         guard let pkgID = selectionCenter.lastReadSnapshot?.packageID,
-            let pkg = schemeImports.installedPackages.first(where: { $0.id == pkgID })
-        else { return false }
-        return SongyanPinyinScheme.isSongyanPinyin(schemaIDs: pkg.schemas.map(\.id))
+            let pkg = schemeImports.installedPackages.first(where: { $0.id == pkgID }),
+            SongyanPinyinScheme.isSongyanPinyin(schemaIDs: pkg.schemas.map(\.id))
+        else { return nil }
+        return pkgID
+    }
+
+    private var isActiveSongyanPinyin: Bool {
+        activeSongyanPackageID != nil
     }
 
     private var bundleVersion: String {
@@ -74,12 +79,12 @@ struct SettingsAndAboutView: View {
     }
 
     private enum Route: String, CaseIterable, Identifiable {
-        case inputOptions, grammarModel, neuralModel, quickContent, keyboardAccess, advanced
+        case inputOptions, songyanPinyinSettings, grammarModel, neuralModel, quickContent, keyboardAccess, advanced
         case symbols, userKeyboards, appearance, dictionary, learningBackup
         var id: String { rawValue }
         var visibleByDefault: Bool {
             switch self {
-            // Input options and 常用语 live on the home page; here they are found by search only.
+            // Input options, Songyan Pinyin settings, and 常用语 live on the home page; here they are found by search only.
             case .grammarModel, .neuralModel, .keyboardAccess, .advanced:
                 return true
             default: return false
@@ -88,6 +93,7 @@ struct SettingsAndAboutView: View {
         var title: String {
             switch self {
             case .inputOptions: return String(localized: "输入选项")
+            case .songyanPinyinSettings: return String(localized: "松烟拼音设置")
             case .grammarModel: return UserTerminology.grammarModel
             case .neuralModel: return String(localized: "语言模型")
             case .quickContent: return String(localized: "常用语")
@@ -100,9 +106,14 @@ struct SettingsAndAboutView: View {
             case .learningBackup: return String(localized: "备份与恢复")
             }
         }
-        var keywords: String {
+        func keywords(isActiveSongyanPinyin: Bool) -> String {
             switch self {
-            case .inputOptions: return String(localized: "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 双拼 提示 单手 模糊音 弱 适中 强 符号页 分类符号")
+            case .inputOptions:
+                return isActiveSongyanPinyin
+                    ? String(localized: "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 双拼 提示 单手 滑行输入 滑动输入 光标 弱 适中 强 符号页 分类符号")
+                    : String(localized: "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 双拼 提示 单手 模糊音 弱 适中 强 符号页 分类符号")
+            case .songyanPinyinSettings:
+                return String(localized: "松烟拼音 设置 模糊音 简繁 繁体 智能模型 档位 标点 引号 粤语 表情 快捷输入")
             case .grammarModel: return String(localized: "语法模型 模型 sygr")
             case .neuralModel: return String(localized: "语言模型 联想 候选 模型 sylm")
             case .quickContent: return String(localized: "常用语 快捷短语")
@@ -122,14 +133,23 @@ struct SettingsAndAboutView: View {
             if isActiveSongyanPinyin && (route == .grammarModel || route == .neuralModel) {
                 return false
             }
+            if !isActiveSongyanPinyin && route == .songyanPinyinSettings {
+                return false
+            }
             return searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ? route.visibleByDefault : matches(route.keywords)
+                ? route.visibleByDefault : matches(route.keywords(isActiveSongyanPinyin: isActiveSongyanPinyin))
         }
     }
 
     @ViewBuilder private func destination(_ route: Route) -> some View {
         switch route {
         case .inputOptions: InputOptionsView()
+        case .songyanPinyinSettings:
+            if let packageID = activeSongyanPackageID {
+                SongyanPinyinSettingsView(packageID: packageID)
+            } else {
+                InputOptionsView()
+            }
         case .grammarModel: GrammarModelSettingsView()
         case .neuralModel: NeuralModelSettingsView()
         case .quickContent: QuickContentManagementView()

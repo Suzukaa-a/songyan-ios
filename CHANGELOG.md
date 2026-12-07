@@ -4,6 +4,7 @@
 
 ### 新增
 
+- 使用松烟拼音时，「输入选项」新增专属「滑行输入」（默认关闭）：在 26 键（含九键切出的英文页）上连滑字母即可输入全拼、双拼（小鹤 / 自然码 / 微软）或英文，支持智能连续组词、自动补空格、备选替换与轻点退格整词撤销；与「横滑移动光标」互斥，空格拖动移动光标保持可用。
 - 「松烟拼音设置」中新增「粤语词库」开关（默认关闭），开启后用拼音或双拼可直接输入常见粤语字词。
 - 发布包现已内置「松烟拼音」（全拼与小鹤、自然码、微软双拼），首次打开自动准备并默认启用；引导页同步更新，且正在使用松烟拼音时，首页「键盘」分区新增「松烟拼音设置」直达入口，并隐藏调试用的内置方案。
 - 「松烟拼音设置」支持调整「关闭 / 轻量 / 均衡」智能模型档位与独立的「上屏联想预测」开关（优先使用本地已有模型，缺失时先提示大小再下载，同时隐藏通用的语法与语言模型入口避免混淆），以及简繁输出、11 组模糊音、中英混输、表情与颜文字、标点及日期时间快捷输入，且与手写自定义配置互不覆盖。
@@ -13,6 +14,9 @@
 
 ### 改进
 
+- 英文模式下输入的完整单词以及中文模式下点选的英文词现在会本地记忆并在补全和滑行输入中优先出现，同时保持不记录密码框。
+- 大幅提升端侧语言模型在 CPU 上的多线程与向量推理速度，且不增加额外内存占用。
+- 优化「输入选项」与安装体验：iPhone 上将宽屏与拆分设置收拢至「大屏与拆分」子页、关闭单手模式时隐藏宽度滑块、在「双拼提示」行显示当前状态；网址输入框空格旁提供常用「.」和「/」；安装松烟拼音时默认仅勾选全拼 26 键并折叠双拼选项。
 - 优化快速连打与长按退格时的端侧语言模型响应速度，调优松烟拼音中英混输默认权重，日常英文词与缩写在中文输入时更容易排在前面。
 - 改进语言模型（`.sylm`）的整句纠错与推理效率：新增复用缓存的局部微创补全与零误伤破音节/多键/换位/漏键修复，轻量与均衡档均可受益；同时优化上屏上下文缓存复用与前缀候选重排范围，进一步降低打字与上屏延迟。
 - 彻底移除「错键纠正」开关并自动清理旧配置，避免邻键纠错抢占准确输入的首选候选并降低打字延迟；同时移除「输入选项」中通用模糊音与旧版 `predict.db` 联想入口，正在使用松烟拼音时也不再重复显示简繁等方案开关。
@@ -42,6 +46,7 @@
 
 ### New
 
+- Added Songyan Pinyin–exclusive "Glide typing" in Input options (off by default, shown while Songyan Pinyin is active): trace across letters on 26-key layouts (including the 26-key English page from 9-key) to type full pinyin, double pinyin (Xiaohe / Ziranma / Microsoft), or English with smart continuous composing, automatic spacing, alternate-word replacement, and single-tap Backspace word undo; mutually exclusive with "Slide to move cursor", while spacebar cursor drag stays available.
 - Added a Cantonese lexicon toggle in Songyan Pinyin settings (off by default) so you can type everyday Cantonese words and phrases with full pinyin or double pinyin.
 - Release builds now bundle Songyan Pinyin (Full Pinyin plus Xiaohe, Ziranma, and Microsoft Shuangpin) so it installs and activates automatically on first launch; onboarding is updated accordingly, a direct "Songyan Pinyin settings" row appears on the home screen under Keyboard while Songyan Pinyin is active, and the internal starter scheme is hidden.
 - Added a dedicated Songyan Pinyin settings page (shown only for Songyan Pinyin) featuring an Off / Light / Balanced model slider and an independent Next-word prediction toggle (reusing existing local models, asking before downloading missing files, and hiding generic Grammar/Language model entries while Songyan Pinyin is active) alongside Simplified/Traditional output, 11 fuzzy pinyin pairs, mixed English, emoji & kaomoji, punctuation, and date/time shortcuts without touching hand-edited custom files.
@@ -51,6 +56,9 @@
 
 ### Improved
 
+- Completed words typed in English mode and English candidates explicitly selected in Chinese mode are now remembered locally and prioritized in completions and glide typing, while password fields never learn.
+- Significantly accelerated on-device language model CPU inference through multi-threading and vector optimizations without increasing memory usage.
+- Refined Input options and scheme setup: grouped wide-screen and split settings under a dedicated "Large screens & split" sub-page on iPhone, hid one-hand width while off, surfaced current status on "Shuangpin hints", placed "." and "/" beside Space in URL fields, and pre-selected only primary 26-key pinyin when installing Songyan Pinyin.
 - Improved on-device language model responsiveness during fast typing and held Backspace, and tuned Songyan Pinyin's mixed-English default weight so everyday English words and abbreviations rank higher during Chinese input.
 - Upgraded on-device language model (`.sylm`) accuracy and typing speed across both Light and Balanced tiers with KV-cached surgical span patching, zero-hijack broken-keystroke typo repair (broken syllables, double-taps, transpositions, and omissions), faster commit-time KV-cache reuse, and leaner per-keystroke candidate reranking.
 - Retired the Typo correction toggle and automatically turned off any previously enabled typo correction so adjacent-key substitution no longer hijacks accurate candidates or slows down typing; also removed generic Fuzzy pinyin and legacy `predict.db` prediction entries from Input options and hid duplicate schema switches while Songyan Pinyin is active.

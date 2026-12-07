@@ -987,6 +987,7 @@ public struct KeyboardPanelView: View {
             .id(keyAreaGeneration)
             .background(Color.black.opacity(0.001))
             .background { KeyboardCursorDragSurface() }
+            .background { KeyboardGlideSurface() }
             .opacity(switchFade)
             // Switch pages in place; a switch of input method or layout only fades the keys in. A
             // keyframeAnimator/visualEffect around this
@@ -1007,12 +1008,28 @@ public struct KeyboardPanelView: View {
             cursorMovement.map { move in
                 KeyboardCursorSwipe(
                     isActive: {
-                        KeyboardCursorSwipePreferences.isEnabled && !controller.snapshot.isComposing
+                        KeyboardCursorSwipePreferences.isEnabled && !KeyboardGlideTypingPreferences.isEnabled
+                            && !controller.snapshot.isComposing
                             && controller.session.pendingCodes.isEmpty
                     },
                     isIdle: { !showsCoveringPanel },
                     move: move)
             }
+        )
+        .environment(
+            \.keyboardGlideTyping,
+            KeyboardGlideTyping(
+                isActive: {
+                    controller.canGlideType(
+                        isLettersPage: page == .letters,
+                        enabled: KeyboardGlideTypingPreferences.isEnabled)
+                },
+                isIdle: { !showsCoveringPanel },
+                onFinish: { points, centers in
+                    controller.handleGlideFinish(
+                        points: points, keyCenters: centers,
+                        enabled: KeyboardGlideTypingPreferences.isEnabled)
+                })
         )
         .environment(
             \.keyboardDeleteSwipe,

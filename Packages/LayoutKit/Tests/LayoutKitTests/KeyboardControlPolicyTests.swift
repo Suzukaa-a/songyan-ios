@@ -89,7 +89,7 @@ final class KeyboardControlPolicyTests: XCTestCase {
                 XCTAssertEqual(field.slots, text.slots, "\(page)")
                 XCTAssertEqual(field.metrics(width: 382), text.metrics(width: 382), "\(page)")
             }
-            XCTAssertEqual([url.markLeftText, url.fullStopText], [":", "/"])
+            XCTAssertEqual([url.markLeftText, url.fullStopText], [".", "/"])
             XCTAssertEqual([email.markLeftText, email.fullStopText], ["@", "."])
         }
         XCTAssertEqual(

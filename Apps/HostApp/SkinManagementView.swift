@@ -98,13 +98,13 @@ struct SkinManagementView: View {
                                 Text(manager.candidateSummary(for: project))
                                     .font(.caption).foregroundStyle(.secondary)
                                 if let status = manager.applicationStatus(for: project) {
-                                    Label(
-                                        status,
-                                        systemImage: status == UserTerminology.statusInUse
-                                            ? "checkmark.circle.fill" : "circle.dashed"
-                                    )
+                                    let active = status == UserTerminology.statusInUse
+                                    HStack(spacing: 4) {
+                                        Image(systemName: active ? "checkmark.circle.fill" : "circle.dashed")
+                                        Text(status)
+                                    }
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(active ? Color.green : Color.secondary)
                                 }
                             }
                             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
@@ -123,14 +123,14 @@ struct SkinManagementView: View {
                 Toggle(String(localized: "大屏时放大间距和字号"), isOn: $scalesKeyGaps)
                     .onChange(of: scalesKeyGaps) { KeyGapScalingPreferences.current = scalesKeyGaps }
             } footer: {
-                Text(String(localized: "横屏、展开的折叠屏和 iPad 上，按键间距、字号和圆角随按键一起变大。"))
+                Text(String(localized: "横屏和 iPad 上，按键间距、字号和圆角随按键一起变大。"))
             }
             Section {
                 Toggle(String(localized: "显示外观背景"), isOn: $drawsSkinBackground)
                     .onChange(of: drawsSkinBackground) { SkinBackgroundPreferences.current = drawsSkinBackground }
                     .accessibilityIdentifier("appearance.skinBackground")
             } footer: {
-                Text(String(localized: "在按键后面画出外观的键盘底色和背景，和 Android 一样；候选栏保持系统底色。"))
+                Text(String(localized: "在按键后方显示外观的键盘底色和背景；候选栏保持系统外观。"))
             }
             NavigationLink {
                 CandidateBarStyleView()
@@ -350,6 +350,7 @@ struct AppearanceDetailView: View {
         .disabled(manager.isMutating)
         // The preview follows the system light/dark by default, matching the keyboard's actual behavior under "Follow System".
         .onAppear { dark = colorScheme == .dark }
+        .onChange(of: colorScheme) { _, newScheme in dark = newScheme == .dark }
         .task {
             guard layouts.isEmpty else { return }
             do {
