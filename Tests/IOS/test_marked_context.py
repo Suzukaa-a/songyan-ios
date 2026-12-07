@@ -133,6 +133,7 @@ final class Subject: InputController {
     let textDocumentProxy = ScriptedProxy()
     var identity: UUID? = UUID()
     var proxyWriteInProgress = false
+    var lastSyncedNeuralContext: String?
     var hostDocumentAttachPending = false
     var expectedContext: ProxyDocumentContext?
     var activeDocumentID: UUID?
