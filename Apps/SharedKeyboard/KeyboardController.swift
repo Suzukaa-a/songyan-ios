@@ -329,8 +329,8 @@ public final class KeyboardController: ObservableObject {
         let alternates: [String]
     }
     var lastGlideEnglishCommit: LastGlideEnglishCommit?
-    var lastGlideComposing = false
-    var lastGlideSyllableCount = 0
+    var lastGlideStrokeLengths: [Int] = []
+    var committingRawEnter = false
     var glideGeneration: UInt64 = 0
     /// The row shows next-word guesses (commit as is), not completions of `englishWord`.
     var englishSuggestionsArePredictions = false
@@ -691,8 +691,7 @@ public final class KeyboardController: ObservableObject {
         englishMemorySaveTask?.cancel()
         glideGeneration &+= 1
         lastGlideEnglishCommit = nil
-        lastGlideComposing = false
-        lastGlideSyllableCount = 0
+        lastGlideStrokeLengths.removeAll()
         readingDebounceTask?.cancel()
         ambiguityDebounceTask?.cancel()
         cancelTier3Trigger()
@@ -754,8 +753,7 @@ public final class KeyboardController: ObservableObject {
         doubleSpaceArmedAt = nil
         if action != .backspace {
             lastGlideEnglishCommit = nil
-            lastGlideComposing = false
-            lastGlideSyllableCount = 0
+            lastGlideStrokeLengths.removeAll()
         }
         switch action {
         case .switchKeyboard:
@@ -805,7 +803,9 @@ public final class KeyboardController: ObservableObject {
                 // code, matching the system pinyin keyboard); the schema's own editor bindings still apply and the
                 // front end does not guess.
                 inputError = nil
+                committingRawEnter = true
                 session.tap(.enter)
+                committingRawEnter = false
             } else {
                 // On 14/9-key the raw code is merged key codes, not letters: keep confirming the candidate.
                 confirmOrInsert(commitWhenIdle: "\n")

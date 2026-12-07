@@ -82,6 +82,7 @@ public struct KeyboardPanelHost: View {
     }
     private var compactReadingRow: Bool { presentationBudget?.compact ?? (verticalSizeClass == .compact) }
     @State private var storedHeightPreset = KeyboardHeightPreferences.current
+    @State private var storedHeightPercent = KeyboardHeightPreferences.currentPercent
     @State private var storedCandidateTextSize = CandidateTextSizePreferences.current
     @State private var storedCandidateComments = CandidateCommentPreferences.current
     @State private var storedCollapsedCandidateComments = CollapsedCandidateCommentPreferences.current
@@ -89,7 +90,9 @@ public struct KeyboardPanelHost: View {
     /// Imported fonts are registered off the main thread with each appearance read; until then the skin's font shows.
     @State private var storedFonts = DisplayFontPreferences.current
     private var keyHeight: CGFloat {
-        CGFloat(presentationBudget?.keyHeight ?? heightPreset.keyHeight(compact: compactReadingRow))
+        CGFloat(
+            presentationBudget?.keyHeight
+                ?? KeyboardHeightPreset.keyHeight(percent: storedHeightPercent, compact: compactReadingRow))
     }
     /// The extension's budget carries the preset it was measured with; the app trial reads it live.
     private var heightPreset: KeyboardHeightPreset { presentationBudget?.heightPreset ?? storedHeightPreset }
@@ -274,6 +277,7 @@ public struct KeyboardPanelHost: View {
                 SkinBackgroundPreferences.refresh()
                 storedScalesKeyGaps = KeyGapScalingPreferences.current
                 storedHeightPreset = KeyboardHeightPreferences.current
+                storedHeightPercent = KeyboardHeightPreferences.currentPercent
                 if presentationBudget == nil {
                     readingPlacement = KeyboardReadingPlacementPreferences.current
                 }
@@ -332,6 +336,7 @@ public struct KeyboardPanelHost: View {
                 oneHandWidthPercent = KeyboardOneHandPreferences.widthPercent
                 if oneHandMode != .off { lastOneHandSide = oneHandMode }
                 storedHeightPreset = KeyboardHeightPreferences.current
+                storedHeightPercent = KeyboardHeightPreferences.currentPercent
                 readingPlacement = KeyboardReadingPlacementPreferences.current
                 reloadStoredLayouts()
                 reloadAppearance()
@@ -801,6 +806,7 @@ public struct KeyboardPanelHost: View {
                 candidateHeight: height, candidateSize: size,
                 readingRow: definitionShell.readingRow, candidateArea: definitionShell.candidateArea,
                 compact: compactReadingRow, heightPreset: storedHeightPreset,
+                heightPercent: storedHeightPercent,
                 physicalMainRows: definitionShell.mainRows))
     }
 

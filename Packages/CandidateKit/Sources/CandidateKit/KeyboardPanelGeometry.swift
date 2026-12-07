@@ -380,6 +380,36 @@ public enum KeyboardHeightPreset: String, CaseIterable, Hashable, Sendable {
         storedValue.flatMap(Self.init(rawValue:)) ?? .standard
     }
 
+    public static let minPercent = 80
+    public static let maxPercent = 125
+    public static let defaultPercent = 100
+
+    public var percent: Int {
+        switch self {
+        case .compact: return 89
+        case .standard: return 100
+        case .comfortable: return 111
+        }
+    }
+
+    public static func resolvePercent(_ storedValue: String?) -> Int {
+        guard let storedValue else { return defaultPercent }
+        if let preset = Self(rawValue: storedValue) { return preset.percent }
+        if let pct = Int(storedValue) { return min(max(pct, minPercent), maxPercent) }
+        return defaultPercent
+    }
+
+    public static func wireValue(percent: Int) -> String {
+        let clamped = min(max(percent, minPercent), maxPercent)
+        return clamped == defaultPercent ? Self.standard.rawValue : String(clamped)
+    }
+
+    public static func keyHeight(percent: Int, compact: Bool) -> Double {
+        let clamped = min(max(percent, minPercent), maxPercent)
+        let base: Double = compact ? 38 : 54
+        return (base * Double(clamped) / 100.0).rounded()
+    }
+
     /// `compact` is a compact-height surface (an iPhone in landscape): the screen is short there,
     /// so rows are well below the portrait ones while each preset keeps its relative step.
     public func keyHeight(compact: Bool) -> Double {
@@ -402,6 +432,7 @@ public struct KeyboardPanelPresentationBudget: Equatable, Sendable {
     public let candidateArea: Bool
     public let compact: Bool
     public let heightPreset: KeyboardHeightPreset
+    public let heightPercent: Int?
     /// Letter rows the selected physical board draws above its control row; every other page
     /// re-fits inside the shell this budgets. The standard boards and user layouts keep three.
     public let physicalMainRows: Int
@@ -409,6 +440,7 @@ public struct KeyboardPanelPresentationBudget: Equatable, Sendable {
     public init(
         candidateHeight: Double, candidateSize: Double, readingRow: Bool,
         candidateArea: Bool, compact: Bool, heightPreset: KeyboardHeightPreset = .standard,
+        heightPercent: Int? = nil,
         physicalMainRows: Int = KeyboardPanelGeometry.standardMainRowCount
     ) {
         self.candidateHeight = candidateHeight
@@ -417,10 +449,16 @@ public struct KeyboardPanelPresentationBudget: Equatable, Sendable {
         self.candidateArea = candidateArea
         self.compact = compact
         self.heightPreset = heightPreset
+        self.heightPercent = heightPercent
         self.physicalMainRows = physicalMainRows
     }
 
-    public var keyHeight: Double { heightPreset.keyHeight(compact: compact) }
+    public var keyHeight: Double {
+        if let heightPercent {
+            return KeyboardHeightPreset.keyHeight(percent: heightPercent, compact: compact)
+        }
+        return heightPreset.keyHeight(compact: compact)
+    }
     public var shellHeight: Double {
         KeyboardPanelGeometry.presentationShellHeight(
             candidateHeight: candidateHeight,
@@ -436,7 +474,8 @@ public struct KeyboardPanelPresentationBudget: Equatable, Sendable {
         Self(
             candidateHeight: candidateHeight, candidateSize: candidateSize,
             readingRow: readingRow, candidateArea: candidateArea, compact: compact,
-            heightPreset: heightPreset, physicalMainRows: physicalMainRows)
+            heightPreset: heightPreset, heightPercent: heightPercent,
+            physicalMainRows: physicalMainRows)
     }
 }
 

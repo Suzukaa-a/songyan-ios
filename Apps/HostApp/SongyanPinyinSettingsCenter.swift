@@ -100,32 +100,6 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         cantoneseLexiconSupported = snapshot.cantoneseLexiconSupported
     }
 
-    func toggleFuzzyPair(_ pairID: String) {
-        guard !saving, available, SongyanPinyinSettings.FuzzyPair.byID(pairID) != nil else { return }
-        var set = draft.normalizedFuzzyPairs
-        if set.contains(pairID) {
-            set.remove(pairID)
-        } else {
-            set.insert(pairID)
-        }
-        draft.fuzzyPairs = Array(set)
-        draft = draft.normalized()
-        notice = nil
-    }
-
-    func applyCommonFuzzyPreset() {
-        guard !saving, available else { return }
-        draft.fuzzyPairs = Array(SongyanPinyinSettings.FuzzyPair.commonIDs)
-        draft = draft.normalized()
-        notice = nil
-    }
-
-    func clearFuzzyPairs() {
-        guard !saving, available else { return }
-        draft.fuzzyPairs = []
-        notice = nil
-    }
-
     func resetDraftToDefaults() {
         guard !saving, available else { return }
         var reset = SongyanPinyinSettings.default

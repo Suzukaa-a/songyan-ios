@@ -193,6 +193,7 @@ extension KeyboardController {
         }
         if dispatched {
             commitSequence += 1
+            if committingRawEnter { learnExplicitEnglishCandidate(text) }
             if externalLiteralDepth == 0 { noteCommitForEnglishWord(text) }
         }
         return dispatched

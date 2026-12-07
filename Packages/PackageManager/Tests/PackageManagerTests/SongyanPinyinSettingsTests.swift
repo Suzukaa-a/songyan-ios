@@ -94,7 +94,6 @@ final class SongyanPinyinSettingsTests: XCTestCase {
         XCTAssertEqual(SongyanPinyinPatch.parseSettingsYAML(defaultsYAML), .default)
 
         let custom = SongyanPinyinSettings(
-            fuzzyPairs: ["uan-uang", "z-zh", "r-l"],
             scriptMode: .traditionalTW,
             taiwanPhrases: true,
             fullShape: true,
@@ -114,7 +113,7 @@ final class SongyanPinyinSettingsTests: XCTestCase {
         XCTAssertTrue(customYAML.contains("date_enabled: false\n"), customYAML)
         XCTAssertTrue(
             customYAML.contains(
-                "fuzzy_algebra:\n  __include: songyan_algebra:/fuzzy_empty\n  __patch:\n    - songyan_algebra:/patch_fuzzy_zh_z\n    - songyan_algebra:/patch_fuzzy_r_l\n    - songyan_algebra:/patch_fuzzy_uan_uang\n"
+                "fuzzy_algebra:\n  __include: songyan_algebra:/fuzzy_empty\n  __patch: []\n"
             ), customYAML)
         XCTAssertEqual(SongyanPinyinPatch.parseSettingsYAML(customYAML), custom.normalized())
 
@@ -136,7 +135,6 @@ final class SongyanPinyinSettingsTests: XCTestCase {
         existing["songyan_flypy.custom.yaml"] = Data(userFlypy.utf8)
 
         let settings = SongyanPinyinSettings(
-            fuzzyPairs: ["z-zh", "ian-iang"],
             scriptMode: .traditionalHK,
             englishMixed: false,
             emojiEnabled: true)
@@ -346,7 +344,6 @@ final class SongyanPinyinSettingsTests: XCTestCase {
 
         // Updating Songyan Pinyin must carry over both `.sygr` models and user `songyan_app_settings.yaml`.
         let customSettings = SongyanPinyinSettings(
-            fuzzyPairs: ["z-zh", "n-l"],
             scriptMode: .traditionalHK,
             englishMixed: false,
             emojiEnabled: true,
@@ -374,12 +371,10 @@ final class SongyanPinyinSettingsTests: XCTestCase {
         XCTAssertEqual(carried.fileResources["songyan_gram_12m.sygr"]?.sha256, modelResource.sha256)
     }
 
-    func testNormalizationOrdersAndDeduplicatesElevenFuzzyPairs() {
-        let raw = SongyanPinyinSettings(fuzzyPairs: ["uan-uang", "unknown", "z-zh", "z-zh", "ian-iang"])
-        let normalized = raw.normalized()
-        XCTAssertEqual(normalized.fuzzyPairs, ["z-zh", "ian-iang", "uan-uang"])
-        XCTAssertEqual(SongyanPinyinSettings.FuzzyPair.allCases.count, 11)
-        XCTAssertEqual(Set(SongyanPinyinSettings.FuzzyPair.allCases.map(\.patchRef)).count, 11)
+    func testLegacyJSONWithFuzzyPairsDecodesCleanly() throws {
+        let data = Data(#"{"fuzzyPairs":["z-zh","uan-uang"],"englishMixed":false}"#.utf8)
+        let decoded = try JSONDecoder().decode(SongyanPinyinSettings.self, from: data)
+        XCTAssertFalse(decoded.englishMixed)
     }
 
     func testPerformanceTiersExposeExactlyThreeIOSLevelsAndRoundTripYAML() throws {

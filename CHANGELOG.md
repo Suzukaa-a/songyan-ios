@@ -4,10 +4,10 @@
 
 ### 新增
 
-- 使用松烟拼音时，「输入选项」新增专属「滑行输入」（默认关闭）：在 26 键（含九键切出的英文页）上连滑字母即可输入全拼、双拼（小鹤 / 自然码 / 微软）或英文，支持智能连续组词、自动补空格、备选替换与轻点退格整词撤销；与「横滑移动光标」互斥，空格拖动移动光标保持可用。
+- 使用松烟拼音时，「输入选项」新增「滑行输入」（默认关闭），可在 26 键上连滑字母输入全拼、双拼（小鹤 / 自然码 / 微软）或英文；开启后会关闭「横滑移动光标」。
 - 「松烟拼音设置」中新增「粤语词库」开关（默认关闭），开启后用拼音或双拼可直接输入常见粤语字词。
 - 发布包现已内置「松烟拼音」（全拼与小鹤、自然码、微软双拼），首次打开自动准备并默认启用；引导页同步更新，且正在使用松烟拼音时，首页「键盘」分区新增「松烟拼音设置」直达入口，并隐藏调试用的内置方案。
-- 「松烟拼音设置」支持调整「关闭 / 轻量 / 均衡」智能模型档位与独立的「上屏联想预测」开关（优先使用本地已有模型，缺失时先提示大小再下载，同时隐藏通用的语法与语言模型入口避免混淆），以及简繁输出、11 组模糊音、中英混输、表情与颜文字、标点及日期时间快捷输入，且与手写自定义配置互不覆盖。
+- 「松烟拼音设置」支持调整「关闭 / 轻量 / 均衡」智能模型档位与独立的「上屏联想预测」开关（优先使用本地已有模型，缺失时先提示大小再下载，同时隐藏通用的语法与语言模型入口避免混淆），以及简繁输出、中英混输、表情与颜文字、标点及日期时间快捷输入，且与手写自定义配置互不覆盖。
 - 「语法模型」新增支持 `.sygr` 格式导入与切换，与 `.gram` 自动互斥。
 - 设置中新增「语言模型（.sylm）」：支持导入、切换与删除端侧语言模型，并可单独关闭「上屏联想预测」仅保留打字时的候选重排。
 - 「键盘布局」里可以自己决定 14 键、18 键和 9 键哪几个编码合用一个键：在按键「轻点后」的「编码」里填写，标题只管显示；导入的布局也一样。编码只能是英文字母、数字或半角符号；不合规的编码和重复的编码会标出来，改好之前不能保存；比原来少了的编码会提示，「我的键盘」也会写明输入方案缺哪个键。
@@ -46,10 +46,10 @@
 
 ### New
 
-- Added Songyan Pinyin–exclusive "Glide typing" in Input options (off by default, shown while Songyan Pinyin is active): trace across letters on 26-key layouts (including the 26-key English page from 9-key) to type full pinyin, double pinyin (Xiaohe / Ziranma / Microsoft), or English with smart continuous composing, automatic spacing, alternate-word replacement, and single-tap Backspace word undo; mutually exclusive with "Slide to move cursor", while spacebar cursor drag stays available.
+- Added "Glide typing" in Input options (off by default, available with Songyan Pinyin) to swipe across 26-key layouts for full pinyin, double pinyin (Xiaohe / Ziranma / Microsoft), or English. Turning it on disables cursor swipe.
 - Added a Cantonese lexicon toggle in Songyan Pinyin settings (off by default) so you can type everyday Cantonese words and phrases with full pinyin or double pinyin.
 - Release builds now bundle Songyan Pinyin (Full Pinyin plus Xiaohe, Ziranma, and Microsoft Shuangpin) so it installs and activates automatically on first launch; onboarding is updated accordingly, a direct "Songyan Pinyin settings" row appears on the home screen under Keyboard while Songyan Pinyin is active, and the internal starter scheme is hidden.
-- Added a dedicated Songyan Pinyin settings page (shown only for Songyan Pinyin) featuring an Off / Light / Balanced model slider and an independent Next-word prediction toggle (reusing existing local models, asking before downloading missing files, and hiding generic Grammar/Language model entries while Songyan Pinyin is active) alongside Simplified/Traditional output, 11 fuzzy pinyin pairs, mixed English, emoji & kaomoji, punctuation, and date/time shortcuts without touching hand-edited custom files.
+- Added a dedicated Songyan Pinyin settings page (shown only for Songyan Pinyin) featuring an Off / Light / Balanced model slider and an independent Next-word prediction toggle (reusing existing local models, asking before downloading missing files, and hiding generic Grammar/Language model entries while Songyan Pinyin is active) alongside Simplified/Traditional output, mixed English, emoji & kaomoji, punctuation, and date/time shortcuts without touching hand-edited custom files.
 - Grammar model now supports importing and switching `.sygr` files alongside `.gram` with automatic mutual exclusion.
 - Added Language model (`.sylm`) in Settings to import, switch, and remove on-device language models, with an independent toggle to disable post-commit prediction while keeping live typing reranking.
 - In Keyboard layouts you can choose which codes share a key on 14-, 18- and 9-key layouts: fill in Codes under a key's tap action, while its title only sets what it shows; imported layouts work the same way. Codes must be letters, digits or half-width marks; invalid or repeated codes are named and block saving until fixed, codes dropped from the original are pointed out, and My Keyboards says which keys an input scheme is missing.

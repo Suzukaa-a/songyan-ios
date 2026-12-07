@@ -175,7 +175,7 @@ class KeyboardViewController: UIInputViewController {
     /// Last text synced into the on-device language model and the document it belonged to,
     /// used to suppress duplicate UIKit callbacks and preserve internally tracked context
     /// when a host app hides `documentContextBeforeInput`.
-    private var lastSyncedNeuralContext: String?
+    var lastSyncedNeuralContext: String?
     private var lastSyncedNeuralDocID: UUID?
     /// Orders asynchronous shared-selection saves. Only the newest request from
     /// the still-bound controller may publish a completion notice.
@@ -885,9 +885,6 @@ class KeyboardViewController: UIInputViewController {
         }
 
         let before = rawBefore ?? ""
-        if !force && !switchedDocument && before == lastSyncedNeuralContext {
-            return
-        }
         lastSyncedNeuralContext = before
         backend.setNeuralContext(before)
     }

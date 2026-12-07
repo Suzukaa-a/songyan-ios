@@ -67,7 +67,7 @@ struct MainTabView: View {
                         } label: {
                             HomeRow(
                                 title: String(localized: "松烟拼音设置"),
-                                subtitle: String(localized: "智能模型档位、模糊音、简繁与快捷输入"),
+                                subtitle: String(localized: "智能模型档位、简繁与快捷输入"),
                                 systemImage: "sparkles")
                         }
                     }

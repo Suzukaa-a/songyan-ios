@@ -138,6 +138,7 @@ extension KeyboardViewController {
 
     func writeProxy(_ action: () -> Void) {
         proxyWriteInProgress = true
+        lastSyncedNeuralContext = nil
         action()
         expectedContext = proxyContext
         proxyWriteInProgress = false
@@ -492,17 +493,20 @@ extension KeyboardViewController: KeyboardPadHost {
             for _ in old { textDocumentProxy.deleteBackward() }
             textDocumentProxy.insertText(new)
         }
+        syncNeuralContext(force: true)
         return true
     }
 
     func deleteBackward() {
         guard writableDocument() != nil else { return }
         writeProxy { textDocumentProxy.deleteBackward() }
+        syncNeuralContext(force: true)
     }
 
     func moveCursor(by offset: Int) {
         guard writableDocument() != nil else { return }
         writeProxy { textDocumentProxy.adjustTextPosition(byCharacterOffset: offset) }
+        syncNeuralContext(force: true)
     }
 
     func switchKeyboard() {

@@ -23,6 +23,9 @@ public enum KeyboardHeightPreferences {
     public static var current: KeyboardHeightPreset {
         KeyboardHeightPreset.resolve(defaults.string(forKey: presetKey))
     }
+    public static var currentPercent: Int {
+        KeyboardHeightPreset.resolvePercent(defaults.string(forKey: presetKey))
+    }
 }
 
 /// The candidate text scale. The keyboard reads the in-process copy while it draws and re-reads the
@@ -583,6 +586,7 @@ public struct KeyboardPresentationShell: Equatable {
 public struct KeyboardInitialPresentation {
     public var appearance = AppearanceSnapshot()
     public private(set) var heightPreset: KeyboardHeightPreset = .standard
+    public private(set) var heightPercent: Int = KeyboardHeightPreset.defaultPercent
     public private(set) var hasValidAppearance = false
     /// Whether the cold-start first frame reserves height for the standalone reading row: only reuses the
     /// eligibility hint (`CandidateReadingRowHint`) the host last **adopted** that matches the current layout selection; no hint or mismatch -> false.
@@ -657,6 +661,7 @@ public struct KeyboardInitialPresentation {
     public static func load() -> Self {
         var result = Self()
         result.heightPreset = KeyboardHeightPreferences.current
+        result.heightPercent = KeyboardHeightPreferences.currentPercent
         let defaults = UserDefaults.standard
         let storedHint = defaults.object(forKey: CandidateReadingRowHint.defaultsKey)
         // The hint records the layout's eligibility; only the row placement turns it into height.
@@ -697,7 +702,7 @@ public struct KeyboardInitialPresentation {
             candidateSize: candidateSize,
             readingRow: readingRowReserved,
             candidateArea: candidateAreaReserved,
-            compact: compact, heightPreset: heightPreset,
+            compact: compact, heightPreset: heightPreset, heightPercent: heightPercent,
             physicalMainRows: physicalMainRows)
     }
 

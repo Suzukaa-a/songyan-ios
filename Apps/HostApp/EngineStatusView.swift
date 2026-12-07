@@ -113,7 +113,7 @@ struct SettingsAndAboutView: View {
                     ? String(localized: "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 双拼 提示 单手 滑行输入 滑动输入 光标 弱 适中 强 符号页 分类符号")
                     : String(localized: "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 双拼 提示 单手 模糊音 弱 适中 强 符号页 分类符号")
             case .songyanPinyinSettings:
-                return String(localized: "松烟拼音 设置 模糊音 简繁 繁体 智能模型 档位 标点 引号 粤语 表情 快捷输入")
+                return String(localized: "松烟拼音 设置 简繁 繁体 智能模型 档位 标点 引号 粤语 表情 快捷输入")
             case .grammarModel: return String(localized: "语法模型 模型 sygr")
             case .neuralModel: return String(localized: "语言模型 联想 候选 模型 sylm")
             case .quickContent: return String(localized: "常用语 快捷短语")

@@ -106,10 +106,11 @@ extension KeyboardController {
             scheduleEnglishSuggestions()
             return
         }
+        let boundaryPunctuation: Set<Character> = [".", ",", "!", "?", ";", ":", "\n", "\r", ")", "]", "”", "\""]
         var mutated = false
         for character in text {
             if character.isASCII && character.isLetter
-                || (character == "'" || character == "’") && !englishWord.isEmpty
+                || (character == "'" || character == "’" || character == "-") && !englishWord.isEmpty
             {
                 englishWord.append(character)
             } else if character == " " {
@@ -121,6 +122,16 @@ extension KeyboardController {
                 }
                 previousEnglishWord = englishWord
                 englishWord = ""
+            } else if boundaryPunctuation.contains(character) {
+                if !englishWord.isEmpty {
+                    if nextWords.learnWord(englishWord) { mutated = true }
+                    if let previous = previousEnglishWord {
+                        nextWords.learn(previous, englishWord)
+                        mutated = true
+                    }
+                }
+                englishWord = ""
+                previousEnglishWord = nil
             } else {
                 englishWord = ""
                 previousEnglishWord = nil
@@ -135,8 +146,7 @@ extension KeyboardController {
         englishDocumentGeneration &+= 1
         glideGeneration &+= 1
         lastGlideEnglishCommit = nil
-        lastGlideComposing = false
-        lastGlideSyllableCount = 0
+        lastGlideStrokeLengths.removeAll()
         // These flags belong to the old insertion point even when no word or
         // suggestions are buffered (for example after an English digit + space).
         lastEnglishInputWasWordChar = false
@@ -385,7 +395,7 @@ extension KeyboardController {
                 guard let self, !self.retired, self.glideGeneration == expectedGen, let top = cands.first else {
                     return
                 }
-                self.applyPinyinGlideResult(pinyin: top.text, syllableCount: top.syllableCount)
+                self.applyPinyinGlideResult(pinyin: top.text)
             }
         }
     }
@@ -433,8 +443,7 @@ extension KeyboardController {
                 .prefix(Self.englishSuggestionLimit))
         lastGlideEnglishCommit = LastGlideEnglishCommit(
             inserted: inserted, hadLeadingSpace: needsLeadingSpace, alternates: alternates)
-        lastGlideComposing = false
-        lastGlideSyllableCount = 0
+        lastGlideStrokeLengths.removeAll()
         if !alternates.isEmpty && !hostIsSecureTextEntry {
             englishEnginePredictionIndices = []
             englishSuggestionsArePredictions = false
@@ -444,43 +453,35 @@ extension KeyboardController {
         }
     }
 
-    private func applyPinyinGlideResult(pinyin: String, syllableCount: Int) {
+    private func applyPinyinGlideResult(pinyin: String) {
         guard !pinyin.isEmpty else { return }
         session.settlePendingCodes()
-        let appended: Bool
-        if snapshot.isComposing && lastGlideComposing {
-            if lastGlideSyllableCount == 1 {
-                appended = true
-            } else {
-                commitComposition(allowingPartial: true)
-                appended = false
-            }
-        } else {
-            appended = false
+        // Always append into the open composition without auto-committing previous words, so the
+        // user controls when candidates commit and the engine can rank multi-word glided sentences.
+        if !snapshot.isComposing {
+            lastGlideStrokeLengths.removeAll()
         }
         lastGlideEnglishCommit = nil
         for ch in pinyin {
             session.tap(.code(String(ch)))
         }
-        lastGlideComposing = snapshot.isComposing
-        if !lastGlideComposing {
-            lastGlideSyllableCount = 0
-        } else if appended {
-            lastGlideSyllableCount += syllableCount
+        if snapshot.isComposing {
+            lastGlideStrokeLengths.append(pinyin.count)
         } else {
-            lastGlideSyllableCount = syllableCount
+            lastGlideStrokeLengths.removeAll()
         }
     }
 
     func tryUndoGlideOnBackspace() -> Bool {
-        guard lastGlideComposing || lastGlideEnglishCommit != nil else { return false }
+        guard !lastGlideStrokeLengths.isEmpty || lastGlideEnglishCommit != nil else { return false }
         session.settlePendingCodes()
-        if snapshot.isComposing && lastGlideComposing {
-            lastGlideComposing = false
-            lastGlideSyllableCount = 0
-            for _ in 0..<max(snapshot.rawInput.count, 1) {
+        if snapshot.isComposing, let count = lastGlideStrokeLengths.popLast() {
+            for _ in 0..<count {
                 if !snapshot.isComposing { break }
                 session.deleteInComposition()
+            }
+            if !snapshot.isComposing {
+                lastGlideStrokeLengths.removeAll()
             }
             return true
         }

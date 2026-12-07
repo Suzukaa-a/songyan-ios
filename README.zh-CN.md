@@ -1,91 +1,98 @@
+<div align="center">
+
 # 松烟（Songyan）
+
+**基于 RIME 的 iPhone / iPad 可定制输入法。**
 
 [![CI](https://github.com/Suzukaa-a/songyan-ios/actions/workflows/ci.yml/badge.svg)](https://github.com/Suzukaa-a/songyan-ios/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Suzukaa-a/songyan-ios?include_prereleases)](https://github.com/Suzukaa-a/songyan-ios/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
-[English](README.md)
+[English](README.md) · 简体中文
 
-基于 [RIME 中州韵](https://rime.im) 引擎的 iPhone / iPad 输入法。键盘的每个键、每个页面都能自己设计。任何 RIME 输入方案都能直接使用九键、14 键与 18 键。键盘布局与外观文件与 [松烟 Android 版](https://github.com/Suzukaa-a/songyan-android) 通用。
+<br>
+
+<img src=".github/screenshots/keyboard-26.png" width="240" alt="松烟 26 键键盘">
+&nbsp;&nbsp;
+<img src=".github/screenshots/songyan-pinyin.png" width="240" alt="松烟拼音设置">
+&nbsp;&nbsp;
+<img src=".github/screenshots/keyboard-height.png" width="240" alt="实时拖动调节键盘高度">
+
+</div>
+
+## 概览
+
+| 模块 | 说明 |
+| --- | --- |
+| **引擎与方案** | 基于 [RIME](https://rime.im)。内置**松烟拼音**（全拼、小鹤、自然码、微软双拼），也支持导入任意第三方 RIME 方案（雾凇拼音、万象拼音、注音、仓颉、速成、粤拼、日语、Lua 脚本与 `custom.yaml`）。 |
+| **端侧模型** | 本地 CPU 推理 `.sygr` 语法模型与 `.sylm` 语言模型，用于整句重排、错拼纠错与上屏联想；同时兼容 `.gram` 模型。 |
+| **多键折叠** | 任意 26 键 RIME 方案可直接折叠成 **9 键、14 键或 18 键**，共享同一份词库与用户词典。 |
+| **布局与外观** | 每个键、内置页面、9/14/18 键编码分组、拆分切点、工具栏均可编辑，键盘高度支持实时拖动调节。布局与外观 JSON 与 [松烟 Android 版](https://github.com/Suzukaa-a/songyan-android) 通用。 |
+| **输入与工具** | 26 键滑行输入（松烟拼音）、本地英文词记忆、空格拖动移光标、退格左滑删除、常用语、符号库与 JavaScript 脚本。 |
+
+## 松烟拼音与端侧模型
+
+安装包内置**松烟拼音**，首次打开自动准备。
+
+- **模型档位：** 在「松烟拼音设置」中按需下载，提供「关闭 / 轻量 / 均衡」三档，以及独立的「上屏联想预测」开关；也支持直接导入自定义 `.sygr`、`.gram`、`.sylm` 文件。
+- **方案设置：** 支持简繁输出（简体、繁体、台湾、香港）、粤语词库开关、中英混输、表情与颜文字、标点样式和日期时间快捷输入。配置写入 `songyan_app_settings.yaml`，不修改手写的 `*.custom.yaml`。
+- **用户词典：** 支持导出、备份与合并 RIME 用户词典。
+
+## 布局、折叠与外观
+
+<p align="center">
+  <img src=".github/screenshots/keyboard-9.png" width="250" alt="九键键盘">
+  &nbsp;
+  <img src=".github/screenshots/keyboard-14.png" width="250" alt="14 键键盘">
+  &nbsp;
+  <img src=".github/screenshots/layout-editor.png" width="250" alt="布局编辑器">
+</p>
+
+- **直接编辑内置项：** 键盘布局和页面库中的内置预设都可以直接点开修改，并支持一键恢复预设；导出后的 JSON 可与 Android 版互用。
+- **自定义编码分组：** 9 键、14 键、18 键可在编辑器中自定义每个键对应的字母编码。
+- **实时调节键盘高度：** 在「输入选项」中上下拖动预览顶部或滑块（`80%–125%`）连续调整竖屏键盘高度。
+- **iPad 与大屏拆分：** 宽度超过阈值自动拆成左右两半，每行拆分位置、中间间距、对齐方式与两侧留白可单独设置；iPhone 支持单手模式。
+
+<p align="center">
+  <img src=".github/screenshots/split-26.png" width="780" alt="iPad 拆分 26 键">
+</p>
+
+- **键盘外观：** 内置多套主题，也可用[网页外观编辑器](https://suzukaa-a.github.io/songyan-themes/)制作并导入 JSON；候选栏样式与拼音显示位置可调。
+
+<p align="center">
+  <img src=".github/screenshots/appearances.png" width="780" alt="键盘外观">
+</p>
+
+## 输入体验与脚本
+
+- **滑行输入：** 使用松烟拼音时，可在「输入选项」中开启 26 键连滑输入（支持全拼、双拼与英文）。
+- **英文词记忆：** 本地记录英文模式输入的词，以及中文模式下主动点选或按 Enter 上屏的英文词（密码框不记录）。
+- **JavaScript 脚本：** 粘贴或导入 JS 代码扩展键盘能力（如接入自己的大模型润色、翻译），结果先预览再替换或插入，支持撤销。
 
 ## 安装
 
-1. 从 [Releases](https://github.com/Suzukaa-a/songyan-ios/releases) 下载 IPA，用 AltStore、SideStore 这类能用你自己的 Apple ID 重新签名的工具安装；也可以自己构建（见下文）。需要 iOS 17.0 或更高版本。键盘和松烟 App 通过 App Group 共用数据；有报告称 Sideloadly 用免费 Apple ID 安装时不授予 App Group，这时键盘读不到你在 App 里的设置。
-2. 在「设置 → 通用 → 键盘 → 键盘」中添加松烟。不开「允许完全访问」也能正常打字；开启后才有按键声音、常用语和联网的脚本，App 里「设置 → 允许完全访问」列出了哪些功能需要它。
+需要 **iOS 17.0+** 或 **iPadOS 17.0+**。
 
-## 特色
-
-### 自己设计键盘
-
-<p align="center">
-  <img src=".github/screenshots/layout-editor.png" width="360" alt="布局编辑器：26 键的排列和所选按键（空格）的设置">
-</p>
-
-- 每个键都能改：主标题、副标题、宽度、点按动作与长按选项。
-- 键可以添加、删除或移动位置，也能添加整行按键。
-- 拆分时每一行从哪里分开、两边相隔多远，都可以按键盘布局分别设置。
-- 123 与符号页面可以自己做，符号页能分类浏览，再给每个键盘搭配。
-- 工具栏放置哪些按钮，都由你决定。
-- 双拼方案可以在字母键上显示韵母提示，提示可以自己编写，也能导入或导出。
-- 键盘布局可导出为文件分享，也可以导入他人制作的文件，并与 Android 版通用。
-
-### 任何输入方案都能用九键
-
-<p align="center">
-  <img src=".github/screenshots/keyboard-9.png" width="300" alt="雾凇拼音在九键上输入你好世界">
-  <img src=".github/screenshots/keyboard-14.png" width="300" alt="雾凇拼音在 14 键上输入中文输入法">
-</p>
-
-松烟按你正在用的输入方案自动生成九键、14 键和 18 键，不用另装方案。雾凇拼音、万象拼音或你自己导入的方案，换个布局就能接着打，词库和学到的词还是同一份。
-
-### iPad 和大屏
-
-<p align="center">
-  <img src=".github/screenshots/split-26.png" width="820" alt="iPad 上的 26 键拆成左右两半">
-</p>
-
-键盘宽度超过设定值时拆成左右两半，两手各打一边。拆分的判定宽度、中间间距、键区位置和两侧留白都能调；iPhone 上也有单手模式。
-
-### 外观
-
-<p align="center">
-  <img src=".github/screenshots/appearances.png" width="820" alt="同一个键盘的三种外观">
-</p>
-
-可以用内置外观，也可以用[网页外观编辑器](https://suzukaa-a.github.io/songyan-themes/)自己做，再导入文件。候选栏样式和读音的位置也能选。外观文件 iOS 和 Android 通用。
-
-### 给键盘加功能
-
-- **脚本**：粘贴一段 JS，就能给键盘加一个功能，比如用你自己的大模型润色或翻译。结果先预览，再替换或插入。
-
-### 打字的内容不离开设备
-
-引擎在键盘里、在你的设备上运行。脚本只能连它声明过的网站，添加前会列给你看。
-
-## 全部功能
-
-- **输入方案**：内置全拼与小鹤双拼，也能用任何 RIME 输入方案，拼音、双拼、注音、仓颉、速成、粤拼、日语等；可从推荐列表添加，也可从文件或链接导入。你确认后才会下载。
-- **键盘布局**：提供 26 键、14 键、18 键、9 键，以及注音、仓颉、日语罗马字和假名键盘。
-- **光标**：长按空格后左右滑动移动光标。
-- **常用语与符号库**：直接在键盘中使用。
-- **RIME 提供的功能**：简繁转换（也有台湾、香港用字）、模糊音、错键纠正、联想、语法模型、Lua 脚本与 `custom.yaml` 配置；学到的词可以备份和合并。
-- **脚本**：如上文所述。
-- 界面提供简体中文、繁体中文和日语。
+1. 从 [GitHub Releases](https://github.com/Suzukaa-a/songyan-ios/releases) 下载 IPA，用 AltStore、SideStore 或自己的开发者证书签名安装。（Sideloadly 使用免费 Apple ID 不会授予 App Group，键盘将读不到 App 里的配置。）
+2. 在系统「设置 → 通用 → 键盘 → 键盘」中启用松烟。基础打字不需要开启「允许完全访问」；开启后可使用按键声音、常用语和需要联网的脚本。
 
 ## 隐私
 
-松烟不收集任何个人数据，也不向开发者或任何人发送数据。松烟自己从不主动联网；只有你在 App 里操作时才会联网：下载或更新输入方案，下载词库、模型文件，或从链接添加脚本。你输入的内容和学到的词只留在你的设备上。
-
-你添加的脚本是例外：运行时它会把要处理的文字发到它声明的网站，或你在它的设置里填的地址（明文 http 只能连你填的本机或局域网地址）。这些请求从键盘发出，需要打开「允许完全访问」，不经过松烟的服务器。
+RIME 引擎、`.sygr` / `.sylm` 模型和用户词典均在本地运行。只有你主动下载方案、词库、模型，或运行自行添加的 JavaScript 脚本时才会联网（脚本仅能访问声明的域名或你填写的地址，且需要开启「允许完全访问」）。
 
 ## 已知问题
 
-- **键盘上方多出 17 pt 空白（iOS 26、27）**：键盘弹出时切换 App，或从带顶栏的系统键盘切到松烟后，iOS 可能在第三方键盘上方加一条空白。切到表情键盘再切回来，或重新打开当前 App 即可恢复。已反馈给 Apple（[论坛](https://developer.apple.com/forums/thread/843093)，FB24460699、FB25094825）。
+- **键盘上方多出 17 pt 空白（iOS 26 / 27）：** 键盘弹出时切换 App，或从带顶栏的系统键盘切到松烟后，iOS 可能在第三方键盘上方多出一条空白。切到表情键盘再切回即可恢复。已反馈给 Apple（[论坛](https://developer.apple.com/forums/thread/843093)，FB24460699、FB25094825）。
 
 ## 从源码构建
 
-打开 `Songyan.xcodeproj`，或者运行 `make sim-stage`，不需要开发者账号就能在模拟器上构建并安装。环境要求、检查命令和项目规则见 [CONTRIBUTING.md](CONTRIBUTING.md)，模块结构见 [ARCHITECTURE.md](ARCHITECTURE.md)，模拟器自动化见 [DEBUG.md](DEBUG.md)。安全问题请按 [SECURITY.md](SECURITY.md) 报告。
+用 Xcode 打开 `Songyan.xcodeproj`，或运行 `make sim-stage` 直接在模拟器构建安装（无需付费开发者账号）。
+
+- [CONTRIBUTING.md](CONTRIBUTING.md) — 工具链、检查命令与规范
+- [ARCHITECTURE.md](ARCHITECTURE.md) — 模块结构与数据流
+- [DEBUG.md](DEBUG.md) — 模拟器自动化与日志
+- [SECURITY.md](SECURITY.md) — 安全问题报告方式
 
 ## 许可
 
-Copyright © 2026 Suzukaa-a。采用 [GPL-3.0-only](LICENSE) 许可。第三方组件及其许可见 [Resources/Legal/ThirdPartyNotices.txt](Resources/Legal/ThirdPartyNotices.txt) 与 [Resources/Legal/ThirdPartyNotices-iOS.txt](Resources/Legal/ThirdPartyNotices-iOS.txt)。
+Copyright © 2026 Suzukaa-a。[GPL-3.0-only](LICENSE)。第三方许可：[ThirdPartyNotices.txt](Resources/Legal/ThirdPartyNotices.txt) 与 [ThirdPartyNotices-iOS.txt](Resources/Legal/ThirdPartyNotices-iOS.txt)。

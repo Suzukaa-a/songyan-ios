@@ -84,20 +84,20 @@ struct KeyboardPageManagementView: View {
         }
     }
 
-    /// Custom pages open directly for editing; presets expose their copy choices. Secondary actions
-    /// stay in an explicit menu, and a page in use cannot be deleted.
+    /// Every concrete page (including built-in presets) opens directly for editing; automatic
+    /// pages adapt across layouts and expose their copy choices. Secondary actions stay in the menu.
     private func row(_ page: KeyboardPageDefinition, usage: String?) -> some View {
         HStack(spacing: 12) {
-            if isPreset(page) {
-                Menu {
-                    actions(page, usage: usage)
+            if canDirectEdit(page) {
+                Button {
+                    openEditor(page)
                 } label: {
                     pageLabel(page, usage: usage)
                 }
                 .buttonStyle(.plain)
             } else {
-                Button {
-                    openEditor(page)
+                Menu {
+                    actions(page, usage: usage)
                 } label: {
                     pageLabel(page, usage: usage)
                 }
@@ -127,8 +127,8 @@ struct KeyboardPageManagementView: View {
             Text(summary(page)).font(.caption).foregroundStyle(.secondary)
             if let usage { Text(usage).font(.caption).foregroundStyle(.secondary) }
             Label(
-                isPreset(page) ? String(localized: "复制并编辑") : String(localized: "编辑页面"),
-                systemImage: isPreset(page) ? "plus.square.on.square" : "pencil"
+                canDirectEdit(page) ? String(localized: "编辑页面") : String(localized: "复制并编辑"),
+                systemImage: canDirectEdit(page) ? "pencil" : "plus.square.on.square"
             )
             .font(.caption).foregroundStyle(Color.accentColor)
         }
@@ -138,7 +138,7 @@ struct KeyboardPageManagementView: View {
 
     @ViewBuilder
     private func actions(_ page: KeyboardPageDefinition, usage: String?) -> some View {
-        if !isPreset(page) {
+        if canDirectEdit(page) {
             Button(String(localized: "编辑"), systemImage: "pencil") { openEditor(page) }
         }
         if page.numericPresentation == .automatic {
@@ -217,6 +217,10 @@ struct KeyboardPageManagementView: View {
                 self.error = String(localized: "分类没有读取成功，请重试。")
             }
         }
+    }
+
+    private func canDirectEdit(_ page: KeyboardPageDefinition) -> Bool {
+        page.numericPresentation != .automatic && page.symbolPresentation != .automatic
     }
 
     private func isPreset(_ page: KeyboardPageDefinition) -> Bool {

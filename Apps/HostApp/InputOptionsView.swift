@@ -9,6 +9,98 @@ import UIKit
 /// Input options (app side): same source as the in-keyboard instant options (capabilities are read from the actually deployed scheme,
 /// saved per scheme identity; this page only reads/writes settings and never starts the engine, and whether an option takes effect is
 /// decided by what the keyboard actually reads back). Says so when the current scheme has no verified options.
+/// Live draggable keyboard height preview paired with a continuous slider (80%–125%).
+private struct DraggableKeyboardHeightControl: View {
+    @Binding var storedValue: String
+    @State private var dragStartPercent: Double?
+
+    private var currentPercent: Int {
+        KeyboardHeightPreset.resolvePercent(storedValue)
+    }
+
+    private var previewRowHeight: CGFloat {
+        26 * CGFloat(currentPercent) / 100
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text("\(currentPercent)%")
+                    .font(.subheadline.weight(.medium))
+                    .monospacedDigit()
+                Spacer()
+                if currentPercent != KeyboardHeightPreset.defaultPercent {
+                    Button(String(localized: "标准")) {
+                        storedValue = KeyboardHeightPreset.standard.rawValue
+                    }
+                    .font(.subheadline)
+                    .buttonStyle(.borderless)
+                }
+            }
+
+            VStack(spacing: 4) {
+                Capsule()
+                    .fill(Color.secondary.opacity(0.45))
+                    .frame(width: 36, height: 4)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 20)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 1)
+                            .onChanged { value in
+                                let base = dragStartPercent ?? Double(currentPercent)
+                                if dragStartPercent == nil { dragStartPercent = base }
+                                let next = Int((base - Double(value.translation.height) * 0.5).rounded())
+                                storedValue = KeyboardHeightPreset.wireValue(percent: next)
+                            }
+                            .onEnded { _ in
+                                dragStartPercent = nil
+                            }
+                    )
+
+                ForEach([10, 9, 9], id: \.self) { count in
+                    HStack(spacing: 3) {
+                        ForEach(0..<count, id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(Color(.systemBackground))
+                        }
+                    }
+                    .frame(height: previewRowHeight)
+                }
+                HStack(spacing: 3) {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color(.tertiarySystemFill))
+                        .frame(maxWidth: .infinity)
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color(.systemBackground))
+                        .frame(maxWidth: .infinity)
+                        .layoutPriority(2)
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color(.tertiarySystemFill))
+                        .frame(maxWidth: .infinity)
+                }
+                .frame(height: previewRowHeight)
+            }
+            .padding(8)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color(.secondarySystemFill))
+            )
+
+            Slider(
+                value: Binding(
+                    get: { Double(currentPercent) },
+                    set: { storedValue = KeyboardHeightPreset.wireValue(percent: Int($0.rounded())) }
+                ),
+                in: Double(KeyboardHeightPreset.minPercent)...Double(KeyboardHeightPreset.maxPercent),
+                step: 1
+            )
+            .accessibilityIdentifier("inputOptions.keyboardHeight")
+        }
+        .padding(.vertical, 4)
+    }
+}
+
 struct InputOptionsView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Model of one toggle row: descriptor + current saved value (nil = not saved, use the scheme default).
@@ -121,7 +213,7 @@ struct InputOptionsView: View {
                     ) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("滑行输入")
-                            Text("在松烟拼音的 26 键布局上连滑字母输入全拼、双拼或英文。开启后将关闭「横滑移动光标」，空格键仍可滑动移光标。")
+                            Text("在 26 键上连滑字母打字。开启后会关闭「横滑移动光标」。")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -269,31 +361,12 @@ struct InputOptionsView: View {
 
     private var keyboardHeightSection: some View {
         Section {
-            if dynamicTypeSize.isAccessibilitySize {
-                keyboardHeightPicker.pickerStyle(.inline)
-            } else {
-                keyboardHeightPicker.pickerStyle(.segmented)
-            }
+            DraggableKeyboardHeightControl(storedValue: $heightPresetValue)
         } header: {
             Text("键盘高度")
         } footer: {
-            Text("下次打开键盘时生效，横屏保持紧凑高度。")
+            Text("上下拖动预览顶部或滑块调节，横屏保持紧凑高度。")
         }
-    }
-
-    private var keyboardHeightPicker: some View {
-        Picker(
-            String(localized: "高度"),
-            selection: Binding(
-                get: { KeyboardHeightPreset.resolve(heightPresetValue) },
-                set: { heightPresetValue = $0.rawValue }
-            )
-        ) {
-            Text("紧凑").tag(KeyboardHeightPreset.compact)
-            Text("标准").tag(KeyboardHeightPreset.standard)
-            Text("宽松").tag(KeyboardHeightPreset.comfortable)
-        }
-        .accessibilityIdentifier("inputOptions.keyboardHeight")
     }
 
     private var readingPlacementSection: some View {

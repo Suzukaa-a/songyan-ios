@@ -51,7 +51,6 @@ struct SongyanPinyinSettingsView: View {
             } else {
                 performanceTierSection
                 scriptSection
-                fuzzySection
                 candidatesSection
                 punctuationSection
                 actionsSection
@@ -217,41 +216,6 @@ struct SongyanPinyinSettingsView: View {
             }
         } header: {
             Text(String(localized: "简繁输出"))
-        }
-    }
-
-    private var fuzzySection: some View {
-        Section {
-            if center.userOwned.contains(.fuzzyPinyin) {
-                userManagedRow
-            } else {
-                HStack(spacing: 12) {
-                    Button(String(localized: "常用组合")) {
-                        center.applyCommonFuzzyPreset()
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(center.saving || center.tierBusy)
-                    if !center.draft.normalizedFuzzyPairs.isEmpty {
-                        Button(String(localized: "清空")) {
-                            center.clearFuzzyPairs()
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(center.saving || center.tierBusy)
-                    }
-                }
-                ForEach(SongyanPinyinSettings.FuzzyPair.allCases) { pair in
-                    Toggle(
-                        pair.label,
-                        isOn: Binding(
-                            get: { center.draft.normalizedFuzzyPairs.contains(pair.id) },
-                            set: { _ in center.toggleFuzzyPair(pair.id) }
-                        )
-                    )
-                    .disabled(center.saving || center.tierBusy)
-                }
-            }
-        } header: {
-            Text(String(localized: "模糊音"))
         }
     }
 
