@@ -871,12 +871,27 @@ struct AlternateCharacterKey: UIViewRepresentable {
         /// otherwise join the composition it was about to confirm), but a slide off it still cancels.
         private var joinsRollover: Bool { typesCharacter || (cap?.action == .enter && !layoutPicker) }
 
+        private var touchLocalOrigin: CGPoint = .zero
+
+        private func recordTouchOffset(for selectedCap: KeyCap, at localPoint: CGPoint) {
+            guard case .code(let code) = selectedCap.action, code.count == 1,
+                let ch = code.first, ch >= "a", ch <= "z",
+                selectedCap.title == code,
+                bounds.width > 1, bounds.height > 1
+            else { return }
+            let dxPct = Int(max(-75, min(75, ((localPoint.x - bounds.midX) / bounds.width * 100).rounded())))
+            let dyPct = Int(max(-75, min(75, ((localPoint.y - bounds.midY) / bounds.height * 100).rounded())))
+            PendingTouchOffsets.record(letter: ch, dxPct: dxPct, dyPct: dyPct)
+        }
+
         func commitRolloverPress() {
             guard popup == nil, !didHold, !didSwipeUp, !didLetterSwipe, !slidOff,
                 isHighlighted, joinsRollover, let cap
             else { return }
+            let origin = touchLocalOrigin
             cancelPress()
             consumed = true
+            recordTouchOffset(for: cap, at: origin)
             onSelect?(cap)
         }
 
@@ -884,6 +899,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
             cancelPress()
             consumed = false
             isHighlighted = true
+            touchLocalOrigin = touch.location(in: self)
             lastLocation = touch.location(in: window)
             layoutHoldOrigin = lastLocation
             touchOrigin = lastLocation
@@ -1060,8 +1076,13 @@ struct AlternateCharacterKey: UIViewRepresentable {
                     !didHold && (exitedUpward || exitedSideways || touch.map(isOnKey) == true)
                         && isHighlighted ? cap : nil
             }
+            let localPt = touch?.location(in: self) ?? touchLocalOrigin
+            let recordable = (popup == nil && !didSwipeUp && !didLetterSwipe && !slidOff && !exitedDownward)
             cancelPress()
-            if let selected { onSelect?(selected) }
+            if let selected {
+                if recordable { recordTouchOffset(for: selected, at: localPt) }
+                onSelect?(selected)
+            }
         }
 
         override func cancelTracking(with event: UIEvent?) {

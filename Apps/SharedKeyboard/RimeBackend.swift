@@ -19,6 +19,83 @@ import RimeBridge
 ///  - State is snapshotted after each action; `currentSnapshot()` only reads the latest snapshot and does
 ///    not query engine state, so an idle query cannot swallow a pending commit.
 // Mutable state is guarded by `lock` / `hostSessionLock`; engine calls are serialized on EngineOpQueue.
+/// Thread-safe FIFO buffer carrying normalized touch offsets `(dx, dy)` from UIKit keycaps to the
+/// engine queue right before `processKey`/`feedKey`, avoiding any C/Swift ABI changes.
+final class PendingTouchOffsets: @unchecked Sendable {
+    static let shared = PendingTouchOffsets()
+    private struct Entry {
+        let seq: UInt64
+        let letter: Character
+        let dxPct: Int
+        let dyPct: Int
+        let uptime: TimeInterval
+    }
+    private let lock = NSLock()
+    private var entries: [Entry] = []
+    private var nextSeq: UInt64 = 0
+    private var recordingEnabled = true
+
+    static func setRecordingEnabled(_ enabled: Bool) {
+        shared.setRecordingEnabledImpl(enabled)
+    }
+
+    static func clear() {
+        shared.clearImpl()
+    }
+
+    static func record(letter: Character, dxPct: Int, dyPct: Int) {
+        shared.recordImpl(letter: letter, dxPct: dxPct, dyPct: dyPct)
+    }
+
+    static func consumeNextProperty(for keyValue: String) -> String? {
+        shared.consumeNextPropertyImpl(for: keyValue)
+    }
+
+    private func setRecordingEnabledImpl(_ enabled: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        recordingEnabled = enabled
+        if !enabled { entries.removeAll() }
+    }
+
+    private func clearImpl() {
+        lock.lock()
+        defer { lock.unlock() }
+        entries.removeAll()
+    }
+
+    private func recordImpl(letter: Character, dxPct: Int, dyPct: Int) {
+        guard letter >= "a" && letter <= "z" else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.lock()
+        defer { lock.unlock() }
+        guard recordingEnabled else { return }
+        nextSeq &+= 1
+        if entries.count >= 32 { entries.removeFirst(entries.count - 16) }
+        entries.append(Entry(seq: nextSeq, letter: letter, dxPct: dxPct, dyPct: dyPct, uptime: now))
+    }
+
+    private func consumeNextPropertyImpl(for keyValue: String) -> String? {
+        guard keyValue.count == 1, let ch = keyValue.first, ch >= "a", ch <= "z" else { return nil }
+        let cutoff = ProcessInfo.processInfo.systemUptime - 0.5
+        lock.lock()
+        defer { lock.unlock() }
+        // Drop stale entries (e.g. English-mode taps or previous fields) before matching.
+        while let first = entries.first, first.uptime < cutoff {
+            entries.removeFirst()
+        }
+        var scanned = 0
+        while !entries.isEmpty && scanned < 4 {
+            let head = entries.removeFirst()
+            scanned += 1
+            if head.letter == ch {
+                return "\(head.seq):\(head.letter):\(head.dxPct),\(head.dyPct)"
+            }
+        }
+        return nil
+    }
+}
+
 public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @unchecked Sendable {
 
     public let kind: EngineBackendKind = .rime
@@ -503,6 +580,9 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                 let feed = try engine.feedCaretMove(by: keyValue == "Left" ? -1 : 1)
                 result = RimeActionResult(consumed: feed.consumed, state: try engine.actionState())
             } else {
+                if let touchProp = PendingTouchOffsets.consumeNextProperty(for: keyValue) {
+                    engine.setProperty("songyan_lm.touch", value: touchProp)
+                }
                 result = try engine.processKey(key)
             }
         } catch {
@@ -576,9 +656,14 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                     }
                     let result: RimeKeyFeed
                     do {
-                        result =
-                            try movesCaretDirectly(keyValue)
-                            ? engine.feedCaretMove(by: keyValue == "Left" ? -1 : 1) : engine.feedKey(key)
+                        if movesCaretDirectly(keyValue) {
+                            result = try engine.feedCaretMove(by: keyValue == "Left" ? -1 : 1)
+                        } else {
+                            if let touchProp = PendingTouchOffsets.consumeNextProperty(for: keyValue) {
+                                engine.setProperty("songyan_lm.touch", value: touchProp)
+                            }
+                            result = try engine.feedKey(key)
+                        }
                     } catch {
                         lastErrorText = error.localizedDescription
                         throw error
@@ -818,6 +903,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
 
     /// Cancels the current composition (without committing). Public so self-checks/upper layers can clear at a safe point.
     public func clearComposition() {
+        PendingTouchOffsets.clear()
         guard let engine = rime else { return }
         if !engine.requiresSnapshotRecovery && Self.isPrediction(lastState) {
             // Suggestions that will not close are not worth blocking input over: fall back to the
@@ -1022,6 +1108,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     }
 
     public func setNeuralEnabled(_ enabled: Bool) {
+        PendingTouchOffsets.setRecordingEnabled(enabled)
         update { storedNeuralEnabled = enabled }
         guard let engine = rime else { return }
         EngineOpQueue.enqueue { engine.setNeuralEnabled(enabled) }
@@ -1033,6 +1120,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     }
 
     public func trimNeuralMemory() {
+        PendingTouchOffsets.clear()
         guard let engine = rime else { return }
         EngineOpQueue.enqueue { engine.trimNeuralMemory() }
     }
