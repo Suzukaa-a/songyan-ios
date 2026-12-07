@@ -782,7 +782,14 @@ public final class PinyinGlideDecoder: Sendable {
                     }
                     guard bestStartDist <= 1.35 else { continue }
                     for syl in syllablesByFirst[c] {
-                        guard let (nextIdx, sylCost) = alignSyllable(syl, startIdx: bestStartIdx, distTable: distTable, m: m) else {
+                        guard
+                            let (nextIdx, sylCost) = alignSyllable(
+                                syl,
+                                startIdx: bestStartIdx,
+                                distTable: distTable,
+                                m: m
+                            )
+                        else {
                             continue
                         }
                         let newCost = st.cost + sylCost + Self.syllablePenalty
