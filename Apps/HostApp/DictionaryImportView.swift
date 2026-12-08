@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 struct DictionaryImportView: View {
     @StateObject private var center = DictionaryImportCenter.shared
     @StateObject private var hotwords = HotwordsSyncCenter.shared
+    @ObservedObject private var schemes = SchemeImportCenter.shared
     @State private var choosingFile = false
     @State private var confirmingReplace = false
     @State private var confirmingHotwordsAutoSync = false
@@ -122,6 +123,9 @@ struct DictionaryImportView: View {
             )
         }
         .onChange(of: center.selectionRevision) { _, _ in refreshTick &+= 1 }
+        .onChange(of: schemes.installedPackages.map(\.id)) { _, _ in
+            Task { await hotwords.refresh() }
+        }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.item]) { result in
             switch result {
             case .success(let url): center.accept(url, dependencyPath: dependencyPath)
@@ -188,7 +192,7 @@ struct DictionaryImportView: View {
                     }
                 }
             }
-            .disabled(hotwords.syncing || center.busy || !hotwords.state.enabled)
+            .disabled(hotwords.syncing || center.busy || schemes.busy || !hotwords.state.enabled)
 
             Toggle(
                 String(localized: "热词自动同步"),
@@ -214,7 +218,7 @@ struct DictionaryImportView: View {
                     }
                 )
             )
-            .disabled(hotwords.syncing || center.busy)
+            .disabled(hotwords.syncing || center.busy || schemes.busy)
 
             if let notice = hotwords.notice {
                 Text(notice).font(.footnote).foregroundStyle(.secondary)

@@ -171,23 +171,49 @@ public enum HotwordsContract {
         return Data(text.utf8)
     }
 
-    /// Declarative recipe that installs `dicts/songyan_hotwords.dict.yaml` (and optionally
-    /// `dicts/songyan_en_hotwords.dict.yaml`) cleanly into a `songyan-pinyin` package without
-    /// touching user-owned `.custom.yaml` files.
+    /// Declarative recipe that installs `dicts/songyan_hotwords.dict.yaml` and any companion
+    /// hotwords / compatibility-bridge dictionary files cleanly into a `songyan-pinyin` package
+    /// without touching user-owned `.custom.yaml` files.
     public static func makeRecipe(
         schemaIDs: some Collection<String>,
-        includeEnglish: Bool = false
+        installPaths: [String]
     ) throws -> DeclarativeRecipe? {
         guard SongyanPinyinScheme.isSongyanPinyin(schemaIDs: schemaIDs) else { return nil }
-        let enLine = includeEnglish ? "\n  - \(enDictRelativePath)" : ""
+        let uniqueSorted = Array(Set(installPaths)).sorted()
+        guard !uniqueSorted.isEmpty else { return nil }
+        for path in uniqueSorted {
+            guard !path.isEmpty,
+                !path.hasPrefix("/"),
+                !path.contains("\\"),
+                !path.contains(".."),
+                !path.contains("\n"),
+                !path.contains("\r")
+            else {
+                throw VerifyError.invalidManifest("Unsafe recipe install path: \(path)")
+            }
+        }
+        let lines = uniqueSorted.map { "  - \($0)" }.joined(separator: "\n")
         let yaml = """
             recipe:
               Rx: \(recipeName)
               description: Songyan Pinyin community hotwords
             install_files:
-              - \(dictRelativePath)\(enLine)
+            \(lines)
             """ + "\n"
         return try DeclarativeRecipe(path: recipeName + ".recipe.yaml", source: Data(yaml.utf8))
+    }
+
+    /// Convenience overload installing `dicts/songyan_hotwords.dict.yaml` (and optionally
+    /// `dicts/songyan_en_hotwords.dict.yaml`).
+    public static func makeRecipe(
+        schemaIDs: some Collection<String>,
+        includeEnglish: Bool = false
+    ) throws -> DeclarativeRecipe? {
+        var paths = [dictRelativePath]
+        if includeEnglish {
+            paths.append(enDictRelativePath)
+        }
+        return try makeRecipe(schemaIDs: schemaIDs, installPaths: paths)
     }
 
     public static func countDictEntries(_ dictData: Data) -> Int {
@@ -209,6 +235,17 @@ public enum HotwordsContract {
 
     public static func sha256Hex(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func isSafePayloadFilename(_ name: String) -> Bool {
+        guard !name.isEmpty, !name.contains(".."), !name.hasPrefix(".") else { return false }
+        return name.unicodeScalars.allSatisfy { scalar in
+            let v = scalar.value
+            return (v >= 0x30 && v <= 0x39)  // 0-9
+                || (v >= 0x41 && v <= 0x5A)  // A-Z
+                || (v >= 0x61 && v <= 0x7A)  // a-z
+                || v == 0x2E || v == 0x5F || v == 0x2D  // . _ -
+        }
     }
 
     /// Produces the exact compact sorted-key UTF-8 JSON signed by Python (`sort_keys=True, separators=(',',':')`).
@@ -233,46 +270,25 @@ public enum HotwordsContract {
         guard anchors.isConfigured else {
             throw VerifyError.notConfigured
         }
-        let manifest: Manifest
+        let rawObj: Any
         do {
-            manifest = try JSONDecoder().decode(Manifest.self, from: manifestJSONData)
+            rawObj = try JSONSerialization.jsonObject(with: manifestJSONData, options: [])
         } catch {
-            throw VerifyError.invalidManifest("Manifest missing required fields")
+            throw VerifyError.invalidManifest("Manifest is not valid JSON")
         }
-        guard manifest.schemaVersion == 1, manifest.id == "songyan_hotwords" else {
-            throw VerifyError.invalidManifest("Unsupported manifest version or id")
+        guard var rawDict = rawObj as? [String: Any] else {
+            throw VerifyError.invalidManifest("Manifest is not a JSON object")
         }
-        guard manifest.gzSizeBytes > 0, manifest.gzSizeBytes <= maxGzipBytes, manifest.entryCount >= 0 else {
-            throw VerifyError.invalidManifest("Invalid manifest bounds")
-        }
-        guard !manifest.file.contains("/"), !manifest.file.contains("\\"), !manifest.file.contains("..") else {
-            throw VerifyError.invalidManifest("Unsafe manifest file name")
-        }
-        if let enFile = manifest.enFile {
-            guard !enFile.isEmpty, !enFile.contains("/"), !enFile.contains("\\"), !enFile.contains("..") else {
-                throw VerifyError.invalidManifest("Unsafe manifest en_file name")
-            }
-            guard let enGzSize = manifest.enGzSizeBytes,
-                enGzSize > 0, enGzSize <= maxGzipBytes,
-                let enCount = manifest.enEntryCount,
-                enCount >= 0
-            else {
-                throw VerifyError.invalidManifest("Invalid manifest English bounds")
-            }
-            guard let enDictSha = manifest.enDictSha256, !enDictSha.isEmpty,
-                let enGzSha = manifest.enGzSha256, !enGzSha.isEmpty
-            else {
-                throw VerifyError.invalidManifest("Missing manifest English checksums")
-            }
-        }
+        let mldsa65Sig = rawDict.removeValue(forKey: "mldsa65_sig") as? String
+        let ed25519Sig = rawDict.removeValue(forKey: "ed25519_sig") as? String
+        let canonical = Data((try encodeCanonicalObject(rawDict)).utf8)
 
-        let canonical = try canonicalPayloadBytes(from: manifestJSONData)
         var verifiedCount = 0
 
         let mldsaKeyTrimmed = anchors.mldsa65PublicKeyB64.trimmingCharacters(in: .whitespacesAndNewlines)
         if !mldsaKeyTrimmed.isEmpty {
             if #available(iOS 26.0, macOS 26.0, *) {
-                guard let sigB64 = manifest.mldsa65Sig,
+                guard let sigB64 = mldsa65Sig,
                     let pubBytes = Data(base64Encoded: mldsaKeyTrimmed),
                     let sigBytes = Data(base64Encoded: sigB64.trimmingCharacters(in: .whitespacesAndNewlines))
                 else {
@@ -294,7 +310,7 @@ public enum HotwordsContract {
 
         let edKeyTrimmed = anchors.ed25519PublicKeyB64.trimmingCharacters(in: .whitespacesAndNewlines)
         if !edKeyTrimmed.isEmpty {
-            guard let sigB64 = manifest.ed25519Sig,
+            guard let sigB64 = ed25519Sig,
                 let pubBytes = Data(base64Encoded: edKeyTrimmed),
                 let sigBytes = Data(base64Encoded: sigB64.trimmingCharacters(in: .whitespacesAndNewlines))
             else {
@@ -315,6 +331,41 @@ public enum HotwordsContract {
 
         guard verifiedCount > 0 else {
             throw VerifyError.signatureFailed("No supported verification algorithm available on this OS version")
+        }
+
+        // Decode Manifest strictly from the cryptographically verified canonical JSON bytes so
+        // no parser differential can exist between verified and consumed fields.
+        let manifest: Manifest
+        do {
+            manifest = try JSONDecoder().decode(Manifest.self, from: canonical)
+        } catch {
+            throw VerifyError.invalidManifest("Manifest missing required fields")
+        }
+        guard manifest.schemaVersion == 1, manifest.id == "songyan_hotwords" else {
+            throw VerifyError.invalidManifest("Unsupported manifest version or id")
+        }
+        guard manifest.gzSizeBytes > 0, manifest.gzSizeBytes <= maxGzipBytes, manifest.entryCount >= 0 else {
+            throw VerifyError.invalidManifest("Invalid manifest bounds")
+        }
+        guard isSafePayloadFilename(manifest.file) else {
+            throw VerifyError.invalidManifest("Unsafe manifest file name")
+        }
+        if let enFile = manifest.enFile {
+            guard isSafePayloadFilename(enFile) else {
+                throw VerifyError.invalidManifest("Unsafe manifest en_file name")
+            }
+            guard let enGzSize = manifest.enGzSizeBytes,
+                enGzSize > 0, enGzSize <= maxGzipBytes,
+                let enCount = manifest.enEntryCount,
+                enCount >= 0
+            else {
+                throw VerifyError.invalidManifest("Invalid manifest English bounds")
+            }
+            guard let enDictSha = manifest.enDictSha256, !enDictSha.isEmpty,
+                let enGzSha = manifest.enGzSha256, !enGzSha.isEmpty
+            else {
+                throw VerifyError.invalidManifest("Missing manifest English checksums")
+            }
         }
         return manifest
     }

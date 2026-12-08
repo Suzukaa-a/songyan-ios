@@ -403,6 +403,88 @@ extension SchemeImportCenter {
         return try await body()
     }
 
+    struct ManagedPatchRepublishResult: Sendable {
+        let installed: InstalledRecipe?
+        let republishError: (any Error)?
+    }
+
+    /// Runs a managed recipe patch AND republishes active keyboards under a single `busy` lock
+    /// and a single Rime deploy: passes the current roster's `CompanionTask` list directly into
+    /// `verifyRecipeDeployment` so `publishRoster` reuses the freshly compiled build with zero
+    /// second 67 MB redeploy, and publishes with `preservingSelection: true` so switching layouts
+    /// in the keyboard extension mid-deploy does not cause spurious CAS failures.
+    func applyManagedPatchAndRepublishIfCurrent<Change: Sendable>(
+        packageID: String,
+        message busyMessage: String,
+        plan: @escaping @Sendable (ManagedPatchContext) throws -> ManagedPatchPlan<Change>?,
+        verify: @escaping @Sendable (RimeEngine, [String], RecipeDeployment, Change) throws -> Void
+    ) async throws -> ManagedPatchRepublishResult {
+        guard !busy, !KeyboardSelectionCenter.shared.isBusy else { throw UserKeyboardPublicationError.busy }
+        busy = true
+        message = busyMessage
+        defer {
+            busy = false
+            message = nil
+        }
+        let viewedBefore = try? await SourcePublishedKeyboardProvider(source: .package(packageID)).snapshot()
+        let requestedAdapters: [CompanionTask]?
+        if let viewedBefore, viewedBefore.isCurrent, !viewedBefore.roster.isEmpty {
+            let layouts = LayoutManager.shared.registry
+            let folds: @Sendable (PublishedKeyboard) -> [KeyboardLayoutKind: CompactFold?] = {
+                KeyboardController.drawnFolds(in: layouts, layout: $0.layout, board: $0.board)
+            }
+            requestedAdapters = PublishedKeyboard.companionTasks(for: viewedBefore.roster, folds: folds)
+        } else {
+            requestedAdapters = nil
+        }
+
+        let patchResult = try await installManagedPatchUnlocked(
+            packageID: packageID,
+            requestedAdapters: requestedAdapters,
+            plan: plan,
+            verify: verify
+        )
+        guard let installed = patchResult.installed else {
+            return ManagedPatchRepublishResult(installed: nil, republishError: nil)
+        }
+        await refresh()
+        do {
+            let viewed = try await SourcePublishedKeyboardProvider(source: .package(packageID)).snapshot()
+            if viewed.isCurrent, !viewed.roster.isEmpty {
+                try await publishRoster(
+                    packageID: packageID,
+                    roster: viewed.roster,
+                    selection: viewed.activation?.selectedKeyboard,
+                    prepare: true,
+                    added: nil,
+                    baseline: viewed.activation.map { .publication($0) } ?? .absent,
+                    preservingSelection: true
+                )
+            }
+            return ManagedPatchRepublishResult(installed: installed, republishError: nil)
+        } catch {
+            return ManagedPatchRepublishResult(installed: installed, republishError: error)
+        }
+    }
+
+    /// Republishes the active keyboard for `packageID` (without re-deploying when build is reusable)
+    /// under the `busy` lock with `preservingSelection: true`.
+    func republishCurrentKeyboardsIfActive(packageID: String, message busyMessage: String) async throws {
+        try await rosterTransaction(busyMessage) {
+            let viewed = try await SourcePublishedKeyboardProvider(source: .package(packageID)).snapshot()
+            guard viewed.isCurrent, !viewed.roster.isEmpty else { return }
+            try await publishRoster(
+                packageID: packageID,
+                roster: viewed.roster,
+                selection: viewed.activation?.selectedKeyboard,
+                prepare: true,
+                added: nil,
+                baseline: viewed.activation.map { .publication($0) } ?? .absent,
+                preservingSelection: true
+            )
+        }
+    }
+
     /// The one publish path for add, remove and replace. `prepare` regenerates the compact adapters
     /// for `roster`, whose deployment proves every requested pair; a pair published without that
     /// (`added`, 26-key) is checked against the installed resources instead.

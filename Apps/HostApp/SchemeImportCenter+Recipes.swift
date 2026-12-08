@@ -709,6 +709,7 @@ extension SchemeImportCenter {
     /// read the patched values back (`verify`) before the installation commits.
     func applyManagedPatch<Change: Sendable>(
         packageID: String, message busyMessage: String,
+        requestedAdapters: [CompanionTask]? = nil,
         preflight: @escaping @Sendable (ActiveRecipe) throws -> Void = { _ in },
         plan: @escaping @Sendable (ManagedPatchContext) throws -> ManagedPatchPlan<Change>?,
         verify: @escaping @Sendable (RimeEngine, [String], RecipeDeployment, Change) throws -> Void
@@ -720,6 +721,22 @@ extension SchemeImportCenter {
             busy = false
             message = nil
         }
+        return try await installManagedPatchUnlocked(
+            packageID: packageID,
+            requestedAdapters: requestedAdapters,
+            preflight: preflight,
+            plan: plan,
+            verify: verify
+        )
+    }
+
+    func installManagedPatchUnlocked<Change: Sendable>(
+        packageID: String,
+        requestedAdapters: [CompanionTask]? = nil,
+        preflight: @escaping @Sendable (ActiveRecipe) throws -> Void = { _ in },
+        plan: @escaping @Sendable (ManagedPatchContext) throws -> ManagedPatchPlan<Change>?,
+        verify: @escaping @Sendable (RimeEngine, [String], RecipeDeployment, Change) throws -> Void
+    ) async throws -> ManagedPatchResult {
         let openCC = Bundle.main.url(forResource: "opencc", withExtension: nil, subdirectory: "EngineResources")
         let store = manager(packageID)
         let packageName = installedPackages.first { $0.id == packageID }?.name
@@ -779,6 +796,7 @@ extension SchemeImportCenter {
                     let verification = try await Self.verifyRecipeDeployment(
                         deployment,
                         packageID: packageID, packageName: packageName,
+                        requestedAdapters: requestedAdapters,
                         postValidation: { engine, enabledIDs in
                             try verify(engine, enabledIDs, deployment, change)
                         })

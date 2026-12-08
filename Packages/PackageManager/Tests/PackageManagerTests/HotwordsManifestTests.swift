@@ -215,6 +215,72 @@ final class HotwordsManifestTests: XCTestCase {
                 enGzipData: badEnGz
             )
         )
+
+        // Unsafe query/fragment characters in manifest file name must fail closed
+        for unsafeName in ["a.gz?x=1", "a.gz#frag", ".hidden.gz", "../escape.gz"] {
+            let badUnsigned = unsigned.replacingOccurrences(
+                of: #""en_file":"songyan_en_hotwords.dict.yaml.gz""#,
+                with: #""en_file":"\#(unsafeName)""#
+            )
+            let badSig = try priv.signature(for: Data(badUnsigned.utf8))
+            let badSigned = String(badUnsigned.dropLast()) + #","ed25519_sig":"\#(badSig.base64EncodedString())"}"#
+            XCTAssertThrowsError(
+                try HotwordsContract.parseAndVerifyManifest(Data(badSigned.utf8), anchors: anchors),
+                "Expected unsafe filename \(unsafeName) to be rejected"
+            )
+        }
+    }
+
+    func testDeclarativeRecipePlanInstallsHotwordsAndV105BridgedRootDicts() throws {
+        let schemaData = Data("schema:\n  schema_id: songyan_pinyin\n  name: 松烟拼音\n".utf8)
+        let oldRootDict = Data(
+            "---\nname: songyan_pinyin\nimport_tables:\n  - dicts/songyan_base\n  - dicts/songyan_extend\n...\n".utf8)
+        let oldEnRootDict = Data("---\nname: songyan_en\nimport_tables:\n  - dicts/songyan_en\n...\n".utf8)
+        let userCustom = Data("patch:\n  menu/page_size: 9\n".utf8)
+
+        let existingFiles: [String: Data] = [
+            "songyan_pinyin.schema.yaml": schemaData,
+            "songyan_pinyin.dict.yaml": oldRootDict,
+            "songyan_en.dict.yaml": oldEnRootDict,
+            "songyan_pinyin.custom.yaml": userCustom,
+        ]
+
+        let zhHotwords = Data("---\nname: dicts/songyan_hotwords\n...\n氛围编程\tfen wei bian cheng\t3400\n".utf8)
+        let enHotwords = Data("---\nname: dicts/songyan_en_hotwords\n...\nComfyUI\tcomfyui\t3682\n".utf8)
+        let bridgedRootDict = Data(
+            "---\nname: songyan_pinyin\nimport_tables:\n  - dicts/songyan_base\n  - dicts/songyan_extend\n  - dicts/songyan_hotwords\n...\n"
+                .utf8)
+        let bridgedEnRootDict = Data(
+            "---\nname: songyan_en\nimport_tables:\n  - dicts/songyan_en\n  - dicts/songyan_en_hotwords\n...\n".utf8)
+
+        let extras: [String: Data] = [
+            HotwordsContract.dictRelativePath: zhHotwords,
+            HotwordsContract.enDictRelativePath: enHotwords,
+            "songyan_pinyin.dict.yaml": bridgedRootDict,
+            "songyan_en.dict.yaml": bridgedEnRootDict,
+        ]
+        let recipe = try XCTUnwrap(
+            HotwordsContract.makeRecipe(schemaIDs: ["songyan_pinyin"], installPaths: Array(extras.keys)))
+        var packageFiles = extras
+        packageFiles[recipe.path] = recipe.source
+
+        let plan = try DeclarativeRecipePlan(
+            recipe: recipe,
+            packageReference: "songyan-pinyin",
+            selectedRecipe: recipe.declaredName ?? "",
+            arguments: [],
+            packageFiles: packageFiles,
+            existingFiles: existingFiles,
+            sourceRevision: "v1.0.5",
+            expectedGeneration: "gen-1",
+            userCustomBaseline: ["songyan_pinyin.custom.yaml": userCustom]
+        )
+
+        XCTAssertEqual(plan.files[HotwordsContract.dictRelativePath], zhHotwords)
+        XCTAssertEqual(plan.files[HotwordsContract.enDictRelativePath], enHotwords)
+        XCTAssertEqual(plan.files["songyan_pinyin.dict.yaml"], bridgedRootDict)
+        XCTAssertEqual(plan.files["songyan_en.dict.yaml"], bridgedEnRootDict)
+        XCTAssertEqual(plan.files["songyan_pinyin.custom.yaml"], userCustom)
     }
 
     private func gzipCompress(_ input: Data) throws -> Data {

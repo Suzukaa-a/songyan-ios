@@ -655,6 +655,44 @@ final class SchemeImportCenter: ObservableObject {
         }
     }
 
+    /// Scans installed Songyan Pinyin packages directly on `KeyboardResourceReadQueue` without
+    /// depending on `refresh()`'s `refreshGeneration` coalescing, so concurrent view refreshes can
+    /// never cause a false empty result.
+    func installedSongyanPinyinPackageIDs() async -> [String] {
+        let root = Self.storeRoot
+        let ids: [String] =
+            (try? await KeyboardResourceReadQueue.async {
+                guard FileManager.default.fileExists(atPath: root.path) else { return [] }
+                return try FileManager.default.contentsOfDirectory(
+                    at: root,
+                    includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+                    options: [.skipsHiddenFiles]
+                )
+                .compactMap { url in
+                    let id = url.lastPathComponent
+                    guard PublishedKeyboardSourceKey.validPackageID(id),
+                        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                        values.isDirectory == true, values.isSymbolicLink != true
+                    else { return nil }
+                    return id
+                }
+            }) ?? []
+        var matched: [String] = []
+        for id in ids {
+            guard !Task.isCancelled else { return matched.sorted() }
+            guard let active = try? await manager(id).activeInstallation(),
+                !active.installation.schemaID.isEmpty,
+                let pkg = try? await KeyboardResourceReadQueue.async({
+                    try Self.decodeInstalledPackage(id, active: active, storeRoot: root)
+                })
+            else { continue }
+            if SongyanPinyinScheme.isSongyanPinyin(schemaIDs: pkg.schemas.map(\.id)) {
+                matched.append(id)
+            }
+        }
+        return matched.sorted()
+    }
+
     func tryResources(packageID: String, schemaID: String? = nil) async throws -> KeyboardResourceSet? {
         await refresh()
         guard let item = installedPackages.first(where: { $0.id == packageID }) else { return nil }
