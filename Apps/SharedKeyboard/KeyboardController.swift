@@ -330,6 +330,16 @@ public final class KeyboardController: ObservableObject {
     }
     var lastGlideEnglishCommit: LastGlideEnglishCommit?
     var lastGlideStrokeLengths: [Int] = []
+    var liveGlideBaseRawInput: String?
+    var liveGlideLastEncoded: String?
+    var liveGlideActive = false
+    var liveGlideCancelled = false
+    var liveGlideEnglishActive = false
+    var liveGlideStrokeID: UInt64 = 0
+    var liveGlidePreviewTask: Task<Void, Never>?
+    var glideFinishTask: Task<Void, Never>?
+    var glideFinishInFlightCount = 0
+    var isDispatchingDeferredGlideAction = false
     var committingRawEnter = false
     var glideGeneration: UInt64 = 0
     /// The row shows next-word guesses (commit as is), not completions of `englishWord`.
@@ -690,6 +700,9 @@ public final class KeyboardController: ObservableObject {
         englishQueryTask?.cancel()
         englishMemorySaveTask?.cancel()
         glideGeneration &+= 1
+        cancelLiveGlidePreview()
+        glideFinishTask?.cancel()
+        glideFinishTask = nil
         lastGlideEnglishCommit = nil
         lastGlideStrokeLengths.removeAll()
         readingDebounceTask?.cancel()
@@ -725,6 +738,33 @@ public final class KeyboardController: ObservableObject {
     /// semantics; digit/symbol keys (`.literal`) go through the common direct-insert entry `insertLiteral`.
     public func handle(_ action: KeyAction) {
         guard !retired else { return }
+        if glideFinishInFlightCount > 0, action != .switchKeyboard, action != .cycleLayout {
+            cancelLiveGlidePreview()
+            let expectedGen = glideGeneration
+            let previous = glideFinishTask
+            glideFinishInFlightCount += 1
+            glideFinishTask = Task { @MainActor [weak self] in
+                defer {
+                    if let self {
+                        self.glideFinishInFlightCount = max(0, self.glideFinishInFlightCount - 1)
+                    }
+                }
+                await previous?.value
+                guard let self, !Task.isCancelled, !self.retired, self.glideGeneration == expectedGen else { return }
+                self.isDispatchingDeferredGlideAction = true
+                defer { self.isDispatchingDeferredGlideAction = false }
+                self.dispatchHandle(action)
+            }
+            return
+        }
+        if action == .switchKeyboard || action == .cycleLayout {
+            cancelPendingGlides()
+        }
+        dispatchHandle(action)
+    }
+
+    private func dispatchHandle(_ action: KeyAction) {
+        guard !retired else { return }
         cancelTier3Trigger()
         onWillHandleKey?()
         // A key from another surface ends kana12's claim on the composition tail.
@@ -751,6 +791,7 @@ public final class KeyboardController: ObservableObject {
         let documentGeneration = englishDocumentGeneration
         lastEnglishInputWasWordChar = false
         doubleSpaceArmedAt = nil
+        cancelLiveGlidePreview()
         if action != .backspace {
             lastGlideEnglishCommit = nil
             lastGlideStrokeLengths.removeAll()
@@ -849,7 +890,7 @@ public final class KeyboardController: ObservableObject {
         }
     }
 
-    private func reconcileShiftAfterLetterInput() {
+    func reconcileShiftAfterLetterInput() {
         if hostCapitalization == .allCharacters {
             reconcileAutomaticShift()
         } else if automaticShiftArmed && session.shiftState == .off {

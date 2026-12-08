@@ -289,7 +289,7 @@ public enum GlideGeometry {
             var distinctPositions = 0
             var lastX: Float?
             var lastY: Float?
-            let maxLetters = min(limit * 3, 14)
+            let maxLetters = min(limit * 2, 10)
             for (k, d) in hits {
                 let samePos: Bool
                 if let lx = lastX, let ly = lastY {
@@ -394,9 +394,9 @@ public enum GlideGeometry {
             let lDist = hypot(path.locX[i] - tplLocX[i], path.locY[i] - tplLocY[i])
             let w: Float
             if i == 0 || i == sampleCount - 1 {
-                w = 2.4
+                w = 1.8
             } else if i == 1 || i == sampleCount - 2 {
-                w = 1.5
+                w = 1.35
             } else {
                 w = 1.0
             }
@@ -414,7 +414,7 @@ public enum GlideGeometry {
         } else {
             lenRatio = 0
         }
-        return meanLoc * 1.15 + meanShape * 0.65 + lenRatio * 0.35
+        return meanLoc * 0.90 + meanShape * 0.85 + lenRatio * 0.22
     }
 
     static func resamplePolyline(
@@ -510,8 +510,8 @@ public final class EnglishGlideDecoder: Sendable {
         }
     }
 
-    private static let freqWeight: Float = 0.22
-    private static let maxAcceptedCost: Float = 2.65
+    private static let freqWeight: Float = 0.24
+    private static let maxAcceptedCost: Float = 3.05
     private let buckets: [[Entry]]
 
     public init(entries: [Entry] = EnglishGlideDecoder.loadBundledLexicon()) {
@@ -533,8 +533,8 @@ public final class EnglishGlideDecoder: Sendable {
         guard points.count >= 2, !keyCenters.isEmpty, limit > 0 else { return [] }
         let keyMap = GlideGeometry.KeyMap(keyCenters)
         guard let path = GlideGeometry.resample(points: points, keyMap: keyMap) else { return [] }
-        let startKeys = keyMap.nearbyKeys(x: path.rawStartX, y: path.rawStartY, maxDistKeys: 1.35, limit: 4)
-        let endKeys = keyMap.nearbyKeys(x: path.rawEndX, y: path.rawEndY, maxDistKeys: 1.35, limit: 4)
+        let startKeys = keyMap.nearbyKeys(x: path.rawStartX, y: path.rawStartY, maxDistKeys: 1.60, limit: 5)
+        let endKeys = keyMap.nearbyKeys(x: path.rawEndX, y: path.rawEndY, maxDistKeys: 1.60, limit: 5)
         guard !startKeys.isEmpty, !endKeys.isEmpty else { return [] }
 
         var tmpRawX = [Float](repeating: 0, count: 32)
@@ -556,7 +556,7 @@ public final class EnglishGlideDecoder: Sendable {
                 tmpRawX: &tmpRawX, tmpRawY: &tmpRawY,
                 outLocX: &tplLocX, outLocY: &tplLocY,
                 outShapeX: &tplShapeX, outShapeY: &tplShapeY)
-            guard tplLen >= 0 else { return }
+            guard tplLen >= 0, !(tplLen <= 0 && path.totalLengthKeys > 0.5) else { return }
             let geomCost = GlideGeometry.templateCost(
                 path: path, tplLocX: tplLocX, tplLocY: tplLocY,
                 tplShapeX: tplShapeX, tplShapeY: tplShapeY, tplLengthKeys: tplLen)
@@ -650,7 +650,7 @@ public final class PinyinGlideDecoder: Sendable {
         let cost: Float
     }
 
-    private static let freqWeight: Float = 0.20
+    private static let freqWeight: Float = 0.25
     private static let oovPenalty: Float = 0.25
     private static let beamWidth = 36
     private static let maxSyllables = 4
@@ -659,7 +659,7 @@ public final class PinyinGlideDecoder: Sendable {
     private static let letterStepCost: Float = 0.08
     private static let syllablePenalty: Float = 0.16
     private static let rescoreLimit = 32
-    private static let maxPinyinCost: Float = 2.55
+    private static let maxPinyinCost: Float = 2.95
 
     public let profile: SongyanGlideProfile
     private let buckets: [[Entry]]
@@ -686,8 +686,8 @@ public final class PinyinGlideDecoder: Sendable {
         let keyMap = GlideGeometry.KeyMap(keyCenters)
         guard let path = GlideGeometry.resample(points: points, keyMap: keyMap) else { return [] }
 
-        let startKeys = keyMap.nearbyKeys(x: path.rawStartX, y: path.rawStartY, maxDistKeys: 1.35, limit: 4)
-        let endKeys = keyMap.nearbyKeys(x: path.rawEndX, y: path.rawEndY, maxDistKeys: 1.35, limit: 4)
+        let startKeys = keyMap.nearbyKeys(x: path.rawStartX, y: path.rawStartY, maxDistKeys: 1.60, limit: 5)
+        let endKeys = keyMap.nearbyKeys(x: path.rawEndX, y: path.rawEndY, maxDistKeys: 1.60, limit: 5)
         guard !startKeys.isEmpty, !endKeys.isEmpty else { return [] }
 
         var tmpRawX = [Float](repeating: 0, count: 32)
@@ -719,7 +719,7 @@ public final class PinyinGlideDecoder: Sendable {
                     let geomCost = GlideGeometry.templateCost(
                         path: path, tplLocX: tplLocX, tplLocY: tplLocY,
                         tplShapeX: tplShapeX, tplShapeY: tplShapeY, tplLengthKeys: tplLen)
-                    let totalGeom = geomCost + (sDist + eDist) * 0.45
+                    let totalGeom = geomCost + (sDist + eDist) * 0.28
                     guard totalGeom <= Self.maxPinyinCost else { continue }
                     let score = -totalGeom + entry.logFreq * Self.freqWeight
                     scored.append(
@@ -866,7 +866,7 @@ public final class PinyinGlideDecoder: Sendable {
                 tplShapeX: tplShapeX, tplShapeY: tplShapeY, tplLengthKeys: tplLen)
             let sDist = keyMap.keyDistance(x: path.rawStartX, y: path.rawStartY, ch: first)
             let eDist = keyMap.keyDistance(x: path.rawEndX, y: path.rawEndY, ch: last)
-            let totalGeom = geomCost + (sDist + eDist) * 0.45
+            let totalGeom = geomCost + (sDist + eDist) * 0.28
             if totalGeom <= Self.maxPinyinCost {
                 out.append(GlideCandidate(text: code, score: -totalGeom - Self.oovPenalty, syllableCount: meta.1))
             }

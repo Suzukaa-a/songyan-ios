@@ -11,6 +11,7 @@ extension KeyboardController {
 
     /// Sets the input mode (中/英). Switching to English first confirms the composition, so typed text is not lost.
     public func setInputMode(_ mode: InputMode) {
+        cancelPendingGlides()
         if mode == .english && inputMode != .english {
             guard confirmReadingTarget() else { return }
         }
@@ -39,6 +40,7 @@ extension KeyboardController {
     }
 
     public func toggleInputMode() {
+        cancelPendingGlides()
         hostRestoredMode = nil
         automaticShiftArmed = false
         // Settle a decoding first key so the raw composition is committed only when one exists.
@@ -163,6 +165,11 @@ extension KeyboardController {
     /// commits do not count; public proxy APIs do not promise document acceptance.
     @discardableResult
     public func insertLiteral(_ text: String) -> Bool {
+        if externalLiteralDepth == 0 {
+            cancelLiveGlidePreview()
+            lastGlideEnglishCommit = nil
+            lastGlideStrokeLengths.removeAll()
+        }
         punctuationCycle.reset()
         guard !text.isEmpty, confirmReadingTarget() else { return false }
         let completed = session.insertLiteral(text)

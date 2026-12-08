@@ -954,6 +954,9 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         guard hostInputIsReady else { throw EngineBackendError.notReady }
         guard let engine = rime else { throw EngineBackendError.engineNotStarted }
         try requireAvailableInput()
+        if Self.isPrediction(lastState) {
+            _ = try dismissPrediction()
+        }
         guard let state = try engine.setRawInput(input) else { return nil }
         lastState = state
         lastErrorText = nil

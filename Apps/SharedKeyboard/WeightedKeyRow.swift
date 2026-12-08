@@ -451,7 +451,15 @@ struct KeyboardGlideSurface: UIViewRepresentable {
 final class KeyboardGlideAnchor: UIView, UIGestureRecognizerDelegate {
     var glideTyping: KeyboardGlideTyping? {
         didSet {
-            if glideTyping == nil { recognizer.yieldToInteraction() }
+            if glideTyping == nil {
+                if recognizer.state == .began || recognizer.state == .changed {
+                    oldValue?.onCancel()
+                    recognizer.state = .cancelled
+                    clearTrail(animated: false)
+                } else {
+                    recognizer.yieldToInteraction()
+                }
+            }
         }
     }
     weak var trailHost: UIView?
@@ -461,6 +469,7 @@ final class KeyboardGlideAnchor: UIView, UIGestureRecognizerDelegate {
     private var trailLayer: CAShapeLayer?
     private var fadeWorkItem: DispatchWorkItem?
     private var activeCenters: [GlideKeyCenter] = []
+    private var finishedByRollover = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -486,6 +495,9 @@ final class KeyboardGlideAnchor: UIView, UIGestureRecognizerDelegate {
     }
 
     func detach() {
+        if recognizer.state == .began || recognizer.state == .changed {
+            glideTyping?.onCancel()
+        }
         recognizer.view?.removeGestureRecognizer(recognizer)
         clearTrail(animated: false)
     }
@@ -500,16 +512,42 @@ final class KeyboardGlideAnchor: UIView, UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard glideTyping?.isActive() == true, glideTyping?.isIdle() == true,
+        if recognizer.state == .began || recognizer.state == .changed {
+            // Two-thumb roll-over: finish the active glide synchronously before the second finger's
+            // button press runs so Space / punctuation / Backspace chains cleanly in FIFO order.
+            if !finishedByRollover {
+                finishedByRollover = true
+                let points = recognizer.points
+                let centers = activeCenters
+                lastLivePreviewAt = 0
+                clearTrail(animated: true)
+                if points.count >= 2, !centers.isEmpty {
+                    glideTyping?.onFinish(points, centers)
+                } else {
+                    glideTyping?.onCancel()
+                }
+            }
+            recognizer.state = .ended
+            return false
+        }
+        guard recognizer.state == .possible, recognizer.numberOfTouches == 0,
+            glideTyping?.isActive() == true, glideTyping?.isIdle() == true,
             bounds.contains(touch.location(in: self)),
             let keyButton = letterButton(for: touch.view),
             let startChar = Self.glideChar(of: keyButton)
         else { return false }
-        let centers = collectKeyCenters(in: recognizer.view)
-        guard !centers.isEmpty else { return false }
-        activeCenters = centers
-        recognizer.prepare(startButton: keyButton, startChar: startChar, keyCenters: centers)
+        activeCenters = []
+        recognizer.prepare(startButton: keyButton, startChar: startChar)
         return true
+    }
+
+    /// Lazily collects key centers once the touch moves past tap slop, keeping normal taps free of
+    /// view-tree traversal.
+    func resolveKeyCentersIfNeeded() -> [GlideKeyCenter] {
+        if activeCenters.isEmpty {
+            activeCenters = collectKeyCenters(in: recognizer.view)
+        }
+        return activeCenters
     }
 
     private func letterButton(for view: UIView?) -> AlternateCharacterKey.CharacterButton? {
@@ -606,22 +644,46 @@ final class KeyboardGlideAnchor: UIView, UIGestureRecognizerDelegate {
         return out
     }
 
+    private var lastLivePreviewAt: TimeInterval = 0
+
     @objc private func handleGlide() {
         switch recognizer.state {
         case .began:
+            finishedByRollover = false
             fadeWorkItem?.cancel()
+            lastLivePreviewAt = 0
+            glideTyping?.onBegin()
             updateTrail(points: recognizer.points)
         case .changed:
-            updateTrail(points: recognizer.points)
+            let points = recognizer.points
+            updateTrail(points: points)
+            let now = CACurrentMediaTime()
+            if points.count >= 4, !activeCenters.isEmpty, now - lastLivePreviewAt >= 0.12 {
+                lastLivePreviewAt = now
+                glideTyping?.onUpdate(points, activeCenters)
+            }
         case .ended:
+            if finishedByRollover {
+                finishedByRollover = false
+                return
+            }
             let points = recognizer.points
             let centers = activeCenters
+            lastLivePreviewAt = 0
             clearTrail(animated: true)
             if points.count >= 2, !centers.isEmpty {
                 glideTyping?.onFinish(points, centers)
+            } else {
+                glideTyping?.onCancel()
             }
         case .cancelled, .failed:
+            if finishedByRollover {
+                finishedByRollover = false
+                return
+            }
+            lastLivePreviewAt = 0
             clearTrail(animated: false)
+            glideTyping?.onCancel()
         default:
             break
         }
@@ -694,14 +756,13 @@ final class KeyboardGlideRecognizer: UIGestureRecognizer {
 
     func prepare(
         startButton: AlternateCharacterKey.CharacterButton,
-        startChar: Character,
-        keyCenters: [GlideKeyCenter]
+        startChar: Character
     ) {
         self.startButton = startButton
         self.startChar = startChar
         self.firstOtherChar = nil
         self.enteredSecondLetter = false
-        self.keyCenters = keyCenters
+        self.keyCenters = []
         self.points = []
     }
 
@@ -727,7 +788,7 @@ final class KeyboardGlideRecognizer: UIGestureRecognizer {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         guard touches.count == 1, numberOfTouches == 1, let touch = touches.first, let anchor else {
-            state = state == .possible ? .failed : .cancelled
+            state = state == .possible ? .failed : .ended
             return
         }
         let loc = touch.location(in: anchor)
@@ -753,6 +814,18 @@ final class KeyboardGlideRecognizer: UIGestureRecognizer {
                 state = .failed
                 return
             }
+            let dxPt = Float(loc.x - origin.x)
+            let dyPt = Float(loc.y - origin.y)
+            if keyCenters.isEmpty {
+                guard hypot(dxPt, dyPt) >= 6 || !startButton.bounds.contains(touch.location(in: startButton)) else {
+                    return
+                }
+                keyCenters = anchor.resolveKeyCentersIfNeeded()
+                guard !keyCenters.isEmpty else {
+                    state = .failed
+                    return
+                }
+            }
             if let cur = nearestChar(at: loc), cur != startChar {
                 if firstOtherChar == nil {
                     firstOtherChar = cur
@@ -762,21 +835,23 @@ final class KeyboardGlideRecognizer: UIGestureRecognizer {
             }
             let flick = KeyboardKeyFeelPreferences.flick
             let flickEnabled = flick != .off
-            let dxPt = Float(loc.x - origin.x)
-            let dyPt = Float(loc.y - origin.y)
             let flickArmed = startButton.flickDirection != nil
             let flickVoid =
                 (flick == .up && dyPt > 8) || (flick == .down && dyPt < -8)
-            if GlideArbitration.shouldStart(
-                glideEnabled: true,
-                startedOnLetter: true,
-                enteredDifferentLetter: firstOtherChar != nil,
-                enteredSecondLetter: enteredSecondLetter,
-                flickEnabled: flickEnabled,
-                flickArmed: flickArmed,
-                flickVoid: flickVoid,
-                dxPt: dxPt,
-                dyPt: dyPt)
+            // On 14/18-key merged buttons with sideways letter pick, protect horizontal sideways
+            // picks by requiring a second neighbor key unless the drag is predominantly vertical.
+            let sidewaysAllowsGlide = !startButton.ownsSidewaysGesture || enteredSecondLetter || abs(dyPt) > abs(dxPt)
+            if sidewaysAllowsGlide,
+                GlideArbitration.shouldStart(
+                    glideEnabled: true,
+                    startedOnLetter: true,
+                    enteredDifferentLetter: firstOtherChar != nil,
+                    enteredSecondLetter: enteredSecondLetter,
+                    flickEnabled: flickEnabled,
+                    flickArmed: flickArmed,
+                    flickVoid: flickVoid,
+                    dxPt: dxPt,
+                    dyPt: dyPt)
             {
                 state = .began
             }

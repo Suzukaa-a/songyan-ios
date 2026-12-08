@@ -104,6 +104,102 @@ extension InputSession {
         }
     }
 
+    /// One atomic `setRawInput` / `cancelComposition` preview queued on `codeKeyQueue` (`EngineOpQueue`).
+    /// Mirrors `CodeBatch`'s lock + semaphore contract so `drainPendingCodes()` / `cancelPendingCodes()`
+    /// can stop queued previews and wait for any already-started call before synchronous engine work runs.
+    // @unchecked: mutable state is guarded by `lock`; `engine` is only touched on `codeKeyQueue` while
+    // `started` is true, and callers wait for `finished` before touching `engine` on `@MainActor`.
+    final class RawInputReplaceOp: @unchecked Sendable {
+        let fullText: String
+        private let engine: EngineBackend
+        private let lock = NSLock()
+        private let finished = DispatchSemaphore(value: 0)
+        private var started = false
+        private var stopped = false
+        private var done = false
+
+        init(fullText: String, engine: EngineBackend) {
+            self.fullText = fullText
+            self.engine = engine
+        }
+
+        func run() -> EngineSnapshot? {
+            lock.lock()
+            guard !stopped else {
+                done = true
+                lock.unlock()
+                finished.signal()
+                return nil
+            }
+            started = true
+            lock.unlock()
+            let updated: EngineSnapshot? =
+                fullText.isEmpty
+                ? (try? engine.cancelComposition())
+                : (try? engine.setRawInput(fullText))
+            lock.lock()
+            done = true
+            let wasStopped = stopped
+            lock.unlock()
+            finished.signal()
+            return wasStopped ? nil : updated
+        }
+
+        /// Marks the op stopped. Returns true if it already started executing on `codeKeyQueue`
+        /// (meaning the caller must call `waitUntilDone()` before touching `engine` directly).
+        func stop() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            stopped = true
+            return started
+        }
+
+        func waitUntilDone() { finished.wait() }
+
+        var isStopped: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return stopped
+        }
+
+        var isDone: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return done
+        }
+
+        var didStart: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return started
+        }
+    }
+
+    @discardableResult
+    private func stopActiveRawInputReplaceOps() -> Bool {
+        guard !activeRawInputReplaceOps.isEmpty else { return false }
+        let ops = activeRawInputReplaceOps
+        activeRawInputReplaceOps.removeAll()
+        var anyStarted = false
+        for op in ops where op.stop() {
+            op.waitUntilDone()
+            anyStarted = true
+        }
+        if anyStarted { hasUnappliedLivePreview = true }
+        return anyStarted
+    }
+
+    /// Marks any queued live-glide preview ops stopped without blocking `@MainActor`.
+    /// Any already-started op will still be waited on by `drainPendingCodes()` / `cancelPendingCodes()`
+    /// / `settleBeforeSelecting()` before synchronous engine access runs.
+    public func cancelLiveRawInputOps() {
+        guard !activeRawInputReplaceOps.isEmpty else { return }
+        for op in activeRawInputReplaceOps {
+            if op.stop() { hasUnappliedLivePreview = true }
+        }
+        activeRawInputReplaceOps.removeAll { $0.isDone }
+    }
+
     /// Code keys decode on `codeKeyQueue`: every key after the first of a composition, and with
     /// no composition yet the first ordinary lowercase letter of a plain definition (`tap` applies
     /// that value check). Compact/numeric codes and capitals stay synchronous.
@@ -113,6 +209,7 @@ extension InputSession {
     }
 
     func deferCode(_ value: String) {
+        cancelLiveRawInputOps()
         pendingCodes.append(value)
         pendingCodesRevision &+= 1
         onPendingCodesChanged?()
@@ -128,6 +225,7 @@ extension InputSession {
     /// arrived meanwhile learns that it may now compute its own keys.
     public func enqueueCodeKeys(_ keys: [String]) {
         guard !retired, !keys.isEmpty, inputAvailable() else { return }
+        cancelLiveRawInputOps()
         guard codeKeyQueue != nil else {
             // No asynchronous queue (demo engine / tests): one synchronous batch keeps the
             // gesture's keys in order and applies the same closing snapshot.
@@ -200,7 +298,13 @@ extension InputSession {
     /// for the key decoding now, never for other work queued on the engine queue: a
     /// batch the queue has not started is taken back and its keys run here.
     func drainPendingCodes() {
-        guard batch != nil || !pendingCodes.isEmpty else { return }
+        let liveOpRan = stopActiveRawInputReplaceOps() || hasUnappliedLivePreview
+        guard batch != nil || !pendingCodes.isEmpty else {
+            if liveOpRan, !retired {
+                apply(engine.currentSnapshot(), continuingCandidateSelection: true)
+            }
+            return
+        }
         if let current = batch {
             batch = nil
             if current.stop() {
@@ -231,8 +335,12 @@ extension InputSession {
     /// Drops the deferred keys without delivering them (a clear, a discard, the host
     /// going away). No dropped key reaches the engine after this returns.
     public func cancelPendingCodes() {
+        let liveOpRan = stopActiveRawInputReplaceOps() || hasUnappliedLivePreview
         guard batch != nil || !pendingCodes.isEmpty else {
             engine.setPendingKeyCount(0)
+            if liveOpRan, !retired {
+                apply(engine.currentSnapshot(), continuingCandidateSelection: true)
+            }
             return
         }
         if let current = batch {
@@ -251,10 +359,15 @@ extension InputSession {
     /// now sits at the same position. A candidate beyond the current page is known
     /// only by the caller's `seenText`.
     func settleBeforeSelecting(_ index: Int, absolute: Bool, seenText: String? = nil) -> Int? {
-        guard batch != nil || !pendingCodes.isEmpty else { return index }
         let pageStart = absolute && snapshot.pageSize > 0 ? snapshot.pageIndex * snapshot.pageSize : 0
         let seen = seenText ?? snapshot.candidates.first { $0.index == index - pageStart }?.text
-        drainPendingCodes()
+        let liveOpRan = stopActiveRawInputReplaceOps() || hasUnappliedLivePreview
+        guard liveOpRan || batch != nil || !pendingCodes.isEmpty else { return index }
+        if batch != nil || !pendingCodes.isEmpty {
+            drainPendingCodes()
+        } else if liveOpRan, !retired {
+            apply(engine.currentSnapshot(), continuingCandidateSelection: true)
+        }
         guard let seen, let match = snapshot.candidates.first(where: { $0.text == seen }) else { return nil }
         return absolute && snapshot.pageSize > 0 ? snapshot.pageIndex * snapshot.pageSize + match.index : match.index
     }
@@ -264,8 +377,8 @@ extension InputSession {
     /// waits for the engine on the main thread. A press that arrives while it decodes settles it
     /// first (`settlePendingCodes`) and decides engine or host delete on the landed state.
     public func deleteInComposition() {
-        guard codeKeyQueue != nil, batch == nil, pendingCodes.isEmpty, mode == .chinese,
-            snapshot.isComposing, !snapshot.isPrediction
+        guard codeKeyQueue != nil, batch == nil, pendingCodes.isEmpty, activeRawInputReplaceOps.isEmpty,
+            !hasUnappliedLivePreview, mode == .chinese, snapshot.isComposing, !snapshot.isPrediction
         else {
             tap(.backspace)
             return
@@ -293,6 +406,68 @@ extension InputSession {
         for ch in text {
             tap(.code(String(ch)))
         }
+    }
+
+    /// Replaces the entire uncommitted raw input buffer in one atomic engine step (used by live
+    /// glide preview so candidates update smoothly while sliding with a single compose + LM pass).
+    @discardableResult
+    public func replaceRawInput(_ fullText: String) -> Bool {
+        settlePendingCodes()
+        guard mode == .chinese, !snapshot.isAsciiMode else { return false }
+        if fullText.isEmpty {
+            guard snapshot.isComposing else { return true }
+            if let cleared = try? engine.cancelComposition() {
+                apply(cleared)
+                return true
+            }
+            return false
+        }
+        if snapshot.isComposing && snapshot.preeditSelStart != 0 { return false }
+        guard let updated = try? engine.setRawInput(fullText) else { return false }
+        apply(updated)
+        return true
+    }
+
+    /// Runs `setRawInput` on `codeKeyQueue` (`EngineOpQueue`, never blocking `@MainActor` / `touchesMoved`
+    /// and never racing with `CodeBatch` or synchronous engine calls), then verifies cancellation and
+    /// `shouldApply()` before publishing the resulting snapshot.
+    @discardableResult
+    public func replaceRawInputAsync(
+        _ fullText: String,
+        shouldApply: @MainActor () -> Bool
+    ) async -> Bool {
+        guard !retired, mode == .chinese, !snapshot.isAsciiMode else { return false }
+        if !fullText.isEmpty && snapshot.isComposing && snapshot.preeditSelStart != 0 { return false }
+        guard let queue = codeKeyQueue else {
+            guard !Task.isCancelled, shouldApply() else { return false }
+            return replaceRawInput(fullText)
+        }
+        // Settle any deferred key batch first, while superseding older live previews without blocking
+        // `@MainActor` (they share the same serial `codeKeyQueue`, so this op runs strictly after them).
+        if batch != nil || !pendingCodes.isEmpty {
+            drainPendingCodes()
+            guard !retired, !Task.isCancelled, shouldApply(), mode == .chinese, !snapshot.isAsciiMode else {
+                return false
+            }
+            if !fullText.isEmpty && snapshot.isComposing && snapshot.preeditSelStart != 0 { return false }
+        }
+        for existing in activeRawInputReplaceOps { _ = existing.stop() }
+        let op = RawInputReplaceOp(fullText: fullText, engine: engine)
+        activeRawInputReplaceOps.append(op)
+        let updated: EngineSnapshot? = await withCheckedContinuation { continuation in
+            queue.async {
+                let result = op.run()
+                continuation.resume(returning: result)
+            }
+        }
+        let wasTracked = activeRawInputReplaceOps.contains { $0 === op }
+        activeRawInputReplaceOps.removeAll { $0 === op || $0.isDone }
+        guard !Task.isCancelled, !retired, !op.isStopped, shouldApply(), let updated else {
+            if wasTracked && op.didStart { hasUnappliedLivePreview = true }
+            return false
+        }
+        apply(updated)
+        return true
     }
 
     /// Removes `count` trailing raw input characters in one atomic engine step (or clears the

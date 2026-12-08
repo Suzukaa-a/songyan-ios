@@ -598,7 +598,9 @@ public final class InputSession {
         // A capital in Chinese mode goes to the engine at once and in order, never as a deferred key.
         let chineseCapital =
             mode == .chinese && !snapshot.isAsciiMode && shiftState.isActive
-        if case .code(let value) = action, defersCodeKeys {
+        if case .code(let value) = action, defersCodeKeys,
+            activeRawInputReplaceOps.isEmpty, !hasUnappliedLivePreview
+        {
             // With no composition yet only a plain definition's first lowercase letter defers:
             // its echo is the letter itself. Other idle codes stay synchronous (the schema may
             // commit them directly instead of composing).
@@ -819,6 +821,12 @@ public final class InputSession {
     /// plain definition the first key does too (see `defersCodeKeys`); keys typed meanwhile go in
     /// one batch, so a slow decode never blocks the main thread.
     var batch: CodeBatch?
+    /// In-flight asynchronous live-glide `setRawInput` ops on `codeKeyQueue`, drained/stopped by
+    /// `drainPendingCodes()` and `cancelPendingCodes()` so no preview ever races with real engine ops.
+    var activeRawInputReplaceOps: [RawInputReplaceOp] = []
+    /// True when a stopped live-glide `RawInputReplaceOp` already mutated the engine without
+    /// publishing its snapshot, so callers must not assume `snapshot.rawInput` matches the engine.
+    public internal(set) var hasUnappliedLivePreview = false
     /// Candidate pages after the first that a deferred batch reads in the same engine
     /// hop as its decode. The front end otherwise read them in a separate hop after the
     /// first render, and their arrival re-rendered the whole panel once more per key.
@@ -917,6 +925,7 @@ public final class InputSession {
             candidateSelectionGeneration &+= 1
         }
         compositionRevision &+= 1
+        hasUnappliedLivePreview = false
         let committed = newSnapshot.committed
         snapshot = newSnapshot
         snapshot.committed = ""

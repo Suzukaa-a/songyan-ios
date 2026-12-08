@@ -722,8 +722,14 @@ public struct KeyboardPanelView: View {
             return false
         }
         if case .literal(let text) = action {
+            if controller.glideFinishInFlightCount > 0 {
+                controller.handle(action)
+                if emitFeedback { feedback.keyPressed() }
+                if page != .letters { typedOnSymbolPage = true }
+                return true
+            }
             guard controller.insertLiteral(text) else { return false }
-            feedback.keyPressed()
+            if emitFeedback { feedback.keyPressed() }
             if page != .letters { typedOnSymbolPage = true }
             return true
         }
@@ -734,6 +740,11 @@ public struct KeyboardPanelView: View {
         }
         if !emitFeedback {
             controller.handle(action)
+            return false
+        }
+        if controller.glideFinishInFlightCount > 0, action != .cycleLayout {
+            controller.handle(action)
+            feedback.keyPressed()
             return false
         }
         let before = controller.inputEffectToken()
@@ -1029,6 +1040,17 @@ public struct KeyboardPanelView: View {
                         enabled: KeyboardGlideTypingPreferences.isEnabled)
                 },
                 isIdle: { !showsCoveringPanel },
+                onBegin: {
+                    controller.handleGlideBegin()
+                },
+                onUpdate: { points, centers in
+                    controller.handleGlideUpdate(
+                        points: points, keyCenters: centers,
+                        enabled: KeyboardGlideTypingPreferences.isEnabled)
+                },
+                onCancel: {
+                    controller.handleGlideCancel()
+                },
                 onFinish: { points, centers in
                     controller.handleGlideFinish(
                         points: points, keyCenters: centers,

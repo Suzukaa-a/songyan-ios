@@ -15,7 +15,7 @@
 
 ### 改进
 
-- 滑行输入不再限制 26 键，14 键、18 键、9 键与自定义字母布局均可使用，并改为单次提交减少快速连滑时的候选卡顿。
+- 滑行输入不再限制 26 键，14 键、18 键、9 键与自定义字母布局均可使用，支持边滑边出候选并放宽轨迹容差，改为单次提交减少快速连滑时的候选卡顿。
 - 在键盘的「键盘设置」里点按「调整键盘高度」，现在可直接在键盘本体顶部上下拖动实时缩放高度。
 - 滑行输入不再自动上屏，改为连续拼写并支持按退格键逐笔撤销。
 - 「输入选项」的键盘高度改为 80%–125% 连续调节，支持实时拖动预览。
@@ -66,7 +66,7 @@
 
 ### Improved
 
-- Glide typing is no longer limited to 26-key layouts (now works on 14-, 18-, 9-key, and custom letter layouts) and feeds strokes atomically to avoid candidate stutter with the on-device language model.
+- Glide typing is no longer limited to 26-key layouts (now works on 14-, 18-, 9-key, and custom letter layouts), shows live candidates while sliding with more forgiving path tolerance, and feeds strokes atomically to avoid candidate stutter with the on-device language model.
 - Tapping "Adjust keyboard height" in Keyboard Settings now lets you drag directly on the real keyboard to resize it live in place.
 - Glide typing no longer auto-commits; consecutive strokes stay in composition and Backspace undoes one stroke at a time.
 - Replaced the 3 fixed keyboard height presets in Input options with a continuous 80%–125% control and a live draggable preview.

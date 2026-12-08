@@ -410,6 +410,9 @@ public enum KeyboardGlideTypingPreferences {
 struct KeyboardGlideTyping {
     let isActive: @MainActor () -> Bool
     let isIdle: @MainActor () -> Bool
+    let onBegin: @MainActor () -> Void
+    let onUpdate: @MainActor ([GlidePoint], [GlideKeyCenter]) -> Void
+    let onCancel: @MainActor () -> Void
     let onFinish: @MainActor ([GlidePoint], [GlideKeyCenter]) -> Void
 }
 

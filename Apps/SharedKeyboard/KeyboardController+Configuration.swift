@@ -7,7 +7,10 @@ import OSLog
 import UIKit
 
 extension KeyboardController {
-    public func selectSchema(_ id: String) { session.selectSchema(id) }
+    public func selectSchema(_ id: String) {
+        cancelPendingGlides()
+        session.selectSchema(id)
+    }
     public func revalidateCurrentSchema() { session.revalidateCurrentSchema() }
     /// Layout switch via the controller's direct entry. Re-selecting the current layout/schema is a no-op.
     /// A real switch clears the ambiguity picker; a failed one keeps it and the previous qualification.
@@ -20,6 +23,7 @@ extension KeyboardController {
         _ layout: KeyboardLayoutKind, boundSchemaID: String? = nil, board: String? = nil
     ) {
         guard !retired else { return }
+        cancelPendingGlides()
         let needsTransition =
             boundSchemaID.map { layout != session.layout || $0 != session.selectedSchemaID }
             ?? (layout != session.layout)
@@ -84,6 +88,9 @@ extension KeyboardController {
     @discardableResult
     public func discardComposition() -> Bool {
         cancelTier3Trigger()
+        cancelPendingGlides()
+        lastGlideStrokeLengths.removeAll()
+        lastGlideEnglishCommit = nil
         lastTier3TriggeredInput = nil
         inputError = nil
         let completed = session.discardComposition()
@@ -96,6 +103,13 @@ extension KeyboardController {
     @discardableResult
     public func commitComposition(allowingPartial: Bool = false) -> Bool {
         cancelTier3Trigger()
+        if isDispatchingDeferredGlideAction {
+            cancelLiveGlidePreview()
+        } else {
+            cancelPendingGlides()
+        }
+        lastGlideStrokeLengths.removeAll()
+        lastGlideEnglishCommit = nil
         inputError = nil
         if session.compactSpellingLayout && readingFilter.isFiltering { return confirmReadingTarget() }
         let completed = session.commitComposition(allowingPartial: allowingPartial)
@@ -119,6 +133,9 @@ extension KeyboardController {
     @discardableResult
     public func prepareForConfigurationChange() -> Bool {
         guard !retired else { return false }
+        cancelPendingGlides()
+        lastGlideStrokeLengths.removeAll()
+        lastGlideEnglishCommit = nil
         inputError = nil
         var completed = false
         performLayoutSwitch {
@@ -139,6 +156,7 @@ extension KeyboardController {
 
     public func setOption(_ name: String, value: Bool) {
         guard !retired else { return }
+        cancelPendingGlides()
         do {
             try session.setOption(name, value: value)
             optionError =

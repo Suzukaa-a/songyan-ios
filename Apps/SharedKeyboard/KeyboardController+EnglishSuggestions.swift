@@ -144,7 +144,10 @@ extension KeyboardController {
     /// The host moved the insertion point or changed the document.
     public func resetEnglishWord() {
         englishDocumentGeneration &+= 1
-        glideGeneration &+= 1
+        if !isDispatchingDeferredGlideAction {
+            glideGeneration &+= 1
+        }
+        cancelLiveGlidePreview()
         lastGlideEnglishCommit = nil
         lastGlideStrokeLengths.removeAll()
         // These flags belong to the old insertion point even when no word or
@@ -268,7 +271,7 @@ extension KeyboardController {
     /// Replace the word being typed with a suggestion and a trailing space.
     /// A next-word guess is inserted as is, then guesses continue from it.
     public func selectEnglishSuggestion(_ word: String) {
-        guard isEnglishMode, let slot = englishSuggestions.firstIndex(of: word) else { return }
+        guard isEnglishMode, !liveGlideEnglishActive, let slot = englishSuggestions.firstIndex(of: word) else { return }
         if tryReplaceGlideAlternate(word) { return }
         if !englishEnginePredictionIndices.isEmpty, englishWord.isEmpty {
             // An engine prediction: select it there, so it commits and predicts again.
@@ -366,52 +369,253 @@ extension KeyboardController {
         return SongyanGlideProfile.from(schemaID: selectedSchemaID) != nil
     }
 
-    public func handleGlideFinish(points: [GlidePoint], keyCenters: [GlideKeyCenter], enabled: Bool = true) {
-        guard points.count >= 2, !keyCenters.isEmpty,
+    /// Called once when a touch enters glide mode: allocates a fresh stroke ID and pauses Tier-3.
+    public func handleGlideBegin() {
+        liveGlideStrokeID &+= 1
+        liveGlideActive = true
+        liveGlideCancelled = false
+        liveGlideEnglishActive = false
+        liveGlidePreviewTask?.cancel()
+        liveGlidePreviewTask = nil
+        liveGlideBaseRawInput = nil
+        liveGlideLastEncoded = nil
+        session.cancelLiveRawInputOps()
+        cancelTier3Trigger()
+    }
+
+    /// Cancels any in-flight live glide preview (called on non-glide keys, candidate picks, or resets).
+    func cancelLiveGlidePreview() {
+        guard liveGlideActive || liveGlidePreviewTask != nil || liveGlideBaseRawInput != nil || liveGlideEnglishActive
+        else {
+            session.cancelLiveRawInputOps()
+            return
+        }
+        if liveGlideActive { liveGlideCancelled = true }
+        liveGlideStrokeID &+= 1
+        liveGlideActive = false
+        liveGlideEnglishActive = false
+        liveGlidePreviewTask?.cancel()
+        liveGlidePreviewTask = nil
+        liveGlideBaseRawInput = nil
+        liveGlideLastEncoded = nil
+        session.cancelLiveRawInputOps()
+    }
+
+    /// Invalidates any in-flight live glide preview AND queued glide finish so a subsequent non-glide
+    /// key tap or candidate selection can never be overwritten or resurrected by a late glide decode.
+    func cancelPendingGlides() {
+        glideGeneration &+= 1
+        cancelLiveGlidePreview()
+        glideFinishTask?.cancel()
+        glideFinishTask = nil
+    }
+
+    /// Live candidate preview while gliding: decodes off the main actor and updates English
+    /// suggestions or Chinese composition candidates asynchronously without blocking `@MainActor`.
+    public func handleGlideUpdate(points: [GlidePoint], keyCenters: [GlideKeyCenter], enabled: Bool = true) {
+        guard liveGlideActive, glideFinishInFlightCount == 0, points.count >= 4, !keyCenters.isEmpty,
             canGlideType(isLettersPage: true, enabled: enabled)
         else { return }
         let expectedGen = glideGeneration
+        let expectedStrokeID = liveGlideStrokeID
         let englishMode = isEnglishMode
+        cancelTier3Trigger()
+        liveGlidePreviewTask?.cancel()
         if englishMode {
-            let suppress = hostIsSecureTextEntry
-            let learnedWords = suppress ? [] : nextWords.snapshot().words
+            guard !hostIsSecureTextEntry else { return }
+            let learnedWords = nextWords.snapshot().words
             let bigramBoosts: Set<String> = {
-                guard !suppress, let prev = previousEnglishWord else { return [] }
+                guard let prev = previousEnglishWord else { return [] }
                 return Set(nextWords.predictions(after: prev, limit: 5).map { $0.lowercased() })
             }()
-            Task { @MainActor [weak self] in
+            liveGlidePreviewTask = Task { @MainActor [weak self] in
+                let cands = await GlideDecoderPool.shared.decodeEnglish(
+                    points: points, keyCenters: keyCenters,
+                    learnedWords: learnedWords, bigramBoosts: bigramBoosts,
+                    limit: Self.englishSuggestionLimit)
+                guard let self, !self.retired, self.liveGlideActive, self.glideFinishInFlightCount == 0,
+                    self.glideGeneration == expectedGen,
+                    self.liveGlideStrokeID == expectedStrokeID, !cands.isEmpty
+                else { return }
+                let shift = self.shiftState
+                let shaped = cands.map { cand -> String in
+                    if shift == .locked { return cand.text.uppercased() }
+                    if shift == .once {
+                        let hasInternalUpper = cand.text.dropFirst().contains { $0.isUppercase }
+                        return hasInternalUpper ? cand.text : cand.text.prefix(1).uppercased() + cand.text.dropFirst()
+                    }
+                    return cand.text
+                }
+                self.liveGlideEnglishActive = true
+                self.englishEnginePredictionIndices = []
+                self.englishSuggestionsArePredictions = false
+                self.englishSuggestions = shaped
+            }
+        } else {
+            guard let profile = SongyanGlideProfile.from(schemaID: selectedSchemaID) else { return }
+            liveGlidePreviewTask = Task { @MainActor [weak self] in
+                let cands = await GlideDecoderPool.shared.decodePinyin(
+                    profile: profile, points: points, keyCenters: keyCenters, limit: 1)
+                guard let self, !self.retired, self.liveGlideActive, self.glideFinishInFlightCount == 0,
+                    self.glideGeneration == expectedGen,
+                    self.liveGlideStrokeID == expectedStrokeID, let top = cands.first
+                else { return }
+                let encoded = self.encodeGlideForLayout(top.text, keyCenters: keyCenters)
+                guard encoded != self.liveGlideLastEncoded else { return }
+                if self.liveGlideBaseRawInput == nil {
+                    self.session.settlePendingCodes()
+                    guard !self.retired, self.liveGlideActive, self.glideFinishInFlightCount == 0,
+                        self.glideGeneration == expectedGen, self.liveGlideStrokeID == expectedStrokeID,
+                        !self.isEnglishMode
+                    else { return }
+                    if self.snapshot.isComposing && self.snapshot.preeditSelStart != 0 { return }
+                    if self.ambiguityPicker.phase == .locked {
+                        guard self.restoreAmbiguityBeforeContinuedInput() else { return }
+                    }
+                    self.liveGlideBaseRawInput = self.snapshot.isComposing ? self.snapshot.rawInput : ""
+                }
+                guard let base = self.liveGlideBaseRawInput else { return }
+                let applied = await self.session.replaceRawInputAsync(base + encoded) {
+                    !self.retired && self.liveGlideActive && self.glideFinishInFlightCount == 0
+                        && self.glideGeneration == expectedGen
+                        && self.liveGlideStrokeID == expectedStrokeID
+                }
+                if applied {
+                    self.liveGlideLastEncoded = encoded
+                }
+            }
+        }
+    }
+
+    public func handleGlideCancel() {
+        let wasEnglishLive = liveGlideEnglishActive
+        let base = liveGlideBaseRawInput
+        liveGlideStrokeID &+= 1
+        liveGlideActive = false
+        liveGlideCancelled = false
+        liveGlideEnglishActive = false
+        liveGlidePreviewTask?.cancel()
+        liveGlidePreviewTask = nil
+        liveGlideBaseRawInput = nil
+        liveGlideLastEncoded = nil
+        session.cancelLiveRawInputOps()
+        if let base {
+            session.replaceRawInput(base)
+            scheduleTier3TriggerIfNeeded()
+        } else if wasEnglishLive {
+            scheduleEnglishSuggestions()
+        } else {
+            scheduleTier3TriggerIfNeeded()
+        }
+    }
+
+    private func encodeGlideForLayout(_ decoded: String, keyCenters: [GlideKeyCenter]) -> String {
+        guard keyCenters.contains(where: { $0.ch != $0.transport }) else { return decoded }
+        var transportByLetter: [Character: Character] = [:]
+        for center in keyCenters {
+            if let lower = center.ch.lowercased().first {
+                transportByLetter[lower] = center.transport
+            }
+        }
+        return String(
+            decoded.map { ch in
+                let lower = ch.lowercased().first ?? ch
+                return transportByLetter[lower] ?? ch
+            })
+    }
+
+    public func handleGlideFinish(points: [GlidePoint], keyCenters: [GlideKeyCenter], enabled: Bool = true) {
+        if liveGlideCancelled {
+            liveGlideCancelled = false
+            return
+        }
+        let wasEnglishLive = liveGlideEnglishActive
+        let capturedBase = liveGlideBaseRawInput
+        liveGlideStrokeID &+= 1
+        liveGlideActive = false
+        liveGlideEnglishActive = false
+        liveGlidePreviewTask?.cancel()
+        liveGlidePreviewTask = nil
+        liveGlideBaseRawInput = nil
+        liveGlideLastEncoded = nil
+        session.cancelLiveRawInputOps()
+        guard points.count >= 2, !keyCenters.isEmpty,
+            canGlideType(isLettersPage: true, enabled: enabled)
+        else {
+            if let capturedBase {
+                session.replaceRawInput(capturedBase)
+                scheduleTier3TriggerIfNeeded()
+            } else if wasEnglishLive {
+                scheduleEnglishSuggestions()
+            } else {
+                scheduleTier3TriggerIfNeeded()
+            }
+            return
+        }
+        let expectedGen = glideGeneration
+        let englishMode = isEnglishMode
+        let previousFinish = glideFinishTask
+        glideFinishInFlightCount += 1
+        glideFinishTask = Task { @MainActor [weak self] in
+            defer {
+                if let self {
+                    self.glideFinishInFlightCount = max(0, self.glideFinishInFlightCount - 1)
+                }
+            }
+            await previousFinish?.value
+            guard let self, !Task.isCancelled, !self.retired, self.glideGeneration == expectedGen else { return }
+            if englishMode {
+                let suppress = self.hostIsSecureTextEntry
+                let learnedWords = suppress ? [] : self.nextWords.snapshot().words
+                let bigramBoosts: Set<String> = {
+                    guard !suppress, let prev = self.previousEnglishWord else { return [] }
+                    return Set(self.nextWords.predictions(after: prev, limit: 5).map { $0.lowercased() })
+                }()
                 let cands = await GlideDecoderPool.shared.decodeEnglish(
                     points: points, keyCenters: keyCenters,
                     learnedWords: learnedWords, bigramBoosts: bigramBoosts,
                     limit: Self.englishSuggestionLimit + 1)
-                guard let self, !self.retired, self.glideGeneration == expectedGen, !cands.isEmpty else { return }
-                self.applyEnglishGlideResult(cands.map(\.text))
-            }
-        } else {
-            guard let profile = SongyanGlideProfile.from(schemaID: selectedSchemaID) else { return }
-            Task { @MainActor [weak self] in
-                let cands = await GlideDecoderPool.shared.decodePinyin(
-                    profile: profile, points: points, keyCenters: keyCenters, limit: 3)
-                guard let self, !self.retired, self.glideGeneration == expectedGen, let top = cands.first else {
+                guard !Task.isCancelled, !self.retired, self.glideGeneration == expectedGen else { return }
+                if cands.isEmpty {
+                    if wasEnglishLive { self.scheduleEnglishSuggestions() }
                     return
                 }
-                let encoded: String
-                if self.layout != .qwerty26 {
-                    var transportByLetter: [Character: Character] = [:]
-                    for center in keyCenters {
-                        if let lower = center.ch.lowercased().first {
-                            transportByLetter[lower] = center.transport
-                        }
-                    }
-                    encoded = String(
-                        top.text.map { ch in
-                            let lower = ch.lowercased().first ?? ch
-                            return transportByLetter[lower] ?? ch
-                        })
-                } else {
-                    encoded = top.text
+                self.applyEnglishGlideResult(cands.map(\.text))
+            } else {
+                guard let profile = SongyanGlideProfile.from(schemaID: self.selectedSchemaID) else { return }
+                let cands = await GlideDecoderPool.shared.decodePinyin(
+                    profile: profile, points: points, keyCenters: keyCenters, limit: 3)
+                guard !Task.isCancelled, !self.retired, self.glideGeneration == expectedGen else { return }
+                guard let top = cands.first else {
+                    if let capturedBase { self.session.replaceRawInput(capturedBase) }
+                    self.scheduleTier3TriggerIfNeeded()
+                    return
                 }
-                self.applyPinyinGlideResult(pinyin: encoded)
+                if self.ambiguityPicker.phase == .locked {
+                    guard self.restoreAmbiguityBeforeContinuedInput() else { return }
+                }
+                let encoded = self.encodeGlideForLayout(top.text, keyCenters: keyCenters)
+                if let capturedBase {
+                    self.session.settlePendingCodes()
+                    let targetRaw = capturedBase + encoded
+                    let appliedLen: Int
+                    if (!self.session.hasUnappliedLivePreview && self.snapshot.rawInput == targetRaw)
+                        || self.session.replaceRawInput(targetRaw)
+                    {
+                        appliedLen = encoded.count
+                    } else {
+                        appliedLen = max(0, self.snapshot.rawInput.count - capturedBase.count)
+                    }
+                    self.lastGlideEnglishCommit = nil
+                    if self.snapshot.isComposing && appliedLen > 0 {
+                        self.lastGlideStrokeLengths.append(appliedLen)
+                    } else if !self.snapshot.isComposing {
+                        self.lastGlideStrokeLengths.removeAll()
+                    }
+                } else {
+                    self.applyPinyinGlideResult(pinyin: encoded)
+                }
+                self.scheduleTier3TriggerIfNeeded()
             }
         }
     }
@@ -441,6 +645,7 @@ extension KeyboardController {
             automaticShiftArmed = false
             session.tapShift()
         }
+        reconcileShiftAfterLetterInput()
         englishQueryTask?.cancel()
         englishQueryTask = nil
         englishDocumentGeneration &+= 1

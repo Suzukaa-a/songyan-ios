@@ -32,6 +32,7 @@ extension KeyboardController {
 
     public func selectCandidate(_ index: Int) {
         cancelTier3Trigger()
+        cancelPendingGlides()
         lastGlideStrokeLengths.removeAll()
         if index >= 0 && index < snapshot.candidates.count {
             learnExplicitEnglishCandidate(snapshot.candidates[index].text)
@@ -48,6 +49,7 @@ extension KeyboardController {
     @discardableResult
     func selectCandidate(_ selection: PreparedCandidateSelection) -> Bool {
         cancelTier3Trigger()
+        cancelPendingGlides()
         lastGlideStrokeLengths.removeAll()
         learnExplicitEnglishCandidate(selection.text)
         let endStallWatch = KeyboardStallReport.begin("select")
@@ -59,6 +61,7 @@ extension KeyboardController {
     /// With an unpaged engine (pageSize == 0) it degrades to in-page selection on the current page, never guessing.
     public func selectCandidate(pageIndex: Int, pageLocalIndex: Int) {
         cancelTier3Trigger()
+        cancelPendingGlides()
         lastGlideStrokeLengths.removeAll()
         guard
             let absolute = BrowserCandidate.absoluteIndex(
@@ -80,6 +83,8 @@ extension KeyboardController {
 
     public func selectCandidateAbsolute(_ index: Int) {
         cancelTier3Trigger()
+        cancelPendingGlides()
+        lastGlideStrokeLengths.removeAll()
         let endStallWatch = KeyboardStallReport.begin("select")
         defer { endStallWatch() }
         session.selectCandidateAbsolute(index)
@@ -180,8 +185,12 @@ extension KeyboardController {
     ///  - Empty composition: delegates to the host.
     public func handleBackspaceTap() {
         cancelTier3Trigger()
+        if isDispatchingDeferredGlideAction {
+            cancelLiveGlidePreview()
+        } else {
+            cancelPendingGlides()
+        }
         guard inputUnavailableReason == nil else { return }
-        if tryUndoGlideOnBackspace() { return }
         // The newest press first: a key the engine has not decoded yet is just taken back.
         if session.removeLastPendingCode() { return }
         // While rapid/held backspaces are already deleting strictly inside a non-empty composition
@@ -213,6 +222,7 @@ extension KeyboardController {
             _ = undoAmbiguityLock()
             return
         }
+        if tryUndoGlideOnBackspace() { return }
         if inputMode == .english || !snapshot.isComposing {
             // Post-commit predictions close first; the same tap still deletes like idle.
             if session.snapshot.isPrediction, !session.dismissPrediction() { return }
@@ -406,9 +416,10 @@ extension KeyboardController {
         tier3DebounceTask = nil
     }
 
-    private func scheduleTier3TriggerIfNeeded() {
+    func scheduleTier3TriggerIfNeeded() {
         cancelTier3Trigger()
         guard !retired,
+            !liveGlideActive,
             let trigger = session.engine as? any Tier3OnDemandTriggering,
             trigger.isTier3OnDemandActive,
             snapshot.isComposing, !snapshot.isPrediction,
