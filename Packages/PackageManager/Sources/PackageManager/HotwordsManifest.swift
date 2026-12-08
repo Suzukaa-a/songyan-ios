@@ -20,14 +20,43 @@ public enum HotwordsContract {
     public static let maxDictBytes = 8 * 1024 * 1024
 
     public static let defaultBaseURLs: [String] = [
-        "https://github.com/Suzukaa-a/songyan-pinyin/releases/download/hotwords",
+        "https://github.com/Suzukaa-a/songyan-pinyin/releases/download/hotwords"
     ]
 
-    /// Pinned hybrid post-quantum trust anchors (`ML-DSA-65` + `Ed25519`).
-    /// Empty until production signing keys are provisioned; verification fails closed when empty.
+    /// Pinned hybrid post-quantum trust anchors (`ML-DSA-65` + `Ed25519`) for Songyan Pinyin's
+    /// rolling hotwords release.
     public static let defaultTrustAnchors = TrustAnchors(
-        mldsa65PublicKeyB64: "",
-        ed25519PublicKeyB64: ""
+        mldsa65PublicKeyB64:
+            "WMLYsdDe18XQtb4k9waRi0p64ZHrJ5oJyN0tNe9d5Ac+oLiHIhLZc7xyIWFYU54tXbiaUGtApH1CXXKkSRHb8YuDWBF6"
+            + "Dv645aa5izQQU4pWTavhXcxoKohb2fcjNybizdaHX/BVoRBHF0pizVLwNrm9p6lGdN22BcgkicOPj2n1K9i+U6UhNFRM"
+            + "3CMyV98OQnFUGmTq1VyUcGi3ZM4Hy878UXZ06j7ecXijpUN60i6iOaPy2ICppTW8wxLa3SV3l/rTCLHGn7cUzuw4AQyS"
+            + "PoLxb5voeVkTuXOEDlYgUBSEv3RbSBGGtrTx2t4E+biXehACKdmVDgvW9FE42u2nNuTuAwdmuGlgUFgFK4wV5f/EX6Ki"
+            + "/D6Op2u7H6yYAkXcGLBClNKN2+V506XTeccyC3nTyCO71uhKHSuPSdXuGruSmNdxRwvINeNjDtaSE1Fkt9/FsLRibxq0"
+            + "uBTHQqNye1m75Rxsks58Iy+u0fIc8J2YO4Uot+LGLrGcKIXoL1VkveGGzeYPif0RLxFtbHTfkRsBj3EWsTU6k9cT53Tc"
+            + "49HLl9SUrfGQt9YkewYHEmFNM/cnM/ta+DhKscxhYJl2w4+eGVZ7od9t5nEKlVuLxKxOQlhzrmVDWCu+rluf1lz0vXJC"
+            + "7EJdG5DJmrgeOmFMI91FUPQcvvqGYZraxSpIOrT6SIiY/2ONWR6a9eLhMCTHyHr/D1sc/7kMmT/q1kcFPn5ebzGRmeRD"
+            + "Ft0boxWpui46FbjqZ/OnwFs8VKsXBvZByEuAFq5y5b9t6NpIvRgawM7MGx4rpaOl3i6CkbEeD5XDSKS4SuAhhOTzzTAE"
+            + "6NvM3hjO1Nwqrn9SzOTai0BaBuuAE2T9y4WYDsHL2KKfztdZGbxNshAmldAF4V1Pd2Bv867FyLifo9t+07Zmzo1+C17Y"
+            + "IVX2xkaPa6m6yXjZDCV4A2mrcOfTgkshn4tRN9xW9/mEkQHyc/p6gp0QzXekhWJNBv0Z6iRHvAOP9LS5am7UjiYkkQIc"
+            + "ZAq7FklSCpaybb7yPrg76gpK/l6d10QEuYiO8g7nGTNBKlqBQky2rnwVhfsLu1S8jI8ZjintMWaKVAxYXQobjgMZYyIk"
+            + "OyGSYeBvcm82NoB/k1A5Sl7U+9FUVP1wNcAZZ2VQ7bLApHvJTB0DvD/lMNTq9nDDarafeLz71wAybC3ekHfR5RxMtok6"
+            + "OP236g9BrfrJV8fdQqLjx/8cqQr2vTkjDp9f9+QBDdYSimREVSawCa9xF6ktDCSz4OhDeuqDH2DV4nXxCOb2x5XEsyAG"
+            + "y57kbVkKJAqa8Bs1PklSXGxYmstOWcajSa09OyhD8P4I4i1UtNdSRQwxxwy2tPckq977pfoPPdGTt8uFGsjhdpBH7ZJG"
+            + "ureuley0GSz7oKcLw/+9qSDIS0sBgcyoyHYoC4dALI4ZELlfqZybfGA97hVBTMSDp4rXnaxwtWYnx12K8zVgeBToLsQ2"
+            + "jqv+e/c/UFD9nHhSy8vGUDrsMZf8l1gjw1u+qNo16s8QviXQE1NlnLnPz/Kn1Z4LZY/lzQO3Bj8LQ7kAEsyoaRBC/BbQ"
+            + "aoaoONZMAsH7P91rOFlnR0d0yamrFNCJzfv8ECFkudcM8Y5mJuQvkhUTk0B31kCByun/gHLQn0N1ArvmzvKlG4oFML+p"
+            + "VKG+ou4LOtBTxm+kwTG72hJxPpgPVuQzH89/u7pI/N8dau1jcXjp0l8ykCRQuuBf6C0meXR6OSJ1tFyjzIUtLkr5cbDm"
+            + "FKAdtRn8igMbps6kY4ILnrzIoR101mh7dC242+R6wlvlrviyBl+6uTE/iNBUPjrcka+rR3cUVMJkTyb+OdkEXS3BPGp1"
+            + "ckmObI5lUC1h5GSun8KndC+s/GhPN9FR498Vv1zDFVcJUOe2MGqvIuVT2V6XJ3A+pJe4Vbst+WAzAJrZw18Am9MF/suz"
+            + "FAyPJcqbRsNGLfvFL8KOzOlOVEe85z7jwZr6P01PqP+C/SqJVYucC6So9lZlUeIz9SPkjs9M5iE4Y5dDex8891wbHQ5b"
+            + "zq4PHZp4VyVI0VhFvJJGPTV1w0IQeZi8mHmQPwkhk+YT0TfFjuFzR37nT9AMCsAmSINuzIkDowrVYWYJ4O1KYJccLg48"
+            + "vdokOLtnJvNFLmjKjxs77BplzQJBprbDZ6qugi7br3p+4pENNOYHTGtXKMmvr8e9dy2BHWPDwglaICZaNqF+P3RiKBdV"
+            + "Y17G+suLxt14+0Q1lYCZZUGui2TXuvw+1L5c8YqaLfvvFZqLhgQJEnwRe2xHvpD6s2M8oIL0KGxn6FYs8/gEGp+Xinuk"
+            + "zuH3eYZgn8BhO075CPAKx8rmE7bbJnPDkX0eZsVmJvYI7qtC721k1r7HEMQ2EhnjWVxSe6GcxdahxQhVCeGPplQ/EVP9"
+            + "YVe+PSsU6caNMaXoW6TCZzB4v6j0fQvKnX+NctkObSBd1wdSJi8wLM9KJnBrMgJY7UC2N2IBXVBdnm9i4+bu39VBAkBT"
+            + "S7eHDWnpef+GqQFUP+kWFBsotkbnKp1YKqLyGO4nudua2WP6ka6Ngslp8hwelpathFT7VHZzm0y7yREQeS1uftUVKVDn"
+            + "ODMg8xPtHcYgVHxKJM8XNKhqdTQ=",
+        ed25519PublicKeyB64: "SkPTLUJ39SEPZ9lV5XjKsDplZAqlL5NDDjGWtd1tmoA="
     )
 
     public struct Manifest: Codable, Equatable, Sendable {

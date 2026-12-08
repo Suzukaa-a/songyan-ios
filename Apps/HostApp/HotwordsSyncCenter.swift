@@ -84,9 +84,10 @@ final class HotwordsSyncCenter: ObservableObject {
             Task {
                 await refresh()
                 guard state.autoSyncEnabled, state.enabled, hasSongyanPinyin else { return }
-                let stale = state.lastCheckedAt.map {
-                    Date().timeIntervalSince($0) >= Self.foregroundThrottleSeconds
-                } ?? true
+                let stale =
+                    state.lastCheckedAt.map {
+                        Date().timeIntervalSince($0) >= Self.foregroundThrottleSeconds
+                    } ?? true
                 if stale {
                     await syncNow(manual: false)
                 }
@@ -113,7 +114,7 @@ final class HotwordsSyncCenter: ObservableObject {
         let request = BGAppRefreshTaskRequest(identifier: Self.backgroundTaskID)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 12 * 60 * 60)
         do { try BGTaskScheduler.shared.submit(request) } catch
-        { /* Foreground throttled refresh remains available when background refresh is disabled. */ }
+        { /* Foreground throttled refresh remains available when background refresh is disabled. */  }
     }
 
     func setEnabled(_ enabled: Bool) async {

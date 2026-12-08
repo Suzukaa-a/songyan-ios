@@ -158,5 +158,10 @@ final class HotwordsManifestTests: XCTestCase {
         let stub = HotwordsContract.emptyStubDict()
         XCTAssertEqual(HotwordsContract.countDictEntries(stub), 0)
         XCTAssertTrue(String(data: stub, encoding: .utf8)?.contains("name: dicts/songyan_hotwords") == true)
+
+        let anchors = HotwordsContract.defaultTrustAnchors
+        XCTAssertTrue(anchors.isConfigured)
+        XCTAssertEqual(Data(base64Encoded: anchors.mldsa65PublicKeyB64)?.count, 1952)
+        XCTAssertEqual(Data(base64Encoded: anchors.ed25519PublicKeyB64)?.count, 32)
     }
 }
