@@ -44,7 +44,7 @@
 - 修复键盘关闭后英文记忆丢失最近学到的词，以及记住的词较多后不再保存的问题。
 - 修复更新 App 或重新安装松烟拼音后热词库被换回内置版本、已关闭的热词库被重新打开，以及热词库更新失败后显示已更新的问题。
 - 修复首次引导时短暂出现「未能自动完成准备」以及点按重试没有反应的问题。
-- 修复首次引导第一步跳转系统「设置」返回后引导被打断并直接进入主界面的问题，同时彻底移除调试用内置拼音的安装与展示，并确保 TestFlight 构建正确打包内置松烟拼音。
+- 修复首次引导第一步跳转系统「设置」返回后引导被打断并直接进入主界面的问题，并确保首次打开即可直接使用内置松烟拼音。
 - 修复删除已上屏文字或移动光标后，重新输入相同读音时候选异常的问题。
 - 修复中文输入完整英文单词时可能被误纠错为汉字，以及多音节错键无法修复的问题。
 - 修复打字过程中输入框回调可能将未上屏拼音同步进语言模型或在隐藏上下文的应用中清空已记录上下文的问题，并在长文本连续输入时保持语言模型上下文缓存复用。
@@ -102,7 +102,7 @@
 - Fixed English memory losing recently learned words after the keyboard closes and no longer saving once it holds many words.
 - Fixed hotwords reverting to the built-in version or turning back on after an app update or reinstalling Songyan Pinyin, and showing as updated after a failed update.
 - Fixed onboarding briefly showing that setup could not finish, and the retry button doing nothing.
-- Fixed first-run onboarding being interrupted and jumping straight to the home screen after returning from iOS Settings on iOS 18, removed installation and display of the legacy debug built-in pinyin, and ensured TestFlight builds bundle Songyan Pinyin.
+- Fixed first-run onboarding being interrupted and jumping straight to the home screen after returning from iOS Settings on iOS 18, and ensured bundled Songyan Pinyin is ready to use on first launch.
 - Fixed unexpected candidates when retyping the same spelling right after deleting committed text or moving the cursor.
 - Fixed exact English words occasionally being miscorrected into Chinese during mixed input, and fixed multi-syllable typo repair misses.
 - Fixed host text callbacks overwriting language model context with uncommitted inline spelling or wiping tracked context in apps that hide text before the cursor, and preserved context cache reuse during continuous long-text typing.
