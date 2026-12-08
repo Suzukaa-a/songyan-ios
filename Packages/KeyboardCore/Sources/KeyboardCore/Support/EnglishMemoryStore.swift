@@ -7,7 +7,8 @@ import Foundation
 /// English words within its own sandbox.
 public struct EnglishMemoryStore: Sendable {
     public static let fileName = "english_memory.json"
-    private static let maxBytes = 256 * 1024
+    /// A full memory (2048 words, 512 words with 16 followers each, longest spellings) is about 440 KB of compact JSON.
+    public static let maxBytes = 512 * 1024
 
     public let fileURL: URL
     public let fallbackURL: URL?
@@ -15,6 +16,22 @@ public struct EnglishMemoryStore: Sendable {
     public init(directory: URL, fallbackDirectory: URL? = nil) {
         self.fileURL = directory.appendingPathComponent(Self.fileName)
         self.fallbackURL = fallbackDirectory?.appendingPathComponent(Self.fileName)
+    }
+
+    /// One process-wide queue for every read and write, so a save queued before a keyboard is torn down
+    /// lands before the next keyboard loads, and saves land in the order they were queued.
+    private static let ioQueue = DispatchQueue(label: "songyan.english-memory", qos: .utility)
+
+    /// `load()` on the serial file queue.
+    public func loadAsync() async -> EnglishNextWordModel.Snapshot {
+        await withCheckedContinuation { continuation in
+            Self.ioQueue.async { continuation.resume(returning: load()) }
+        }
+    }
+
+    /// `save(_:)` on the serial file queue; returns at once.
+    public func saveAsync(_ snapshot: EnglishNextWordModel.Snapshot) {
+        Self.ioQueue.async { save(snapshot) }
     }
 
     /// Loads the newest readable snapshot across primary and fallback locations, or empty on failure.

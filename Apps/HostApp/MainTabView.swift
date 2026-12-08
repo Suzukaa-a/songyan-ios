@@ -201,7 +201,7 @@ struct MainTabView: View {
                 : String(localized: "暂时无法读取正在使用的键盘")
             return
         }
-        if snapshot.recipeEnabled && snapshot.packageID != ProductionInputAvailability.builtinPackageID {
+        if snapshot.recipeEnabled && !ProductionInputAvailability.isRetiredPackage(snapshot.packageID) {
             inUseSchemeName =
                 snapshot.packageID.map {
                     ProductionInputAvailability.packageDisplayName(id: $0, declaredName: snapshot.displayConfigName)
@@ -237,11 +237,11 @@ struct MainTabView: View {
         if let inUseSchemeName, !inUseSchemeName.isEmpty {
             return UserTerminology.inUseSummary(scheme: inUseSchemeName, inputMethod: nil, layout: nil)
         }
-        if schemeImports.busy || schemeImports.preparingBundledScheme {
+        if schemeImports.busy || schemeImports.bundledInstallResult == .inProgress {
             return String(localized: "正在准备松烟拼音…")
         }
         let nonBuiltinCount = schemeImports.installedPackages.filter {
-            $0.id != ProductionInputAvailability.builtinPackageID
+            !ProductionInputAvailability.isRetiredPackage($0.id)
         }.count
         let count = (imports.installed != nil ? 1 : 0) + nonBuiltinCount
         return UserTerminology.installedSourceSummary(count: count)

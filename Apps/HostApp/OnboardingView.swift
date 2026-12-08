@@ -219,6 +219,18 @@ struct OnboardingView: View {
         SchemeImportCenter.bundledSongyanPinyinURL != nil
     }
 
+    /// The bundled scheme is still being checked or installed (nil: the check has not run yet).
+    private var preparingBundledScheme: Bool {
+        guard hasBundledSongyanPinyin, !hasRealScheme else { return false }
+        return schemeImports.busy || schemeImports.bundledInstallResult == nil
+            || schemeImports.bundledInstallResult == .inProgress
+    }
+
+    /// Retrying only helps after a failed attempt; a package the user deleted stays deleted.
+    private var bundledSchemeFailed: Bool {
+        hasBundledSongyanPinyin && !hasRealScheme && schemeImports.bundledInstallResult == .failed
+    }
+
     /// Steps: add the keyboard to the system first, review the bundled Songyan Pinyin (or add schemes), and finally try typing.
     private var steps: [(title: String, body: String)] {
         let step2: (title: String, body: String)
@@ -227,14 +239,12 @@ struct OnboardingView: View {
                 String(localized: "松烟拼音已就绪"),
                 String(localized: "\(statusLine)\n\n松烟拼音已内置并默认启用，包含全拼以及小鹤、自然码、微软双拼，无需下载即可直接打字。")
             )
-        } else if hasBundledSongyanPinyin && !hasRealScheme
-            && (schemeImports.busy || schemeImports.preparingBundledScheme)
-        {
+        } else if preparingBundledScheme {
             step2 = (
                 String(localized: "输入方式"),
                 String(localized: "正在准备内置的松烟拼音（包含全拼以及小鹤、自然码、微软双拼），稍候即可直接试打。")
             )
-        } else if hasBundledSongyanPinyin && !hasRealScheme {
+        } else if bundledSchemeFailed {
             step2 = (
                 String(localized: "输入方式"),
                 String(localized: "内置松烟拼音未能自动完成准备，请轻点下方按钮重试，或浏览更多输入方案。")
@@ -360,13 +370,11 @@ struct OnboardingView: View {
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.large)
-                        } else if hasBundledSongyanPinyin && !hasRealScheme
-                            && (schemeImports.busy || schemeImports.preparingBundledScheme)
-                        {
+                        } else if preparingBundledScheme {
                             ProgressView(String(localized: "正在安装…"))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.vertical, 8)
-                        } else if hasBundledSongyanPinyin && !hasRealScheme {
+                        } else if bundledSchemeFailed {
                             Button {
                                 Task {
                                     await schemeImports.installBuiltinPackage().value

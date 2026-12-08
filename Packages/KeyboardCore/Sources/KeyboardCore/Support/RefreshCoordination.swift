@@ -57,7 +57,7 @@ public enum ActiveSchemaResolver {
         forPackageID target: String
     ) -> String? {
         // With nothing in use the keyboard runs the bundled built-in scheme's first input method.
-        if recipeEnabled != true, target == ProductionInputAvailability.builtinPackageID {
+        if recipeEnabled != true, ProductionInputAvailability.isRetiredPackage(target) {
             return BuiltinTemplateSchemas.quanpin
         }
         guard recipeEnabled == true, resourceKind == "userScheme", packageID == target else { return nil }

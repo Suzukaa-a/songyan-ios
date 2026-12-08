@@ -72,7 +72,7 @@ struct ConfigurationBackupDependencies: Codable, Sendable {
                         && Self.validHash($0.sha256) && $0.bytes >= 0 && $0.bytes <= RecipeResourceBudget.modelFile
                         && ($0.url == nil || Self.downloadable($0.url!))
                 }), scheme.url == nil || Self.downloadable(scheme.url!),
-                !scheme.builtin || scheme.id == ProductionInputAvailability.builtinPackageID
+                !scheme.builtin || ProductionInputAvailability.isRetiredPackage(scheme.id)
             else { throw ConfigurationBackupError.invalidArchive }
             for (path, data) in scheme.customizations {
                 guard ConfigurationBackupArchive.safePath(path), path.hasSuffix(".custom.yaml"),
@@ -162,7 +162,7 @@ struct ConfigurationBackupDependencies: Codable, Sendable {
                     id: installed.id, name: declaration?.name ?? installed.id, entry: installed.schemaID,
                     revision: installed.revision,
                     url: urlRecord?.url.flatMap { downloadable($0) ? $0 : nil }, target: origin?.target,
-                    builtin: installed.id == ProductionInputAvailability.builtinPackageID,
+                    builtin: ProductionInputAvailability.isRetiredPackage(installed.id),
                     models: models, recipes: catalog?.receipts ?? [], customizations: custom))
             // Never combine an old installation's intent with a newly installed source.
             guard try self.installed(at: slot)?.generation == installed.generation else {
@@ -213,7 +213,7 @@ struct ConfigurationBackupDependencies: Codable, Sendable {
                     Scheme(
                         id: id, name: id, entry: keyboards[0].schemaID,
                         revision: selection.packageID == id ? selection.revision : "unknown",
-                        url: nil, target: nil, builtin: id == ProductionInputAvailability.builtinPackageID,
+                        url: nil, target: nil, builtin: ProductionInputAvailability.isRetiredPackage(id),
                         models: [], recipes: [], customizations: [:]))
             }
         }

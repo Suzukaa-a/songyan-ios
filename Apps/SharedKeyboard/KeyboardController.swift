@@ -321,13 +321,11 @@ public final class KeyboardController: ObservableObject {
     var nextWords = EnglishNextWordModel()
     var englishMemoryStore: EnglishMemoryStore?
     var englishMemorySaveTask: Task<Void, Never>?
-    /// Last English glide commit so single Backspace deletes the whole word (+ auto-space)
-    /// and tapping an alternate suggestion swaps it in place.
-    struct LastGlideEnglishCommit {
-        let inserted: String
-        let hadLeadingSpace: Bool
-        let alternates: [String]
-    }
+    /// The saved memory has been merged in; a save before that would overwrite it with the unloaded model.
+    var englishMemoryLoaded = false
+    /// Learning not yet handed to the file queue.
+    var englishMemoryDirty = false
+    /// The word the last English glide wrote, pending its space and its learning (see `LastGlideEnglishCommit`).
     var lastGlideEnglishCommit: LastGlideEnglishCommit?
     var lastGlideStrokeLengths: [Int] = []
     var liveGlideBaseRawInput: String?
@@ -335,13 +333,16 @@ public final class KeyboardController: ObservableObject {
     var liveGlideActive = false
     var liveGlideCancelled = false
     var liveGlideEnglishActive = false
-    var liveGlideStrokeID: UInt64 = 0
+    /// Bumped by every live preview and every end of a stroke; a preview does nothing unless its number is current.
+    var liveGlidePreviewSeq: UInt64 = 0
     var liveGlidePreviewTask: Task<Void, Never>?
     var glideFinishTask: Task<Void, Never>?
     var glideFinishInFlightCount = 0
     var isDispatchingDeferredGlideAction = false
     var committingRawEnter = false
     var glideGeneration: UInt64 = 0
+    /// Glide decoders already asked to warm up (English and each Songyan profile), so each builds once.
+    var glideDecodersRequested: Set<String> = []
     /// The row shows next-word guesses (commit as is), not completions of `englishWord`.
     var englishSuggestionsArePredictions = false
     /// The row shows the engine's post-commit predictions (page-local candidate indices,
@@ -566,6 +567,8 @@ public final class KeyboardController: ObservableObject {
     @discardableResult
     public func cycleT9Punctuation(symbols: [String]) -> Bool {
         guard !retired, !snapshot.isComposing else { return false }
+        // A key press: it ends a live glide itself, since resetEnglishWord below no longer does.
+        cancelLiveGlidePreview()
         let now = CACurrentMediaTime()
         guard
             var edit = punctuationCycle.next(
@@ -698,12 +701,12 @@ public final class KeyboardController: ObservableObject {
         retired = true
         deferredRailSelection = nil
         englishQueryTask?.cancel()
-        englishMemorySaveTask?.cancel()
         glideGeneration &+= 1
         cancelLiveGlidePreview(revertRimePreview: false)
         glideFinishTask?.cancel()
         glideFinishTask = nil
-        lastGlideEnglishCommit = nil
+        settleGlideEnglishCommit()
+        flushEnglishMemory()
         lastGlideStrokeLengths.removeAll()
         readingDebounceTask?.cancel()
         ambiguityDebounceTask?.cancel()
@@ -759,6 +762,10 @@ public final class KeyboardController: ObservableObject {
         }
         if action == .switchKeyboard || action == .cycleLayout {
             cancelPendingGlides()
+        } else {
+            // The press itself ends a live stroke, here at press time: a key deferred behind a glide finish
+            // runs later, after the user may have started a new stroke that it must not touch.
+            cancelLiveGlidePreview()
         }
         dispatchHandle(action)
     }
@@ -791,10 +798,14 @@ public final class KeyboardController: ObservableObject {
         let documentGeneration = englishDocumentGeneration
         lastEnglishInputWasWordChar = false
         doubleSpaceArmedAt = nil
-        cancelLiveGlidePreview()
         if action != .backspace {
-            lastGlideEnglishCommit = nil
             lastGlideStrokeLengths.removeAll()
+        }
+        // Typing confirms the glided word; backspace may still undo it, and a letter, digit or literal
+        // first types the space the glide left pending.
+        switch action {
+        case .backspace, .code, .literal, .letterVariant: break
+        case .switchKeyboard, .cycleLayout, .space, .enter: settleGlideEnglishCommit()
         }
         switch action {
         case .switchKeyboard:
@@ -854,6 +865,7 @@ public final class KeyboardController: ObservableObject {
         case .backspace:
             handleBackspaceTap()
         case .code(let value):
+            typePendingGlideSpace(before: value)
             // While locked, any ordinary Chinese code key first restores the original reduced input and is
             // processed only on success; on failure the key is not sent (never produce an alias/canonical + new-code mixed string).
             if ambiguityPicker.phase == .locked {

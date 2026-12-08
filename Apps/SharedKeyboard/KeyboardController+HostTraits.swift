@@ -45,7 +45,7 @@ extension KeyboardController {
         self.enablesReturnKeyAutomatically = enablesReturnKeyAutomatically
         hostDocumentIsEmpty = documentIsEmpty
         self.hostIsSecureTextEntry = isSecureTextEntry
-        if secureChanged, isSecureTextEntry { resetEnglishWord() }
+        if secureChanged, isSecureTextEntry { hostContextDidChange() }
         if kindChanged { reconcileHostInput() }
         if kindChanged || capitalizationChanged || contextChanged { reconcileAutomaticShift() }
         // The return key reads `isReturnKeyEnabled` while rendering; repaint the panel

@@ -67,6 +67,13 @@ final class SchemeImportCenter: ObservableObject {
             return String(localized: "方案已安装，但未能记录下载地址。")
         }
     }
+    enum BundledInstallResult: Equatable {
+        case inProgress
+        case done
+        /// The user deleted Songyan Pinyin after an earlier install; it is not brought back.
+        case declined
+        case failed
+    }
     struct DamagedPackage: Identifiable {
         let id: String
         let name: String
@@ -76,7 +83,8 @@ final class SchemeImportCenter: ObservableObject {
     @Published private(set) var dependencyPackages: [DependencyPackage] = []
     var addableKeyboardsCache: [String: (revision: String, keyboards: [PublishedKeyboard])] = [:]
     @Published private(set) var damagedPackages: [DamagedPackage] = []
-    @Published var preparingBundledScheme = false
+    /// Outcome of the bundled Songyan Pinyin install this launch; nil until it has been checked.
+    @Published var bundledInstallResult: BundledInstallResult?
     private var refreshGeneration: UInt64 = 0
     @Published var prepared: PreparedSchemeImport?
     @Published var preparingExternalResource = false

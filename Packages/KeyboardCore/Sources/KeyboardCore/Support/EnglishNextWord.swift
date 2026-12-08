@@ -31,6 +31,8 @@ public struct EnglishNextWordModel: Equatable, Sendable {
     public static let wordCapacity = 2048
     /// Learned pairs kept, oldest dropped first.
     public static let learnedCapacity = 512
+    /// Followers kept per word; the rarest makes room, so the saved memory stays under the file size limit.
+    public static let followerCapacity = 16
     public static let minWordLength = 2
     public static let maxWordLength = 32
     private static let maxBigramLength = 24
@@ -40,8 +42,15 @@ public struct EnglishNextWordModel: Equatable, Sendable {
     private var wordOrder: [String] = []
     private var learned: [String: [String: Int]] = [:]
     private var learnedOrder: [String] = []
+    /// `learnedWords()` as last built; dropped whenever a word changes.
+    private var learnedWordsCache: [LearnedWord]?
 
     public init() {}
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.words == rhs.words && lhs.wordOrder == rhs.wordOrder
+            && lhs.learned == rhs.learned && lhs.learnedOrder == rhs.learnedOrder
+    }
 
     /// Up to `limit` continuations of `previous` (case-insensitive), learned ones first.
     public func predictions(after previous: String, limit: Int = 3) -> [String] {
@@ -81,18 +90,14 @@ public struct EnglishNextWordModel: Equatable, Sendable {
         guard Self.isLearnableWord(trimmed) else { return false }
         let key = Self.normalized(trimmed)
         guard !key.isEmpty else { return false }
+        learnedWordsCache = nil
         if let existing = words[key] {
             words[key] = LearnedWord(
                 display: Self.preferredDisplay(existing: existing.display, incoming: trimmed),
                 count: min(existing.count + 1, Self.maxCount))
         } else {
-            wordOrder.append(key)
-            if wordOrder.count > Self.wordCapacity {
-                words[wordOrder.removeFirst()] = nil
-            }
-            words[key] = LearnedWord(
-                display: Self.preferredDisplay(existing: nil, incoming: trimmed),
-                count: 1)
+            putNewWord(
+                key, LearnedWord(display: Self.preferredDisplay(existing: nil, incoming: trimmed), count: 1))
         }
         return true
     }
@@ -101,14 +106,17 @@ public struct EnglishNextWordModel: Equatable, Sendable {
     public mutating func learn(_ previous: String, _ next: String) {
         let key = Self.normalized(previous), value = Self.normalized(next)
         guard !key.isEmpty, !value.isEmpty, value.count <= Self.maxBigramLength else { return }
-        if learned[key] == nil {
-            learnedOrder.append(key)
-            if learnedOrder.count > Self.learnedCapacity {
-                learned[learnedOrder.removeFirst()] = nil
-            }
-        }
-        let updated = min((learned[key]?[value] ?? 0) + 1, Self.maxCount)
-        learned[key, default: [:]][value] = updated
+        openFollowers(of: key)
+        addFollower(of: key, value, count: 1)
+    }
+
+    /// Learned words, oldest first. The array is shared until a word changes, so glide decoding can
+    /// read it on every preview without rebuilding it or copying the bigram store.
+    public mutating func learnedWords() -> [LearnedWord] {
+        if let learnedWordsCache { return learnedWordsCache }
+        let built = wordOrder.compactMap { words[$0] }
+        learnedWordsCache = built
+        return built
     }
 
     /// Produces an immutable snapshot for off-thread persistence.
@@ -125,6 +133,7 @@ public struct EnglishNextWordModel: Equatable, Sendable {
 
     /// Merges a persisted snapshot into memory without discarding words learned during startup.
     public mutating func load(_ snapshot: Snapshot) {
+        learnedWordsCache = nil
         for entry in snapshot.words.suffix(Self.wordCapacity) {
             guard Self.isLearnableWord(entry.display), entry.count > 0 else { continue }
             let key = Self.normalized(entry.display)
@@ -134,29 +143,50 @@ public struct EnglishNextWordModel: Equatable, Sendable {
                     display: Self.preferredDisplay(existing: entry.display, incoming: existing.display),
                     count: min(existing.count + entry.count, Self.maxCount))
             } else {
-                wordOrder.append(key)
-                if wordOrder.count > Self.wordCapacity {
-                    words[wordOrder.removeFirst()] = nil
-                }
-                words[key] = LearnedWord(display: entry.display, count: min(entry.count, Self.maxCount))
+                putNewWord(key, LearnedWord(display: entry.display, count: min(entry.count, Self.maxCount)))
             }
         }
         for (prev, nexts) in snapshot.bigrams {
             let key = Self.normalized(prev)
             guard !key.isEmpty, key.count <= Self.maxWordLength else { continue }
-            if learned[key] == nil {
-                learnedOrder.append(key)
-                if learnedOrder.count > Self.learnedCapacity {
-                    learned[learnedOrder.removeFirst()] = nil
-                }
-            }
-            for (next, count) in nexts where count > 0 {
+            openFollowers(of: key)
+            // Most frequent first, so a file saved before the cap keeps its best followers.
+            let ranked = nexts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+            for (next, count) in ranked.prefix(Self.followerCapacity) where count > 0 {
                 let nKey = Self.normalized(next)
                 guard !nKey.isEmpty, nKey.count <= Self.maxWordLength else { continue }
-                let merged = min((learned[key]?[nKey] ?? 0) + count, Self.maxCount)
-                learned[key, default: [:]][nKey] = merged
+                addFollower(of: key, nKey, count: count)
             }
         }
+    }
+
+    private mutating func putNewWord(_ key: String, _ word: LearnedWord) {
+        wordOrder.append(key)
+        if wordOrder.count > Self.wordCapacity {
+            words[wordOrder.removeFirst()] = nil
+        }
+        words[key] = word
+    }
+
+    private mutating func openFollowers(of key: String) {
+        guard learned[key] == nil else { return }
+        learnedOrder.append(key)
+        if learnedOrder.count > Self.learnedCapacity {
+            learned[learnedOrder.removeFirst()] = nil
+        }
+        learned[key] = [:]
+    }
+
+    /// Adds `count` to `next` after `key`; at capacity the rarest follower (ties: the later spelling) makes room.
+    private mutating func addFollower(of key: String, _ next: String, count: Int) {
+        var followers = learned[key] ?? [:]
+        if followers[next] == nil, followers.count >= Self.followerCapacity,
+            let rarest = followers.min(by: { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key })
+        {
+            followers[rarest.key] = nil
+        }
+        followers[next] = min((followers[next] ?? 0) + count, Self.maxCount)
+        learned[key] = followers
     }
 
     /// Guardrail for English word learning: ASCII letters with optional inner apostrophe or

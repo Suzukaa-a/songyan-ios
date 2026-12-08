@@ -60,7 +60,7 @@ public enum GlideArbitration {
     public static let startTravelPt: Float = 26
     public static let flickOverrideSidewaysPt: Float = 18
     public static let flickOverridePt: Float = 50
-    public static let verticalFlickRatio: Float = 1.65
+    public static let verticalFlickRatio: Float = 2.2
 
     public static func shouldStart(
         glideEnabled: Bool,
@@ -89,6 +89,20 @@ public enum GlideArbitration {
             return true
         }
         return false
+    }
+
+    /// The first letter other than `start` the finger has entered, given the one already recorded and the
+    /// letter under it now. Once set it never changes, so "entered a different letter" is sticky for the press.
+    public static func firstOtherLetter(firstOther: Character?, start: Character, current: Character?) -> Character? {
+        if let firstOther { return firstOther }
+        guard let current, current != start else { return nil }
+        return current
+    }
+
+    /// Whether `current` is a second distinct non-start letter after `firstOther`.
+    public static func entersSecondLetter(firstOther: Character?, start: Character, current: Character?) -> Bool {
+        guard let firstOther, let current else { return false }
+        return current != start && current != firstOther
     }
 
     /// Inserts an automatic leading space before a glided English word after a word or closing punctuation.
@@ -528,7 +542,8 @@ public final class EnglishGlideDecoder: Sendable {
         keyCenters: [GlideKeyCenter],
         learnedWords: [EnglishNextWordModel.LearnedWord] = [],
         bigramBoosts: Set<String> = [],
-        limit: Int = 4
+        limit: Int = 4,
+        isCancelled: () -> Bool = { false }
     ) -> [GlideCandidate] {
         guard points.count >= 2, !keyCenters.isEmpty, limit > 0 else { return [] }
         let keyMap = GlideGeometry.KeyMap(keyCenters)
@@ -570,7 +585,8 @@ public final class EnglishGlideDecoder: Sendable {
         if !learnedWords.isEmpty {
             let startMap = Dictionary(startKeys, uniquingKeysWith: { min($0, $1) })
             let endMap = Dictionary(endKeys, uniquingKeysWith: { min($0, $1) })
-            for lw in learnedWords {
+            for (offset, lw) in learnedWords.enumerated() {
+                if offset & 0xFF == 0, isCancelled() { return [] }
                 let norm = lw.display.lowercased()
                 guard norm.count >= 2, norm.allSatisfy({ $0 >= "a" && $0 <= "z" && $0.isASCII }),
                     let first = norm.first, let last = norm.last,
@@ -587,6 +603,7 @@ public final class EnglishGlideDecoder: Sendable {
             for (eChar, eDist) in endKeys {
                 let eIdx = GlideGeometry.keyIndex(eChar)
                 guard eIdx >= 0 && eIdx < 26 else { continue }
+                if isCancelled() { return [] }
                 for entry in buckets[sIdx * 26 + eIdx] {
                     consider(entry.word, entry.normalized, entry.logFreq, sDist, eDist)
                 }
@@ -680,7 +697,8 @@ public final class PinyinGlideDecoder: Sendable {
     public func decode(
         points: [GlidePoint],
         keyCenters: [GlideKeyCenter],
-        limit: Int = 4
+        limit: Int = 4,
+        isCancelled: () -> Bool = { false }
     ) -> [GlideCandidate] {
         guard points.count >= 2, !keyCenters.isEmpty, limit > 0 else { return [] }
         let keyMap = GlideGeometry.KeyMap(keyCenters)
@@ -708,6 +726,7 @@ public final class PinyinGlideDecoder: Sendable {
             for (eChar, eDist) in endKeys {
                 let eIdx = GlideGeometry.keyIndex(eChar)
                 guard eIdx >= 0 && eIdx < GlideGeometry.keyCount else { continue }
+                if isCancelled() { return [] }
                 for entry in buckets[sIdx * GlideGeometry.keyCount + eIdx] {
                     guard seen.insert(entry.code).inserted else { continue }
                     let tplLen = GlideGeometry.buildWordTemplate(
@@ -730,23 +749,27 @@ public final class PinyinGlideDecoder: Sendable {
 
         let bestLexiconScore = scored.map(\.score).max() ?? -.infinity
         if scored.count < limit || bestLexiconScore < -0.55 {
-            decodeBeamFallback(
+            let completed = decodeBeamFallback(
                 path: path, keyMap: keyMap, startKeys: startKeys, endKeys: endKeys,
+                isCancelled: isCancelled,
                 seen: &seen, out: &scored,
                 tmpRawX: &tmpRawX, tmpRawY: &tmpRawY,
                 tplLocX: &tplLocX, tplLocY: &tplLocY,
                 tplShapeX: &tplShapeX, tplShapeY: &tplShapeY)
+            if !completed { return [] }
         }
 
         scored.sort { $0.score > $1.score }
         return Array(scored.prefix(limit))
     }
 
+    /// Adds out-of-lexicon syllable sequences to `out`; false when cancelled.
     private func decodeBeamFallback(
         path: GlideGeometry.ResampledPath,
         keyMap: GlideGeometry.KeyMap,
         startKeys: [(Character, Float)],
         endKeys: [(Character, Float)],
+        isCancelled: () -> Bool,
         seen: inout Set<String>,
         out: inout [GlideCandidate],
         tmpRawX: inout [Float],
@@ -755,7 +778,7 @@ public final class PinyinGlideDecoder: Sendable {
         tplLocY: inout [Float],
         tplShapeX: inout [Float],
         tplShapeY: inout [Float]
-    ) {
+    ) -> Bool {
         let endKeyDist = Dictionary(endKeys, uniquingKeysWith: { min($0, $1) })
         let m = GlideGeometry.sampleCount
         let keyCount = GlideGeometry.keyCount
@@ -800,6 +823,7 @@ public final class PinyinGlideDecoder: Sendable {
             guard !beam.isEmpty else { break }
             var bestPerKey: [String: BeamState] = [:]
             for st in beam where st.pathIdx < m - 1 {
+                if isCancelled() { return false }
                 let searchEnd = min(m - 1, st.pathIdx + 5)
                 for c in 0..<keyCount {
                     var bestStartDist: Float = 10
@@ -871,6 +895,7 @@ public final class PinyinGlideDecoder: Sendable {
                 out.append(GlideCandidate(text: code, score: -totalGeom - Self.oovPenalty, syllableCount: meta.1))
             }
         }
+        return true
     }
 
     private func alignSyllable(
@@ -922,14 +947,16 @@ public final class PinyinGlideDecoder: Sendable {
         aggregated.reserveCapacity(20_000)
         order.reserveCapacity(20_000)
         for raw in rawBundledLexicon {
-            guard let code = SongyanShuangpin.encodeSyllables(raw.syllables, profile: profile),
-                hasDistinctKeys(code)
-            else { continue }
-            if let existing = aggregated[code] {
-                aggregated[code] = (existing.0 + Int64(raw.weight), existing.1)
-            } else {
-                aggregated[code] = (Int64(raw.weight), raw.syllables.count)
-                order.append(code)
+            for spelling in spellings(of: raw.syllables, profile: profile) {
+                guard let code = SongyanShuangpin.encodeSyllables(spelling, profile: profile),
+                    hasDistinctKeys(code)
+                else { continue }
+                if let existing = aggregated[code] {
+                    aggregated[code] = (existing.0 + Int64(raw.weight), existing.1)
+                } else {
+                    aggregated[code] = (Int64(raw.weight), raw.syllables.count)
+                    order.append(code)
+                }
             }
         }
         return order.map { code in
@@ -937,6 +964,18 @@ public final class PinyinGlideDecoder: Sendable {
             let logFreq = Float(log(Double(max(meta.0, 1))) / 2.8)
             return Entry(code: code, logFreq: logFreq, syllableCount: meta.1)
         }
+    }
+
+    /// Full Pinyin spells 略 and 虐 both `lve`/`nve` and `lue`/`nue` (the scheme's algebra derives
+    /// `^([nl])ve$` to `$1ue`), and a finger travelling l, u, e must reach the same words.
+    private static let quanpinAlternateSpellings = ["lve": "lue", "nve": "nue"]
+
+    /// `syllables` as written, plus one copy per alternate Full Pinyin spelling they contain.
+    private static func spellings(of syllables: [String], profile: SongyanGlideProfile) -> [[String]] {
+        guard profile == .quanpin, syllables.contains(where: { quanpinAlternateSpellings[$0] != nil }) else {
+            return [syllables]
+        }
+        return [syllables, syllables.map { quanpinAlternateSpellings[$0] ?? $0 }]
     }
 
     private static func hasDistinctKeys(_ code: String) -> Bool {
@@ -956,12 +995,14 @@ public final class PinyinGlideDecoder: Sendable {
         var sets = [Set<String>](repeating: [], count: GlideGeometry.keyCount)
         var groups = [[String]](repeating: [], count: GlideGeometry.keyCount)
         for syl in validSyllables {
-            guard let encoded = SongyanShuangpin.encodeSyllable(syl, profile: profile),
-                let first = encoded.first
-            else { continue }
-            let idx = GlideGeometry.keyIndex(first)
-            if idx >= 0 && idx < GlideGeometry.keyCount, sets[idx].insert(encoded).inserted {
-                groups[idx].append(encoded)
+            for spelling in spellings(of: [syl], profile: profile) {
+                guard let encoded = SongyanShuangpin.encodeSyllable(spelling[0], profile: profile),
+                    let first = encoded.first
+                else { continue }
+                let idx = GlideGeometry.keyIndex(first)
+                if idx >= 0 && idx < GlideGeometry.keyCount, sets[idx].insert(encoded).inserted {
+                    groups[idx].append(encoded)
+                }
             }
         }
         return groups

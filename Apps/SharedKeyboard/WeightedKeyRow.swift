@@ -826,13 +826,12 @@ final class KeyboardGlideRecognizer: UIGestureRecognizer {
                     return
                 }
             }
-            if let cur = nearestChar(at: loc), cur != startChar {
-                if firstOtherChar == nil {
-                    firstOtherChar = cur
-                } else if cur != firstOtherChar {
-                    enteredSecondLetter = true
-                }
+            let current = nearestChar(at: loc)
+            if GlideArbitration.entersSecondLetter(firstOther: firstOtherChar, start: startChar, current: current) {
+                enteredSecondLetter = true
             }
+            firstOtherChar = GlideArbitration.firstOtherLetter(
+                firstOther: firstOtherChar, start: startChar, current: current)
             let flick = KeyboardKeyFeelPreferences.flick
             let flickEnabled = flick != .off
             let flickArmed = startButton.flickDirection != nil

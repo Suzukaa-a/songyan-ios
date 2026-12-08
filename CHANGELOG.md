@@ -15,6 +15,7 @@
 
 ### 改进
 
+- 松烟拼音打字更快，长句时尤其明显；邻近按键打错时的纠正更准确，选中纠正后的词不再把打错的拼音记进用户词库。
 - 滑行输入不再限制 26 键，14 键、18 键、9 键与自定义字母布局均可使用，支持边滑边出候选并放宽轨迹容差，改为单次提交减少快速连滑时的候选卡顿。
 - 在键盘的「键盘设置」里点按「调整键盘高度」，现在可直接在键盘本体顶部上下拖动实时缩放高度。
 - 滑行输入不再自动上屏，改为连续拼写并支持按退格键逐笔撤销。
@@ -38,6 +39,10 @@
 
 ### 修复
 
+- 修复滑行输入在快速连续输入时偶尔丢掉后一段滑行、英文滑行后接着点字母会和上一个词连在一起，以及滑行认错的英文词被记住的问题；全拼滑行现在也能用 lue、nue 拼法，首次滑行不再卡顿。
+- 修复键盘关闭后英文记忆丢失最近学到的词，以及记住的词较多后不再保存的问题。
+- 修复更新 App 或重新安装松烟拼音后热词库被换回内置版本、已关闭的热词库被重新打开，以及热词库更新失败后显示已更新的问题。
+- 修复首次引导时短暂出现「未能自动完成准备」以及点按重试没有反应的问题。
 - 修复首次引导第一步跳转系统「设置」返回后引导被打断并直接进入主界面的问题，同时彻底移除调试用内置拼音的安装与展示，并确保 TestFlight 构建正确打包内置松烟拼音。
 - 修复删除已上屏文字或移动光标后，重新输入相同读音时候选异常的问题。
 - 修复中文输入完整英文单词时可能被误纠错为汉字，以及多音节错键无法修复的问题。
@@ -67,6 +72,7 @@
 
 ### Improved
 
+- Typing with Songyan Pinyin is faster, especially in long sentences; corrections for neighboring-key typos are more accurate, and picking a corrected word no longer saves the mistyped spelling to your user dictionary.
 - Glide typing is no longer limited to 26-key layouts (now works on 14-, 18-, 9-key, and custom letter layouts), shows live candidates while sliding with more forgiving path tolerance, and feeds strokes atomically to avoid candidate stutter with the on-device language model.
 - Tapping "Adjust keyboard height" in Keyboard Settings now lets you drag directly on the real keyboard to resize it live in place.
 - Glide typing no longer auto-commits; consecutive strokes stay in composition and Backspace undoes one stroke at a time.
@@ -90,6 +96,10 @@
 
 ### Fixed
 
+- Fixed glide typing occasionally dropping the next glide during fast input, a letter tapped after an English glide joining the previous word, and misrecognized glided English words being remembered; Full Pinyin glides now accept lue and nue, and the first glide no longer stalls.
+- Fixed English memory losing recently learned words after the keyboard closes and no longer saving once it holds many words.
+- Fixed hotwords reverting to the built-in version or turning back on after an app update or reinstalling Songyan Pinyin, and showing as updated after a failed update.
+- Fixed onboarding briefly showing that setup could not finish, and the retry button doing nothing.
 - Fixed first-run onboarding being interrupted and jumping straight to the home screen after returning from iOS Settings on iOS 18, removed installation and display of the legacy debug built-in pinyin, and ensured TestFlight builds bundle Songyan Pinyin.
 - Fixed unexpected candidates when retyping the same spelling right after deleting committed text or moving the cursor.
 - Fixed exact English words occasionally being miscorrected into Chinese during mixed input, and fixed multi-syllable typo repair misses.

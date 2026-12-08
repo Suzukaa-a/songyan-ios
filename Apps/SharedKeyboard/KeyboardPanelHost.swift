@@ -84,8 +84,8 @@ public struct KeyboardPanelHost: View {
     @State private var storedHeightPreset = KeyboardHeightPreferences.current
     @State private var storedHeightPercent = KeyboardHeightPreferences.currentPercent
     @State private var isResizingHeight = false
-    @State private var heightDragStartPercent: Int?
-    @State private var heightDragStartDistFromBottom: CGFloat?
+    /// Where the current resize drag started; nil between drags.
+    @State private var heightDrag: HeightDrag?
     @State private var storedCandidateTextSize = CandidateTextSizePreferences.current
     @State private var storedCandidateComments = CandidateCommentPreferences.current
     @State private var storedCollapsedCandidateComments = CollapsedCandidateCommentPreferences.current
@@ -325,7 +325,7 @@ public struct KeyboardPanelHost: View {
             // area does not inject it (`nil`) and keeps reading on onAppear.
             // A new host binding is a new presentation: re-read shared preferences.
             .onChange(of: hostBindingTick) {
-                if isResizingHeight { finishHeightResize() }
+                if isResizingHeight { endHeightResize() }
                 adoptBudgetedShell()
                 // The panel only reports when its report changes. A board whose rows the saved
                 // selection cannot name (one picked by the input method) would otherwise keep the
@@ -831,10 +831,16 @@ public struct KeyboardPanelHost: View {
         onPanelHeightChange?(fixedShellHeight)
     }
 
-    private func finishHeightResize() {
+    private struct HeightDrag {
+        let startPercent: Int
+        let startDistFromBottom: CGFloat
+    }
+
+    /// The single way out of height resizing (Done, a new host, or the overlay going away), so the
+    /// chosen height is always saved and reported to the extension window.
+    private func endHeightResize() {
         KeyboardHeightPreferences.setPercent(storedHeightPercent)
-        heightDragStartPercent = nil
-        heightDragStartDistFromBottom = nil
+        heightDrag = nil
         isResizingHeight = false
         reportPresentationBudget()
         onPanelHeightChange?(fixedShellHeight)
@@ -883,7 +889,7 @@ public struct KeyboardPanelHost: View {
                     Spacer()
 
                     Button(String(localized: "完成")) {
-                        finishHeightResize()
+                        endHeightResize()
                     }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.white)
@@ -906,33 +912,20 @@ public struct KeyboardPanelHost: View {
                 // growing/shrinking the bottom-anchored extension window never creates a feedback loop.
                 DragGesture(minimumDistance: 4, coordinateSpace: .local)
                     .onChanged { value in
-                        let base = heightDragStartPercent ?? storedHeightPercent
-                        let currentDistFromBottom = geo.size.height - value.location.y
-                        let startDistFromBottom: CGFloat
-                        if let existing = heightDragStartDistFromBottom {
-                            startDistFromBottom = existing
-                        } else {
-                            startDistFromBottom = geo.size.height - value.startLocation.y
-                            heightDragStartPercent = base
-                            heightDragStartDistFromBottom = startDistFromBottom
-                        }
-                        let deltaPt = currentDistFromBottom - startDistFromBottom
-                        let next = base + Int((deltaPt / 3.5).rounded())
-                        applyLiveHeightPercent(next)
+                        let drag =
+                            heightDrag
+                            ?? HeightDrag(
+                                startPercent: storedHeightPercent,
+                                startDistFromBottom: geo.size.height - value.startLocation.y)
+                        if heightDrag == nil { heightDrag = drag }
+                        let deltaPt = geo.size.height - value.location.y - drag.startDistFromBottom
+                        applyLiveHeightPercent(drag.startPercent + Int((deltaPt / 3.5).rounded()))
                     }
-                    .onEnded { _ in
-                        heightDragStartPercent = nil
-                        heightDragStartDistFromBottom = nil
-                    }
+                    .onEnded { _ in heightDrag = nil }
             )
         }
         .onDisappear {
-            if isResizingHeight {
-                KeyboardHeightPreferences.setPercent(storedHeightPercent)
-                heightDragStartPercent = nil
-                heightDragStartDistFromBottom = nil
-                isResizingHeight = false
-            }
+            if isResizingHeight { endHeightResize() }
         }
     }
 

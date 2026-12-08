@@ -145,7 +145,7 @@ public final class KeyboardPadSession: ObservableObject {
 
     public func resetHostContext() {
         quickInsert.resetContext()
-        controller?.resetEnglishWord()
+        controller?.hostContextDidChange()
         controller?.resetPunctuationCycle()
     }
     public func selectSchema(_ id: String) { controller?.selectSchema(id) }

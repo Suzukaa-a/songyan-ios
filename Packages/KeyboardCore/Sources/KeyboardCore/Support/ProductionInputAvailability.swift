@@ -47,6 +47,18 @@ public enum ProductionInputAvailability: Sendable {
         return resourceID == builtinResourceID
     }
 
+    /// Whether `packageID` is the retired installed built-in package that bundled Songyan Pinyin
+    /// replaces; it is never listed or counted as a scheme of the user's.
+    public static func isRetiredPackage(_ packageID: String?) -> Bool {
+        packageID == builtinPackageID
+    }
+
+    /// Whether a published resource is no real scheme: the keyboard's bundled fallback or the
+    /// retired built-in package.
+    public static func isRetiredOrFallback(resourceID: String?) -> Bool {
+        isBuiltin(resourceID: resourceID) || isRetiredPackage(resourceID)
+    }
+
     // MARK: - Runtime text (keyboard extension / trial panel)
 
     /// Status title when nothing is published.

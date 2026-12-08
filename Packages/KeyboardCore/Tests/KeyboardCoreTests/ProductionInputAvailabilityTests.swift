@@ -21,6 +21,17 @@ final class ProductionInputAvailabilityTests: XCTestCase {
                 resourceID: ProductionInputAvailability.builtinPackageID))
     }
 
+    func testRetiredPackageAndFallbackAreNoRealScheme() {
+        XCTAssertTrue(ProductionInputAvailability.isRetiredOrFallback(resourceID: nil))
+        XCTAssertTrue(
+            ProductionInputAvailability.isRetiredOrFallback(resourceID: ProductionInputAvailability.builtinResourceID))
+        XCTAssertTrue(
+            ProductionInputAvailability.isRetiredOrFallback(resourceID: ProductionInputAvailability.builtinPackageID))
+        XCTAssertFalse(ProductionInputAvailability.isRetiredOrFallback(resourceID: "songyan-pinyin"))
+        XCTAssertTrue(ProductionInputAvailability.isRetiredPackage(ProductionInputAvailability.builtinPackageID))
+        XCTAssertFalse(ProductionInputAvailability.isRetiredPackage(nil))
+    }
+
     func testInstallationSummaryCountsEveryInstalledScheme() {
         XCTAssertEqual(
             UserTerminology.installedSourceSummary(count: 0),

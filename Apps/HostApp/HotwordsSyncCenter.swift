@@ -14,6 +14,8 @@ import SwiftUI
 /// - Verifies hybrid `CryptoKit.MLDSA65` + `CryptoKit.Curve25519` (iOS 26+) or `CryptoKit.Curve25519`
 ///   (iOS 17–25) over the canonical JSON manifest, plus gzip & dict SHA-256 and entry count, before
 ///   applying atomically through `SchemeImportCenter.applyManagedPatch`.
+/// - Installing or upgrading Songyan Pinyin carries the current hotwords state into the package
+///   (`carryingHotwords(into:)`); every foreground re-checks installed packages without the network.
 @MainActor
 final class HotwordsSyncCenter: ObservableObject {
     static let shared = HotwordsSyncCenter()
@@ -21,24 +23,14 @@ final class HotwordsSyncCenter: ObservableObject {
     private static var backgroundRegistered = false
     private static let foregroundThrottleSeconds: TimeInterval = 24 * 60 * 60
 
-    struct PersistedState: Codable, Equatable, Sendable {
-        var enabled: Bool = true
-        var autoSyncEnabled: Bool = false
-        var updatedAt: String?
-        var entryCount: Int = 0
-        var dictSha256: String?
-        var enDictSha256: String?
-        var etag: String?
-        var lastCheckedAt: Date?
-    }
-
-    @Published private(set) var state = PersistedState()
+    @Published private(set) var state = HotwordsSyncState()
     @Published private(set) var hasSongyanPinyin = false
     @Published private(set) var syncing = false
     @Published private(set) var notice: String?
     @Published private(set) var errorMessage: String?
 
     private var loaded = false
+    private var packagesLoaded = false
     private var stateVersion: UInt64 = 0
     private var foregroundSyncTask: Task<Void, Never>?
 
@@ -64,25 +56,7 @@ final class HotwordsSyncCenter: ObservableObject {
         HostStorePaths.applicationSupport.appendingPathComponent("Hotwords", isDirectory: true)
     }
 
-    nonisolated static var stateFileURL: URL {
-        storageDirectory.appendingPathComponent("state.json")
-    }
-
-    nonisolated static var cachedDictURL: URL {
-        storageDirectory.appendingPathComponent("songyan_hotwords.dict.yaml")
-    }
-
-    nonisolated static var cachedEnDictURL: URL {
-        storageDirectory.appendingPathComponent("songyan_en_hotwords.dict.yaml")
-    }
-
-    nonisolated static var bundledBackupURL: URL {
-        storageDirectory.appendingPathComponent("songyan_hotwords_bundled_backup.dict.yaml")
-    }
-
-    nonisolated static var bundledEnBackupURL: URL {
-        storageDirectory.appendingPathComponent("songyan_en_hotwords_bundled_backup.dict.yaml")
-    }
+    private nonisolated static var cache: HotwordsCacheStore { HotwordsCacheStore(directory: storageDirectory) }
 
     private nonisolated static let ioQueue = DispatchQueue(label: "app.songyan.ime.hotwords.io")
 
@@ -96,20 +70,19 @@ final class HotwordsSyncCenter: ObservableObject {
             let finisher = BackgroundTaskFinisher(task)
             let work = Task { @MainActor in
                 let center = HotwordsSyncCenter.shared
-                await center.refresh()
+                let packageIDs = await center.refresh()
                 var ok = true
-                if !Task.isCancelled && center.state.autoSyncEnabled && center.state.enabled && center.hasSongyanPinyin
-                {
-                    ok = await center.syncNow(manual: false)
+                if !Task.isCancelled && center.state.autoSyncEnabled && center.state.enabled && !packageIDs.isEmpty {
+                    ok = await center.syncNow(manual: false, packageIDs: packageIDs)
                 }
-                center.scheduleBackgroundRefresh()
+                await center.scheduleBackgroundRefresh()
                 finisher.finish(success: ok && !Task.isCancelled)
             }
             task.expirationHandler = { @Sendable in
                 work.cancel()
                 Task { @MainActor in
-                    HotwordsSyncCenter.shared.scheduleBackgroundRefresh()
                     finisher.finish(success: false)
+                    await HotwordsSyncCenter.shared.scheduleBackgroundRefresh()
                 }
             }
         }
@@ -118,77 +91,106 @@ final class HotwordsSyncCenter: ObservableObject {
     private func loadInitialStateIfNeeded() async {
         guard !loaded else { return }
         let versionBefore = stateVersion
-        let loadedState = await Self.readPersistedStateAsync()
+        let loadedState = await Self.readStateAsync()
         if !loaded && stateVersion == versionBefore {
             state = loadedState
             loaded = true
         }
     }
 
-    func refresh() async {
+    /// Re-reads the state and the installed Songyan Pinyin packages; returns their IDs.
+    @discardableResult
+    func refresh() async -> [String] {
         let versionBefore = stateVersion
-        let loadedState = await Self.readPersistedStateAsync()
+        let loadedState = await Self.readStateAsync()
         if !syncing && stateVersion == versionBefore {
             state = loadedState
             loaded = true
         }
         let packageIDs = await SchemeImportCenter.shared.installedSongyanPinyinPackageIDs()
         hasSongyanPinyin = !packageIDs.isEmpty
+        packagesLoaded = true
+        return packageIDs
     }
 
     func sceneChanged(_ phase: ScenePhase) {
         if phase == .active {
             foregroundSyncTask?.cancel()
             foregroundSyncTask = Task {
-                await refresh()
-                guard !Task.isCancelled, hasSongyanPinyin else { return }
-                if !state.enabled {
-                    await reconcileDisabledPackagesIfNeeded()
-                    return
-                }
-                guard state.autoSyncEnabled else { return }
+                let packageIDs = await refresh()
+                guard !Task.isCancelled, !packageIDs.isEmpty else { return }
+                // An install that is still running carries the hotwords itself; checking before it
+                // commits would patch the old installation and race it for the scheme lock.
+                await SchemeImportCenter.bundledInstallInFlight?.value
+                let cacheUnusable = await reconcileOnForeground(packageIDs: packageIDs)
+                guard !Task.isCancelled, state.enabled, state.autoSyncEnabled else { return }
                 let stale =
-                    state.lastCheckedAt.map {
+                    cacheUnusable
+                    || state.lastCheckedAt.map {
                         Date().timeIntervalSince($0) >= Self.foregroundThrottleSeconds
                     } ?? true
                 if stale {
-                    await syncNow(manual: false)
+                    await syncNow(manual: false, packageIDs: packageIDs)
                 }
             }
         } else if phase == .background {
             foregroundSyncTask?.cancel()
             foregroundSyncTask = nil
-            scheduleBackgroundRefresh()
+            Task { await scheduleBackgroundRefresh() }
         }
     }
 
     /// Every in-memory change goes through here so the version bump that guards `refresh()` and
-    /// `loadInitialStateIfNeeded()` against stale disk reads is never forgotten. Returns the
-    /// snapshot to persist.
-    private func mutateState(_ change: (inout PersistedState) -> Void) -> PersistedState {
+    /// `loadInitialStateIfNeeded()` against stale disk reads is never forgotten.
+    private func adopt(_ next: HotwordsSyncState) {
         stateVersion &+= 1
-        change(&state)
-        return state
+        state = next
+        loaded = true
+    }
+
+    /// Writes `next` and adopts it only once it is on disk, so the UI never shows a state a
+    /// relaunch would lose.
+    private func commit(_ next: HotwordsSyncState) async throws {
+        try await Self.onIOQueue { try Self.cache.writeState(next) }
+        adopt(next)
     }
 
     func setAutoSync(_ enabled: Bool) {
         guard state.autoSyncEnabled != enabled else { return }
-        loaded = true
-        let snapshot = mutateState { $0.autoSyncEnabled = enabled }
-        Self.ioQueue.async { Self.writePersistedState(snapshot) }
-        if enabled {
-            scheduleBackgroundRefresh()
-        } else {
-            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundTaskID)
+        var changed = state
+        changed.autoSyncEnabled = enabled
+        let next = changed
+        // The switch follows the tap at once; a failed write puts it back and says why.
+        let previous = state
+        adopt(next)
+        Task {
+            do {
+                try await Self.onIOQueue { try Self.cache.writeState(next) }
+            } catch {
+                if state == next { adopt(previous) }
+                errorMessage = error.localizedDescription
+                return
+            }
+            if enabled {
+                await scheduleBackgroundRefresh()
+            } else {
+                BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundTaskID)
+            }
         }
     }
 
-    func scheduleBackgroundRefresh() {
+    /// Submits the background check unless one is already pending, so each trip to the background
+    /// does not push the earliest start another 12 hours away.
+    func scheduleBackgroundRefresh() async {
         guard Self.backgroundRegistered else { return }
+        await loadInitialStateIfNeeded()
+        if !packagesLoaded { await refresh() }
         guard state.autoSyncEnabled, state.enabled, hasSongyanPinyin else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundTaskID)
             return
         }
+        let pending = await BGTaskScheduler.shared.pendingTaskRequests()
+        guard !pending.contains(where: { $0.identifier == Self.backgroundTaskID }) else { return }
         // Use BGProcessingTaskRequest (multi-minute budget + network requirement) instead of
         // BGAppRefreshTaskRequest (30 s wall-clock cap) so compiling a 67 MB Rime dictionary
         // never hits background expiration SIGKILL.
@@ -202,13 +204,22 @@ final class HotwordsSyncCenter: ObservableObject {
 
     func setEnabled(_ enabled: Bool) async {
         guard !syncing else { return }
+        let needsDownload = await setEnabledLocked(enabled)
+        // Nothing synced or shipped to turn back on: fetch it now, as the user just asked for it.
+        if needsDownload, errorMessage == nil {
+            await syncNow(manual: true)
+        }
+    }
+
+    /// Returns true when hotwords were turned on with no dictionary to install.
+    private func setEnabledLocked(_ enabled: Bool) async -> Bool {
         syncing = true
         notice = nil
         errorMessage = nil
         defer { syncing = false }
 
         await loadInitialStateIfNeeded()
-        guard state.enabled != enabled else { return }
+        guard state.enabled != enabled else { return false }
 
         let dictData: Data?
         let enDictData: Data?
@@ -216,7 +227,8 @@ final class HotwordsSyncCenter: ObservableObject {
             dictData = HotwordsContract.emptyStubDict()
             enDictData = HotwordsContract.emptyEnStubDict()
         } else {
-            let loadedDicts = await Self.readRestorableDictsAsync()
+            let snapshot = state
+            let loadedDicts = await Self.onIOQueue { Self.cache.restorableDicts(for: snapshot) }
             dictData = loadedDicts.zh
             enDictData = loadedDicts.en
         }
@@ -238,22 +250,27 @@ final class HotwordsSyncCenter: ObservableObject {
             }
             // Once applyManagedPatch has committed on disk, persist state.enabled even if
             // republishing to KeyboardExtension failed so UI never disagrees with disk state.
-            await Self.writePersistedStateAsync(mutateState { $0.enabled = enabled })
+            var next = state
+            next.enabled = enabled
+            next.verified = [:]
+            try await commit(next)
             if !enabled {
                 BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundTaskID)
             } else if state.autoSyncEnabled {
-                scheduleBackgroundRefresh()
+                await scheduleBackgroundRefresh()
             }
             if let republishError {
                 errorMessage = republishError.localizedDescription
             }
+            return enabled && dictData == nil
         } catch {
             errorMessage = error.localizedDescription
+            return false
         }
     }
 
     @discardableResult
-    func syncNow(manual: Bool = true) async -> Bool {
+    func syncNow(manual: Bool = true, packageIDs knownPackageIDs: [String]? = nil) async -> Bool {
         guard !syncing else { return false }
         syncing = true
         notice = nil
@@ -271,8 +288,12 @@ final class HotwordsSyncCenter: ObservableObject {
             return false
         }
 
-        let schemeCenter = SchemeImportCenter.shared
-        let packageIDs = await schemeCenter.installedSongyanPinyinPackageIDs()
+        let packageIDs: [String]
+        if let knownPackageIDs {
+            packageIDs = knownPackageIDs
+        } else {
+            packageIDs = await SchemeImportCenter.shared.installedSongyanPinyinPackageIDs()
+        }
         hasSongyanPinyin = !packageIDs.isEmpty
         guard !packageIDs.isEmpty else {
             if manual {
@@ -281,143 +302,209 @@ final class HotwordsSyncCenter: ObservableObject {
             return false
         }
 
-        let cached = await Self.readCachedDictsAsync()
-        let hasCompleteDualCache =
-            cached.zh != nil && cached.en != nil && state.dictSha256 != nil && state.enDictSha256 != nil
-        let currentSha = cached.zh != nil ? state.dictSha256 : nil
-        let currentEnSha = cached.en != nil ? state.enDictSha256 : nil
+        let snapshot = state
+        let cached = await Self.onIOQueue { Self.cache.hasCache(for: snapshot) }
+        let floor = await rollbackFloor(packageIDs: packageIDs)
         // Never send a cached ETag from a pre-English-hotwords sync (enDictSha256 == nil):
         // otherwise a 304 Not Modified would prevent upgrading from zh-only (130) to zh+en (226).
-        let currentEtag = hasCompleteDualCache ? state.etag : nil
         let fetchResult = await Self.fetchVerifiedHotwords(
             baseURLs: HotwordsContract.defaultBaseURLs,
             anchors: anchors,
-            currentDictSha256: currentSha,
-            currentEnDictSha256: currentEnSha,
-            currentEtag: currentEtag,
-            currentUpdatedAt: state.updatedAt
+            storedZhSha: state.dictSha256,
+            storedEnSha: state.enDictSha256,
+            cached: cached,
+            currentEtag: cached && state.enDictSha256 != nil ? state.etag : nil,
+            floor: floor
         )
 
         let now = Date()
         switch fetchResult {
-        case .notModified(let etag):
+        case .notModified(let etag, let serverUpdatedAt):
             // Reconcile if the user upgraded/re-imported a Songyan Pinyin package or a prior
             // keyboard publication failed while the cached dictionaries are already up to date.
-            if let cachedZh = cached.zh,
-                let expectedZhSha = state.dictSha256
-            {
-                let status = await Self.packageHotwordsStatus(
-                    packageIDs: packageIDs,
-                    expectedZhSha: expectedZhSha,
-                    expectedEnSha: state.enDictSha256
-                )
-                do {
-                    switch status {
-                    case .upToDate:
-                        break
-                    case .needsRepublishOnly(let staleIDs):
-                        for id in staleIDs {
-                            try await schemeCenter.republishCurrentKeyboardsIfActive(
-                                packageID: id,
-                                message: String(localized: "正在更新热词库…")
-                            )
-                        }
-                    case .needsPatch:
-                        if let republishError = try await applyDictToSongyanPackages(
-                            packageIDs,
-                            dictData: cachedZh,
-                            enDictData: cached.en,
-                            backupBundledIfDisabling: false
-                        ) {
-                            throw republishError
-                        }
-                    }
-                } catch {
-                    if manual {
-                        errorMessage = error.localizedDescription
-                    }
-                    return false
-                }
-            }
-            await Self.writePersistedStateAsync(
-                mutateState {
-                    $0.etag = etag ?? $0.etag
-                    $0.lastCheckedAt = now
-                }
-            )
-            if manual {
-                notice = String(localized: "热词库已是最新")
-            }
-            return true
-
-        case .updated(let payload, let etag):
             do {
-                let republishError = try await applyDictToSongyanPackages(
-                    packageIDs,
-                    dictData: payload.dictData,
-                    enDictData: payload.enDictData,
-                    backupBundledIfDisabling: false
-                )
-                // Always persist synced dicts & metadata once the package installation succeeded
-                // so a transient republish error can be reconciled without re-downloading.
-                let snapshot = mutateState {
-                    $0.updatedAt = payload.manifest.updatedAt
-                    $0.entryCount = payload.manifest.totalEntryCount
-                    $0.dictSha256 = payload.manifest.dictSha256
-                    $0.enDictSha256 = payload.manifest.enDictSha256
-                    $0.etag = republishError == nil ? (etag ?? $0.etag) : nil
-                    $0.lastCheckedAt = now
-                }
-                let dictData = payload.dictData
-                let enDictData = payload.enDictData
-                await Self.onIOQueue { Self.writeSyncedDict(dictData, enDictData: enDictData, state: snapshot) }
-                if let republishError {
-                    if manual {
-                        errorMessage = republishError.localizedDescription
+                if try await reconcilePackages(packageIDs) == .cacheUnusable {
+                    // The cached copy no longer matches what the state names: download it again
+                    // rather than reinstalling bytes nobody verified.
+                    let refetched = await Self.fetchVerifiedHotwords(
+                        baseURLs: HotwordsContract.defaultBaseURLs,
+                        anchors: anchors,
+                        storedZhSha: state.dictSha256,
+                        storedEnSha: state.enDictSha256,
+                        cached: false,
+                        currentEtag: nil,
+                        floor: floor
+                    )
+                    guard case .updated(let payload, let etag) = refetched else {
+                        return report(refetched, manual: manual)
                     }
-                    return false
+                    return await install(payload, etag: etag, packageIDs: packageIDs, manual: manual, now: now)
                 }
-                if manual {
-                    notice = String(localized: "热词库已更新（\(payload.manifest.totalEntryCount) 条）")
-                }
-                return true
+                try await commit(state.recordingNotModified(etag: etag, serverUpdatedAt: serverUpdatedAt, now: now))
             } catch {
                 if manual {
                     errorMessage = error.localizedDescription
                 }
                 return false
             }
-
-        case .failed(let kind):
             if manual {
-                switch kind {
-                case .verify:
-                    errorMessage = String(localized: "热词库签名校验未通过，已放弃本次更新。")
-                case .network:
-                    errorMessage = String(localized: "无法获取热词库更新，请稍后再试。")
+                notice = String(localized: "热词库已是最新")
+            }
+            return true
+
+        case .notNewer:
+            do {
+                var next = state
+                next.lastCheckedAt = now
+                try await commit(next)
+            } catch {
+                if manual {
+                    errorMessage = error.localizedDescription
                 }
+                return false
+            }
+            if manual {
+                notice = String(localized: "热词库已是最新")
+            }
+            return true
+
+        case .updated(let payload, let etag):
+            return await install(payload, etag: etag, packageIDs: packageIDs, manual: manual, now: now)
+
+        case .failed:
+            return report(fetchResult, manual: manual)
+        }
+    }
+
+    private func report(_ result: FetchResult, manual: Bool) -> Bool {
+        guard manual else { return false }
+        switch result {
+        case .failed(.verify):
+            errorMessage = String(localized: "热词库签名校验未通过，已放弃本次更新。")
+        default:
+            errorMessage = String(localized: "无法获取热词库更新，请稍后再试。")
+        }
+        return false
+    }
+
+    /// Installs a verified download into every package, then stores it: dictionaries first,
+    /// state last, so the state never names files that failed to write.
+    private func install(
+        _ payload: HotwordsContract.VerifiedPayload, etag: String?, packageIDs: [String], manual: Bool, now: Date
+    ) async -> Bool {
+        // A manifest without English empties the English dictionary instead of keeping the old one.
+        let enDictData = payload.enDictData ?? HotwordsContract.emptyEnStubDict()
+        do {
+            let republishError = try await applyDictToSongyanPackages(
+                packageIDs,
+                dictData: payload.dictData,
+                enDictData: enDictData,
+                backupBundledIfDisabling: false
+            )
+            // Always persist synced dicts & metadata once the package installation succeeded
+            // so a transient republish error can be reconciled without re-downloading.
+            let next = state.recordingUpdate(
+                payload.manifest, enDictSha256: HotwordsContract.sha256Hex(enDictData), etag: etag,
+                published: republishError == nil, now: now)
+            let zh = payload.dictData
+            try await Self.onIOQueue { try Self.cache.writeSynced(zh: zh, en: enDictData, state: next) }
+            adopt(next)
+            if let republishError {
+                if manual {
+                    errorMessage = republishError.localizedDescription
+                }
+                return false
+            }
+            if manual {
+                notice = String(localized: "热词库已更新（\(payload.manifest.totalEntryCount) 条）")
+            }
+            return true
+        } catch {
+            if manual {
+                errorMessage = error.localizedDescription
             }
             return false
         }
     }
 
-    /// Re-applies 0-entry disabled stubs if a package upgrade/re-import overwrote them with
-    /// populated bundled hotwords while the user has hotwords turned OFF.
-    private func reconcileDisabledPackagesIfNeeded() async {
-        guard !Task.isCancelled, !syncing, !state.enabled else { return }
-        let packageIDs = await SchemeImportCenter.shared.installedSongyanPinyinPackageIDs()
-        guard !Task.isCancelled, !packageIDs.isEmpty else { return }
-        let hasActiveEntries = await Self.anyPackageHasNonEmptyHotwords(packageIDs: packageIDs)
-        // Re-check cancellation, lock, and enabled state atomically on @MainActor after awaits.
-        guard !Task.isCancelled, hasActiveEntries, !syncing, !state.enabled else { return }
+    /// Without the network, brings installed packages in line with the state on every foreground:
+    /// republishes keyboards left on an older installation, reinstalls the synced dictionaries or
+    /// the empty ones. Returns true when the synced cache turned out unusable.
+    private func reconcileOnForeground(packageIDs: [String]) async -> Bool {
+        guard !Task.isCancelled, !syncing else { return false }
+        await loadInitialStateIfNeeded()
         syncing = true
         defer { syncing = false }
-        _ = try? await applyDictToSongyanPackages(
-            packageIDs,
-            dictData: HotwordsContract.emptyStubDict(),
-            enDictData: HotwordsContract.emptyEnStubDict(),
-            backupBundledIfDisabling: true
-        )
+        do {
+            return try await reconcilePackages(packageIDs) == .cacheUnusable
+        } catch {
+            HostLog.append("hotwords reconcile failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    private enum ReconcileOutcome {
+        case done
+        case cacheUnusable
+    }
+
+    /// The caller holds `syncing`.
+    private func reconcilePackages(_ packageIDs: [String]) async throws -> ReconcileOutcome {
+        guard let expectation = state.expectation else { return .done }
+        let status = await Self.packageHotwordsStatus(
+            packageIDs: packageIDs, expectation: expectation, verified: state.verified)
+        if status.verified != state.verified, !status.needsPatch {
+            var next = state
+            next.verified = status.verified
+            // Only a shortcut for the next check: losing it costs one more hash, never correctness.
+            try? await commit(next)
+        }
+        if status.needsPatch {
+            let dicts: (zh: Data, en: Data?)
+            if state.enabled {
+                let snapshot = state
+                let cached = await Self.onIOQueue { Self.cache.verifiedDicts(for: snapshot) }
+                guard let zh = cached.zh else { return .cacheUnusable }
+                dicts = (zh, cached.en)
+            } else {
+                dicts = (HotwordsContract.emptyStubDict(), HotwordsContract.emptyEnStubDict())
+            }
+            if let republishError = try await applyDictToSongyanPackages(
+                packageIDs, dictData: dicts.zh, enDictData: dicts.en, backupBundledIfDisabling: !state.enabled)
+            {
+                throw republishError
+            }
+            return .done
+        }
+        for id in status.staleIDs {
+            try await SchemeImportCenter.shared.republishCurrentKeyboardsIfActive(
+                packageID: id,
+                message: String(localized: "正在更新热词库…")
+            )
+        }
+        return .done
+    }
+
+    /// The date a download must be newer than: the last synced one, else the date of the
+    /// dictionary the installed package shipped with. `fromState` tells a rejected manifest apart:
+    /// older than what was synced is suspicious, older than what shipped is merely not newer.
+    private func rollbackFloor(packageIDs: [String]) async -> (date: Date, fromState: Bool)? {
+        if let synced = state.updatedAt.flatMap(HotwordsContract.parseUpdatedAt) {
+            return (synced, true)
+        }
+        var shipped: Date?
+        for packageID in packageIDs {
+            guard let active = try? await SchemeImportCenter.shared.manager(packageID).activeInstallation()
+            else { continue }
+            let url = active.resourceURL.appendingPathComponent(HotwordsContract.dictRelativePath)
+            let date = await Task.detached(priority: .utility) { () -> Date? in
+                guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+                defer { try? handle.close() }
+                return (try? handle.read(upToCount: 4096)).flatMap { HotwordsContract.versionDate(dictHeader: $0) }
+            }.value
+            if let date, shipped.map({ date > $0 }) ?? true { shipped = date }
+        }
+        return shipped.map { ($0, false) }
     }
 
     /// Installs the dictionaries into every package in [packageIDs]. Throws when installing fails;
@@ -442,35 +529,10 @@ final class HotwordsSyncCenter: ObservableObject {
                         return nil
                     }
                     if backupBundledIfDisabling {
-                        if !FileManager.default.fileExists(atPath: Self.cachedDictURL.path),
-                            let existing = context.snapshot.files[HotwordsContract.dictRelativePath],
-                            HotwordsContract.countDictEntries(existing) > 0
-                        {
-                            Self.writeBundledBackup(existing, to: Self.bundledBackupURL)
-                        }
-                        if !FileManager.default.fileExists(atPath: Self.cachedEnDictURL.path),
-                            let existingEn = context.snapshot.files[HotwordsContract.enDictRelativePath],
-                            HotwordsContract.countDictEntries(existingEn) > 0
-                        {
-                            Self.writeBundledBackup(existingEn, to: Self.bundledEnBackupURL)
-                        }
+                        try Self.backUpShippedDicts { context.snapshot.files[$0] }
                     }
-                    var extras: [String: Data] = [HotwordsContract.dictRelativePath: dictData]
-                    if let enDictData {
-                        extras[HotwordsContract.enDictRelativePath] = enDictData
-                    }
-                    // Backward-compatibility bridge for Songyan Pinyin packages (<= v1.0.5) whose root
-                    // dictionary YAMLs do not yet list `- dicts/songyan_hotwords` or `- dicts/songyan_en_hotwords`.
-                    let bridges = enDictData != nil ? Self.rootImports : Self.rootImports.filter { !$0.english }
-                    for bridge in bridges {
-                        guard let raw = context.snapshot.files[bridge.file],
-                            let text = String(data: raw, encoding: .utf8),
-                            !text.contains(bridge.hotwords)
-                        else { continue }
-                        let patched = Self.injectImport(bridge, into: text)
-                        if patched != text, let patchedData = patched.data(using: .utf8) {
-                            extras[bridge.file] = patchedData
-                        }
+                    let extras = HotwordsPackagePlan.files(zh: dictData, en: enDictData) {
+                        context.snapshot.files[$0]
                     }
                     // Every file in `extras` (including v1.0.5 bridge root dicts) must be listed in
                     // `install_files`; otherwise DeclarativeRecipePlan silently drops it.
@@ -497,54 +559,106 @@ final class HotwordsSyncCenter: ObservableObject {
         return firstRepublishError
     }
 
-    private enum PackageHotwordsStatus {
-        case upToDate
-        case needsRepublishOnly([String])
-        case needsPatch
+    /// Saves the populated dictionaries a package shipped with before they are replaced by the
+    /// empty ones, so turning hotwords back on has something to restore when nothing was synced.
+    private nonisolated static func backUpShippedDicts(_ existing: (String) -> Data?) throws {
+        try ioQueue.sync {
+            let store = cache
+            if !FileManager.default.fileExists(atPath: store.zhURL.path),
+                let shipped = existing(HotwordsContract.dictRelativePath),
+                HotwordsContract.countDictEntries(shipped) > 0
+            {
+                try store.writeBackup(shipped, english: false)
+            }
+            if !FileManager.default.fileExists(atPath: store.enURL.path),
+                let shipped = existing(HotwordsContract.enDictRelativePath),
+                HotwordsContract.countDictEntries(shipped) > 0
+            {
+                try store.writeBackup(shipped, english: true)
+            }
+        }
     }
 
-    /// Checks off-main-actor whether every installed Songyan Pinyin package already holds the
-    /// expected hotwords dictionaries (with root imports) and whether any active keyboard
-    /// publication for that package is already on the latest installed generation.
+    /// `prepared` with the current hotwords state written into it when it is Songyan Pinyin: the
+    /// synced dictionaries while hotwords are on, the empty ones while they are off, plus the root
+    /// imports an older package lacks. Installing or upgrading the package then needs no repair
+    /// pass and no second deployment. Blocks on the hotwords IO queue; call off the main actor.
+    nonisolated static func carryingHotwords(into prepared: PreparedSchemeImport) throws -> PreparedSchemeImport {
+        guard SongyanPinyinScheme.isSongyanPinyin(schemaIDs: prepared.schemaIDs) else { return prepared }
+        let existing: (String) -> Data? = { prepared.preparedBytes(for: $0) }
+        let (state, synced) = ioQueue.sync {
+            let state = cache.readState()
+            let none: (zh: Data?, en: Data?) = (nil, nil)
+            return (state, state.enabled ? cache.verifiedDicts(for: state) : none)
+        }
+        if !state.enabled {
+            try backUpShippedDicts(existing)
+            return try prepared.carryingFiles(
+                HotwordsPackagePlan.files(
+                    zh: HotwordsContract.emptyStubDict(), en: HotwordsContract.emptyEnStubDict(), existing: existing))
+        }
+        // Never synced, or the cache cannot be trusted: keep what the package ships; the next
+        // sync downloads again.
+        guard let zh = synced.zh else { return prepared }
+        if let shipped = existing(HotwordsContract.dictRelativePath).flatMap(HotwordsContract.versionDate),
+            let syncedAt = state.updatedAt.flatMap(HotwordsContract.parseUpdatedAt), shipped > syncedAt
+        {
+            // The package ships newer hotwords than the last sync: keep them, and forget the older
+            // sync so the next check does not put it back.
+            try ioQueue.sync { try cache.writeState(state.forgettingSync()) }
+            Task { @MainActor in await HotwordsSyncCenter.shared.reloadState() }
+            return prepared
+        }
+        return try prepared.carryingFiles(HotwordsPackagePlan.files(zh: zh, en: synced.en, existing: existing))
+    }
+
+    /// Adopts the state another writer just stored.
+    private func reloadState() async {
+        let stored = await Self.readStateAsync()
+        if !syncing { adopt(stored) }
+    }
+
+    private struct PackageStatus {
+        var needsPatch = false
+        /// Packages whose keyboards in use are still on an older installation.
+        var staleIDs: [String] = []
+        var verified: [String: HotwordsVerifiedInstallation] = [:]
+    }
+
+    /// Checks whether every installed Songyan Pinyin package already holds `expectation` (with root
+    /// imports) and whether any keyboard in use is on its latest installation. Dictionaries are
+    /// read and hashed only for an installation not yet `verified` against the same expectation.
     private static func packageHotwordsStatus(
         packageIDs: [String],
-        expectedZhSha: String,
-        expectedEnSha: String?
-    ) async -> PackageHotwordsStatus {
+        expectation: HotwordsPackageExpectation,
+        verified: [String: HotwordsVerifiedInstallation]
+    ) async -> PackageStatus {
         let schemeCenter = SchemeImportCenter.shared
-        var needsRepublish: [String] = []
+        var status = PackageStatus()
         for packageID in packageIDs {
-            let store = schemeCenter.manager(packageID)
-            guard let active = try? await store.activeInstallation() else { return .needsPatch }
-            let filesMatch = await Task.detached(priority: .utility) { () -> Bool in
-                let zhURL = active.resourceURL.appendingPathComponent(HotwordsContract.dictRelativePath)
-                guard let zhData = try? Data(contentsOf: zhURL),
-                    HotwordsContract.sha256Hex(zhData).caseInsensitiveCompare(expectedZhSha) == .orderedSame
-                else {
-                    return false
-                }
-                for bridge in Self.rootImports where !bridge.english || expectedEnSha != nil {
-                    let rootURL = active.resourceURL.appendingPathComponent(bridge.file)
-                    if let rootText = try? String(contentsOf: rootURL, encoding: .utf8),
-                        !rootText.contains(bridge.hotwords)
-                    {
-                        return false
+            guard let active = try? await schemeCenter.manager(packageID).activeInstallation() else {
+                status.needsPatch = true
+                return status
+            }
+            let record = HotwordsVerifiedInstallation(
+                revision: active.installation.revision, generation: active.installation.generation,
+                expectation: expectation)
+            if verified[packageID] != record {
+                let resources = active.resourceURL
+                let filesMatch = await Task.detached(priority: .utility) {
+                    HotwordsPackagePlan.matches(expectation) {
+                        try? Data(contentsOf: resources.appendingPathComponent($0))
                     }
+                }.value
+                guard filesMatch else {
+                    status.needsPatch = true
+                    return status
                 }
-                if let expectedEnSha {
-                    let enURL = active.resourceURL.appendingPathComponent(HotwordsContract.enDictRelativePath)
-                    guard let enData = try? Data(contentsOf: enURL),
-                        HotwordsContract.sha256Hex(enData).caseInsensitiveCompare(expectedEnSha) == .orderedSame
-                    else {
-                        return false
-                    }
-                }
-                return true
-            }.value
-            if !filesMatch { return .needsPatch }
+            }
+            status.verified[packageID] = record
 
             guard let viewed = try? await SourcePublishedKeyboardProvider(source: .package(packageID)).snapshot() else {
-                needsRepublish.append(packageID)
+                status.staleIDs.append(packageID)
                 continue
             }
             if viewed.isCurrent,
@@ -552,62 +666,10 @@ final class HotwordsSyncCenter: ObservableObject {
                 activation.revision != active.installation.revision
                     || activation.hostInstallationGeneration != active.installation.generation
             {
-                needsRepublish.append(packageID)
+                status.staleIDs.append(packageID)
             }
         }
-        return needsRepublish.isEmpty ? .upToDate : .needsRepublishOnly(needsRepublish)
-    }
-
-    private static func anyPackageHasNonEmptyHotwords(packageIDs: [String]) async -> Bool {
-        let schemeCenter = SchemeImportCenter.shared
-        for packageID in packageIDs {
-            guard let active = try? await schemeCenter.manager(packageID).activeInstallation() else { continue }
-            let nonEmpty = await Task.detached(priority: .utility) { () -> Bool in
-                for rel in [HotwordsContract.dictRelativePath, HotwordsContract.enDictRelativePath] {
-                    let url = active.resourceURL.appendingPathComponent(rel)
-                    if let data = try? Data(contentsOf: url), HotwordsContract.countDictEntries(data) > 0 {
-                        return true
-                    }
-                }
-                return false
-            }.value
-            if nonEmpty { return true }
-        }
-        return false
-    }
-
-    /// A root dictionary of Songyan Pinyin <= v1.0.5 that may not import its hotwords dictionary
-    /// yet: [hotwords] is inserted right after the [anchor] import.
-    private struct RootImport: Sendable {
-        let file: String
-        let anchor: String
-        let hotwords: String
-        let english: Bool
-    }
-
-    private nonisolated static let rootImports = [
-        RootImport(
-            file: "songyan_pinyin.dict.yaml", anchor: "dicts/songyan_extend", hotwords: "dicts/songyan_hotwords",
-            english: false),
-        RootImport(
-            file: "songyan_pinyin_yue.dict.yaml", anchor: "dicts/songyan_extend", hotwords: "dicts/songyan_hotwords",
-            english: false),
-        RootImport(
-            file: "songyan_en.dict.yaml", anchor: "dicts/songyan_en", hotwords: "dicts/songyan_en_hotwords",
-            english: true),
-    ]
-
-    private nonisolated static func injectImport(_ bridge: RootImport, into dictYaml: String) -> String {
-        var out: [String] = []
-        var inserted = false
-        for line in dictYaml.components(separatedBy: "\n") {
-            out.append(line)
-            if !inserted, line.trimmingCharacters(in: .whitespacesAndNewlines) == "- \(bridge.anchor)" {
-                out.append("  - \(bridge.hotwords)")
-                inserted = true
-            }
-        }
-        return out.joined(separator: "\n")
+        return status
     }
 
     // MARK: - HTTPS Fetch + Hybrid Verification (off main actor)
@@ -618,12 +680,40 @@ final class HotwordsSyncCenter: ObservableObject {
     }
 
     private enum FetchResult: Sendable {
-        case notModified(etag: String?)
+        /// The stored dictionaries are current; `updatedAt` is the server's date when it sent a manifest.
+        case notModified(etag: String?, updatedAt: String?)
+        /// Nothing newer than the dictionary the installed package shipped with.
+        case notNewer
         case updated(payload: HotwordsContract.VerifiedPayload, etag: String?)
         case failed(FetchFailureKind)
     }
 
-    private final class HTTPSRedirectGuard: NSObject, URLSessionTaskDelegate, Sendable {
+    /// One bounded HTTPS request: the body arrives in chunks and the request is cancelled as soon
+    /// as it passes `maxBytes`; redirects are followed only to HTTPS.
+    private final class BoundedDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private let maxBytes: Int
+        private let lock = NSLock()
+        private var data = Data()
+        private var overflow = false
+        private var continuation: CheckedContinuation<(Data, HTTPURLResponse), any Error>?
+
+        init(maxBytes: Int) {
+            self.maxBytes = maxBytes
+        }
+
+        func run(session: URLSession, request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let task = session.dataTask(with: request)
+            task.delegate = self
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    lock.withLock { self.continuation = continuation }
+                    task.resume()
+                }
+            } onCancel: {
+                task.cancel()
+            }
+        }
+
         func urlSession(
             _ session: URLSession,
             task: URLSessionTask,
@@ -631,10 +721,53 @@ final class HotwordsSyncCenter: ObservableObject {
             newRequest request: URLRequest,
             completionHandler: @escaping (URLRequest?) -> Void
         ) {
-            if request.url?.scheme?.lowercased() == "https" {
-                completionHandler(request)
+            completionHandler(request.url?.scheme?.lowercased() == "https" ? request : nil)
+        }
+
+        func urlSession(
+            _ session: URLSession,
+            dataTask: URLSessionDataTask,
+            didReceive response: URLResponse,
+            completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+        ) {
+            if response.expectedContentLength > Int64(maxBytes) {
+                lock.withLock { overflow = true }
+                completionHandler(.cancel)
+                return
+            }
+            if response.expectedContentLength > 0 {
+                lock.withLock { data.reserveCapacity(Int(response.expectedContentLength)) }
+            }
+            completionHandler(.allow)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
+            let exceeded = lock.withLock {
+                guard data.count + chunk.count <= maxBytes else {
+                    overflow = true
+                    return true
+                }
+                data.append(chunk)
+                return false
+            }
+            if exceeded { dataTask.cancel() }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+            let (continuation, body, overflowed) = lock.withLock {
+                let pending = self.continuation
+                self.continuation = nil
+                return (pending, data, overflow)
+            }
+            guard let continuation else { return }
+            if overflowed {
+                continuation.resume(throwing: URLError(.dataLengthExceedsMaximum))
+            } else if let error {
+                continuation.resume(throwing: error)
+            } else if let http = task.response as? HTTPURLResponse, http.url?.scheme?.lowercased() == "https" {
+                continuation.resume(returning: (http.statusCode == 304 ? Data() : body, http))
             } else {
-                completionHandler(nil)
+                continuation.resume(throwing: URLError(.badServerResponse))
             }
         }
     }
@@ -642,48 +775,25 @@ final class HotwordsSyncCenter: ObservableObject {
     private nonisolated static func downloadBounded(
         session: URLSession,
         request: URLRequest,
-        maxBytes: Int,
-        delegate: HTTPSRedirectGuard
+        maxBytes: Int
     ) async throws -> (Data, HTTPURLResponse) {
-        let (bytes, resp) = try await session.bytes(for: request, delegate: delegate)
-        guard let http = resp as? HTTPURLResponse,
-            http.url?.scheme?.lowercased() == "https"
-        else {
-            throw URLError(.badServerResponse)
-        }
-        if http.statusCode == 304 {
-            return (Data(), http)
-        }
-        if http.expectedContentLength > Int64(maxBytes) {
-            throw URLError(.dataLengthExceedsMaximum)
-        }
-        var data = Data()
-        if http.expectedContentLength > 0 {
-            data.reserveCapacity(min(Int(http.expectedContentLength), maxBytes))
-        }
-        for try await byte in bytes {
-            if data.count >= maxBytes {
-                throw URLError(.dataLengthExceedsMaximum)
-            }
-            data.append(byte)
-        }
-        return (data, http)
+        try await BoundedDownload(maxBytes: maxBytes).run(session: session, request: request)
     }
 
     private nonisolated static func fetchVerifiedHotwords(
         baseURLs: [String],
         anchors: HotwordsContract.TrustAnchors,
-        currentDictSha256: String?,
-        currentEnDictSha256: String?,
+        storedZhSha: String?,
+        storedEnSha: String?,
+        cached: Bool,
         currentEtag: String?,
-        currentUpdatedAt: String? = nil
+        floor: (date: Date, fromState: Bool)?
     ) async -> FetchResult {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 20
         config.timeoutIntervalForResource = 45
         config.waitsForConnectivity = false
-        let redirectGuard = HTTPSRedirectGuard()
-        let session = URLSession(configuration: config, delegate: redirectGuard, delegateQueue: nil)
+        let session = URLSession(configuration: config)
         defer { session.finishTasksAndInvalidate() }
 
         var lastFailure: FetchFailureKind = .network
@@ -707,8 +817,7 @@ final class HotwordsSyncCenter: ObservableObject {
                 (manifestData, manifestHTTP) = try await downloadBounded(
                     session: session,
                     request: manifestReq,
-                    maxBytes: HotwordsContract.maxManifestBytes,
-                    delegate: redirectGuard
+                    maxBytes: HotwordsContract.maxManifestBytes
                 )
             } catch {
                 lastFailure = .network
@@ -717,7 +826,7 @@ final class HotwordsSyncCenter: ObservableObject {
 
             let etag = manifestHTTP.value(forHTTPHeaderField: "ETag")
             if manifestHTTP.statusCode == 304 {
-                return .notModified(etag: etag ?? currentEtag)
+                return .notModified(etag: etag ?? currentEtag, updatedAt: nil)
             }
             guard (200...299).contains(manifestHTTP.statusCode) else {
                 lastFailure = .network
@@ -732,29 +841,18 @@ final class HotwordsSyncCenter: ObservableObject {
                 continue
             }
 
-            if let currentUpdated = currentUpdatedAt.flatMap(HotwordsContract.parseUpdatedAt),
-                let incomingUpdated = HotwordsContract.parseUpdatedAt(manifest.updatedAt),
-                incomingUpdated < currentUpdated
+            switch HotwordsContract.fetchDecision(
+                manifest: manifest, storedZhSha: storedZhSha, storedEnSha: storedEnSha, cached: cached,
+                floor: floor?.date)
             {
+            case .upToDate:
+                return .notModified(etag: etag ?? currentEtag, updatedAt: manifest.updatedAt)
+            case .rollback:
+                if floor?.fromState == false { return .notNewer }
                 lastFailure = .verify
                 continue
-            }
-
-            let zhUnchanged =
-                currentDictSha256.map {
-                    $0.caseInsensitiveCompare(manifest.dictSha256) == .orderedSame
-                } ?? false
-            let enUnchanged: Bool
-            if let expectedEnSha = manifest.enDictSha256 {
-                enUnchanged =
-                    currentEnDictSha256.map {
-                        $0.caseInsensitiveCompare(expectedEnSha) == .orderedSame
-                    } ?? false
-            } else {
-                enUnchanged = true
-            }
-            if zhUnchanged && enUnchanged {
-                return .notModified(etag: etag ?? currentEtag)
+            case .download:
+                break
             }
 
             guard let payloadURL = URL(string: "\(base)/\(manifest.file)"),
@@ -772,8 +870,7 @@ final class HotwordsSyncCenter: ObservableObject {
                 (gzData, payloadHTTP) = try await downloadBounded(
                     session: session,
                     request: payloadReq,
-                    maxBytes: HotwordsContract.maxGzipBytes,
-                    delegate: redirectGuard
+                    maxBytes: HotwordsContract.maxGzipBytes
                 )
             } catch {
                 lastFailure = .network
@@ -801,8 +898,7 @@ final class HotwordsSyncCenter: ObservableObject {
                     (rawEnData, enHTTP) = try await downloadBounded(
                         session: session,
                         request: enReq,
-                        maxBytes: HotwordsContract.maxGzipBytes,
-                        delegate: redirectGuard
+                        maxBytes: HotwordsContract.maxGzipBytes
                     )
                 } catch {
                     lastFailure = .network
@@ -840,62 +936,15 @@ final class HotwordsSyncCenter: ObservableObject {
         }
     }
 
-    private nonisolated static func readPersistedStateAsync() async -> PersistedState {
-        await onIOQueue { readPersistedStateUnlocked() }
-    }
-
-    private nonisolated static func readPersistedStateUnlocked() -> PersistedState {
-        guard let data = try? Data(contentsOf: stateFileURL),
-            let decoded = try? JSONDecoder().decode(PersistedState.self, from: data)
-        else { return PersistedState() }
-        return decoded
-    }
-
-    private nonisolated static func readCachedDictsAsync() async -> (zh: Data?, en: Data?) {
-        await onIOQueue { (try? Data(contentsOf: cachedDictURL), try? Data(contentsOf: cachedEnDictURL)) }
-    }
-
-    /// The synced dictionaries, or the bundled ones backed up when hotwords were turned off.
-    private nonisolated static func readRestorableDictsAsync() async -> (zh: Data?, en: Data?) {
-        await onIOQueue {
-            (
-                (try? Data(contentsOf: cachedDictURL)) ?? (try? Data(contentsOf: bundledBackupURL)),
-                (try? Data(contentsOf: cachedEnDictURL)) ?? (try? Data(contentsOf: bundledEnBackupURL))
-            )
+    private nonisolated static func onIOQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws
+        -> T
+    {
+        try await withCheckedThrowingContinuation { cont in
+            ioQueue.async { cont.resume(with: Result { try work() }) }
         }
     }
 
-    private nonisolated static func writePersistedStateAsync(_ state: PersistedState) async {
-        await onIOQueue { writePersistedState(state) }
-    }
-
-    private nonisolated static func writeBundledBackup(_ dictData: Data, to url: URL) {
-        ioQueue.sync {
-            try? FileManager.default.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
-            try? dictData.write(to: url, options: .atomic)
-        }
-    }
-
-    private nonisolated static func writePersistedState(_ state: PersistedState) {
-        let fm = FileManager.default
-        try? fm.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
-        guard let data = try? JSONEncoder().encode(state) else { return }
-        try? data.write(to: stateFileURL, options: .atomic)
-    }
-
-    private nonisolated static func writeSyncedDict(
-        _ dictData: Data,
-        enDictData: Data?,
-        state: PersistedState
-    ) {
-        let fm = FileManager.default
-        try? fm.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
-        try? dictData.write(to: cachedDictURL, options: .atomic)
-        if let enDictData {
-            try? enDictData.write(to: cachedEnDictURL, options: .atomic)
-        } else if fm.fileExists(atPath: cachedEnDictURL.path) {
-            try? fm.removeItem(at: cachedEnDictURL)
-        }
-        writePersistedState(state)
+    private nonisolated static func readStateAsync() async -> HotwordsSyncState {
+        await onIOQueue { cache.readState() }
     }
 }

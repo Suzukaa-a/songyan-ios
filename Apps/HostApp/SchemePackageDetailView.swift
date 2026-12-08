@@ -257,7 +257,7 @@ struct SchemePackageDetailView: View {
         }
     }
 
-    private var isBuiltin: Bool { packageID == ProductionInputAvailability.builtinPackageID }
+    private var isBuiltin: Bool { ProductionInputAvailability.isRetiredPackage(packageID) }
 
     /// The input method the keyboard uses from this scheme (the built-in one also as the fallback); nil before the selection is read.
     private var currentSchemaID: String? {

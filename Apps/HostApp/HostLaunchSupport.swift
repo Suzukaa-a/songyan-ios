@@ -22,8 +22,7 @@ enum HostLaunchRouter {
         if let snapshot = try? await KeyboardResourceReadQueue.async({
             try KeyboardRecipeStore.snapshot(rootURL: activationRoot, selectedOnly: true)
         }),
-            !ProductionInputAvailability.isBuiltin(resourceID: snapshot.activation.resourceID),
-            snapshot.activation.resourceID != ProductionInputAvailability.builtinPackageID
+            !ProductionInputAvailability.isRetiredOrFallback(resourceID: snapshot.activation.resourceID)
         {
             return true
         }

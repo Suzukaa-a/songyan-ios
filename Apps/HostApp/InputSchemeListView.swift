@@ -175,8 +175,8 @@ struct InputSchemeListView: View {
         }
 
         // Never expose the legacy debug built-in package in the user-facing scheme list.
-        let builtinID = ProductionInputAvailability.builtinPackageID
-        for package in schemeImports.installedPackages where package.id != builtinID {
+        for package in schemeImports.installedPackages
+        where !ProductionInputAvailability.isRetiredPackage(package.id) {
             rows.append(packageRow(package, selectionReadable: selectionReadable))
         }
         for package in schemeImports.dependencyPackages {
@@ -214,16 +214,13 @@ struct InputSchemeListView: View {
         _ package: SchemeImportCenter.InstalledPackage,
         selectionReadable: Bool
     ) -> InstalledSchemeRow {
-        // The built-in scheme is also in use when nothing is published: the keyboard falls back to it.
-        let fallback = package.id == ProductionInputAvailability.builtinPackageID && selectedRecipeEnabled != true
         let selected =
             selectionReadable
-            && (fallback
-                || (selectedRecipeEnabled == true
-                    && selectedKind == .userScheme
-                    && selectedPackageID == package.id
-                    && selectedSchemaID != nil))
-        let needsNewVersion = selected && !fallback && selectedRevision != package.active.installation.revision
+            && selectedRecipeEnabled == true
+            && selectedKind == .userScheme
+            && selectedPackageID == package.id
+            && selectedSchemaID != nil
+        let needsNewVersion = selected && selectedRevision != package.active.installation.revision
         return InstalledSchemeRow(
             id: "package-\(package.id)",
             name: package.name,

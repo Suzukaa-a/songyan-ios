@@ -33,6 +33,7 @@ extension KeyboardController {
     public func selectCandidate(_ index: Int) {
         cancelTier3Trigger()
         cancelPendingGlides(revertRimePreview: false)
+        settleGlideEnglishCommit()
         lastGlideStrokeLengths.removeAll()
         if index >= 0 && index < snapshot.candidates.count {
             learnExplicitEnglishCandidate(snapshot.candidates[index].text)
@@ -50,6 +51,7 @@ extension KeyboardController {
     func selectCandidate(_ selection: PreparedCandidateSelection) -> Bool {
         cancelTier3Trigger()
         cancelPendingGlides(revertRimePreview: false)
+        settleGlideEnglishCommit()
         lastGlideStrokeLengths.removeAll()
         learnExplicitEnglishCandidate(selection.text)
         let endStallWatch = KeyboardStallReport.begin("select")
@@ -62,6 +64,7 @@ extension KeyboardController {
     public func selectCandidate(pageIndex: Int, pageLocalIndex: Int) {
         cancelTier3Trigger()
         cancelPendingGlides(revertRimePreview: false)
+        settleGlideEnglishCommit()
         lastGlideStrokeLengths.removeAll()
         guard
             let absolute = BrowserCandidate.absoluteIndex(
@@ -84,6 +87,7 @@ extension KeyboardController {
     public func selectCandidateAbsolute(_ index: Int) {
         cancelTier3Trigger()
         cancelPendingGlides(revertRimePreview: false)
+        settleGlideEnglishCommit()
         lastGlideStrokeLengths.removeAll()
         let endStallWatch = KeyboardStallReport.begin("select")
         defer { endStallWatch() }
@@ -185,11 +189,7 @@ extension KeyboardController {
     ///  - Empty composition: delegates to the host.
     public func handleBackspaceTap() {
         cancelTier3Trigger()
-        if isDispatchingDeferredGlideAction {
-            cancelLiveGlidePreview()
-        } else {
-            cancelPendingGlides()
-        }
+        if !isDispatchingDeferredGlideAction { cancelPendingGlides() }
         guard inputUnavailableReason == nil else { return }
         // The newest press first: a key the engine has not decoded yet is just taken back.
         if session.removeLastPendingCode() { return }

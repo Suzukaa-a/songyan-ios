@@ -72,21 +72,37 @@ extension KeyboardController {
     public func attachEnglishMemoryStore(_ store: EnglishMemoryStore) {
         englishMemoryStore = store
         Task { @MainActor [weak self] in
-            let loaded = await Task.detached(priority: .utility) { store.load() }.value
-            guard let self, !self.retired else { return }
+            let loaded = await store.loadAsync()
+            // Merged even after a teardown: words learned while the file was loading must not be lost.
+            guard let self else { return }
             self.nextWords.load(loaded)
+            self.englishMemoryLoaded = true
+            if self.englishMemoryDirty { self.flushEnglishMemory() }
         }
     }
 
+    /// Debounced save. The snapshot is taken and queued in one main-actor step, and the store's single file
+    /// queue keeps saves (and the next keyboard's load) in that order. Nothing is saved before the file has
+    /// been merged in, or the unloaded model would overwrite it.
     func scheduleEnglishMemorySave() {
-        guard !hostIsSecureTextEntry, let store = englishMemoryStore else { return }
+        guard !hostIsSecureTextEntry, englishMemoryStore != nil else { return }
+        englishMemoryDirty = true
+        guard englishMemoryLoaded else { return }
         englishMemorySaveTask?.cancel()
-        let snap = nextWords.snapshot()
-        englishMemorySaveTask = Task.detached(priority: .utility) {
+        englishMemorySaveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 600_000_000)
             guard !Task.isCancelled else { return }
-            store.save(snap)
+            self?.flushEnglishMemory()
         }
+    }
+
+    /// Queues any unsaved learning now (teardown, or the load that was still pending finished).
+    func flushEnglishMemory() {
+        englishMemorySaveTask?.cancel()
+        englishMemorySaveTask = nil
+        guard englishMemoryDirty, englishMemoryLoaded, let store = englishMemoryStore else { return }
+        englishMemoryDirty = false
+        store.saveAsync(nextWords.snapshot())
     }
 
     /// Learns an English word explicitly chosen from the candidate bar in Chinese mode (never raw Enter pinyin).
@@ -141,14 +157,19 @@ extension KeyboardController {
         scheduleEnglishSuggestions()
     }
 
-    /// The host moved the insertion point or changed the document.
+    /// The host's document or insertion point changed (a UI event): the live glide ends and a queued finish
+    /// goes stale, then the tracked word is forgotten.
+    public func hostContextDidChange() {
+        cancelPendingGlides(revertRimePreview: false)
+        resetEnglishWord()
+    }
+
+    /// Forgets the tracked word and its context. Also reached from engine results and commits, so it never
+    /// touches live-glide state or `glideGeneration`: a stroke may have started after that work was queued.
+    /// UI events that must end a glide cancel it themselves first.
     public func resetEnglishWord() {
         englishDocumentGeneration &+= 1
-        if !isDispatchingDeferredGlideAction {
-            glideGeneration &+= 1
-        }
-        cancelLiveGlidePreview()
-        lastGlideEnglishCommit = nil
+        settleGlideEnglishCommit()
         lastGlideStrokeLengths.removeAll()
         // These flags belong to the old insertion point even when no word or
         // suggestions are buffered (for example after an English digit + space).
@@ -272,7 +293,11 @@ extension KeyboardController {
     /// A next-word guess is inserted as is, then guesses continue from it.
     public func selectEnglishSuggestion(_ word: String) {
         guard isEnglishMode, !liveGlideEnglishActive, let slot = englishSuggestions.firstIndex(of: word) else { return }
+        // A candidate tap is a UI event: it ends any live glide, without restoring.
+        cancelPendingGlides(revertRimePreview: false)
         if tryReplaceGlideAlternate(word) { return }
+        // A next-word guess after a glided word is a new word: the glide's pending space goes first.
+        typePendingGlideSpace(before: word)
         if !englishEnginePredictionIndices.isEmpty, englishWord.isEmpty {
             // An engine prediction: select it there, so it commits and predicts again.
             guard slot < englishEnginePredictionIndices.count, session.snapshot.isPrediction else { return }
@@ -315,6 +340,27 @@ extension KeyboardController {
         private var english: EnglishGlideDecoder?
         private var pinyinByProfile: [SongyanGlideProfile: PinyinGlideDecoder] = [:]
 
+        /// Builds the decoders (lexicon parsing) off the main thread, once; later decodes find them ready.
+        func prewarm(english needsEnglish: Bool, profile: SongyanGlideProfile?) {
+            if needsEnglish { _ = englishDecoder() }
+            if let profile { _ = pinyinDecoder(profile) }
+        }
+
+        private func englishDecoder() -> EnglishGlideDecoder {
+            if let english { return english }
+            let created = EnglishGlideDecoder()
+            english = created
+            return created
+        }
+
+        private func pinyinDecoder(_ profile: SongyanGlideProfile) -> PinyinGlideDecoder {
+            if let existing = pinyinByProfile[profile] { return existing }
+            let created = PinyinGlideDecoder(profile: profile)
+            pinyinByProfile[profile] = created
+            return created
+        }
+
+        /// A superseded decode stops early: `Task.isCancelled` is the calling task's.
         func decodeEnglish(
             points: [GlidePoint],
             keyCenters: [GlideKeyCenter],
@@ -322,16 +368,10 @@ extension KeyboardController {
             bigramBoosts: Set<String>,
             limit: Int
         ) -> [GlideCandidate] {
-            let decoder =
-                english
-                ?? {
-                    let created = EnglishGlideDecoder()
-                    english = created
-                    return created
-                }()
-            return decoder.decode(
+            englishDecoder().decode(
                 points: points, keyCenters: keyCenters,
-                learnedWords: learnedWords, bigramBoosts: bigramBoosts, limit: limit)
+                learnedWords: learnedWords, bigramBoosts: bigramBoosts, limit: limit,
+                isCancelled: { Task.isCancelled })
         }
 
         func decodePinyin(
@@ -340,14 +380,8 @@ extension KeyboardController {
             keyCenters: [GlideKeyCenter],
             limit: Int
         ) -> [GlideCandidate] {
-            let decoder =
-                pinyinByProfile[profile]
-                ?? {
-                    let created = PinyinGlideDecoder(profile: profile)
-                    pinyinByProfile[profile] = created
-                    return created
-                }()
-            return decoder.decode(points: points, keyCenters: keyCenters, limit: limit)
+            pinyinDecoder(profile).decode(
+                points: points, keyCenters: keyCenters, limit: limit, isCancelled: { Task.isCancelled })
         }
     }
 
@@ -365,13 +399,27 @@ extension KeyboardController {
             isLettersPage,
             isSongyanPinyinPackage
         else { return false }
-        if isEnglishMode { return true }
-        return SongyanGlideProfile.from(schemaID: selectedSchemaID) != nil
+        let profile = SongyanGlideProfile.from(schemaID: selectedSchemaID)
+        guard isEnglishMode || profile != nil else { return false }
+        prewarmGlideDecoders(profile: profile)
+        return true
+    }
+
+    /// The first time glide becomes available the lexicons start loading in the background, so the first
+    /// stroke does not wait for them.
+    private func prewarmGlideDecoders(profile: SongyanGlideProfile?) {
+        let needsEnglish = glideDecodersRequested.insert("english").inserted
+        let needsProfile = profile.map { glideDecodersRequested.insert($0.rawValue).inserted } ?? false
+        guard needsEnglish || needsProfile else { return }
+        let warmProfile = needsProfile ? profile : nil
+        Task.detached(priority: .utility) {
+            await GlideDecoderPool.shared.prewarm(english: needsEnglish, profile: warmProfile)
+        }
     }
 
     /// Called once when a touch enters glide mode: allocates a fresh stroke ID and pauses Tier-3.
     public func handleGlideBegin() {
-        liveGlideStrokeID &+= 1
+        liveGlidePreviewSeq &+= 1
         liveGlideActive = true
         liveGlideCancelled = false
         liveGlideEnglishActive = false
@@ -386,7 +434,11 @@ extension KeyboardController {
     /// Cancels any in-flight live glide preview (called on non-glide keys, candidate picks, or resets).
     /// When `revertRimePreview` is true and a Chinese live preview already mutated Rime's buffer,
     /// restores the pre-glide `rawInput` so non-rollover cancellations never leave half-glided input.
+    ///
+    /// Only UI events may end a live glide. Work queued behind a glide finish (`isDispatchingDeferredGlideAction`)
+    /// never does, because the user may have started a new stroke after that work was queued.
     func cancelLiveGlidePreview(revertRimePreview: Bool = true) {
+        guard !isDispatchingDeferredGlideAction else { return }
         guard liveGlideActive || liveGlidePreviewTask != nil || liveGlideBaseRawInput != nil || liveGlideEnglishActive
         else {
             session.cancelLiveRawInputOps()
@@ -394,7 +446,7 @@ extension KeyboardController {
         }
         let base = liveGlideBaseRawInput
         if liveGlideActive { liveGlideCancelled = true }
-        liveGlideStrokeID &+= 1
+        liveGlidePreviewSeq &+= 1
         liveGlideActive = false
         liveGlideEnglishActive = false
         liveGlidePreviewTask?.cancel()
@@ -423,13 +475,14 @@ extension KeyboardController {
             canGlideType(isLettersPage: true, enabled: enabled)
         else { return }
         let expectedGen = glideGeneration
-        let expectedStrokeID = liveGlideStrokeID
+        liveGlidePreviewSeq &+= 1
+        let expectedSeq = liveGlidePreviewSeq
         let englishMode = isEnglishMode
         cancelTier3Trigger()
         liveGlidePreviewTask?.cancel()
         if englishMode {
             guard !hostIsSecureTextEntry else { return }
-            let learnedWords = nextWords.snapshot().words
+            let learnedWords = nextWords.learnedWords()
             let bigramBoosts: Set<String> = {
                 guard let prev = previousEnglishWord else { return [] }
                 return Set(nextWords.predictions(after: prev, limit: 5).map { $0.lowercased() })
@@ -441,7 +494,7 @@ extension KeyboardController {
                     limit: Self.englishSuggestionLimit)
                 guard let self, !self.retired, self.liveGlideActive, self.glideFinishInFlightCount == 0,
                     self.glideGeneration == expectedGen,
-                    self.liveGlideStrokeID == expectedStrokeID, !cands.isEmpty
+                    self.liveGlidePreviewSeq == expectedSeq, !cands.isEmpty
                 else { return }
                 let shift = self.shiftState
                 let shaped = cands.map { cand -> String in
@@ -464,14 +517,14 @@ extension KeyboardController {
                     profile: profile, points: points, keyCenters: keyCenters, limit: 1)
                 guard let self, !self.retired, self.liveGlideActive, self.glideFinishInFlightCount == 0,
                     self.glideGeneration == expectedGen,
-                    self.liveGlideStrokeID == expectedStrokeID, let top = cands.first
+                    self.liveGlidePreviewSeq == expectedSeq, let top = cands.first
                 else { return }
                 let encoded = self.encodeGlideForLayout(top.text, keyCenters: keyCenters)
                 guard encoded != self.liveGlideLastEncoded else { return }
                 if self.liveGlideBaseRawInput == nil {
                     self.session.settlePendingCodes()
                     guard !self.retired, self.liveGlideActive, self.glideFinishInFlightCount == 0,
-                        self.glideGeneration == expectedGen, self.liveGlideStrokeID == expectedStrokeID,
+                        self.glideGeneration == expectedGen, self.liveGlidePreviewSeq == expectedSeq,
                         !self.isEnglishMode
                     else { return }
                     if self.snapshot.isComposing && self.snapshot.preeditSelStart != 0 { return }
@@ -484,7 +537,7 @@ extension KeyboardController {
                 let applied = await self.session.replaceRawInputAsync(base + encoded) {
                     !self.retired && self.liveGlideActive && self.glideFinishInFlightCount == 0
                         && self.glideGeneration == expectedGen
-                        && self.liveGlideStrokeID == expectedStrokeID
+                        && self.liveGlidePreviewSeq == expectedSeq
                 }
                 if applied {
                     self.liveGlideLastEncoded = encoded
@@ -496,7 +549,7 @@ extension KeyboardController {
     public func handleGlideCancel() {
         let wasEnglishLive = liveGlideEnglishActive
         let base = liveGlideBaseRawInput
-        liveGlideStrokeID &+= 1
+        liveGlidePreviewSeq &+= 1
         liveGlideActive = false
         liveGlideCancelled = false
         liveGlideEnglishActive = false
@@ -537,7 +590,7 @@ extension KeyboardController {
         }
         let wasEnglishLive = liveGlideEnglishActive
         let capturedBase = liveGlideBaseRawInput
-        liveGlideStrokeID &+= 1
+        liveGlidePreviewSeq &+= 1
         liveGlideActive = false
         liveGlideEnglishActive = false
         liveGlidePreviewTask?.cancel()
@@ -572,7 +625,7 @@ extension KeyboardController {
             guard let self, !Task.isCancelled, !self.retired, self.glideGeneration == expectedGen else { return }
             if englishMode {
                 let suppress = self.hostIsSecureTextEntry
-                let learnedWords = suppress ? [] : self.nextWords.snapshot().words
+                let learnedWords = suppress ? [] : self.nextWords.learnedWords()
                 let bigramBoosts: Set<String> = {
                     guard !suppress, let prev = self.previousEnglishWord else { return [] }
                     return Set(self.nextWords.predictions(after: prev, limit: 5).map { $0.lowercased() })
@@ -612,7 +665,7 @@ extension KeyboardController {
                     } else {
                         appliedLen = max(0, self.snapshot.rawInput.count - capturedBase.count)
                     }
-                    self.lastGlideEnglishCommit = nil
+                    self.settleGlideEnglishCommit()
                     if self.snapshot.isComposing && appliedLen > 0 {
                         self.lastGlideStrokeLengths.append(appliedLen)
                     } else if !self.snapshot.isComposing {
@@ -628,6 +681,8 @@ extension KeyboardController {
 
     private func applyEnglishGlideResult(_ rawWords: [String]) {
         guard !rawWords.isEmpty else { return }
+        // A second glide confirms the first word before writing its own.
+        settleGlideEnglishCommit()
         let shift = shiftState
         let shaped = rawWords.map { word -> String in
             if shift == .locked { return word.uppercased() }
@@ -655,21 +710,16 @@ extension KeyboardController {
         englishQueryTask?.cancel()
         englishQueryTask = nil
         englishDocumentGeneration &+= 1
+        // The tracker sees the word as finished: the space after it is pending. Nothing is learned yet;
+        // the word is learned once the next input confirms it.
         englishWord = ""
         previousEnglishWord = top
-        if !hostIsSecureTextEntry {
-            var mutated = nextWords.learnWord(top)
-            if let prev = previousWord {
-                nextWords.learn(prev, top)
-                mutated = true
-            }
-            if mutated { scheduleEnglishMemorySave() }
-        }
         let alternates = Array(
             NSOrderedSet(array: Array(shaped.dropFirst())).compactMap { $0 as? String }
                 .prefix(Self.englishSuggestionLimit))
         lastGlideEnglishCommit = LastGlideEnglishCommit(
-            inserted: inserted, hadLeadingSpace: needsLeadingSpace, alternates: alternates)
+            inserted: inserted, hadLeadingSpace: needsLeadingSpace, alternates: alternates,
+            word: top, previousWord: previousWord, learns: !hostIsSecureTextEntry)
         lastGlideStrokeLengths.removeAll()
         if !alternates.isEmpty && !hostIsSecureTextEntry {
             englishEnginePredictionIndices = []
@@ -688,7 +738,7 @@ extension KeyboardController {
         if !snapshot.isComposing {
             lastGlideStrokeLengths.removeAll()
         }
-        lastGlideEnglishCommit = nil
+        settleGlideEnglishCommit()
         session.appendRawInput(pinyin)
         if snapshot.isComposing {
             lastGlideStrokeLengths.append(pinyin.count)
@@ -720,6 +770,31 @@ extension KeyboardController {
         return true
     }
 
+    /// The input after an English glide arrived (or its record is dropped for another reason): the glided
+    /// word is confirmed and learned. Only a single-Backspace undo discards it unlearned.
+    func settleGlideEnglishCommit() {
+        guard let last = lastGlideEnglishCommit else { return }
+        lastGlideEnglishCommit = nil
+        if last.learnInto(&nextWords) { scheduleEnglishMemorySave() }
+    }
+
+    /// Called before `text` is typed: settles the glided word, and when `text` starts a new word in English
+    /// input it first types the space the glide left pending.
+    func typePendingGlideSpace(before text: String) {
+        guard let last = lastGlideEnglishCommit else { return }
+        settleGlideEnglishCommit()
+        guard
+            last.typesPendingSpace(
+                before: text, isEnglishInput: isEnglishMode,
+                contextBeforeCursor: isEnglishMode ? onReadDocumentContext?() : nil)
+        else { return }
+        // Not typing: the tracker already holds the glided word as finished, and this space is not an input
+        // that learns or re-arms double-space.
+        externalLiteralDepth += 1
+        defer { externalLiteralDepth -= 1 }
+        _ = insertLiteral(" ")
+    }
+
     private func tryReplaceGlideAlternate(_ chosen: String) -> Bool {
         guard let lastEn = lastGlideEnglishCommit, lastEn.alternates.contains(chosen) else { return false }
         let replacement = lastEn.hadLeadingSpace ? " \(chosen)" : chosen
@@ -734,11 +809,7 @@ extension KeyboardController {
         }
         deleteSequence += lastEn.inserted.count
         commitSequence += 1
-        lastGlideEnglishCommit = LastGlideEnglishCommit(
-            inserted: replacement, hadLeadingSpace: lastEn.hadLeadingSpace, alternates: lastEn.alternates)
-        if !hostIsSecureTextEntry, nextWords.learnWord(chosen) {
-            scheduleEnglishMemorySave()
-        }
+        lastGlideEnglishCommit = lastEn.replacedBy(chosen)
         englishWord = ""
         previousEnglishWord = chosen
         englishSuggestions = []

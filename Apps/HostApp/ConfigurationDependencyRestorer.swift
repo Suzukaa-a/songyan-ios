@@ -32,7 +32,7 @@ enum ConfigurationDependencyRestorer {
             let key = "scheme:" + scheme.id
             guard !state.completed.contains(key) else { continue }
             // Legacy debug built-in package has been retired; skip restoring or publishing it.
-            if scheme.builtin || scheme.id == ProductionInputAvailability.builtinPackageID {
+            if scheme.builtin || ProductionInputAvailability.isRetiredPackage(scheme.id) {
                 state.completed.insert(key)
                 state.failures[key] = nil
                 continue
@@ -69,7 +69,7 @@ enum ConfigurationDependencyRestorer {
             if let selection = dependencies.selection {
                 switch selection.kind {
                 case .userScheme:
-                    if selectedID == ProductionInputAvailability.builtinPackageID {
+                    if ProductionInputAvailability.isRetiredPackage(selectedID) {
                         break
                     }
                     guard let scheme = schemes.first(where: { $0.id == selectedID }) else {
@@ -144,7 +144,7 @@ enum ConfigurationDependencyRestorer {
                 defer { center.busy = false }
                 let prepared: PreparedSchemeImport
                 var download: SchemeURLDownloadService.Result?
-                if scheme.builtin || scheme.id == ProductionInputAvailability.builtinPackageID {
+                if scheme.builtin || ProductionInputAvailability.isRetiredPackage(scheme.id) {
                     // Legacy debug built-in pinyin is no longer installed; skip it cleanly.
                     return
                 } else if let url = scheme.url {
@@ -167,7 +167,10 @@ enum ConfigurationDependencyRestorer {
                 defer { withExtendedLifetime(download) {} }
                 models.merge(prepared.fileResources.filter { RecipeResourceBudget.isModel($0.key) }) { _, new in new }
                 models = try await resolveModels(scheme.models, available: models)
-                let ready = try prepared.preparingModels(models)
+                let withModels = try prepared.preparingModels(models)
+                let ready = try await Task.detached(priority: .userInitiated) {
+                    try HotwordsSyncCenter.carryingHotwords(into: withModels)
+                }.value
                 try await EngineOwnershipCoordinator.shared.withExclusive {
                     _ = try await manager.installSchemeImport(
                         ready, expectedGeneration: existing?.installation.generation

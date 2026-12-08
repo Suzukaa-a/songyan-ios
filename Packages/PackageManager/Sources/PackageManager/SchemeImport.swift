@@ -127,6 +127,19 @@ public struct PreparedSchemeImport: Sendable {
         return try replacingContents(bytes: updatedBytes, sourceFiles: updatedSources, models: models)
     }
 
+    /// The import with `files` written in place of the package's own, e.g. the hotwords
+    /// dictionaries the user synced or turned off, so installing it needs no repair afterwards.
+    public func carryingFiles(_ files: [String: Data]) throws -> PreparedSchemeImport {
+        var updatedBytes = bytes
+        var updatedSources = sourceFiles
+        for (path, data) in files where updatedBytes[path] != data {
+            updatedBytes[path] = data
+            updatedSources[path] = data
+        }
+        guard updatedBytes != bytes else { return self }
+        return try replacingContents(bytes: updatedBytes, sourceFiles: updatedSources, models: fileResources)
+    }
+
     private func replacingModels(_ models: [String: RecipeFileResource]) throws -> PreparedSchemeImport {
         try replacingContents(bytes: bytes, sourceFiles: sourceFiles, models: models)
     }

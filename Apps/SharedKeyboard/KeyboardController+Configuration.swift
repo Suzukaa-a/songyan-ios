@@ -90,7 +90,7 @@ extension KeyboardController {
         cancelTier3Trigger()
         cancelPendingGlides(revertRimePreview: false)
         lastGlideStrokeLengths.removeAll()
-        lastGlideEnglishCommit = nil
+        settleGlideEnglishCommit()
         lastTier3TriggeredInput = nil
         inputError = nil
         let completed = session.discardComposition()
@@ -103,13 +103,9 @@ extension KeyboardController {
     @discardableResult
     public func commitComposition(allowingPartial: Bool = false) -> Bool {
         cancelTier3Trigger()
-        if isDispatchingDeferredGlideAction {
-            cancelLiveGlidePreview()
-        } else {
-            cancelPendingGlides()
-        }
+        if !isDispatchingDeferredGlideAction { cancelPendingGlides() }
         lastGlideStrokeLengths.removeAll()
-        lastGlideEnglishCommit = nil
+        settleGlideEnglishCommit()
         inputError = nil
         if session.compactSpellingLayout && readingFilter.isFiltering { return confirmReadingTarget() }
         let completed = session.commitComposition(allowingPartial: allowingPartial)
@@ -135,7 +131,7 @@ extension KeyboardController {
         guard !retired else { return false }
         cancelPendingGlides()
         lastGlideStrokeLengths.removeAll()
-        lastGlideEnglishCommit = nil
+        settleGlideEnglishCommit()
         inputError = nil
         var completed = false
         performLayoutSwitch {

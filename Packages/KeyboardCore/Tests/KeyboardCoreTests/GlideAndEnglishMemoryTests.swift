@@ -113,4 +113,251 @@ final class GlideAndEnglishMemoryTests: XCTestCase {
                 enteredSecondLetter: true, flickEnabled: true, flickArmed: true, flickVoid: false,
                 dxPt: 8, dyPt: -38))
     }
+
+    // MARK: Glide start (P1)
+
+    func testShortVerticalMoveStaysAFlickAtTheLooserRatio() {
+        // |dy| > 2.2 * |dx| and under 26 pt in the flick direction: still a flick.
+        XCTAssertFalse(
+            GlideArbitration.shouldStart(
+                glideEnabled: true, startedOnLetter: true, enteredDifferentLetter: true,
+                flickEnabled: true, flickArmed: false, flickVoid: false, dxPt: 9, dyPt: -22))
+        // Less vertical than that (ratio 1.8): a glide, where the old 1.65 ratio called it a flick.
+        XCTAssertTrue(
+            GlideArbitration.shouldStart(
+                glideEnabled: true, startedOnLetter: true, enteredDifferentLetter: true,
+                flickEnabled: true, flickArmed: false, flickVoid: false, dxPt: 12, dyPt: -22))
+        // Past the flick zone, or with flicks off, vertical entering a neighbour glides.
+        XCTAssertTrue(
+            GlideArbitration.shouldStart(
+                glideEnabled: true, startedOnLetter: true, enteredDifferentLetter: true,
+                flickEnabled: true, flickArmed: false, flickVoid: false, dxPt: 2, dyPt: 32))
+        XCTAssertTrue(
+            GlideArbitration.shouldStart(
+                glideEnabled: true, startedOnLetter: true, enteredDifferentLetter: true,
+                flickEnabled: false, flickArmed: false, flickVoid: false, dxPt: 0, dyPt: -18))
+        // Opposite to the flick direction never blocks.
+        XCTAssertTrue(
+            GlideArbitration.shouldStart(
+                glideEnabled: true, startedOnLetter: true, enteredDifferentLetter: true,
+                flickEnabled: true, flickArmed: false, flickVoid: true, dxPt: 1, dyPt: 26))
+    }
+
+    func testAnArmedFlickBecomesAGlideOnlyOnClearContinuation() {
+        func start(entered: Bool, second: Bool, dx: Float, dy: Float) -> Bool {
+            GlideArbitration.shouldStart(
+                glideEnabled: true, startedOnLetter: true, enteredDifferentLetter: entered,
+                enteredSecondLetter: second, flickEnabled: true, flickArmed: true, flickVoid: false,
+                dxPt: dx, dyPt: dy)
+        }
+        XCTAssertFalse(start(entered: false, second: false, dx: 4, dy: -64), "top row: no letter above")
+        XCTAssertFalse(start(entered: true, second: false, dx: 3, dy: -32), "short straight lift stays a flick")
+        XCTAssertTrue(start(entered: true, second: true, dx: 8, dy: -38), "a second distinct letter")
+        XCTAssertTrue(start(entered: true, second: false, dx: 22, dy: -30), "18 pt or more sideways")
+        XCTAssertTrue(start(entered: true, second: false, dx: 1, dy: -52), "50 pt of travel")
+    }
+
+    func testTravelAloneNeverStartsAGlide() {
+        for (dx, dy) in [(40, 0), (0, 40), (-30, 30), (80, 5)] as [(Float, Float)] {
+            for flick in [true, false] {
+                XCTAssertFalse(
+                    GlideArbitration.shouldStart(
+                        glideEnabled: true, startedOnLetter: true, enteredDifferentLetter: false,
+                        flickEnabled: flick, flickArmed: false, flickVoid: false, dxPt: dx, dyPt: dy),
+                    "travel (\(dx), \(dy)) flick=\(flick)")
+            }
+        }
+    }
+
+    func testEnteringAnotherLetterIsStickyForThePress() {
+        var first = GlideArbitration.firstOtherLetter(firstOther: nil, start: "g", current: "g")
+        XCTAssertNil(first)
+        first = GlideArbitration.firstOtherLetter(firstOther: first, start: "g", current: "h")
+        XCTAssertEqual(first, "h")
+        first = GlideArbitration.firstOtherLetter(firstOther: first, start: "g", current: "g")
+        XCTAssertEqual(first, "h")
+        first = GlideArbitration.firstOtherLetter(firstOther: first, start: "g", current: nil)
+        XCTAssertEqual(first, "h", "off the letters it still counts")
+        XCTAssertTrue(
+            GlideArbitration.shouldStart(
+                glideEnabled: true, startedOnLetter: true, enteredDifferentLetter: first != nil,
+                flickEnabled: true, flickArmed: false, flickVoid: false, dxPt: 16, dyPt: 3),
+            "back on the start key, the glide still starts")
+
+        XCTAssertFalse(GlideArbitration.entersSecondLetter(firstOther: nil, start: "l", current: "o"))
+        XCTAssertFalse(GlideArbitration.entersSecondLetter(firstOther: "o", start: "l", current: "o"))
+        XCTAssertFalse(GlideArbitration.entersSecondLetter(firstOther: "o", start: "l", current: "l"))
+        XCTAssertTrue(GlideArbitration.entersSecondLetter(firstOther: "o", start: "l", current: "v"))
+    }
+
+    // MARK: Decoder (P4, cancellation)
+
+    func testFullPinyinGlideMatchesTheLueSpellingTheSchemeAccepts() {
+        let centers = qwertyCenters(includeSemicolon: true)
+        let decoder = PinyinGlideDecoder(profile: .quanpin)
+        for code in ["zhanlue", "celue", "zhanlve"] {
+            let cands = decoder.decode(points: trace(code, centers: centers), keyCenters: centers, limit: 4)
+            XCTAssertEqual(cands.first?.text, code, "got \(cands.map(\.text))")
+        }
+        let nue = decoder.decode(points: trace("nue", centers: centers), keyCenters: centers, limit: 4)
+        XCTAssertTrue(nue.contains { $0.text == "nue" }, "got \(nue.map(\.text))")
+        // Double pinyin has no lue spelling: ue is its own key there.
+        let flypy = PinyinGlideDecoder(profile: .flypy)
+        XCTAssertFalse(
+            flypy.decode(points: trace("zhanlue", centers: centers), keyCenters: centers, limit: 4)
+                .contains { $0.text == "zhanlue" })
+    }
+
+    func testCancelledDecodeStopsAndReturnsNothing() {
+        let centers = qwertyCenters(includeSemicolon: true)
+        XCTAssertTrue(
+            EnglishGlideDecoder().decode(
+                points: trace("hello", centers: centers), keyCenters: centers, isCancelled: { true }
+            ).isEmpty)
+        let pinyin = PinyinGlideDecoder(profile: .quanpin)
+        XCTAssertTrue(
+            pinyin.decode(points: trace("nihao", centers: centers), keyCenters: centers, isCancelled: { true })
+                .isEmpty)
+        var polls = 0
+        _ = pinyin.decode(
+            points: trace("qwpzm", centers: centers), keyCenters: centers,
+            isCancelled: {
+                polls += 1
+                return polls > 3
+            })
+        XCTAssertEqual(polls, 4, "the decoder stops at the first poll after cancellation")
+    }
+
+    // MARK: English memory
+
+    func testEachWordKeepsItsMostFrequentFollowersWithinCapacity() {
+        var model = EnglishNextWordModel()
+        for _ in 0..<3 { model.learn("prev", "common") }
+        for index in 0...(EnglishNextWordModel.followerCapacity + 4) { model.learn("prev", "rare\(index)") }
+        let followers = model.snapshot().bigrams["prev"] ?? [:]
+        XCTAssertEqual(followers.count, EnglishNextWordModel.followerCapacity)
+        XCTAssertEqual(followers["common"], 3)
+
+        // A saved memory written before the cap loads back within it too.
+        var restored = EnglishNextWordModel()
+        let old = Dictionary(uniqueKeysWithValues: (0...40).map { ("w\($0)", $0 + 1) })
+        restored.load(EnglishNextWordModel.Snapshot(bigrams: ["prev": old]))
+        let loaded = restored.snapshot().bigrams["prev"] ?? [:]
+        XCTAssertEqual(loaded.count, EnglishNextWordModel.followerCapacity)
+        let expected = Set((25...40).map { "w\($0)" })
+        XCTAssertEqual(Set(loaded.keys), expected, "the most frequent survive")
+    }
+
+    func testLearnedWordsIsSharedUntilAWordChanges() {
+        var model = EnglishNextWordModel()
+        model.learnWord("hello")
+        XCTAssertEqual(model.learnedWords().map(\.display), ["hello"])
+        model.learn("hello", "world")
+        XCTAssertEqual(model.learnedWords().map(\.display), ["hello"])
+        model.learnWord("world")
+        XCTAssertEqual(model.learnedWords().map(\.display), ["hello", "world"])
+        model.load(EnglishNextWordModel.Snapshot(words: [.init(display: "again", count: 2)]))
+        XCTAssertEqual(model.learnedWords().map(\.display), ["hello", "world", "again"])
+        XCTAssertEqual(model.snapshot().words, model.learnedWords())
+    }
+
+    func testAFullMemoryStaysUnderTheFileLimit() throws {
+        var model = EnglishNextWordModel()
+        func word(_ i: Int, _ length: Int) -> String {
+            let letters = Array("abcdefghijklmnopqrstuvwxyz")
+            var n = i
+            var out = ""
+            while out.count < length {
+                out.append(letters[n % 26])
+                n = n / 26 + out.count * 7
+            }
+            return out
+        }
+        for i in 0..<EnglishNextWordModel.wordCapacity { model.learnWord(word(i, 32)) }
+        for key in 0..<EnglishNextWordModel.learnedCapacity {
+            for follower in 0..<EnglishNextWordModel.followerCapacity {
+                model.learn(word(key, 32), word(follower + 1000 * (key + 1), 24))
+            }
+        }
+        let snapshot = model.snapshot()
+        XCTAssertEqual(snapshot.bigrams.count, EnglishNextWordModel.learnedCapacity)
+        let size = try JSONEncoder().encode(snapshot).count
+        XCTAssertLessThanOrEqual(size, EnglishMemoryStore.maxBytes, "worst-case spellings, \(size) bytes")
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = EnglishMemoryStore(directory: dir)
+        store.save(snapshot)
+        XCTAssertEqual(store.load().bigrams.count, EnglishNextWordModel.learnedCapacity)
+    }
+
+    func testQueuedSavesLandInOrderBeforeALaterLoad() async {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = EnglishMemoryStore(directory: dir)
+        var model = EnglishNextWordModel()
+        for index in 0..<20 {
+            model.learnWord("word\(String(UnicodeScalar(UInt8(97 + index))))x")
+            store.saveAsync(model.snapshot())
+        }
+        let loaded = await store.loadAsync()
+        XCTAssertEqual(loaded.words.count, 20, "the last queued save is the one a later load sees")
+    }
+
+    // MARK: The word a glide wrote
+
+    private func glided(
+        word: String = "hello", previous: String? = "say", learns: Bool = true, leadingSpace: Bool = true
+    ) -> LastGlideEnglishCommit {
+        LastGlideEnglishCommit(
+            inserted: leadingSpace ? " \(word)" : word, hadLeadingSpace: leadingSpace,
+            alternates: ["help", "hell"], word: word, previousWord: previous, learns: learns)
+    }
+
+    func testAGlidedWordIsLearnedOnlyWhenConfirmed() {
+        var model = EnglishNextWordModel()
+        let pending = glided()
+        // Writing it learns nothing: a misrecognition must not reinforce itself before it is kept.
+        XCTAssertTrue(model.learnedWords().isEmpty)
+        XCTAssertTrue(pending.learnInto(&model))
+        XCTAssertEqual(model.learnedWords().map(\.display), ["hello"])
+        XCTAssertEqual(model.predictions(after: "say", limit: 1), ["hello"])
+    }
+
+    func testAnAlternateReplacesTheWordAndItsPair() {
+        var model = EnglishNextWordModel()
+        let replaced = glided().replacedBy("help")
+        XCTAssertEqual(replaced.inserted, " help")
+        XCTAssertEqual(replaced.word, "help")
+        XCTAssertEqual(replaced.previousWord, "say")
+        replaced.learnInto(&model)
+        XCTAssertEqual(model.learnedWords().map(\.display), ["help"])
+        XCTAssertEqual(model.predictions(after: "say", limit: 1), ["help"])
+        XCTAssertEqual(glided(leadingSpace: false).replacedBy("hell").inserted, "hell")
+    }
+
+    func testAFieldThatForbidsLearningLearnsNothing() {
+        var model = EnglishNextWordModel()
+        XCTAssertFalse(glided(learns: false).learnInto(&model))
+        XCTAssertTrue(model.learnedWords().isEmpty)
+        XCTAssertTrue(model.snapshot().bigrams.isEmpty)
+    }
+
+    func testOnlyAWordCharacterTakesThePendingSpace() {
+        XCTAssertTrue(LastGlideEnglishCommit.startsNewWord("w"))
+        XCTAssertTrue(LastGlideEnglishCommit.startsNewWord("W"))
+        XCTAssertTrue(LastGlideEnglishCommit.startsNewWord("2"))
+        for text in [",", ".", "?", "'", " ", "\n", ""] {
+            XCTAssertFalse(LastGlideEnglishCommit.startsNewWord(text), "'\(text)' attaches to the word")
+        }
+    }
+
+    func testThePendingSpaceNeedsEnglishInputAndTheGlidedTextStillBeforeTheCursor() {
+        let word = glided()
+        XCTAssertTrue(word.typesPendingSpace(before: "w", isEnglishInput: true, contextBeforeCursor: "say hello"))
+        XCTAssertFalse(word.typesPendingSpace(before: "w", isEnglishInput: false, contextBeforeCursor: "say hello"))
+        XCTAssertFalse(word.typesPendingSpace(before: "w", isEnglishInput: true, contextBeforeCursor: "say hello!"))
+        XCTAssertFalse(word.typesPendingSpace(before: "w", isEnglishInput: true, contextBeforeCursor: nil))
+        XCTAssertFalse(word.typesPendingSpace(before: ",", isEnglishInput: true, contextBeforeCursor: "say hello"))
+    }
 }

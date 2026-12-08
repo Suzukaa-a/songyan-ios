@@ -12,6 +12,7 @@ extension KeyboardController {
     /// Sets the input mode (中/英). Switching to English first confirms the composition, so typed text is not lost.
     public func setInputMode(_ mode: InputMode) {
         cancelPendingGlides()
+        settleGlideEnglishCommit()
         if mode == .english && inputMode != .english {
             guard confirmReadingTarget() else { return }
         }
@@ -41,6 +42,7 @@ extension KeyboardController {
 
     public func toggleInputMode() {
         cancelPendingGlides()
+        settleGlideEnglishCommit()
         hostRestoredMode = nil
         automaticShiftArmed = false
         // Settle a decoding first key so the raw composition is committed only when one exists.
@@ -94,7 +96,8 @@ extension KeyboardController {
     /// (after confirming a prediction); if that is nil it does nothing: the main app omits the callback when it
     /// cannot move the selection precisely, rather than pretending.
     public func moveCursor(by offset: Int) {
-        // The tracked English word belongs to the old insertion point.
+        // The tracked English word belongs to the old insertion point; a caret drag ends a live glide.
+        cancelPendingGlides()
         resetEnglishWord()
         // While a spelling is composed the drag walks the engine's caret through it, so a letter
         // can be fixed in the middle without retyping; the composition is never confirmed.
@@ -146,6 +149,7 @@ extension KeyboardController {
             let current = onReadDocumentContext?(),
             KeyboardDeleteSwipePolicy.reachable(current) == swipe.context
         else { return }
+        cancelPendingGlides()
         resetEnglishWord()
         for _ in 0..<swipe.count {
             deleteSequence += 1
@@ -167,7 +171,7 @@ extension KeyboardController {
     public func insertLiteral(_ text: String) -> Bool {
         if externalLiteralDepth == 0 {
             cancelLiveGlidePreview()
-            lastGlideEnglishCommit = nil
+            typePendingGlideSpace(before: text)
             lastGlideStrokeLengths.removeAll()
         }
         punctuationCycle.reset()

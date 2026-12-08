@@ -98,17 +98,36 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         displayedPerformanceTier = saved.performanceTier
         userOwned = snapshot.userOwned
         cantoneseLexiconSupported = snapshot.cantoneseLexiconSupported
-        // Migrate legacy installs that still carry non-empty `fuzzy_algebra.__patch` in
-        // `songyan_app_settings.yaml` after the fuzzy pinyin toggle was retired.
-        let settingsFileURL = item.active.resourceURL.appendingPathComponent(
-            SongyanPinyinScheme.settingsFileName)
+        await migrateRetiredFuzzyIfNeeded(item.active)
+    }
+
+    /// Rewrites settings that still carry a non-empty `fuzzy_algebra.__patch` from the retired
+    /// fuzzy pinyin toggle, once per package. Both copies are checked because the engine reads the
+    /// user-data copy first; installs and upgrades re-render the file and count as migrated.
+    private func migrateRetiredFuzzyIfNeeded(_ active: ActiveRecipe) async {
+        let key = Self.retiredFuzzyMigratedKey(packageID)
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        let urls = [active.userDataURL, active.resourceURL].map {
+            $0.appendingPathComponent(SongyanPinyinScheme.settingsFileName)
+        }
         let hasLegacyFuzzy = await Task.detached(priority: .utility) {
-            guard let text = try? String(contentsOf: settingsFileURL, encoding: .utf8) else { return false }
-            return text.contains("patch_fuzzy_")
+            urls.contains { (try? String(contentsOf: $0, encoding: .utf8))?.contains("patch_fuzzy_") == true }
         }.value
         if hasLegacyFuzzy {
             await save(force: true, silent: true)
+            guard failure == nil else { return }
         }
+        UserDefaults.standard.set(true, forKey: key)
+    }
+
+    private nonisolated static func retiredFuzzyMigratedKey(_ packageID: String) -> String {
+        "songyanPinyin.retiredFuzzyMigrated.\(packageID)"
+    }
+
+    /// Records that `packageID`'s settings file was just written fresh, so the retired-fuzzy check
+    /// never runs for it.
+    nonisolated static func markRetiredFuzzyMigrated(packageID: String) {
+        UserDefaults.standard.set(true, forKey: retiredFuzzyMigratedKey(packageID))
     }
 
     func resetDraftToDefaults() {
