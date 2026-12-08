@@ -3,28 +3,10 @@
 <plist version="1.0">
 <dict>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
-	<array><string>app.songyan.ime.configuration-backup</string></array>
-	<key>UIBackgroundModes</key>
-	<array><string>processing</string></array>
-	<key>NSUbiquitousContainers</key>
-	<dict>
-		<key>iCloud.app.songyan.ime</key>
-		<dict>
-			<key>NSUbiquitousContainerIsDocumentScopePublic</key><false/>
-			<key>NSUbiquitousContainerName</key><string>松烟备份</string>
-			<key>NSUbiquitousContainerSupportedFolderLevels</key><string>Any</string>
-		</dict>
-	</dict>
-	<key>LSSupportsOpeningDocumentsInPlace</key>
-	<true/>
-	<key>UIFileSharingEnabled</key>
-	<true/>
-	<key>SongyanAppGroup</key>
-	<string>$(SONGYAN_APP_GROUP)</string>
-	<key>SongyanS0ProbeHTTPURL</key>
-	<string>$(SONGYAN_S0_PROBE_HTTP_URL)</string>
-	<key>SongyanS0ProbeHTTPSURL</key>
-	<string>$(SONGYAN_S0_PROBE_HTTPS_URL)</string>
+	<array>
+		<string>app.songyan.ime.configuration-backup</string>
+		<string>app.songyan.ime.hotwords-refresh</string>
+	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -36,5 +18,30 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.app.songyan.ime</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
+			<false/>
+			<key>NSUbiquitousContainerName</key>
+			<string>松烟备份</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key>
+			<string>Any</string>
+		</dict>
+	</dict>
+	<key>SongyanAppGroup</key>
+	<string>$(SONGYAN_APP_GROUP)</string>
+	<key>SongyanS0ProbeHTTPSURL</key>
+	<string>$(SONGYAN_S0_PROBE_HTTPS_URL)</string>
+	<key>SongyanS0ProbeHTTPURL</key>
+	<string>$(SONGYAN_S0_PROBE_HTTP_URL)</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>processing</string>
+		<string>fetch</string>
+	</array>
+	<key>UIFileSharingEnabled</key>
+	<true/>
 </dict>
 </plist>

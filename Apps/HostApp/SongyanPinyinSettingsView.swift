@@ -50,6 +50,13 @@ struct SongyanPinyinSettingsView: View {
                 }
             } else {
                 performanceTierSection
+                Section {
+                    NavigationLink {
+                        DictionaryImportView()
+                    } label: {
+                        LabeledContent(String(localized: "词库"), value: String(localized: "热词库与自定义词库"))
+                    }
+                }
                 scriptSection
                 candidatesSection
                 punctuationSection

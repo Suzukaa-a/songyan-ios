@@ -4,6 +4,7 @@
 
 ### 新增
 
+- 「词库」页新增「松烟拼音热词库」：支持手动更新、停用热词库，以及默认关闭的「热词自动同步」（开启前弹窗确认，仅由松烟 App 在后台检查更新，键盘本身永不联网）。
 - 使用松烟拼音时，「输入选项」新增「滑行输入」（默认关闭），可在 26 键上连滑字母输入全拼、双拼（小鹤 / 自然码 / 微软）或英文；开启后会关闭「横滑移动光标」。
 - 「松烟拼音设置」中新增「粤语词库」开关（默认关闭），开启后用拼音或双拼可直接输入常见粤语字词。
 - 发布包现已内置「松烟拼音」（全拼与小鹤、自然码、微软双拼），首次打开自动准备并默认启用；引导页同步更新，且正在使用松烟拼音时，首页「键盘」分区新增「松烟拼音设置」直达入口，并隐藏调试用的内置方案。
@@ -46,6 +47,7 @@
 
 ### New
 
+- Added "Songyan Pinyin hotwords" in Dictionaries with manual updates, a toggle to disable hotwords, and opt-in background "Auto-sync hotwords" (off by default, confirmed before enabling; performed only by the Songyan app, never by the keyboard).
 - Added "Glide typing" in Input options (off by default, available with Songyan Pinyin) to swipe across 26-key layouts for full pinyin, double pinyin (Xiaohe / Ziranma / Microsoft), or English. Turning it on disables cursor swipe.
 - Added a Cantonese lexicon toggle in Songyan Pinyin settings (off by default) so you can type everyday Cantonese words and phrases with full pinyin or double pinyin.
 - Release builds now bundle Songyan Pinyin (Full Pinyin plus Xiaohe, Ziranma, and Microsoft Shuangpin) so it installs and activates automatically on first launch; onboarding is updated accordingly, a direct "Songyan Pinyin settings" row appears on the home screen under Keyboard while Songyan Pinyin is active, and the internal starter scheme is hidden.

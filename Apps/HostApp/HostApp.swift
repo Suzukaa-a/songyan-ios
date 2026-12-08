@@ -36,6 +36,7 @@ struct HostApp: App {
             }) ?? false
         }
         ConfigurationBackupModel.registerBackgroundTask()
+        HotwordsSyncCenter.registerBackgroundTask()
         #if DEBUG
             DebugProbe.reportEnvironment(role: "hostApp")
             S0Probe.hostDidLaunch()

@@ -122,7 +122,7 @@ struct SettingsAndAboutView: View {
             case .symbols: return String(localized: "符号 颜文字 标点 特殊符号")
             case .userKeyboards: return String(localized: "我的键盘 输入方式 键盘布局 全拼 双拼 九键 26键 14键")
             case .appearance: return String(localized: "键盘外观 皮肤 颜色 主题")
-            case .dictionary: return String(localized: "词库 词典 词汇")
+            case .dictionary: return String(localized: "词库 词典 词汇 热词 热词库 自动同步")
             case .learningBackup: return String(localized: "iCloud 备份 恢复 学习数据 词频 设置 换机")
             }
         }
@@ -191,7 +191,7 @@ struct SettingsAndAboutView: View {
                     .accessibilityIdentifier("settings.fullAccess")
                     privacyRow(
                         String(localized: "App 何时联网"), systemImage: "arrow.down.circle",
-                        text: String(localized: "仅在你下载文件或检查更新时联网。"))
+                        text: String(localized: "仅在你下载文件或检查更新时联网。若你开启了热词自动同步，松烟 App 还会在后台自动联网检查并下载热词更新。"))
                     versionRow
                     NavigationLink(String(localized: "第三方许可")) { ThirdPartyLicensesView() }
                         .accessibilityIdentifier("settings.licenses")

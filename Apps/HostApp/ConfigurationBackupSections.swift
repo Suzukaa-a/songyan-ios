@@ -197,8 +197,12 @@ struct BackupReadyView: View {
             _ = await KeyboardPreviewPreferences.load()
             await model.start()
             model.sceneChanged(phase)
+            HotwordsSyncCenter.shared.sceneChanged(phase)
         }
 
-        .onChange(of: phase) { _, phase in model.sceneChanged(phase) }
+        .onChange(of: phase) { _, phase in
+            model.sceneChanged(phase)
+            HotwordsSyncCenter.shared.sceneChanged(phase)
+        }
     }
 }

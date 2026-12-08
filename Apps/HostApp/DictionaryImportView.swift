@@ -7,8 +7,10 @@ import UniformTypeIdentifiers
 /// "view input scheme" goes to the custom-pinyin detail. The apply button shares the explicit apply path with the scheme list.
 struct DictionaryImportView: View {
     @StateObject private var center = DictionaryImportCenter.shared
+    @StateObject private var hotwords = HotwordsSyncCenter.shared
     @State private var choosingFile = false
     @State private var confirmingReplace = false
+    @State private var confirmingHotwordsAutoSync = false
     @State private var enteringURL = false
     @State private var dependencyPath: String?
     @State private var address = ""
@@ -22,6 +24,9 @@ struct DictionaryImportView: View {
 
     var body: some View {
         List {
+            if hotwords.hasSongyanPinyin {
+                hotwordsSection
+            }
             installedSection
 
             Section {
@@ -103,7 +108,18 @@ struct DictionaryImportView: View {
         // Structured: the selection snapshot is read via refreshTick on the read queue; body does not touch disk.
         .task(id: refreshTick) {
             await center.refresh()
+            await hotwords.refresh()
             await loadAppliedSelection()
+        }
+        .alert(String(localized: "开启热词自动同步？"), isPresented: $confirmingHotwordsAutoSync) {
+            Button(String(localized: "开启")) {
+                hotwords.setAutoSync(true)
+            }
+            Button(String(localized: "取消"), role: .cancel) {}
+        } message: {
+            Text(
+                "开启后，松烟 App 会在系统允许时于后台自动联网检查并下载松烟拼音热词库，不再另行确认。键盘本身不会联网，也不会上传你的输入内容。"
+            )
         }
         .onChange(of: center.selectionRevision) { _, _ in refreshTick &+= 1 }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.item]) { result in
@@ -142,6 +158,74 @@ struct DictionaryImportView: View {
                     }
                 }
             }
+        }
+    }
+
+    // MARK: - Songyan Pinyin community hotwords
+
+    private var hotwordsStatusLine: String {
+        if !hotwords.state.enabled {
+            return String(localized: "已停用")
+        }
+        if let updatedAt = hotwords.state.updatedAt, !updatedAt.isEmpty {
+            let datePart = String(updatedAt.prefix(10))
+            return String(localized: "\(datePart) · \(hotwords.state.entryCount) 条热词")
+        }
+        return String(localized: "使用内置版本，尚未同步更新")
+    }
+
+    private var hotwordsSection: some View {
+        Section {
+            LabeledContent(String(localized: "当前状态"), value: hotwordsStatusLine)
+            Button {
+                Task { await hotwords.syncNow(manual: true) }
+            } label: {
+                HStack {
+                    Text("立即更新")
+                    if hotwords.syncing {
+                        Spacer()
+                        ProgressView()
+                    }
+                }
+            }
+            .disabled(hotwords.syncing || center.busy || !hotwords.state.enabled)
+
+            Toggle(
+                String(localized: "热词自动同步"),
+                isOn: Binding(
+                    get: { hotwords.state.autoSyncEnabled },
+                    set: { want in
+                        if want {
+                            confirmingHotwordsAutoSync = true
+                        } else {
+                            hotwords.setAutoSync(false)
+                        }
+                    }
+                )
+            )
+            .disabled(hotwords.syncing || !hotwords.state.enabled)
+
+            Toggle(
+                String(localized: "启用热词库"),
+                isOn: Binding(
+                    get: { hotwords.state.enabled },
+                    set: { want in
+                        Task { await hotwords.setEnabled(want) }
+                    }
+                )
+            )
+            .disabled(hotwords.syncing || center.busy)
+
+            if let notice = hotwords.notice {
+                Text(notice).font(.footnote).foregroundStyle(.secondary)
+            }
+            if let errorMessage = hotwords.errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.circle")
+                    .foregroundStyle(.red)
+                    .font(.footnote)
+            }
+        } header: {
+            Text("松烟拼音热词库")
         }
     }
 

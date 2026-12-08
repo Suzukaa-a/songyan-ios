@@ -40416,6 +40416,312 @@
           }
         }
       }
+    },
+    "松烟拼音热词库": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙ピンイン話題語辞書"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙拼音熱詞庫"
+          }
+        }
+      }
+    },
+    "当前状态": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在の状態"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當前狀態"
+          }
+        }
+      }
+    },
+    "%@ · %lld 条热词": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %lld 語"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %lld 條熱詞"
+          }
+        }
+      }
+    },
+    "使用内置版本，尚未同步更新": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内蔵版を使用中（未同期）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用內建版本，尚未同步更新"
+          }
+        }
+      }
+    },
+    "立即更新": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今すぐ更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即更新"
+          }
+        }
+      }
+    },
+    "热词自动同步": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語の自動同期"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "熱詞自動同步"
+          }
+        }
+      }
+    },
+    "启用热词库": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語辞書を有効にする"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟用熱詞庫"
+          }
+        }
+      }
+    },
+    "开启热词自动同步？": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語の自動同期をオンにしますか？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟熱詞自動同步？"
+          }
+        }
+      }
+    },
+    "开启后，松烟 App 会在系统允许时于后台自动联网检查并下载松烟拼音热词库，不再另行确认。键盘本身不会联网，也不会上传你的输入内容。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オンにすると、松煙アプリはシステムが許可するタイミングでバックグラウンド通信し、松煙ピンイン話題語辞書の更新を自動的に確認・ダウンロードします。キーボード自体は通信せず、入力内容も送信しません。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟後，松煙 App 會在系統允許時於後臺自動連網檢查並下載松煙拼音熱詞庫，不再另行確認。鍵盤本身不會連網，也不會上傳你的輸入內容。"
+          }
+        }
+      }
+    },
+    "当前版本尚未启用热词库在线同步。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このバージョンでは話題語辞書のオンライン同期は有効になっていません。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當前版本尚未啟用熱詞庫線上同步。"
+          }
+        }
+      }
+    },
+    "热词库已是最新": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語辞書は最新です"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "熱詞庫已是最新"
+          }
+        }
+      }
+    },
+    "热词库已更新（%lld 条）": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語辞書を更新しました（%lld 語）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "熱詞庫已更新（%lld 條）"
+          }
+        }
+      }
+    },
+    "热词库签名校验未通过，已放弃本次更新。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語辞書の署名検証に失敗したため、更新を中止しました。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "熱詞庫簽名校驗未透過，已放棄本次更新。"
+          }
+        }
+      }
+    },
+    "无法获取热词库更新，请稍后再试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語辞書の更新を取得できませんでした。しばらくしてからやり直してください。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法獲取熱詞庫更新，請稍後再試。"
+          }
+        }
+      }
+    },
+    "正在更新热词库…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語辞書を更新しています…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在更新熱詞庫…"
+          }
+        }
+      }
+    },
+    "热词库与自定义词库": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語辞書とカスタム辞書"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "熱詞庫與自訂詞庫"
+          }
+        }
+      }
+    },
+    "词库 词典 词汇 热词 热词库 自动同步": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "辞書 単語 語彙 話題語 流行語 自動同期"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "詞庫 詞典 詞彙 熱詞 熱詞庫 自動同步"
+          }
+        }
+      }
+    },
+    "仅在你下载文件或检查更新时联网。若你开启了热词自动同步，松烟 App 还会在后台自动联网检查并下载热词更新。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルをダウンロードするときや更新を確認するときにだけ通信します。話題語の自動同期をオンにした場合は、松煙アプリがバックグラウンドで話題語辞書の更新を確認・ダウンロードします。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅在你下載檔案或檢查更新時連網。若你開啟了熱詞自動同步，松煙 App 還會在後臺自動連網檢查並下載熱詞更新。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
