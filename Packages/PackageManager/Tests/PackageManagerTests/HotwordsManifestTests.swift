@@ -1,5 +1,7 @@
+import CryptoKit
 import Foundation
 import XCTest
+import zlib
 
 @testable import PackageManager
 
@@ -158,10 +160,89 @@ final class HotwordsManifestTests: XCTestCase {
         let stub = HotwordsContract.emptyStubDict()
         XCTAssertEqual(HotwordsContract.countDictEntries(stub), 0)
         XCTAssertTrue(String(data: stub, encoding: .utf8)?.contains("name: dicts/songyan_hotwords") == true)
+        let enStub = HotwordsContract.emptyEnStubDict()
+        XCTAssertEqual(HotwordsContract.countDictEntries(enStub), 0)
+        XCTAssertTrue(String(data: enStub, encoding: .utf8)?.contains("name: dicts/songyan_en_hotwords") == true)
 
         let anchors = HotwordsContract.defaultTrustAnchors
         XCTAssertTrue(anchors.isConfigured)
         XCTAssertEqual(Data(base64Encoded: anchors.mldsa65PublicKeyB64)?.count, 1952)
         XCTAssertEqual(Data(base64Encoded: anchors.ed25519PublicKeyB64)?.count, 32)
+    }
+
+    func testDualPayloadManifestVerifiesZhAndEnAndRejectsEnTamper() throws {
+        let priv = Curve25519.Signing.PrivateKey()
+        let pubB64 = priv.publicKey.rawRepresentation.base64EncodedString()
+        let anchors = HotwordsContract.TrustAnchors(mldsa65PublicKeyB64: "", ed25519PublicKeyB64: pubB64)
+
+        let zhData = Data("---\nname: dicts/songyan_hotwords\n...\n七日世界\tqi ri shi jie\t4000\n".utf8)
+        let enData = Data("---\nname: dicts/songyan_en_hotwords\n...\nComfyUI\tcomfyui\t3500\n".utf8)
+        let zhGz = try gzipCompress(zhData)
+        let enGz = try gzipCompress(enData)
+
+        let unsigned =
+            #"{"dict_sha256":"\#(HotwordsContract.sha256Hex(zhData))","en_dict_sha256":"\#(HotwordsContract.sha256Hex(enData))","en_entry_count":1,"en_file":"songyan_en_hotwords.dict.yaml.gz","en_gz_sha256":"\#(HotwordsContract.sha256Hex(enGz))","en_gz_size_bytes":\#(enGz.count),"entry_count":1,"file":"songyan_hotwords.dict.yaml.gz","gz_sha256":"\#(HotwordsContract.sha256Hex(zhGz))","gz_size_bytes":\#(zhGz.count),"id":"songyan_hotwords","min_scheme_version":"1.0.0","schema_version":1,"sig_algs":["Ed25519"],"updated_at":"2026-12-08T12:00:00Z"}"#
+        let sig = try priv.signature(for: Data(unsigned.utf8))
+        let signed = String(unsigned.dropLast()) + #","ed25519_sig":"\#(sig.base64EncodedString())"}"#
+        let manifestData = Data(signed.utf8)
+
+        let verified = try HotwordsContract.verifyDownload(
+            manifestJSONData: manifestData,
+            gzipData: zhGz,
+            anchors: anchors,
+            enGzipData: enGz
+        )
+        XCTAssertEqual(verified.manifest.totalEntryCount, 2)
+        XCTAssertTrue(String(data: try XCTUnwrap(verified.enDictData), encoding: .utf8)?.contains("ComfyUI") == true)
+
+        // Missing en payload when manifest declares en_file must fail closed
+        XCTAssertThrowsError(
+            try HotwordsContract.verifyDownload(
+                manifestJSONData: manifestData,
+                gzipData: zhGz,
+                anchors: anchors,
+                enGzipData: nil
+            )
+        )
+        // Tampered en payload must fail closed
+        var badEnGz = enGz
+        badEnGz[badEnGz.count - 1] ^= 0xFF
+        XCTAssertThrowsError(
+            try HotwordsContract.verifyDownload(
+                manifestJSONData: manifestData,
+                gzipData: zhGz,
+                anchors: anchors,
+                enGzipData: badEnGz
+            )
+        )
+    }
+
+    private func gzipCompress(_ input: Data) throws -> Data {
+        var stream = z_stream()
+        let rc = deflateInit2_(
+            &stream,
+            Z_DEFAULT_COMPRESSION,
+            Z_DEFLATED,
+            16 + MAX_WBITS,
+            8,
+            Z_DEFAULT_STRATEGY,
+            ZLIB_VERSION,
+            Int32(MemoryLayout<z_stream>.size)
+        )
+        XCTAssertEqual(rc, Z_OK)
+        defer { deflateEnd(&stream) }
+        var out = Data(count: max(64, input.count + 64))
+        let produced: Int = input.withUnsafeBytes { inPtr in
+            out.withUnsafeMutableBytes { outPtr in
+                stream.next_in = UnsafeMutablePointer(mutating: inPtr.bindMemory(to: Bytef.self).baseAddress!)
+                stream.avail_in = uInt(input.count)
+                stream.next_out = outPtr.bindMemory(to: Bytef.self).baseAddress!
+                stream.avail_out = uInt(outPtr.count)
+                let res = deflate(&stream, Z_FINISH)
+                XCTAssertEqual(res, Z_STREAM_END)
+                return outPtr.count - Int(stream.avail_out)
+            }
+        }
+        return out.prefix(produced)
     }
 }

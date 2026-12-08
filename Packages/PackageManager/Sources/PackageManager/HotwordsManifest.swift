@@ -13,6 +13,7 @@ import zlib
 /// - Gzip expansion is strictly bounded to prevent zip-bomb memory exhaustion.
 public enum HotwordsContract {
     public static let dictRelativePath = "dicts/songyan_hotwords.dict.yaml"
+    public static let enDictRelativePath = "dicts/songyan_en_hotwords.dict.yaml"
     public static let manifestFilename = "hotwords-manifest.json"
     public static let recipeName = "songyan-pinyin-hotwords"
     public static let maxManifestBytes = 64 * 1024
@@ -68,10 +69,19 @@ public enum HotwordsContract {
         public let dictSha256: String
         public let gzSha256: String
         public let gzSizeBytes: Int
+        public let enFile: String?
+        public let enEntryCount: Int?
+        public let enDictSha256: String?
+        public let enGzSha256: String?
+        public let enGzSizeBytes: Int?
         public let minSchemeVersion: String?
         public let sigAlgs: [String]?
         public let mldsa65Sig: String?
         public let ed25519Sig: String?
+
+        public var totalEntryCount: Int {
+            entryCount + (enEntryCount ?? 0)
+        }
 
         enum CodingKeys: String, CodingKey {
             case schemaVersion = "schema_version"
@@ -82,6 +92,11 @@ public enum HotwordsContract {
             case dictSha256 = "dict_sha256"
             case gzSha256 = "gz_sha256"
             case gzSizeBytes = "gz_size_bytes"
+            case enFile = "en_file"
+            case enEntryCount = "en_entry_count"
+            case enDictSha256 = "en_dict_sha256"
+            case enGzSha256 = "en_gz_sha256"
+            case enGzSizeBytes = "en_gz_size_bytes"
             case minSchemeVersion = "min_scheme_version"
             case sigAlgs = "sig_algs"
             case mldsa65Sig = "mldsa65_sig"
@@ -115,6 +130,13 @@ public enum HotwordsContract {
     public struct VerifiedPayload: Equatable, Sendable {
         public let manifest: Manifest
         public let dictData: Data
+        public let enDictData: Data?
+
+        public init(manifest: Manifest, dictData: Data, enDictData: Data? = nil) {
+            self.manifest = manifest
+            self.dictData = dictData
+            self.enDictData = enDictData
+        }
     }
 
     /// Valid 0-entry Rime dictionary stub written when the user disables hotwords.
@@ -133,16 +155,37 @@ public enum HotwordsContract {
         return Data(text.utf8)
     }
 
-    /// Declarative recipe that installs `dicts/songyan_hotwords.dict.yaml` cleanly into a
-    /// `songyan-pinyin` package without touching user-owned `.custom.yaml` files.
-    public static func makeRecipe(schemaIDs: some Collection<String>) throws -> DeclarativeRecipe? {
+    /// Valid 0-entry English hotwords dictionary stub written when the user disables hotwords.
+    public static func emptyEnStubDict(versionDate: String = "disabled") -> Data {
+        let text = """
+            # Rime dictionary
+            # encoding: utf-8
+            # Songyan Pinyin English hotwords disabled by user.
+            ---
+            name: dicts/songyan_en_hotwords
+            version: "\(versionDate)"
+            sort: by_weight
+            use_preset_vocabulary: false
+            ...
+            """ + "\n"
+        return Data(text.utf8)
+    }
+
+    /// Declarative recipe that installs `dicts/songyan_hotwords.dict.yaml` (and optionally
+    /// `dicts/songyan_en_hotwords.dict.yaml`) cleanly into a `songyan-pinyin` package without
+    /// touching user-owned `.custom.yaml` files.
+    public static func makeRecipe(
+        schemaIDs: some Collection<String>,
+        includeEnglish: Bool = false
+    ) throws -> DeclarativeRecipe? {
         guard SongyanPinyinScheme.isSongyanPinyin(schemaIDs: schemaIDs) else { return nil }
+        let enLine = includeEnglish ? "\n  - \(enDictRelativePath)" : ""
         let yaml = """
             recipe:
               Rx: \(recipeName)
               description: Songyan Pinyin community hotwords
             install_files:
-              - \(dictRelativePath)
+              - \(dictRelativePath)\(enLine)
             """ + "\n"
         return try DeclarativeRecipe(path: recipeName + ".recipe.yaml", source: Data(yaml.utf8))
     }
@@ -205,6 +248,23 @@ public enum HotwordsContract {
         guard !manifest.file.contains("/"), !manifest.file.contains("\\"), !manifest.file.contains("..") else {
             throw VerifyError.invalidManifest("Unsafe manifest file name")
         }
+        if let enFile = manifest.enFile {
+            guard !enFile.isEmpty, !enFile.contains("/"), !enFile.contains("\\"), !enFile.contains("..") else {
+                throw VerifyError.invalidManifest("Unsafe manifest en_file name")
+            }
+            guard let enGzSize = manifest.enGzSizeBytes,
+                enGzSize > 0, enGzSize <= maxGzipBytes,
+                let enCount = manifest.enEntryCount,
+                enCount >= 0
+            else {
+                throw VerifyError.invalidManifest("Invalid manifest English bounds")
+            }
+            guard let enDictSha = manifest.enDictSha256, !enDictSha.isEmpty,
+                let enGzSha = manifest.enGzSha256, !enGzSha.isEmpty
+            else {
+                throw VerifyError.invalidManifest("Missing manifest English checksums")
+            }
+        }
 
         let canonical = try canonicalPayloadBytes(from: manifestJSONData)
         var verifiedCount = 0
@@ -262,24 +322,61 @@ public enum HotwordsContract {
     public static func verifyDownload(
         manifestJSONData: Data,
         gzipData: Data,
-        anchors: TrustAnchors
+        anchors: TrustAnchors,
+        enGzipData: Data? = nil
     ) throws -> VerifiedPayload {
         let manifest = try parseAndVerifyManifest(manifestJSONData, anchors: anchors)
-        guard gzipData.count == manifest.gzSizeBytes else {
-            throw VerifyError.payloadMismatch("Downloaded size mismatch")
+        let dictData = try verifySingleBlob(
+            gzipData: gzipData,
+            expectedGzSize: manifest.gzSizeBytes,
+            expectedGzSha256: manifest.gzSha256,
+            expectedDictSha256: manifest.dictSha256,
+            expectedEntryCount: manifest.entryCount,
+            label: "zh"
+        )
+        let enDictData: Data?
+        if manifest.enFile != nil {
+            guard let rawEnGzip = enGzipData else {
+                throw VerifyError.payloadMismatch("Missing English hotwords payload declared by manifest")
+            }
+            enDictData = try verifySingleBlob(
+                gzipData: rawEnGzip,
+                expectedGzSize: manifest.enGzSizeBytes!,
+                expectedGzSha256: manifest.enGzSha256!,
+                expectedDictSha256: manifest.enDictSha256!,
+                expectedEntryCount: manifest.enEntryCount!,
+                label: "en"
+            )
+        } else {
+            enDictData = nil
         }
-        guard sha256Hex(gzipData).caseInsensitiveCompare(manifest.gzSha256) == .orderedSame else {
-            throw VerifyError.payloadMismatch("Downloaded gzip SHA-256 mismatch")
+        return VerifiedPayload(manifest: manifest, dictData: dictData, enDictData: enDictData)
+    }
+
+    private static func verifySingleBlob(
+        gzipData: Data,
+        expectedGzSize: Int,
+        expectedGzSha256: String,
+        expectedDictSha256: String,
+        expectedEntryCount: Int,
+        label: String
+    ) throws -> Data {
+        guard gzipData.count == expectedGzSize else {
+            throw VerifyError.payloadMismatch("[\(label)] Downloaded size mismatch")
+        }
+        guard sha256Hex(gzipData).caseInsensitiveCompare(expectedGzSha256) == .orderedSame else {
+            throw VerifyError.payloadMismatch("[\(label)] Downloaded gzip SHA-256 mismatch")
         }
         let dictData = try gunzipBounded(gzipData, maxBytes: maxDictBytes)
-        guard sha256Hex(dictData).caseInsensitiveCompare(manifest.dictSha256) == .orderedSame else {
-            throw VerifyError.payloadMismatch("Dictionary SHA-256 mismatch")
+        guard sha256Hex(dictData).caseInsensitiveCompare(expectedDictSha256) == .orderedSame else {
+            throw VerifyError.payloadMismatch("[\(label)] Dictionary SHA-256 mismatch")
         }
         let actualCount = countDictEntries(dictData)
-        guard actualCount == manifest.entryCount else {
-            throw VerifyError.payloadMismatch("Entry count mismatch (\(actualCount) != \(manifest.entryCount))")
+        guard actualCount == expectedEntryCount else {
+            throw VerifyError.payloadMismatch(
+                "[\(label)] Entry count mismatch (\(actualCount) != \(expectedEntryCount))")
         }
-        return VerifiedPayload(manifest: manifest, dictData: dictData)
+        return dictData
     }
 
     /// Bounded gzip decompression via system `zlib` (`16 + MAX_WBITS` enables gzip header decoding).

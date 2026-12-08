@@ -39,7 +39,12 @@ try:
 except zipfile.BadZipFile as exc:
     sys.stderr.write(f"[fetch-songyan-pinyin] invalid zip {path}: {exc}\n")
     sys.exit(1)
-required = ("songyan_pinyin.schema.yaml", "default.yaml")
+required = (
+    "songyan_pinyin.schema.yaml",
+    "default.yaml",
+    "dicts/songyan_hotwords.dict.yaml",
+    "dicts/songyan_en_hotwords.dict.yaml",
+)
 for req in required:
     if not any(n == req or n.endswith("/" + req) for n in names):
         sys.stderr.write(f"[fetch-songyan-pinyin] archive missing {req}: {path}\n")

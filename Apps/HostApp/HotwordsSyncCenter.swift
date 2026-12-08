@@ -27,6 +27,7 @@ final class HotwordsSyncCenter: ObservableObject {
         var updatedAt: String?
         var entryCount: Int = 0
         var dictSha256: String?
+        var enDictSha256: String?
         var etag: String?
         var lastCheckedAt: Date?
     }
@@ -53,8 +54,16 @@ final class HotwordsSyncCenter: ObservableObject {
         storageDirectory.appendingPathComponent("songyan_hotwords.dict.yaml")
     }
 
+    nonisolated static var cachedEnDictURL: URL {
+        storageDirectory.appendingPathComponent("songyan_en_hotwords.dict.yaml")
+    }
+
     nonisolated static var bundledBackupURL: URL {
         storageDirectory.appendingPathComponent("songyan_hotwords_bundled_backup.dict.yaml")
+    }
+
+    nonisolated static var bundledEnBackupURL: URL {
+        storageDirectory.appendingPathComponent("songyan_en_hotwords_bundled_backup.dict.yaml")
     }
 
     private nonisolated static let ioQueue = DispatchQueue(label: "app.songyan.ime.hotwords.io")
@@ -134,18 +143,31 @@ final class HotwordsSyncCenter: ObservableObject {
         defer { syncing = false }
 
         let dictData: Data?
+        let enDictData: Data?
         if !enabled {
             dictData = HotwordsContract.emptyStubDict()
+            enDictData = HotwordsContract.emptyEnStubDict()
         } else {
-            dictData = await Task.detached(priority: .utility) {
-                (try? Data(contentsOf: Self.cachedDictURL))
+            let loadedDicts = await Task.detached(priority: .utility) { () -> (Data?, Data?) in
+                let zh =
+                    (try? Data(contentsOf: Self.cachedDictURL))
                     ?? (try? Data(contentsOf: Self.bundledBackupURL))
+                let en =
+                    (try? Data(contentsOf: Self.cachedEnDictURL))
+                    ?? (try? Data(contentsOf: Self.bundledEnBackupURL))
+                return (zh, en)
             }.value
+            dictData = loadedDicts.0
+            enDictData = loadedDicts.1
         }
 
         do {
             if let dictData {
-                try await applyDictToSongyanPackages(dictData, backupBundledIfDisabling: !enabled)
+                try await applyDictToSongyanPackages(
+                    dictData,
+                    enDictData: enDictData,
+                    backupBundledIfDisabling: !enabled
+                )
             }
             state.enabled = enabled
             let snapshot = state
@@ -179,12 +201,16 @@ final class HotwordsSyncCenter: ObservableObject {
         }
 
         let hasCachedFile = FileManager.default.fileExists(atPath: Self.cachedDictURL.path)
+        let hasCachedEnFile = FileManager.default.fileExists(atPath: Self.cachedEnDictURL.path)
+        let enIntact = state.enDictSha256 == nil || hasCachedEnFile
         let currentSha = hasCachedFile ? state.dictSha256 : nil
-        let currentEtag = hasCachedFile ? state.etag : nil
+        let currentEnSha = hasCachedEnFile ? state.enDictSha256 : nil
+        let currentEtag = (hasCachedFile && enIntact) ? state.etag : nil
         let fetchResult = await Self.fetchVerifiedHotwords(
             baseURLs: HotwordsContract.defaultBaseURLs,
             anchors: anchors,
             currentDictSha256: currentSha,
+            currentEnDictSha256: currentEnSha,
             currentEtag: currentEtag
         )
 
@@ -202,17 +228,23 @@ final class HotwordsSyncCenter: ObservableObject {
 
         case .updated(let payload, let etag):
             do {
-                try await applyDictToSongyanPackages(payload.dictData, backupBundledIfDisabling: false)
+                try await applyDictToSongyanPackages(
+                    payload.dictData,
+                    enDictData: payload.enDictData,
+                    backupBundledIfDisabling: false
+                )
                 state.updatedAt = payload.manifest.updatedAt
-                state.entryCount = payload.manifest.entryCount
+                state.entryCount = payload.manifest.totalEntryCount
                 state.dictSha256 = payload.manifest.dictSha256
+                state.enDictSha256 = payload.manifest.enDictSha256
                 state.etag = etag ?? state.etag
                 state.lastCheckedAt = now
                 let snapshot = state
                 let bytes = payload.dictData
-                await Self.writeSyncedDictAsync(bytes, state: snapshot)
+                let enBytes = payload.enDictData
+                await Self.writeSyncedDictAsync(bytes, enDictData: enBytes, state: snapshot)
                 if manual {
-                    notice = String(localized: "热词库已更新（\(payload.manifest.entryCount) 条）")
+                    notice = String(localized: "热词库已更新（\(payload.manifest.totalEntryCount) 条）")
                 }
                 return true
             } catch {
@@ -235,7 +267,11 @@ final class HotwordsSyncCenter: ObservableObject {
         }
     }
 
-    private func applyDictToSongyanPackages(_ dictData: Data, backupBundledIfDisabling: Bool) async throws {
+    private func applyDictToSongyanPackages(
+        _ dictData: Data,
+        enDictData: Data?,
+        backupBundledIfDisabling: Bool
+    ) async throws {
         let schemeCenter = SchemeImportCenter.shared
         await schemeCenter.refresh()
         let packageIDs = Self.songyanPinyinPackageIDs(in: schemeCenter.installedPackages)
@@ -247,19 +283,34 @@ final class HotwordsSyncCenter: ObservableObject {
                     let schemaIDs = context.snapshot.files.keys
                         .filter { $0.hasSuffix(".schema.yaml") }
                         .map { String($0.dropLast(".schema.yaml".count)) }
-                    guard let recipe = try HotwordsContract.makeRecipe(schemaIDs: schemaIDs) else {
+                    guard
+                        let recipe = try HotwordsContract.makeRecipe(
+                            schemaIDs: schemaIDs,
+                            includeEnglish: enDictData != nil
+                        )
+                    else {
                         return nil
                     }
-                    if backupBundledIfDisabling,
-                        !FileManager.default.fileExists(atPath: Self.cachedDictURL.path),
-                        let existing = context.snapshot.files[HotwordsContract.dictRelativePath],
-                        HotwordsContract.countDictEntries(existing) > 0
-                    {
-                        Self.writeBundledBackup(existing)
+                    if backupBundledIfDisabling {
+                        if !FileManager.default.fileExists(atPath: Self.cachedDictURL.path),
+                            let existing = context.snapshot.files[HotwordsContract.dictRelativePath],
+                            HotwordsContract.countDictEntries(existing) > 0
+                        {
+                            Self.writeBundledBackup(existing)
+                        }
+                        if !FileManager.default.fileExists(atPath: Self.cachedEnDictURL.path),
+                            let existingEn = context.snapshot.files[HotwordsContract.enDictRelativePath],
+                            HotwordsContract.countDictEntries(existingEn) > 0
+                        {
+                            Self.writeBundledEnBackup(existingEn)
+                        }
                     }
                     var extras: [String: Data] = [HotwordsContract.dictRelativePath: dictData]
+                    if let enDictData {
+                        extras[HotwordsContract.enDictRelativePath] = enDictData
+                    }
                     // Backward-compatibility bridge for Songyan Pinyin packages (<= v1.0.5) whose root
-                    // dictionary YAML does not yet list `- dicts/songyan_hotwords` under `import_tables`.
+                    // dictionary YAMLs do not yet list `- dicts/songyan_hotwords` or `- dicts/songyan_en_hotwords`.
                     for dictName in ["songyan_pinyin.dict.yaml", "songyan_pinyin_yue.dict.yaml"] {
                         guard let raw = context.snapshot.files[dictName],
                             let text = String(data: raw, encoding: .utf8),
@@ -270,10 +321,20 @@ final class HotwordsSyncCenter: ObservableObject {
                             extras[dictName] = patchedData
                         }
                     }
+                    if enDictData != nil,
+                        let rawEn = context.snapshot.files["songyan_en.dict.yaml"],
+                        let enText = String(data: rawEn, encoding: .utf8),
+                        !enText.contains("dicts/songyan_en_hotwords")
+                    {
+                        let patchedEn = Self.injectEnHotwordsImport(into: enText)
+                        if patchedEn != enText, let patchedEnData = patchedEn.data(using: .utf8) {
+                            extras["songyan_en.dict.yaml"] = patchedEnData
+                        }
+                    }
                     return ManagedPatchPlan<Int>(
                         recipe: recipe,
                         extraFiles: extras,
-                        change: dictData.count
+                        change: dictData.count + (enDictData?.count ?? 0)
                     )
                 },
                 verify: { (_: RimeEngine, _: [String], _: RecipeDeployment, _: Int) in }
@@ -289,6 +350,20 @@ final class HotwordsSyncCenter: ObservableObject {
             out.append(line)
             if !inserted, line.trimmingCharacters(in: .whitespaces) == "- dicts/songyan_extend" {
                 out.append("  - dicts/songyan_hotwords")
+                inserted = true
+            }
+        }
+        return out.joined(separator: "\n")
+    }
+
+    private nonisolated static func injectEnHotwordsImport(into dictYaml: String) -> String {
+        let lines = dictYaml.components(separatedBy: "\n")
+        var out: [String] = []
+        var inserted = false
+        for line in lines {
+            out.append(line)
+            if !inserted, line.trimmingCharacters(in: .whitespaces) == "- dicts/songyan_en" {
+                out.append("  - dicts/songyan_en_hotwords")
                 inserted = true
             }
         }
@@ -365,6 +440,7 @@ final class HotwordsSyncCenter: ObservableObject {
         baseURLs: [String],
         anchors: HotwordsContract.TrustAnchors,
         currentDictSha256: String?,
+        currentEnDictSha256: String?,
         currentEtag: String?
     ) async -> FetchResult {
         let config = URLSessionConfiguration.ephemeral
@@ -421,9 +497,20 @@ final class HotwordsSyncCenter: ObservableObject {
                 continue
             }
 
-            if let currentDictSha256,
-                currentDictSha256.caseInsensitiveCompare(manifest.dictSha256) == .orderedSame
-            {
+            let zhUnchanged =
+                currentDictSha256.map {
+                    $0.caseInsensitiveCompare(manifest.dictSha256) == .orderedSame
+                } ?? false
+            let enUnchanged: Bool
+            if let expectedEnSha = manifest.enDictSha256 {
+                enUnchanged =
+                    currentEnDictSha256.map {
+                        $0.caseInsensitiveCompare(expectedEnSha) == .orderedSame
+                    } ?? false
+            } else {
+                enUnchanged = true
+            }
+            if zhUnchanged && enUnchanged {
                 return .notModified(etag: etag ?? currentEtag)
             }
 
@@ -455,11 +542,42 @@ final class HotwordsSyncCenter: ObservableObject {
                 continue
             }
 
+            var enGzData: Data?
+            if let enFile = manifest.enFile {
+                guard let enURL = URL(string: "\(base)/\(enFile)"),
+                    enURL.scheme?.lowercased() == "https"
+                else {
+                    lastFailure = .verify
+                    continue
+                }
+                var enReq = URLRequest(url: enURL)
+                enReq.setValue("Songyan-iOS-Hotwords/1.0", forHTTPHeaderField: "User-Agent")
+                let rawEnData: Data
+                let enHTTP: HTTPURLResponse
+                do {
+                    (rawEnData, enHTTP) = try await downloadBounded(
+                        session: session,
+                        request: enReq,
+                        maxBytes: HotwordsContract.maxGzipBytes,
+                        delegate: redirectGuard
+                    )
+                } catch {
+                    lastFailure = .network
+                    continue
+                }
+                guard (200...299).contains(enHTTP.statusCode) else {
+                    lastFailure = .network
+                    continue
+                }
+                enGzData = rawEnData
+            }
+
             do {
                 let verified = try HotwordsContract.verifyDownload(
                     manifestJSONData: manifestData,
                     gzipData: gzData,
-                    anchors: anchors
+                    anchors: anchors,
+                    enGzipData: enGzData
                 )
                 return .updated(payload: verified, etag: etag)
             } catch {
@@ -490,10 +608,14 @@ final class HotwordsSyncCenter: ObservableObject {
         }
     }
 
-    private nonisolated static func writeSyncedDictAsync(_ dictData: Data, state: PersistedState) async {
+    private nonisolated static func writeSyncedDictAsync(
+        _ dictData: Data,
+        enDictData: Data?,
+        state: PersistedState
+    ) async {
         await withCheckedContinuation { cont in
             ioQueue.async {
-                writeSyncedDict(dictData, state: state)
+                writeSyncedDict(dictData, enDictData: enDictData, state: state)
                 cont.resume()
             }
         }
@@ -507,6 +629,14 @@ final class HotwordsSyncCenter: ObservableObject {
         }
     }
 
+    private nonisolated static func writeBundledEnBackup(_ dictData: Data) {
+        ioQueue.sync {
+            let fm = FileManager.default
+            try? fm.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
+            try? dictData.write(to: bundledEnBackupURL, options: .atomic)
+        }
+    }
+
     private nonisolated static func writePersistedState(_ state: PersistedState) {
         let fm = FileManager.default
         try? fm.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
@@ -514,10 +644,19 @@ final class HotwordsSyncCenter: ObservableObject {
         try? data.write(to: stateFileURL, options: .atomic)
     }
 
-    private nonisolated static func writeSyncedDict(_ dictData: Data, state: PersistedState) {
+    private nonisolated static func writeSyncedDict(
+        _ dictData: Data,
+        enDictData: Data?,
+        state: PersistedState
+    ) {
         let fm = FileManager.default
         try? fm.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
         try? dictData.write(to: cachedDictURL, options: .atomic)
+        if let enDictData {
+            try? enDictData.write(to: cachedEnDictURL, options: .atomic)
+        } else if fm.fileExists(atPath: cachedEnDictURL.path) {
+            try? fm.removeItem(at: cachedEnDictURL)
+        }
         writePersistedState(state)
     }
 }
