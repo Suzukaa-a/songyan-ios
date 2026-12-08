@@ -92,6 +92,9 @@ public struct KeyboardPanelHost: View {
     @State private var storedScalesKeyGaps = KeyGapScalingPreferences.current
     /// Imported fonts are registered off the main thread with each appearance read; until then the skin's font shows.
     @State private var storedFonts = DisplayFontPreferences.current
+    /// Tracks the last `hostBindingTick` applied so cold-start `.onAppear` and the initial
+    /// `.onChange(of: hostBindingTick)` do not double-run preference and resource reads.
+    @State private var lastAppliedHostBindingTick: Int?
     private var keyHeight: CGFloat {
         CGFloat(
             presentationBudget?.keyHeight
@@ -274,6 +277,7 @@ public struct KeyboardPanelHost: View {
             // capability change must reach UIInputView even if the ready subtree
             // is replaced in the same SwiftUI update.
             .onAppear {
+                lastAppliedHostBindingTick = hostBindingTick
                 KeyboardKeyFeelPreferences.refresh()
                 CandidateTextSizePreferences.refresh()
                 storedCandidateTextSize = CandidateTextSizePreferences.current
@@ -325,6 +329,8 @@ public struct KeyboardPanelHost: View {
             // area does not inject it (`nil`) and keeps reading on onAppear.
             // A new host binding is a new presentation: re-read shared preferences.
             .onChange(of: hostBindingTick) {
+                guard hostBindingTick != lastAppliedHostBindingTick else { return }
+                lastAppliedHostBindingTick = hostBindingTick
                 if isResizingHeight { endHeightResize() }
                 adoptBudgetedShell()
                 // The panel only reports when its report changes. A board whose rows the saved

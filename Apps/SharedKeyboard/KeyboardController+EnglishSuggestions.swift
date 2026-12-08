@@ -346,6 +346,12 @@ extension KeyboardController {
             if let profile { _ = pinyinDecoder(profile) }
         }
 
+        /// Releases cached glide lexicons under memory pressure; next glide stroke rebuilds lazily.
+        func trimMemory() {
+            english = nil
+            pinyinByProfile.removeAll()
+        }
+
         private func englishDecoder() -> EnglishGlideDecoder {
             if let english { return english }
             let created = EnglishGlideDecoder()
@@ -400,25 +406,32 @@ extension KeyboardController {
             isSongyanPinyinPackage
         else { return false }
         let profile = SongyanGlideProfile.from(schemaID: selectedSchemaID)
-        guard isEnglishMode || profile != nil else { return false }
-        prewarmGlideDecoders(profile: profile)
-        return true
+        return isEnglishMode || profile != nil
     }
 
-    /// The first time glide becomes available the lexicons start loading in the background, so the first
-    /// stroke does not wait for them.
-    private func prewarmGlideDecoders(profile: SongyanGlideProfile?) {
-        let needsEnglish = glideDecodersRequested.insert("english").inserted
+    /// Releases cached glide lexicons on memory warning so the next glide stroke can rebuild lazily.
+    public func trimGlideMemory() {
+        glideDecodersRequested.removeAll()
+        Task.detached(priority: .utility) {
+            await GlideDecoderPool.shared.trimMemory()
+        }
+    }
+
+    /// Warms only the active language's glide decoder when a real glide stroke begins.
+    private func prewarmActiveGlideDecoder() {
+        let needsEnglish = isEnglishMode && glideDecodersRequested.insert("english").inserted
+        let profile = isEnglishMode ? nil : SongyanGlideProfile.from(schemaID: selectedSchemaID)
         let needsProfile = profile.map { glideDecodersRequested.insert($0.rawValue).inserted } ?? false
         guard needsEnglish || needsProfile else { return }
         let warmProfile = needsProfile ? profile : nil
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .userInitiated) {
             await GlideDecoderPool.shared.prewarm(english: needsEnglish, profile: warmProfile)
         }
     }
 
     /// Called once when a touch enters glide mode: allocates a fresh stroke ID and pauses Tier-3.
     public func handleGlideBegin() {
+        prewarmActiveGlideDecoder()
         liveGlidePreviewSeq &+= 1
         liveGlideActive = true
         liveGlideCancelled = false

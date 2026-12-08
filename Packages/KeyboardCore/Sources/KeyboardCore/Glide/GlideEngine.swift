@@ -924,7 +924,7 @@ public final class PinyinGlideDecoder: Sendable {
         return (cur, sumDist)
     }
 
-    private static let rawBundledLexicon: [RawLexiconEntry] = {
+    private static func loadRawBundledLexicon() -> [RawLexiconEntry] {
         guard let url = Bundle.module.url(forResource: "glide_pinyin_lexicon", withExtension: "txt"),
             let text = try? String(contentsOf: url, encoding: .utf8)
         else { return [] }
@@ -939,14 +939,14 @@ public final class PinyinGlideDecoder: Sendable {
             out.append(RawLexiconEntry(syllables: syllables, weight: weight))
         }
         return out
-    }()
+    }
 
     public static func encodeBundledLexicon(profile: SongyanGlideProfile) -> [Entry] {
         var aggregated: [String: (Int64, Int)] = [:]
         var order: [String] = []
         aggregated.reserveCapacity(20_000)
         order.reserveCapacity(20_000)
-        for raw in rawBundledLexicon {
+        for raw in loadRawBundledLexicon() {
             for spelling in spellings(of: raw.syllables, profile: profile) {
                 guard let code = SongyanShuangpin.encodeSyllables(spelling, profile: profile),
                     hasDistinctKeys(code)

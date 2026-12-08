@@ -482,8 +482,10 @@ class KeyboardViewController: UIInputViewController {
         preparesNextPresentation = false
         retiresPanelWhenHidden = false
         if hostingController == nil { installPanelHost() }
-        // Re-read the Host app's script store on every appearance; only rebuilds on a real change.
-        refreshScriptToolRuntimeIfNeeded()
+        // Each `hasFullAccess` read is a TCC IPC on the main thread; read once per appearance.
+        let fullAccess = hasFullAccess
+        // Re-read the Host app's script store off-main; only rebuilds on a real change.
+        refreshScriptToolRuntimeIfNeeded(isFullAccess: fullAccess)
         adoptPresentationShell()
         #if DEBUG
             DebugProbe.reportEnvironment(role: "keyboardExtension")
@@ -528,8 +530,6 @@ class KeyboardViewController: UIInputViewController {
         // Key feedback: declare this process's capabilities (system click and haptics both need Full Access in a
         // keyboard extension; playInputClick without it has public reports of blocking the main thread) and refresh
         // the shared preferences so host-app changes apply. Warm-up happens in the panel's onAppear.
-        // Each `hasFullAccess` read is a TCC IPC on the main thread.
-        let fullAccess = hasFullAccess
         KeyboardFeedbackService.shared.setProcessCapabilities(
             keyClicksAllowed: fullAccess,
             hapticsAllowed: fullAccess)
@@ -608,11 +608,11 @@ class KeyboardViewController: UIInputViewController {
         route.hostBindingTick &+= 1
         session.resetHostContext()
         fullAccessAtWillAppear = fullAccess
+        // Resolve the active route first so cold-start RimeEngine boot does not wait behind
+        // layout registry or secondary published-keyboard reads on the serial resource queue.
+        refreshRouteOncePerAppearance()
         refreshLayoutRegistry()
         refreshPublishedKeyboards()
-        // A ready engine is never restarted just because the view reappeared: the refresh re-resolves only when
-        // the shared record names another generation or selection. The record is readable without Full Access.
-        refreshRouteOncePerAppearance()
         if let appearanceBackend, let appearanceToken,
             !appearanceBackend.hostInputIsReady
         {
@@ -839,11 +839,12 @@ class KeyboardViewController: UIInputViewController {
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
         session?.controller?.cancelTier3Trigger()
+        session?.controller?.trimGlideMemory()
         (session?.backend as? RimeBackend)?.trimNeuralMemory()
     }
 
     func syncNeuralContext(force: Bool = false) {
-        guard !hostDocumentAttachPending, !proxyWriteInProgress, isBoundHost,
+        guard isOnScreen, !hostInBackground, !hostDocumentAttachPending, !proxyWriteInProgress, isBoundHost,
             let backend = session?.backend as? RimeBackend
         else { return }
         if textDocumentProxy.isSecureTextEntry == true {
@@ -885,6 +886,7 @@ class KeyboardViewController: UIInputViewController {
         }
 
         let before = rawBefore ?? ""
+        if !force && !switchedDocument && before == lastSyncedNeuralContext { return }
         lastSyncedNeuralContext = before
         backend.setNeuralContext(before)
     }

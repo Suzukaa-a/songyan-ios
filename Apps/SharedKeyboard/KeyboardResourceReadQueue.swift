@@ -13,7 +13,9 @@ import KeyboardCore
 /// immutable read of `active.json`, immutable `generation` directories) guarantees ABA safety,
 /// independent of the serial queue.
 public enum KeyboardResourceReadQueue {
-    private static let queue = SerialIOQueue(label: "app.songyan.keyboard.resource.read", qos: .utility)
+    // Runs at `.userInitiated` because cold-start first-frame appearance, layout, and route reads
+    // sit directly on the keyboard popup critical path (separate from EngineOpQueue).
+    private static let queue = SerialIOQueue(label: "app.songyan.keyboard.resource.read", qos: .userInitiated)
 
     /// Runs a read-only resolve on the independent low-priority queue without blocking the calling thread.
     public static func async<T>(_ body: @escaping @Sendable () throws -> T) async throws -> sending T {

@@ -15,6 +15,7 @@
 
 ### 改进
 
+- 优化键盘冷启动弹出速度与锁屏/后台内存占用：提升首帧资源读取优先级、移除主线程脚本扫描与重复读盘，并延迟按需加载滑行词典、在锁屏或后台时主动回收临时缓存。
 - 松烟拼音打字更快，长句时尤其明显；邻近按键打错时的纠正更准确，选中纠正后的词不再把打错的拼音记进用户词库。
 - 滑行输入不再限制 26 键，14 键、18 键、9 键与自定义字母布局均可使用，支持边滑边出候选并放宽轨迹容差，改为单次提交减少快速连滑时的候选卡顿。
 - 在键盘的「键盘设置」里点按「调整键盘高度」，现在可直接在键盘本体顶部上下拖动实时缩放高度。
@@ -72,6 +73,7 @@
 
 ### Improved
 
+- Faster keyboard cold-start popup and lower suspended memory on lock/background: elevated first-frame resource reads, moved script loading off the main thread, eliminated duplicate startup reads, deferred glide lexicons until actual glide strokes, and trimmed transient caches on background/lock.
 - Typing with Songyan Pinyin is faster, especially in long sentences; corrections for neighboring-key typos are more accurate, and picking a corrected word no longer saves the mistyped spelling to your user dictionary.
 - Glide typing is no longer limited to 26-key layouts (now works on 14-, 18-, 9-key, and custom letter layouts), shows live candidates while sliding with more forgiving path tolerance, and feeds strokes atomically to avoid candidate stutter with the on-device language model.
 - Tapping "Adjust keyboard height" in Keyboard Settings now lets you drag directly on the real keyboard to resize it live in place.

@@ -30,29 +30,28 @@
     }
 
     extension KeyboardViewController {
-        /// Installs the tool runtime once from viewDidLoad. applyToolConfiguration owns
-        /// installPanelHost, so the panel is still built exactly once. An empty store installs no
-        /// configuration, so nothing appears until the user adds a script in the Host app. Full
-        /// Access is read from UIInputViewController.hasFullAccess (public since iOS 11); the system
-        /// restarts the extension when the user changes it, and every re-read rebuilds the tools.
+        /// Installs the panel host once from viewDidLoad without blocking the main thread on
+        /// App Group directory enumeration or TCC `hasFullAccess` IPC. Script tools are loaded
+        /// off-main on `viewWillAppear` via `refreshScriptToolRuntimeIfNeeded(isFullAccess:)`.
         func installToolRuntime() {
-            applyToolConfiguration(scriptToolConfiguration())
+            installPanelHost()
         }
 
-        /// Re-reads the shared store on every appearance so adding, deleting, enabling or
-        /// re-confirming a script in the Host app is picked up the next time the keyboard shows.
-        /// The panel is only rebuilt when the effective tool list (or Full Access) changed.
-        func refreshScriptToolRuntimeIfNeeded() {
-            let desired = scriptToolConfiguration()
-            let desiredFingerprint = ScriptAddonCatalog.fingerprint(of: desired?.provider.tools ?? [])
-            let currentFingerprint = ScriptAddonCatalog.fingerprint(
-                of: toolConfiguration?.provider.tools ?? [])
-            if desiredFingerprint == currentFingerprint { return }
-            applyToolConfiguration(desired)
-        }
-
-        private func scriptToolConfiguration() -> ToolConfiguration? {
-            ScriptToolRuntime.storeConfiguration(isFullAccess: hasFullAccess)
+        /// Re-reads the shared store off the main thread on appearance so adding, deleting,
+        /// enabling or re-confirming a script in the Host app is picked up without stalling
+        /// keyboard popup. Rebuilds the panel only when the effective tool list actually changed.
+        func refreshScriptToolRuntimeIfNeeded(isFullAccess: Bool) {
+            Task { @MainActor [weak self] in
+                let desired = try? await KeyboardResourceReadQueue.async {
+                    ScriptToolRuntime.storeConfiguration(isFullAccess: isFullAccess)
+                }
+                guard let self, self.isOnScreen else { return }
+                let desiredFingerprint = ScriptAddonCatalog.fingerprint(of: desired?.provider.tools ?? [])
+                let currentFingerprint = ScriptAddonCatalog.fingerprint(
+                    of: self.toolConfiguration?.provider.tools ?? [])
+                if desiredFingerprint == currentFingerprint { return }
+                self.applyToolConfiguration(desired)
+            }
         }
 
     }

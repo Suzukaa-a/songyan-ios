@@ -55,6 +55,12 @@ extension KeyboardViewController {
         if background {
             stopLearningTransferPolling()
             KeyboardFeedbackService.shared.stopKeyHaptics()
+            // Trim transient LM and glide caches on background/lock so suspended memory stays low
+            // even when iOS suspends the extension before `viewWillDisappear` fires.
+            session?.controller?.cancelTier3Trigger()
+            session?.controller?.cancelPendingGlides(revertRimePreview: false)
+            session?.controller?.trimGlideMemory()
+            (session?.backend as? RimeBackend)?.trimNeuralMemory()
         } else if isBoundHost, viewIfLoaded?.window != nil {
             startLearningTransferPolling()
         }
