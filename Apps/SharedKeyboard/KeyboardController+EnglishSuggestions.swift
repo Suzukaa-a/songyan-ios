@@ -384,12 +384,15 @@ extension KeyboardController {
     }
 
     /// Cancels any in-flight live glide preview (called on non-glide keys, candidate picks, or resets).
-    func cancelLiveGlidePreview() {
+    /// When `revertRimePreview` is true and a Chinese live preview already mutated Rime's buffer,
+    /// restores the pre-glide `rawInput` so non-rollover cancellations never leave half-glided input.
+    func cancelLiveGlidePreview(revertRimePreview: Bool = true) {
         guard liveGlideActive || liveGlidePreviewTask != nil || liveGlideBaseRawInput != nil || liveGlideEnglishActive
         else {
             session.cancelLiveRawInputOps()
             return
         }
+        let base = liveGlideBaseRawInput
         if liveGlideActive { liveGlideCancelled = true }
         liveGlideStrokeID &+= 1
         liveGlideActive = false
@@ -399,13 +402,16 @@ extension KeyboardController {
         liveGlideBaseRawInput = nil
         liveGlideLastEncoded = nil
         session.cancelLiveRawInputOps()
+        if revertRimePreview, let base, !retired {
+            session.replaceRawInput(base)
+        }
     }
 
     /// Invalidates any in-flight live glide preview AND queued glide finish so a subsequent non-glide
     /// key tap or candidate selection can never be overwritten or resurrected by a late glide decode.
-    func cancelPendingGlides() {
+    func cancelPendingGlides(revertRimePreview: Bool = true) {
         glideGeneration &+= 1
-        cancelLiveGlidePreview()
+        cancelLiveGlidePreview(revertRimePreview: revertRimePreview)
         glideFinishTask?.cancel()
         glideFinishTask = nil
     }

@@ -43,7 +43,8 @@ enum AppliedSelectionLoader {
                         dictionaryName: activation.dictionaryName,
                         packageID: activation.packageID,
                         hasRealPublication: !ProductionInputAvailability.isBuiltin(
-                            resourceID: activation.resourceID),
+                            resourceID: activation.resourceID)
+                            && activation.resourceID != ProductionInputAvailability.builtinPackageID,
                         publicationName: activation.name,
                         displayConfigName: activation.displayConfigName,
                         schemas: activation.schemas ?? [],
@@ -80,7 +81,8 @@ enum AppliedSelectionLoader {
                     dictionaryName: activation.dictionaryName,
                     packageID: activation.packageID,
                     hasRealPublication: !ProductionInputAvailability.isBuiltin(
-                        resourceID: activation.resourceID),
+                        resourceID: activation.resourceID)
+                        && activation.resourceID != ProductionInputAvailability.builtinPackageID,
                     publicationName: activation.name,
                     schemas: activation.schemas ?? [],
                     selectedLayout: activation.selectedLayout,

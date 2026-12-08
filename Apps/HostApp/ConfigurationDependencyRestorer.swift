@@ -31,6 +31,12 @@ enum ConfigurationDependencyRestorer {
         for scheme in schemes {
             let key = "scheme:" + scheme.id
             guard !state.completed.contains(key) else { continue }
+            // Legacy debug built-in package has been retired; skip restoring or publishing it.
+            if scheme.builtin || scheme.id == ProductionInputAvailability.builtinPackageID {
+                state.completed.insert(key)
+                state.failures[key] = nil
+                continue
+            }
             update(String(localized: "正在下载 \(scheme.name)…"))
             do {
                 try Task.checkCancellation()
@@ -63,9 +69,13 @@ enum ConfigurationDependencyRestorer {
             if let selection = dependencies.selection {
                 switch selection.kind {
                 case .userScheme:
+                    if selectedID == ProductionInputAvailability.builtinPackageID {
+                        break
+                    }
                     guard let scheme = schemes.first(where: { $0.id == selectedID }) else {
                         throw failure(String(localized: "备份里没有这个输入方案的下载地址，请重新导入它。"))
                     }
+                    if scheme.builtin { break }
                     if state.completed.contains("scheme:" + scheme.id) {
                         try await publish(scheme, selection: selection)
                     }
@@ -134,11 +144,9 @@ enum ConfigurationDependencyRestorer {
                 defer { center.busy = false }
                 let prepared: PreparedSchemeImport
                 var download: SchemeURLDownloadService.Result?
-                if scheme.builtin {
-                    guard let bundled = RimePaths.builtinPackage() else {
-                        throw failure(String(localized: "松烟自带的输入方案读取失败，请重新安装松烟。"))
-                    }
-                    prepared = try await Task.detached { try manager.prepareBundledPackage(directory: bundled) }.value
+                if scheme.builtin || scheme.id == ProductionInputAvailability.builtinPackageID {
+                    // Legacy debug built-in pinyin is no longer installed; skip it cleanly.
+                    return
                 } else if let url = scheme.url {
                     let value = try await SchemeURLDownloadService.shared.download(address: url.absoluteString)
                     download = value

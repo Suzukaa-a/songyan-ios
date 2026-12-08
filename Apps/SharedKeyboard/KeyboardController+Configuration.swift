@@ -88,7 +88,7 @@ extension KeyboardController {
     @discardableResult
     public func discardComposition() -> Bool {
         cancelTier3Trigger()
-        cancelPendingGlides()
+        cancelPendingGlides(revertRimePreview: false)
         lastGlideStrokeLengths.removeAll()
         lastGlideEnglishCommit = nil
         lastTier3TriggeredInput = nil

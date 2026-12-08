@@ -285,7 +285,8 @@ final class HotwordsSyncCenter: ObservableObject {
             anchors: anchors,
             currentDictSha256: currentSha,
             currentEnDictSha256: currentEnSha,
-            currentEtag: currentEtag
+            currentEtag: currentEtag,
+            currentUpdatedAt: state.updatedAt
         )
 
         let now = Date()
@@ -677,7 +678,8 @@ final class HotwordsSyncCenter: ObservableObject {
         anchors: HotwordsContract.TrustAnchors,
         currentDictSha256: String?,
         currentEnDictSha256: String?,
-        currentEtag: String?
+        currentEtag: String?,
+        currentUpdatedAt: String? = nil
     ) async -> FetchResult {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 20
@@ -729,6 +731,14 @@ final class HotwordsSyncCenter: ObservableObject {
             do {
                 manifest = try HotwordsContract.parseAndVerifyManifest(manifestData, anchors: anchors)
             } catch {
+                lastFailure = .verify
+                continue
+            }
+
+            if let currentUpdated = currentUpdatedAt.flatMap(HotwordsContract.parseUpdatedAt),
+                let incomingUpdated = HotwordsContract.parseUpdatedAt(manifest.updatedAt),
+                incomingUpdated < currentUpdated
+            {
                 lastFailure = .verify
                 continue
             }

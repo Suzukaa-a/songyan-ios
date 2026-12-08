@@ -96,9 +96,12 @@ if [[ "${SONGYAN_SKIP_BUNDLED_PINYIN:-0}" != 1 ]]; then
   PINYIN_ZIP="$("${SCRIPT_DIR}/fetch-songyan-pinyin.sh")"
   if [[ ! -f "${APP}/songyan-pinyin.zip" ]] || ! cmp -s "${PINYIN_ZIP}" "${APP}/songyan-pinyin.zip"; then
     echo "[stage] bundling songyan-pinyin.zip into HostApp.app"
-    cp "${PINYIN_ZIP}" "${APP}/songyan-pinyin.zip"
+    cp -f "${PINYIN_ZIP}" "${APP}/songyan-pinyin.zip"
     codesign --force --sign - --timestamp=none --preserve-metadata=entitlements "${APP}"
   fi
+elif [[ -f "${APP}/songyan-pinyin.zip" ]]; then
+  rm -f "${APP}/songyan-pinyin.zip"
+  codesign --force --sign - --timestamp=none --preserve-metadata=entitlements "${APP}"
 fi
 
 resolve_sim_identity

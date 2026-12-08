@@ -321,9 +321,7 @@ struct SchemePackageDetailView: View {
                         disabled: center.busy || selectionCenter.isBusy)
                 }
                 NavigationLink(UserTerminology.userKeyboard) {
-                    UserKeyboardManagementView(
-                        source: selectionSnapshot.recipeEnabled
-                            ? .active : .package(ProductionInputAvailability.builtinPackageID))
+                    UserKeyboardManagementView(source: .active)
                 }
             } else {
                 Text(UserTerminology.statusNotApplied)

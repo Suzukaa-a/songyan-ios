@@ -344,6 +344,9 @@ public enum HotwordsContract {
         guard manifest.schemaVersion == 1, manifest.id == "songyan_hotwords" else {
             throw VerifyError.invalidManifest("Unsupported manifest version or id")
         }
+        guard parseUpdatedAt(manifest.updatedAt) != nil else {
+            throw VerifyError.invalidManifest("Invalid manifest updated_at timestamp")
+        }
         guard manifest.gzSizeBytes > 0, manifest.gzSizeBytes <= maxGzipBytes, manifest.entryCount >= 0 else {
             throw VerifyError.invalidManifest("Invalid manifest bounds")
         }
@@ -368,6 +371,16 @@ public enum HotwordsContract {
             }
         }
         return manifest
+    }
+
+    /// Parses a strict ISO-8601 UTC timestamp (`updated_at`) for rollback/downgrade protection.
+    public static func parseUpdatedAt(_ value: String) -> Date? {
+        let withFrac = ISO8601DateFormatter()
+        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = withFrac.date(from: value) { return date }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: value)
     }
 
     public static func verifyDownload(

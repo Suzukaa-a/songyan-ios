@@ -76,6 +76,7 @@ final class SchemeImportCenter: ObservableObject {
     @Published private(set) var dependencyPackages: [DependencyPackage] = []
     var addableKeyboardsCache: [String: (revision: String, keyboards: [PublishedKeyboard])] = [:]
     @Published private(set) var damagedPackages: [DamagedPackage] = []
+    @Published var preparingBundledScheme = false
     private var refreshGeneration: UInt64 = 0
     @Published var prepared: PreparedSchemeImport?
     @Published var preparingExternalResource = false

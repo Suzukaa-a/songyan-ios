@@ -187,7 +187,8 @@ public struct AppliedSelectionDisplaySummary: Equatable, Sendable {
     /// configured" line.
     public static func make(from inputs: AppliedSelectionDisplayInputs?) -> AppliedSelectionDisplaySummary {
         guard let inputs, inputs.recipeEnabled,
-            !ProductionInputAvailability.isBuiltin(resourceID: inputs.resourceID)
+            !ProductionInputAvailability.isBuiltin(resourceID: inputs.resourceID),
+            inputs.resourceID != ProductionInputAvailability.builtinPackageID
         else {
             return AppliedSelectionDisplaySummary(
                 statusLine: ProductionInputAvailability.unconfiguredTitle, hasRealScheme: false)

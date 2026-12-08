@@ -14,9 +14,13 @@ public enum InstalledConfigurationProbe: Sendable {
         do { return try await manager.activeInstallation() != nil } catch { return false }
     }
 
-    /// Directory-style store (one subdirectory per source): true if any subdirectory holds a
-    /// strictly valid install receipt. Does not read source contents recursively or modify disk.
-    public static func hasAnyActiveInstallation(inPackageStoreRoot root: URL) async -> Bool {
+    /// Directory-style store (one subdirectory per source): true if any subdirectory (not in
+    /// `excluding`) holds a strictly valid install receipt. Does not read source contents
+    /// recursively or modify disk.
+    public static func hasAnyActiveInstallation(
+        inPackageStoreRoot root: URL,
+        excluding: Set<String> = []
+    ) async -> Bool {
         let fm = FileManager.default
         guard
             let entries = try? fm.contentsOfDirectory(
@@ -25,6 +29,7 @@ public enum InstalledConfigurationProbe: Sendable {
                 options: [.skipsHiddenFiles])
         else { return false }
         for entry in entries {
+            if excluding.contains(entry.lastPathComponent) { continue }
             let isDirectory = (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
             guard isDirectory == true else { continue }
             if await hasActiveInstallation(inStoreRoot: entry) { return true }

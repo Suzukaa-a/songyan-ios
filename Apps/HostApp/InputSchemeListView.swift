@@ -174,17 +174,9 @@ struct InputSchemeListView: View {
             rows.append(customPinyinRow(selectionReadable: selectionReadable))
         }
 
-        // Hide the internal built-in fallback once a real scheme (such as bundled Songyan Pinyin)
-        // is installed and built-in is not currently active, so users only see real input schemes.
+        // Never expose the legacy debug built-in package in the user-facing scheme list.
         let builtinID = ProductionInputAvailability.builtinPackageID
-        let nonBuiltinPackages = schemeImports.installedPackages.filter { $0.id != builtinID }
-        let builtinActive =
-            selectedRecipeEnabled != true
-            || (selectedKind == .userScheme && selectedPackageID == builtinID)
-        let visibleBuiltins =
-            (nonBuiltinPackages.isEmpty || builtinActive)
-            ? schemeImports.installedPackages.filter { $0.id == builtinID } : []
-        for package in nonBuiltinPackages + visibleBuiltins {
+        for package in schemeImports.installedPackages where package.id != builtinID {
             rows.append(packageRow(package, selectionReadable: selectionReadable))
         }
         for package in schemeImports.dependencyPackages {

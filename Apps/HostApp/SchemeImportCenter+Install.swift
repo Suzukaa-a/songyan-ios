@@ -5,6 +5,7 @@ import OSLog
 import PackageManager
 import RimeBridge
 import SwiftUI
+import UIKit
 
 extension SchemeImportCenter {
     func beginSourceImport() {
@@ -167,35 +168,14 @@ extension SchemeImportCenter {
         return parts.last
     }
 
-    /// Whether this install already holds a user's built-in data, judged only from what an earlier
-    /// version wrote: a built-in installation/marker, a published selection, Full Access ever seen,
-    /// completed onboarding, or a saved script choice. Used only to decide a first install's locale
-    /// default; an existing user is never re-seeded, including one whose install predates the switch.
-    /// Nonisolated: it reads the option store off the main actor (see the caller's detached read).
-    nonisolated private static func hasExistingBuiltinSettings(_ id: String) -> Bool {
-        if KeyboardPresenceStamp.lastFullAccessSeen() != nil { return true }
-        if UserDefaults.standard.bool(forKey: AppSettings.onboardingCompletedKey) { return true }
-        if KeyboardRecipeStore.readSelection().data != nil { return true }
-        let option = BuiltinScriptDefault.descriptor(
-            resourceID: id, schemaID: BuiltinTemplateSchemas.sourceSchemaIDs[0], state: .simplified)
-        let store = OptionStore(directory: RimePaths.optionPreferencesDirectory())
-        do { return try store.value(for: option) != nil } catch {
-            // A stored choice that cannot be read still belongs to an existing install.
-            return true
-        }
-    }
-
     private static var builtinInstall: Task<Void, Never>?
 
-    /// Installs the scheme bundled with the app as an ordinary installed scheme, so its input
-    /// methods are added to 我的键盘 and published like any import. Runs once per launch and is
-    /// silent unless it fails; a bundle that has not changed is not reinstalled. The built-in
-    /// scheme's updates come with the app rather than from the user, so when it is in use the
-    /// keyboard moves to the new version right away.
+    /// Installs and activates the bundled Songyan Pinyin scheme on first launch (and updates it
+    /// in-place on app upgrade). Runs once per launch and retries on a later foreground cycle if
+    /// interrupted before completion. Never installs the legacy debug built-in pinyin package.
     func installBuiltinPackage() -> Task<Void, Never> {
         if let run = Self.builtinInstall { return run }
         let run = Task {
-            await installBuiltinPackageIfNeeded()
             let bundledCompleted = await installBundledSongyanPinyinIfNeeded()
             if !bundledCompleted {
                 Self.builtinInstall = nil
@@ -203,80 +183,6 @@ extension SchemeImportCenter {
         }
         Self.builtinInstall = run
         return run
-    }
-
-    private func installBuiltinPackageIfNeeded() async {
-        let id = ProductionInputAvailability.builtinPackageID
-        let store = manager(id)
-        // Adding keyboards and other options reinstall the package under new revisions, so what
-        // was installed from the bundle is recorded beside it rather than read from the installation.
-        let marker = Self.storeRoot.appendingPathComponent(id).appendingPathComponent("bundled-revision")
-        let prepared: PreparedSchemeImport
-        let installed: ActiveRecipe?
-        let recorded: String?
-        do {
-            guard let bundled = RimePaths.builtinPackage() else {
-                throw RecipeInstallError.invalidResource(String(localized: "找不到内置输入方案，请重新安装 App。"))
-            }
-            (prepared, recorded) = try await Task.detached {
-                (
-                    try store.prepareBundledPackage(directory: bundled),
-                    try? String(contentsOf: marker, encoding: .utf8)
-                )
-            }.value
-            installed = try await store.activeInstallation()
-        } catch {
-            fail(.nothingCommitted, error)
-            return
-        }
-        guard installed == nil || recorded != prepared.manifest.revision, !busy else { return }
-        // Any state read here was written before this bootstrap, so a first install stays
-        // distinguishable from an upgrade even though the install below writes the marker. The
-        // option-store read is disk IO, so it runs detached instead of on the main actor.
-        let priorSettings = await Task.detached { Self.hasExistingBuiltinSettings(id) }.value
-        // Any prior installation or record (even of the same content revision: content is not an
-        // install time) plus prior user data marks an existing install; only a first install is fresh.
-        let hadBuiltinSettings = BuiltinScriptEraRecord.hostIndicatesExistingInstall(
-            installed: installed != nil, recorded: recorded != nil, userSettings: priorSettings)
-        // Record the era before this bootstrap writes anything: the keyboard boot keeps a pre-switch
-        // install's script output and only a genuinely new install gets the locale default. Written
-        // once, so a later fresh-looking launch cannot relabel an upgraded install.
-        if let defaults = KeyboardRecipeStore.sharedDefaults(),
-            defaults.string(forKey: TraditionalDefault.installEraKey) == nil
-        {
-            defaults.set(
-                hadBuiltinSettings
-                    ? BuiltinScriptInstallEra.legacy.rawValue
-                    : BuiltinScriptInstallEra.current.rawValue,
-                forKey: TraditionalDefault.installEraKey)
-        }
-        busy = true
-        do {
-            _ = try await EngineOwnershipCoordinator.shared.withExclusive {
-                try await store.installSchemeImport(prepared, expectedGeneration: installed?.installation.generation) {
-                    try await Self.verifyRecipeDeployment($0, packageID: id, packageName: prepared.declaration.name)
-                        .receipt
-                }
-            }
-            // Without the record the next launch only installs the same files again.
-            let revision = prepared.manifest.revision
-            await Task.detached { try? Data(revision.utf8).write(to: marker, options: .atomic) }.value
-        } catch {
-            busy = false
-            fail(.nothingCommitted, error)
-            return
-        }
-        busy = false
-        await refresh()
-        guard installed != nil, let shared = try? await AppliedSelectionLoader.loadWriteBaseline(),
-            shared.recipeEnabled, shared.kind == .userScheme, shared.packageID == id,
-            !shared.keyboards.isEmpty
-        else { return }
-        do {
-            _ = try await performReplaceKeyboards(packageID: id, requested: shared.keyboards)
-        } catch {
-            fail(.installedNotApplied, error)
-        }
     }
 
     /// URL of the CI-bundled `songyan-pinyin.zip` inside `HostApp.app`, when present.
@@ -307,6 +213,16 @@ extension SchemeImportCenter {
     /// subsequent foreground cycle can retry.
     @discardableResult
     private func installBundledSongyanPinyinIfNeeded() async -> Bool {
+        preparingBundledScheme = true
+        defer { preparingBundledScheme = false }
+        // Always clean up any legacy debug built-in package directory left over from earlier builds.
+        let legacyBuiltin = Self.storeRoot.appendingPathComponent(ProductionInputAvailability.builtinPackageID)
+        await Task.detached(priority: .utility) {
+            if FileManager.default.fileExists(atPath: legacyBuiltin.path) {
+                try? FileManager.default.removeItem(at: legacyBuiltin)
+            }
+        }.value
+
         guard let zipURL = Self.bundledSongyanPinyinURL,
             let recommendation = RecommendedSchemeSource.catalog.first(where: { $0.id == "songyan-pinyin" })
         else { return true }
@@ -319,15 +235,36 @@ extension SchemeImportCenter {
         }.value
         guard let digest, recorded != digest else { return true }
 
+        // Keep the host app alive across Settings switches while unpacking and publishing.
+        var backgroundTaskID = UIBackgroundTaskIdentifier.invalid
+        backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "InstallBundledSongyanPinyin") {
+            let id = backgroundTaskID
+            backgroundTaskID = .invalid
+            if id != .invalid { UIApplication.shared.endBackgroundTask(id) }
+        }
+        defer {
+            if backgroundTaskID != .invalid {
+                UIApplication.shared.endBackgroundTask(backgroundTaskID)
+                backgroundTaskID = .invalid
+            }
+        }
+
         await refresh()
+        // Query PackageStore directly so a coalesced `refresh()` cannot present an empty
+        // `installedPackages` array and mistakenly record user deletion on an app upgrade.
+        let diskSongyanIDs = await installedSongyanPinyinPackageIDs()
         let existingSongyan = installedPackages.first {
             SongyanPinyinScheme.isSongyanPinyin(schemaIDs: $0.schemas.map(\.id))
         }
         // If a previous bundled version was already processed and the user explicitly deleted
         // Songyan Pinyin, record the new digest and do not resurrect it.
-        if recorded != nil, existingSongyan == nil {
+        if recorded != nil, diskSongyanIDs.isEmpty {
             await Task.detached { try? Data(digest.utf8).write(to: marker, options: .atomic) }.value
             return true
+        }
+        // A concurrent `refresh()` superseded ours before `installedPackages` caught up; retry next cycle.
+        if !diskSongyanIDs.isEmpty, existingSongyan == nil {
+            return false
         }
         guard !busy else { return false }
 
@@ -375,11 +312,6 @@ extension SchemeImportCenter {
                 }
             }
             _ = saveSource(recommendation.url, packageID: targetID)
-            await Task.detached {
-                try? FileManager.default.createDirectory(
-                    at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try? Data(digest.utf8).write(to: marker, options: .atomic)
-            }.value
         } catch {
             busy = false
             message = nil
@@ -392,6 +324,8 @@ extension SchemeImportCenter {
 
         // Activate automatically on first install (nothing published yet, or still on the internal
         // built-in fallback), or republish keyboards when upgrading an already-active Songyan Pinyin.
+        // Only write the completion marker AFTER activation/republish succeeds so an interrupted
+        // Settings switch retries cleanly instead of stranding the user with an inactive package.
         let baseline = try? await AppliedSelectionLoader.loadWriteBaseline()
         let isUnconfiguredOrBuiltin =
             baseline == nil || baseline?.recipeEnabled != true
@@ -401,6 +335,7 @@ extension SchemeImportCenter {
                 _ = try await useInputScheme(packageID: targetID)
             } catch {
                 HostLog.append("bundled songyan-pinyin auto-activate failed: \(error.localizedDescription)")
+                return false
             }
         } else if let shared = baseline, shared.recipeEnabled, shared.kind == .userScheme,
             shared.packageID == targetID, !shared.keyboards.isEmpty
@@ -409,8 +344,14 @@ extension SchemeImportCenter {
                 _ = try await performReplaceKeyboards(packageID: targetID, requested: shared.keyboards)
             } catch {
                 HostLog.append("bundled songyan-pinyin republish failed: \(error.localizedDescription)")
+                return false
             }
         }
+        await Task.detached {
+            try? FileManager.default.createDirectory(
+                at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? Data(digest.utf8).write(to: marker, options: .atomic)
+        }.value
         return true
     }
 

@@ -201,7 +201,7 @@ struct MainTabView: View {
                 : String(localized: "暂时无法读取正在使用的键盘")
             return
         }
-        if snapshot.recipeEnabled {
+        if snapshot.recipeEnabled && snapshot.packageID != ProductionInputAvailability.builtinPackageID {
             inUseSchemeName =
                 snapshot.packageID.map {
                     ProductionInputAvailability.packageDisplayName(id: $0, declaredName: snapshot.displayConfigName)
@@ -223,13 +223,10 @@ struct MainTabView: View {
                         ?? method,
                     layout: board == nil ? snapshot.selectedLayout : nil) ?? Self.keyboardSwitchHint
         } else {
-            // Nothing published: the keyboard runs the built-in scheme's fallback input method.
-            inUseSchemeName = ProductionInputAvailability.localizedBuiltinDisplayName
+            // Never expose the legacy debug built-in pinyin: show unconfigured state until a real scheme is active.
+            inUseSchemeName = nil
             activeSongyanPinyinPackageID = nil
-            keyboardLine =
-                UserTerminology.currentKeyboardSummary(
-                    inputMethod: ProductionInputAvailability.fallbackInputMethodName, layout: nil)
-                ?? Self.keyboardSwitchHint
+            keyboardLine = Self.keyboardSwitchHint
         }
     }
 
@@ -240,7 +237,13 @@ struct MainTabView: View {
         if let inUseSchemeName, !inUseSchemeName.isEmpty {
             return UserTerminology.inUseSummary(scheme: inUseSchemeName, inputMethod: nil, layout: nil)
         }
-        let count = (imports.installed != nil ? 1 : 0) + schemeImports.installedPackages.count
+        if schemeImports.busy || schemeImports.preparingBundledScheme {
+            return String(localized: "正在准备松烟拼音…")
+        }
+        let nonBuiltinCount = schemeImports.installedPackages.filter {
+            $0.id != ProductionInputAvailability.builtinPackageID
+        }.count
+        let count = (imports.installed != nil ? 1 : 0) + nonBuiltinCount
         return UserTerminology.installedSourceSummary(count: count)
     }
 

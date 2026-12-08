@@ -98,6 +98,17 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         displayedPerformanceTier = saved.performanceTier
         userOwned = snapshot.userOwned
         cantoneseLexiconSupported = snapshot.cantoneseLexiconSupported
+        // Migrate legacy installs that still carry non-empty `fuzzy_algebra.__patch` in
+        // `songyan_app_settings.yaml` after the fuzzy pinyin toggle was retired.
+        let settingsFileURL = item.active.resourceURL.appendingPathComponent(
+            SongyanPinyinScheme.settingsFileName)
+        let hasLegacyFuzzy = await Task.detached(priority: .utility) {
+            guard let text = try? String(contentsOf: settingsFileURL, encoding: .utf8) else { return false }
+            return text.contains("patch_fuzzy_")
+        }.value
+        if hasLegacyFuzzy {
+            await save(force: true, silent: true)
+        }
     }
 
     func resetDraftToDefaults() {
@@ -417,11 +428,11 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
 
     // MARK: - Save non-tier preferences
 
-    func save() async {
-        guard !saving, !tierBusy, available, hasUnsavedChanges else { return }
+    func save(force: Bool = false, silent: Bool = false) async {
+        guard !saving, !tierBusy, available, force || hasUnsavedChanges else { return }
         saving = true
         failure = nil
-        notice = nil
+        if !silent { notice = nil }
         defer { saving = false }
         var targetSettings = draft.normalized()
         targetSettings.performanceTier = saved.performanceTier
@@ -444,8 +455,10 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                         viewedActivation: viewed.activation,
                         viewedRoster: viewed.roster,
                         viewedSourceKey: viewed.sourceKey)
-                    notice = String(localized: "设置已保存并生效。")
-                } else {
+                    if !silent {
+                        notice = String(localized: "设置已保存并生效。")
+                    }
+                } else if !silent {
                     notice = String(localized: "设置已保存，切换到松烟拼音后生效。")
                 }
             }

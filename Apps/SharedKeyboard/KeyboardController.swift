@@ -700,7 +700,7 @@ public final class KeyboardController: ObservableObject {
         englishQueryTask?.cancel()
         englishMemorySaveTask?.cancel()
         glideGeneration &+= 1
-        cancelLiveGlidePreview()
+        cancelLiveGlidePreview(revertRimePreview: false)
         glideFinishTask?.cancel()
         glideFinishTask = nil
         lastGlideEnglishCommit = nil

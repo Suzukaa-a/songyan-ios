@@ -46,4 +46,9 @@ public enum BuiltinResources {
 public enum AppSettings {
     public static let selectedLayoutKey = "app.songyan.settings.selectedLayout"
     public static let onboardingCompletedKey = "app.songyan.settings.onboardingCompleted"
+    /// Persisted while the user is actively walking through first-run onboarding so returning from
+    /// iOS Settings (even if iOS 18 restarts the app) resumes onboarding instead of skipping home.
+    public static let onboardingInProgressKey = "app.songyan.settings.onboardingInProgress"
+    /// Current step index inside standalone onboarding, restored if the system recreates the app.
+    public static let onboardingStepKey = "app.songyan.settings.onboardingStep"
 }

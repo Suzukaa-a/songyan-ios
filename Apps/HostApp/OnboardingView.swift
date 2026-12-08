@@ -172,12 +172,25 @@ struct OnboardingView: View {
         .task(id: refreshKey) { await refreshStatus() }
         .onChange(of: step) { _, value in
             if value != 2 { verificationFocused = false }
+            if presentation == .standalone {
+                UserDefaults.standard.set(value, forKey: AppSettings.onboardingStepKey)
+            }
         }
         .onDisappear { verificationFocused = false }
         .navigationDestination(isPresented: $showingDownloadedScheme) {
             SchemePackageImportView(downloadedSource: downloadedSource)
         }
-        .onChange(of: scenePhase) { _, value in if value == .active { refreshTick &+= 1 } }
+        .onChange(of: scenePhase) { _, value in
+            if value == .active {
+                refreshTick &+= 1
+                if hasBundledSongyanPinyin && !hasRealScheme {
+                    Task {
+                        await schemeImports.installBuiltinPackage().value
+                        refreshTick &+= 1
+                    }
+                }
+            }
+        }
         // Structured replacement for "refresh in onAppear on return to this page": reruns only on real install/apply state changes,
         // not on every redraw, and does not race the first-frame `.task` (`onChange` ignores the initial value).
         .onChange(of: center.applicationPhase) { _, _ in refreshTick &+= 1 }
@@ -214,10 +227,17 @@ struct OnboardingView: View {
                 String(localized: "松烟拼音已就绪"),
                 String(localized: "\(statusLine)\n\n松烟拼音已内置并默认启用，包含全拼以及小鹤、自然码、微软双拼，无需下载即可直接打字。")
             )
-        } else if hasBundledSongyanPinyin && !hasRealScheme {
+        } else if hasBundledSongyanPinyin && !hasRealScheme
+            && (schemeImports.busy || schemeImports.preparingBundledScheme)
+        {
             step2 = (
                 String(localized: "输入方式"),
                 String(localized: "正在准备内置的松烟拼音（包含全拼以及小鹤、自然码、微软双拼），稍候即可直接试打。")
+            )
+        } else if hasBundledSongyanPinyin && !hasRealScheme {
+            step2 = (
+                String(localized: "输入方式"),
+                String(localized: "内置松烟拼音未能自动完成准备，请轻点下方按钮重试，或浏览更多输入方案。")
             )
         } else if hasRealScheme {
             step2 = (
@@ -227,7 +247,7 @@ struct OnboardingView: View {
         } else {
             step2 = (
                 String(localized: "下载输入方式"),
-                String(localized: "\(statusLine)\n\n内置拼音已默认启用，可以直接试打。下载更多输入方式，获得更丰富的词库。")
+                String(localized: "\(statusLine)\n\n下载推荐输入方案后即可开始打字。")
             )
         }
         return [
@@ -340,10 +360,24 @@ struct OnboardingView: View {
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.large)
-                        } else if hasBundledSongyanPinyin && !hasRealScheme && schemeImports.busy {
+                        } else if hasBundledSongyanPinyin && !hasRealScheme
+                            && (schemeImports.busy || schemeImports.preparingBundledScheme)
+                        {
                             ProgressView(String(localized: "正在安装…"))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.vertical, 8)
+                        } else if hasBundledSongyanPinyin && !hasRealScheme {
+                            Button {
+                                Task {
+                                    await schemeImports.installBuiltinPackage().value
+                                    refreshTick &+= 1
+                                }
+                            } label: {
+                                Label(String(localized: "重试准备松烟拼音"), systemImage: "arrow.clockwise")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
                         } else if !hasRealScheme {
                             RecommendedInputMethodsView(center: schemeImports) { result in
                                 downloadedSource = result
@@ -454,7 +488,10 @@ struct OnboardingView: View {
         let inputs = await AppliedSelectionDisplayLoader.load()
         guard !Task.isCancelled else { return }
         let summary = AppliedSelectionDisplaySummary.make(from: inputs)
-        statusLine = summary.hasRealScheme ? summary.statusLine : String(localized: "正在使用：内置拼音")
+        statusLine =
+            summary.hasRealScheme
+            ? summary.statusLine
+            : (hasBundledSongyanPinyin ? String(localized: "正在准备松烟拼音…") : String(localized: "尚未安装输入方案"))
         hasRealScheme = summary.hasRealScheme
         activeSupportsUserKeyboards =
             summary.hasRealScheme

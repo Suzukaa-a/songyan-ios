@@ -45,6 +45,22 @@
         }
       }
     },
+    "%@\n\n下载推荐输入方案后即可开始打字。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\n\nおすすめの入力方式をダウンロードすると入力を始められます。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\n\n下載推薦輸入方案後即可開始打字。"
+          }
+        }
+      }
+    },
     "%@\n\n你可以直接开始试打，或在这里调整键盘与输入方式。": {
       "extractionState": "manual",
       "localizations": {
@@ -131,6 +147,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ · %@"
+          }
+        }
+      }
+    },
+    "%@ · %lld 条热词": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %lld 語"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %lld 條熱詞"
           }
         }
       }
@@ -2467,6 +2500,22 @@
         }
       }
     },
+    "上下拖动调整键盘高度": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上下にドラッグしてキーボードの高さを調整"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上下拖動調整鍵盤高度"
+          }
+        }
+      }
+    },
     "上屏联想": {
       "localizations": {
         "ja": {
@@ -4029,6 +4078,22 @@
         }
       }
     },
+    "也可以在键盘的「键盘设置」里直接拖动键盘调整高度；横屏保持紧凑高度。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーボードの「キーボード設定」から直接ドラッグして高さを調整することもできます。横向きではコンパクトな高さを維持します。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也可以在鍵盤的「鍵盤設定」裡直接拖動鍵盤調整高度；橫屏保持緊湊高度。"
+          }
+        }
+      }
+    },
     "了解详情": {
       "localizations": {
         "ja": {
@@ -4069,6 +4134,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "僅在你下載檔案或檢查更新時連網。"
+          }
+        }
+      }
+    },
+    "仅在你下载文件或检查更新时联网。若你开启了热词自动同步，松烟 App 还会在后台自动联网检查并下载热词更新。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルをダウンロードするときや更新を確認するときにだけ通信します。話題語の自動同期をオンにした場合は、松煙アプリがバックグラウンドで話題語辞書の更新を確認・ダウンロードします。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅在你下載檔案或檢查更新時連網。若你開啟了熱詞自動同步，松煙 App 還會在後臺自動連網檢查並下載熱詞更新。"
           }
         }
       }
@@ -4843,6 +4925,23 @@
         }
       }
     },
+    "使用内置版本，尚未同步更新": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内蔵版を使用中（未同期）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用內建版本，尚未同步更新"
+          }
+        }
+      }
+    },
     "使用已选的输入方案": {
       "localizations": {
         "ja": {
@@ -5125,6 +5224,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "儲存佈局"
+          }
+        }
+      }
+    },
+    "保存并离开": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存して戻る"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存并离开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存並離開"
           }
         }
       }
@@ -6379,6 +6501,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "內建提示預設不能刪除，可以複製一份再修改。"
+          }
+        }
+      }
+    },
+    "内置松烟拼音未能自动完成准备，请轻点下方按钮重试，或浏览更多输入方案。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内蔵の松煙ピンインの準備を完了できませんでした。下のボタンで再試行するか、ほかの入力方式を探してください。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "內建松煙拼音未能自動完成準備，請點一下下方按鈕重試，或瀏覽更多輸入方案。"
           }
         }
       }
@@ -8738,6 +8876,23 @@
         }
       }
     },
+    "启用热词库": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語辞書を有効にする"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟用熱詞庫"
+          }
+        }
+      }
+    },
     "启用的输入方式": {
       "localizations": {
         "ja": {
@@ -8892,6 +9047,22 @@
         }
       }
     },
+    "在 26 键上连滑字母打字。开启后会关闭「横滑移动光标」。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "26キー上で文字をなぞって入力します。オンにすると「スライドでカーソルを移動」がオフになります。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 26 鍵上連滑字母打字。開啟後會關閉「橫滑移動游標」。"
+          }
+        }
+      }
+    },
     "在 App 里修改会照常保存。": {
       "localizations": {
         "ja": {
@@ -8980,6 +9151,29 @@
         }
       }
     },
+    "在按键后方显示外观的键盘底色和背景；候选栏保持系统外观。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーの背面に外観のキーボード背景色と背景画像を表示します。候補バーはシステム外観のままになります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在按键后方显示外观的键盘底色和背景；候选栏保持系统外观。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在按鍵後方顯示外觀的鍵盤底色和背景；候選列保持系統外觀。"
+          }
+        }
+      }
+    },
     "在按键后面画出外观的键盘底色和背景，和 Android 一样；候选栏保持系统底色。": {
       "localizations": {
         "ja": {
@@ -9042,22 +9236,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "在松煙 App 的「常用語」中新增常用語"
-          }
-        }
-      }
-    },
-    "在 26 键上连滑字母打字。开启后会关闭「横滑移动光标」。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "26キー上で文字をなぞって入力します。オンにすると「スライドでカーソルを移動」がオフになります。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在 26 鍵上連滑字母打字。開啟後會關閉「橫滑移動游標」。"
           }
         }
       }
@@ -9168,6 +9346,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "在這裡貼上或編寫指令碼"
+          }
+        }
+      }
+    },
+    "在键盘上连滑字母打字。开启后会关闭「横滑移动光标」。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーボード上で文字をなぞって入力します。オンにすると「スワイプでカーソル移動」がオフになります。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在鍵盤上連滑字母打字。開啟後會關閉「橫滑移動游標」。"
           }
         }
       }
@@ -12202,6 +12396,22 @@
         }
       }
     },
+    "尚未安装输入方案": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力方式が未インストールです"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未安裝輸入方案"
+          }
+        }
+      }
+    },
     "尚未检测到键盘状态": {
       "localizations": {
         "ja": {
@@ -14969,6 +15179,23 @@
         }
       }
     },
+    "开启后，松烟 App 会在系统允许时于后台自动联网检查并下载松烟拼音热词库，不再另行确认。键盘本身不会联网，也不会上传你的输入内容。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オンにすると、松煙アプリはシステムが許可するタイミングでバックグラウンド通信し、松煙ピンイン話題語辞書の更新を自動的に確認・ダウンロードします。キーボード自体は通信せず、入力内容も送信しません。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟後，松煙 App 會在系統允許時於後臺自動連網檢查並下載松煙拼音熱詞庫，不再另行確認。鍵盤本身不會連網，也不會上傳你的輸入內容。"
+          }
+        }
+      }
+    },
     "开启后，正在输入的字母显示在输入框内": {
       "localizations": {
         "ja": {
@@ -15031,6 +15258,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "開啟整句語法與輕量語言模型，兼顧流暢度與記憶體。"
+          }
+        }
+      }
+    },
+    "开启热词自动同步？": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語の自動同期をオンにしますか？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟熱詞自動同步？"
           }
         }
       }
@@ -15471,6 +15715,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "當前沒有待確認的輸入"
+          }
+        }
+      }
+    },
+    "当前版本尚未启用热词库在线同步。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このバージョンでは話題語辞書のオンライン同期は有効になっていません。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當前版本尚未啟用熱詞庫線上同步。"
+          }
+        }
+      }
+    },
+    "当前状态": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在の状態"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當前狀態"
           }
         }
       }
@@ -20667,6 +20945,23 @@
         }
       }
     },
+    "无法获取热词库更新，请稍后再试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語辞書の更新を取得できませんでした。しばらくしてからやり直してください。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法獲取熱詞庫更新，請稍後再試。"
+          }
+        }
+      }
+    },
     "无法访问共享数据。请在系统设置中开启「允许完全访问」，然后重新打开此页。": {
       "localizations": {
         "ja": {
@@ -22972,6 +23267,29 @@
         }
       }
     },
+    "有未保存的更改": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未保存の変更があります"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有未保存的更改"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有未儲存的更改"
+          }
+        }
+      }
+    },
     "有的键输入的字符不在它的编码里。": {
       "localizations": {
         "ja": {
@@ -24138,6 +24456,29 @@
         }
       }
     },
+    "松烟拼音 设置 简繁 繁体 智能模型 档位 标点 引号 粤语 表情 快捷输入": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松烟拼音 設定 簡体字 繁体字 モデル 句読点 引用符 広東語 絵文字 クイック入力"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松烟拼音 设置 简繁 繁体 智能模型 档位 标点 引号 粤语 表情 快捷输入"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙拼音 設定 簡繁 繁體 智慧模型 檔位 標點 引號 粵語 表情 快捷輸入"
+          }
+        }
+      }
+    },
     "松烟拼音已就绪": {
       "extractionState": "manual",
       "localizations": {
@@ -24157,6 +24498,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "松煙拼音已就緒"
+          }
+        }
+      }
+    },
+    "松烟拼音热词库": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙ピンイン話題語辞書"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙拼音熱詞庫"
           }
         }
       }
@@ -25081,6 +25439,29 @@
         }
       }
     },
+    "横屏和 iPad 上，按键间距、字号和圆角随按键一起变大。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横向きや iPad では、キー間隔・文字サイズ・角丸がキーに合わせて拡大されます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横屏和 iPad 上，按键间距、字号和圆角随按键一起变大。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "橫屏和 iPad 上，按鍵間距、字號和圓角隨按鍵一起變大。"
+          }
+        }
+      }
+    },
     "横滑移动光标": {
       "localizations": {
         "ja": {
@@ -25628,6 +26009,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在準備匯入詞庫…"
+          }
+        }
+      }
+    },
+    "正在准备松烟拼音…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙ピンインを準備中…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在準備松煙拼音…"
           }
         }
       }
@@ -26222,6 +26619,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在更新我的鍵盤…"
+          }
+        }
+      }
+    },
+    "正在更新热词库…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語辞書を更新しています…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在更新熱詞庫…"
           }
         }
       }
@@ -28267,6 +28681,91 @@
         }
       }
     },
+    "热词库与自定义词库": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語辞書とカスタム辞書"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "熱詞庫與自訂詞庫"
+          }
+        }
+      }
+    },
+    "热词库已是最新": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語辞書は最新です"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "熱詞庫已是最新"
+          }
+        }
+      }
+    },
+    "热词库已更新（%lld 条）": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語辞書を更新しました（%lld 語）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "熱詞庫已更新（%lld 條）"
+          }
+        }
+      }
+    },
+    "热词库签名校验未通过，已放弃本次更新。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語辞書の署名検証に失敗したため、更新を中止しました。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "熱詞庫簽名校驗未透過，已放棄本次更新。"
+          }
+        }
+      }
+    },
+    "热词自动同步": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話題語の自動同期"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "熱詞自動同步"
+          }
+        }
+      }
+    },
     "版本": {
       "localizations": {
         "ja": {
@@ -28729,6 +29228,22 @@
         }
       }
     },
+    "直接在键盘上上下拖动调整高度": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーボード上で上下にドラッグして高さを調整"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接在鍵盤上上下拖動調整高度"
+          }
+        }
+      }
+    },
     "直角 「」": {
       "localizations": {
         "ja": {
@@ -29165,6 +29680,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "立即備份"
+          }
+        }
+      }
+    },
+    "立即更新": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今すぐ更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即更新"
           }
         }
       }
@@ -32271,6 +32803,23 @@
         }
       }
     },
+    "词库 词典 词汇 热词 热词库 自动同步": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "辞書 単語 語彙 話題語 流行語 自動同期"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "詞庫 詞典 詞彙 熱詞 熱詞庫 自動同步"
+          }
+        }
+      }
+    },
     "词库操作未完成": {
       "localizations": {
         "ja": {
@@ -33587,6 +34136,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "讀音位置"
+          }
+        }
+      }
+    },
+    "调整键盘高度": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーボードの高さを調整"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "調整鍵盤高度"
           }
         }
       }
@@ -35545,6 +36110,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入選項 聲音 觸感 糾錯 聯想 九鍵 拼寫 高度 緊湊 寬鬆 雙拼 提示 單手 模糊音 弱 適中 強 符號頁 分類符號"
+          }
+        }
+      }
+    },
+    "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 双拼 提示 单手 滑行输入 滑动输入 光标 弱 适中 强 符号页 分类符号": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力オプション 音 触覚 補正 予測 テンキー 綴り 高さ コンパクト ゆったり 双拼 ヒント 片手 グライド入力 スライド入力 カーソル 弱 中 強 記号ページ 記号分類"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 双拼 提示 单手 滑行输入 滑动输入 光标 弱 适中 强 符号页 分类符号"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入選項 聲音 觸感 糾錯 聯想 九鍵 拼寫 高度 緊湊 寬鬆 雙拼 提示 單手 滑行輸入 滑動輸入 游標 弱 適中 強 符號頁 分類符號"
           }
         }
       }
@@ -37833,6 +38421,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "重試"
+          }
+        }
+      }
+    },
+    "重试准备松烟拼音": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙ピンインの準備を再試行"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重試準備松煙拼音"
           }
         }
       }
@@ -40275,450 +40879,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "，換掉後才能移除。"
-          }
-        }
-      }
-    },
-    "横屏和 iPad 上，按键间距、字号和圆角随按键一起变大。": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "横屏和 iPad 上，按键间距、字号和圆角随按键一起变大。"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "横向きや iPad では、キー間隔・文字サイズ・角丸がキーに合わせて拡大されます。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "橫屏和 iPad 上，按鍵間距、字號和圓角隨按鍵一起變大。"
-          }
-        }
-      }
-    },
-    "在按键后方显示外观的键盘底色和背景；候选栏保持系统外观。": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在按键后方显示外观的键盘底色和背景；候选栏保持系统外观。"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "キーの背面に外観のキーボード背景色と背景画像を表示します。候補バーはシステム外観のままになります。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在按鍵後方顯示外觀的鍵盤底色和背景；候選列保持系統外觀。"
-          }
-        }
-      }
-    },
-    "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 双拼 提示 单手 滑行输入 滑动输入 光标 弱 适中 强 符号页 分类符号": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 双拼 提示 单手 滑行输入 滑动输入 光标 弱 适中 强 符号页 分类符号"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "入力オプション 音 触覚 補正 予測 テンキー 綴り 高さ コンパクト ゆったり 双拼 ヒント 片手 グライド入力 スライド入力 カーソル 弱 中 強 記号ページ 記号分類"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "輸入選項 聲音 觸感 糾錯 聯想 九鍵 拼寫 高度 緊湊 寬鬆 雙拼 提示 單手 滑行輸入 滑動輸入 游標 弱 適中 強 符號頁 分類符號"
-          }
-        }
-      }
-    },
-    "松烟拼音 设置 简繁 繁体 智能模型 档位 标点 引号 粤语 表情 快捷输入": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "松烟拼音 设置 简繁 繁体 智能模型 档位 标点 引号 粤语 表情 快捷输入"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "松烟拼音 設定 簡体字 繁体字 モデル 句読点 引用符 広東語 絵文字 クイック入力"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "松煙拼音 設定 簡繁 繁體 智慧模型 檔位 標點 引號 粵語 表情 快捷輸入"
-          }
-        }
-      }
-    },
-    "有未保存的更改": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "有未保存的更改"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未保存の変更があります"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "有未儲存的更改"
-          }
-        }
-      }
-    },
-    "保存并离开": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保存并离开"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保存して戻る"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "儲存並離開"
-          }
-        }
-      }
-    },
-    "松烟拼音热词库": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "松煙ピンイン話題語辞書"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "松煙拼音熱詞庫"
-          }
-        }
-      }
-    },
-    "当前状态": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "現在の状態"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "當前狀態"
-          }
-        }
-      }
-    },
-    "%@ · %lld 条热词": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · %lld 語"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · %lld 條熱詞"
-          }
-        }
-      }
-    },
-    "使用内置版本，尚未同步更新": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "内蔵版を使用中（未同期）"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用內建版本，尚未同步更新"
-          }
-        }
-      }
-    },
-    "立即更新": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "今すぐ更新"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "立即更新"
-          }
-        }
-      }
-    },
-    "热词自动同步": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "話題語の自動同期"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "熱詞自動同步"
-          }
-        }
-      }
-    },
-    "启用热词库": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "話題語辞書を有効にする"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "啟用熱詞庫"
-          }
-        }
-      }
-    },
-    "开启热词自动同步？": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "話題語の自動同期をオンにしますか？"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "開啟熱詞自動同步？"
-          }
-        }
-      }
-    },
-    "开启后，松烟 App 会在系统允许时于后台自动联网检查并下载松烟拼音热词库，不再另行确认。键盘本身不会联网，也不会上传你的输入内容。": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "オンにすると、松煙アプリはシステムが許可するタイミングでバックグラウンド通信し、松煙ピンイン話題語辞書の更新を自動的に確認・ダウンロードします。キーボード自体は通信せず、入力内容も送信しません。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "開啟後，松煙 App 會在系統允許時於後臺自動連網檢查並下載松煙拼音熱詞庫，不再另行確認。鍵盤本身不會連網，也不會上傳你的輸入內容。"
-          }
-        }
-      }
-    },
-    "当前版本尚未启用热词库在线同步。": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このバージョンでは話題語辞書のオンライン同期は有効になっていません。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "當前版本尚未啟用熱詞庫線上同步。"
-          }
-        }
-      }
-    },
-    "热词库已是最新": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "話題語辞書は最新です"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "熱詞庫已是最新"
-          }
-        }
-      }
-    },
-    "热词库已更新（%lld 条）": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "話題語辞書を更新しました（%lld 語）"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "熱詞庫已更新（%lld 條）"
-          }
-        }
-      }
-    },
-    "热词库签名校验未通过，已放弃本次更新。": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "話題語辞書の署名検証に失敗したため、更新を中止しました。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "熱詞庫簽名校驗未透過，已放棄本次更新。"
-          }
-        }
-      }
-    },
-    "无法获取热词库更新，请稍后再试。": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "話題語辞書の更新を取得できませんでした。しばらくしてからやり直してください。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "無法獲取熱詞庫更新，請稍後再試。"
-          }
-        }
-      }
-    },
-    "正在更新热词库…": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "話題語辞書を更新しています…"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在更新熱詞庫…"
-          }
-        }
-      }
-    },
-    "热词库与自定义词库": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "話題語辞書とカスタム辞書"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "熱詞庫與自訂詞庫"
-          }
-        }
-      }
-    },
-    "词库 词典 词汇 热词 热词库 自动同步": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "辞書 単語 語彙 話題語 流行語 自動同期"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "詞庫 詞典 詞彙 熱詞 熱詞庫 自動同步"
-          }
-        }
-      }
-    },
-    "仅在你下载文件或检查更新时联网。若你开启了热词自动同步，松烟 App 还会在后台自动联网检查并下载热词更新。": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ファイルをダウンロードするときや更新を確認するときにだけ通信します。話題語の自動同期をオンにした場合は、松煙アプリがバックグラウンドで話題語辞書の更新を確認・ダウンロードします。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "僅在你下載檔案或檢查更新時連網。若你開啟了熱詞自動同步，松煙 App 還會在後臺自動連網檢查並下載熱詞更新。"
           }
         }
       }

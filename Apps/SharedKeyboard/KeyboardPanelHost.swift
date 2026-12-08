@@ -85,6 +85,7 @@ public struct KeyboardPanelHost: View {
     @State private var storedHeightPercent = KeyboardHeightPreferences.currentPercent
     @State private var isResizingHeight = false
     @State private var heightDragStartPercent: Int?
+    @State private var heightDragStartDistFromBottom: CGFloat?
     @State private var storedCandidateTextSize = CandidateTextSizePreferences.current
     @State private var storedCandidateComments = CandidateCommentPreferences.current
     @State private var storedCollapsedCandidateComments = CollapsedCandidateCommentPreferences.current
@@ -324,6 +325,7 @@ public struct KeyboardPanelHost: View {
             // area does not inject it (`nil`) and keeps reading on onAppear.
             // A new host binding is a new presentation: re-read shared preferences.
             .onChange(of: hostBindingTick) {
+                if isResizingHeight { finishHeightResize() }
                 adoptBudgetedShell()
                 // The panel only reports when its report changes. A board whose rows the saved
                 // selection cannot name (one picked by the input method) would otherwise keep the
@@ -832,6 +834,7 @@ public struct KeyboardPanelHost: View {
     private func finishHeightResize() {
         KeyboardHeightPreferences.setPercent(storedHeightPercent)
         heightDragStartPercent = nil
+        heightDragStartDistFromBottom = nil
         isResizingHeight = false
         reportPresentationBudget()
         onPanelHeightChange?(fixedShellHeight)
@@ -842,77 +845,92 @@ public struct KeyboardPanelHost: View {
         let textColor = appearance.color("text")
         let keyColor = appearance.color("key")
         let panelColor = appearance.color("panel")
-        return ZStack(alignment: .top) {
-            Color.black.opacity(0.28)
-                .overlay {
-                    Text(String(localized: "上下拖动调整键盘高度"))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(textColor)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(
-                            Capsule().fill(keyColor.opacity(0.92))
-                        )
-                        .padding(.top, 22)
+        return GeometryReader { geo in
+            ZStack(alignment: .top) {
+                Color.black.opacity(0.28)
+                    .overlay {
+                        Text(String(localized: "上下拖动调整键盘高度"))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(textColor)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule().fill(keyColor.opacity(0.92))
+                            )
+                            .padding(.top, 22)
+                    }
+
+                HStack {
+                    Button(String(localized: "恢复默认")) {
+                        applyLiveHeightPercent(KeyboardHeightPreset.defaultPercent)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(textColor)
+                    .buttonStyle(.plain)
+
+                    Spacer()
+
+                    VStack(spacing: 3) {
+                        Capsule()
+                            .fill(accent)
+                            .frame(width: 36, height: 4)
+                        Text("\(storedHeightPercent)%")
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(accent)
+                    }
+
+                    Spacer()
+
+                    Button(String(localized: "完成")) {
+                        finishHeightResize()
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(accent))
+                    .buttonStyle(.plain)
                 }
-
-            HStack {
-                Button(String(localized: "恢复默认")) {
-                    applyLiveHeightPercent(KeyboardHeightPreset.defaultPercent)
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(textColor)
-                .buttonStyle(.plain)
-
-                Spacer()
-
-                VStack(spacing: 3) {
-                    Capsule()
-                        .fill(accent)
-                        .frame(width: 36, height: 4)
-                    Text("\(storedHeightPercent)%")
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(accent)
-                }
-
-                Spacer()
-
-                Button(String(localized: "完成")) {
-                    finishHeightResize()
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.white)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(accent))
-                .buttonStyle(.plain)
+                .frame(height: 44)
+                .background(panelColor)
             }
-            .padding(.horizontal, 12)
-            .frame(height: 44)
-            .background(panelColor)
+            .overlay(
+                Rectangle()
+                    .strokeBorder(accent, lineWidth: 2)
+            )
+            .contentShape(Rectangle())
+            .gesture(
+                // Anchor drag deltas to the bottom edge of the keyboard window (`height - y`) so
+                // growing/shrinking the bottom-anchored extension window never creates a feedback loop.
+                DragGesture(minimumDistance: 4, coordinateSpace: .local)
+                    .onChanged { value in
+                        let base = heightDragStartPercent ?? storedHeightPercent
+                        let currentDistFromBottom = geo.size.height - value.location.y
+                        let startDistFromBottom: CGFloat
+                        if let existing = heightDragStartDistFromBottom {
+                            startDistFromBottom = existing
+                        } else {
+                            startDistFromBottom = geo.size.height - value.startLocation.y
+                            heightDragStartPercent = base
+                            heightDragStartDistFromBottom = startDistFromBottom
+                        }
+                        let deltaPt = currentDistFromBottom - startDistFromBottom
+                        let next = base + Int((deltaPt / 3.5).rounded())
+                        applyLiveHeightPercent(next)
+                    }
+                    .onEnded { _ in
+                        heightDragStartPercent = nil
+                        heightDragStartDistFromBottom = nil
+                    }
+            )
         }
-        .overlay(
-            Rectangle()
-                .strokeBorder(accent, lineWidth: 2)
-        )
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                .onChanged { value in
-                    let base = heightDragStartPercent ?? storedHeightPercent
-                    if heightDragStartPercent == nil { heightDragStartPercent = base }
-                    let deltaPt = -(value.location.y - value.startLocation.y)
-                    let next = base + Int((deltaPt / 3.5).rounded())
-                    applyLiveHeightPercent(next)
-                }
-                .onEnded { _ in
-                    heightDragStartPercent = nil
-                }
-        )
         .onDisappear {
             if isResizingHeight {
                 KeyboardHeightPreferences.setPercent(storedHeightPercent)
+                heightDragStartPercent = nil
+                heightDragStartDistFromBottom = nil
                 isResizingHeight = false
             }
         }

@@ -870,6 +870,7 @@
 				A000000000000000000000000F /* Sources */,
 				A0000000000000000000000010 /* Frameworks */,
 				A0000000000000000000000011 /* Resources */,
+				BP2612080000000000000001 /* Bundle Songyan Pinyin */,
 				A0000000000000000000000012 /* Embed App Extensions */,
 			);
 			buildRules = (
@@ -1086,6 +1087,25 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		BP2612080000000000000001 /* Bundle Songyan Pinyin */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle Songyan Pinyin";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nSRC=\"${SRCROOT}/.local/bundled-schemes/songyan-pinyin.zip\"\nDST=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/songyan-pinyin.zip\"\nif [ \"${SONGYAN_SKIP_BUNDLED_PINYIN:-0}\" = \"1\" ]; then\n  rm -f \"${DST}\"\n  exit 0\nfi\nif [ -f \"${SRC}\" ]; then\n  SONGYAN_PINYIN_ZIP=\"${SRC}\" \"${SRCROOT}/Tools/CI/scripts/fetch-songyan-pinyin.sh\" >/dev/null\n  if ! cmp -s \"${SRC}\" \"${DST}\" 2>/dev/null; then\n    cp -f \"${SRC}\" \"${DST}\"\n  fi\nelif [ \"${ACTION}\" = \"install\" ]; then\n  echo \"error: missing ${SRC}; run Tools/CI/scripts/fetch-songyan-pinyin.sh before archiving\" >&2\n  exit 1\nelse\n  rm -f \"${DST}\"\nfi\n";
+		};
 		SC2611180000000000000021 /* Build pinned QuickJS for the simulator */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;

@@ -22,13 +22,17 @@ enum HostLaunchRouter {
         if let snapshot = try? await KeyboardResourceReadQueue.async({
             try KeyboardRecipeStore.snapshot(rootURL: activationRoot, selectedOnly: true)
         }),
-            !ProductionInputAvailability.isBuiltin(resourceID: snapshot.activation.resourceID)
+            !ProductionInputAvailability.isBuiltin(resourceID: snapshot.activation.resourceID),
+            snapshot.activation.resourceID != ProductionInputAvailability.builtinPackageID
         {
             return true
         }
         guard includeStores else { return false }
-        // 2) Strictly decoded install receipts (generic import source / dictionary build).
-        if await InstalledConfigurationProbe.hasAnyActiveInstallation(inPackageStoreRoot: SchemeImportCenter.storeRoot)
+        // 2) Strictly decoded install receipts (generic import source / dictionary build),
+        //    excluding the internal debug built-in package.
+        if await InstalledConfigurationProbe.hasAnyActiveInstallation(
+            inPackageStoreRoot: SchemeImportCenter.storeRoot,
+            excluding: [ProductionInputAvailability.builtinPackageID])
         {
             return true
         }
@@ -48,6 +52,8 @@ enum HostLaunchRouter {
 ///  - "Skip onboarding" enters the home screen without writing the completion flag.
 struct HostRootView: View {
     @AppStorage(AppSettings.onboardingCompletedKey) private var onboardingCompleted = false
+    @AppStorage(AppSettings.onboardingInProgressKey) private var onboardingInProgress = false
+    @AppStorage(AppSettings.onboardingStepKey) private var onboardingStep = 0
     @State private var probeRoute: LaunchConfigurationPolicy.Route?
 
     var body: some View {
@@ -57,40 +63,61 @@ struct HostRootView: View {
                 // Completed: home screen on the first frame, no probe or loading state.
                 MainTabView()
             case .probe, .onboarding:
-                switch probeRoute {
-                case .none:
-                    DelayedSpinner().frame(maxHeight: .infinity)
-                case .some(.main), .some(.probe):
-                    MainTabView()
-                case .some(.onboarding):
+                if onboardingInProgress {
+                    // User already entered first-run onboarding: keep showing it even if iOS 18
+                    // recreates the app after jumping to Settings while bundled Songyan Pinyin
+                    // finished installing in the background.
                     OnboardingView(
                         presentation: .standalone,
+                        initialStep: onboardingStep,
                         onFinish: { finishOnboarding() },
                         onSkip: { skipOnboarding() })
+                } else {
+                    switch probeRoute {
+                    case .none:
+                        DelayedSpinner().frame(maxHeight: .infinity)
+                    case .some(.main), .some(.probe):
+                        MainTabView()
+                    case .some(.onboarding):
+                        OnboardingView(
+                            presentation: .standalone,
+                            initialStep: onboardingStep,
+                            onFinish: { finishOnboarding() },
+                            onSkip: { skipOnboarding() })
+                    }
                 }
             }
         }
         .task {
-            // Completed users must never trigger the probe.
+            // Completed or already inside onboarding must never re-probe and interrupt the flow.
             guard LaunchConfigurationPolicy.initialRoute(onboardingCompleted: onboardingCompleted) == .probe,
+                !onboardingInProgress,
                 probeRoute == nil
             else { return }
             let route = LaunchConfigurationPolicy.routeAfterProbe(
                 hasUsableConfiguration: await HostLaunchRouter.hasUsableConfiguration())
             // A usable configuration counts as completed onboarding, so later cold starts go straight home.
-            if route == .main { onboardingCompleted = true }
+            if route == .main {
+                onboardingCompleted = true
+            } else if route == .onboarding {
+                onboardingInProgress = true
+            }
             probeRoute = route
         }
     }
 
     /// Onboarding finished: write the completion flag and enter the home screen.
     private func finishOnboarding() {
+        onboardingInProgress = false
+        onboardingStep = 0
         onboardingCompleted = true
         probeRoute = .main
     }
 
     /// Skipped: enter the home screen this time without writing the flag (the next launch re-decides from the real configuration).
     private func skipOnboarding() {
+        onboardingInProgress = false
+        onboardingStep = 0
         probeRoute = .main
     }
 }
