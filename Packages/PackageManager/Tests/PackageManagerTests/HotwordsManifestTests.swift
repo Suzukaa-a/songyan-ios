@@ -182,9 +182,7 @@ final class HotwordsManifestTests: XCTestCase {
 
         let unsigned =
             #"{"dict_sha256":"\#(HotwordsContract.sha256Hex(zhData))","en_dict_sha256":"\#(HotwordsContract.sha256Hex(enData))","en_entry_count":1,"en_file":"songyan_en_hotwords.dict.yaml.gz","en_gz_sha256":"\#(HotwordsContract.sha256Hex(enGz))","en_gz_size_bytes":\#(enGz.count),"entry_count":1,"file":"songyan_hotwords.dict.yaml.gz","gz_sha256":"\#(HotwordsContract.sha256Hex(zhGz))","gz_size_bytes":\#(zhGz.count),"id":"songyan_hotwords","min_scheme_version":"1.0.0","schema_version":1,"sig_algs":["Ed25519"],"updated_at":"2026-12-08T12:00:00Z"}"#
-        let sig = try priv.signature(for: Data(unsigned.utf8))
-        let signed = String(unsigned.dropLast()) + #","ed25519_sig":"\#(sig.base64EncodedString())"}"#
-        let manifestData = Data(signed.utf8)
+        let manifestData = try sign(unsigned, with: priv)
 
         let verified = try HotwordsContract.verifyDownload(
             manifestJSONData: manifestData,
@@ -222,10 +220,8 @@ final class HotwordsManifestTests: XCTestCase {
                 of: #""en_file":"songyan_en_hotwords.dict.yaml.gz""#,
                 with: #""en_file":"\#(unsafeName)""#
             )
-            let badSig = try priv.signature(for: Data(badUnsigned.utf8))
-            let badSigned = String(badUnsigned.dropLast()) + #","ed25519_sig":"\#(badSig.base64EncodedString())"}"#
             XCTAssertThrowsError(
-                try HotwordsContract.parseAndVerifyManifest(Data(badSigned.utf8), anchors: anchors),
+                try HotwordsContract.parseAndVerifyManifest(sign(badUnsigned, with: priv), anchors: anchors),
                 "Expected unsafe filename \(unsafeName) to be rejected"
             )
         }
@@ -281,6 +277,12 @@ final class HotwordsManifestTests: XCTestCase {
         XCTAssertEqual(plan.files["songyan_pinyin.dict.yaml"], bridgedRootDict)
         XCTAssertEqual(plan.files["songyan_en.dict.yaml"], bridgedEnRootDict)
         XCTAssertEqual(plan.files["songyan_pinyin.custom.yaml"], userCustom)
+    }
+
+    /// Appends an Ed25519 signature over [unsigned] as the manifest's last field.
+    private func sign(_ unsigned: String, with key: Curve25519.Signing.PrivateKey) throws -> Data {
+        let sig = try key.signature(for: Data(unsigned.utf8))
+        return Data((String(unsigned.dropLast()) + #","ed25519_sig":"\#(sig.base64EncodedString())"}"#).utf8)
     }
 
     private func gzipCompress(_ input: Data) throws -> Data {

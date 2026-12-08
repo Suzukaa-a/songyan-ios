@@ -203,19 +203,6 @@ public enum HotwordsContract {
         return try DeclarativeRecipe(path: recipeName + ".recipe.yaml", source: Data(yaml.utf8))
     }
 
-    /// Convenience overload installing `dicts/songyan_hotwords.dict.yaml` (and optionally
-    /// `dicts/songyan_en_hotwords.dict.yaml`).
-    public static func makeRecipe(
-        schemaIDs: some Collection<String>,
-        includeEnglish: Bool = false
-    ) throws -> DeclarativeRecipe? {
-        var paths = [dictRelativePath]
-        if includeEnglish {
-            paths.append(enDictRelativePath)
-        }
-        return try makeRecipe(schemaIDs: schemaIDs, installPaths: paths)
-    }
-
     public static func countDictEntries(_ dictData: Data) -> Int {
         guard let text = String(data: dictData, encoding: .utf8) else { return 0 }
         var inBody = false

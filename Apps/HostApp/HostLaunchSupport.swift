@@ -63,28 +63,18 @@ struct HostRootView: View {
                 // Completed: home screen on the first frame, no probe or loading state.
                 MainTabView()
             case .probe, .onboarding:
-                if onboardingInProgress {
-                    // User already entered first-run onboarding: keep showing it even if iOS 18
-                    // recreates the app after jumping to Settings while bundled Songyan Pinyin
-                    // finished installing in the background.
+                // Once inside first-run onboarding, keep showing it even if iOS 18 recreates the app
+                // after jumping to Settings while bundled Songyan Pinyin finished installing.
+                if onboardingInProgress || probeRoute == .onboarding {
                     OnboardingView(
                         presentation: .standalone,
                         initialStep: onboardingStep,
                         onFinish: { finishOnboarding() },
                         onSkip: { skipOnboarding() })
+                } else if probeRoute == nil {
+                    DelayedSpinner().frame(maxHeight: .infinity)
                 } else {
-                    switch probeRoute {
-                    case .none:
-                        DelayedSpinner().frame(maxHeight: .infinity)
-                    case .some(.main), .some(.probe):
-                        MainTabView()
-                    case .some(.onboarding):
-                        OnboardingView(
-                            presentation: .standalone,
-                            initialStep: onboardingStep,
-                            onFinish: { finishOnboarding() },
-                            onSkip: { skipOnboarding() })
-                    }
+                    MainTabView()
                 }
             }
         }
@@ -108,14 +98,16 @@ struct HostRootView: View {
 
     /// Onboarding finished: write the completion flag and enter the home screen.
     private func finishOnboarding() {
-        onboardingInProgress = false
-        onboardingStep = 0
         onboardingCompleted = true
-        probeRoute = .main
+        leaveOnboarding()
     }
 
     /// Skipped: enter the home screen this time without writing the flag (the next launch re-decides from the real configuration).
     private func skipOnboarding() {
+        leaveOnboarding()
+    }
+
+    private func leaveOnboarding() {
         onboardingInProgress = false
         onboardingStep = 0
         probeRoute = .main

@@ -449,18 +449,7 @@ extension SchemeImportCenter {
         }
         await refresh()
         do {
-            let viewed = try await SourcePublishedKeyboardProvider(source: .package(packageID)).snapshot()
-            if viewed.isCurrent, !viewed.roster.isEmpty {
-                try await publishRoster(
-                    packageID: packageID,
-                    roster: viewed.roster,
-                    selection: viewed.activation?.selectedKeyboard,
-                    prepare: true,
-                    added: nil,
-                    baseline: viewed.activation.map { .publication($0) } ?? .absent,
-                    preservingSelection: true
-                )
-            }
+            try await republishViewedRoster(packageID: packageID)
             return ManagedPatchRepublishResult(installed: installed, republishError: nil)
         } catch {
             return ManagedPatchRepublishResult(installed: installed, republishError: error)
@@ -471,18 +460,24 @@ extension SchemeImportCenter {
     /// under the `busy` lock with `preservingSelection: true`.
     func republishCurrentKeyboardsIfActive(packageID: String, message busyMessage: String) async throws {
         try await rosterTransaction(busyMessage) {
-            let viewed = try await SourcePublishedKeyboardProvider(source: .package(packageID)).snapshot()
-            guard viewed.isCurrent, !viewed.roster.isEmpty else { return }
-            try await publishRoster(
-                packageID: packageID,
-                roster: viewed.roster,
-                selection: viewed.activation?.selectedKeyboard,
-                prepare: true,
-                added: nil,
-                baseline: viewed.activation.map { .publication($0) } ?? .absent,
-                preservingSelection: true
-            )
+            try await republishViewedRoster(packageID: packageID)
         }
+    }
+
+    /// Republishes the keyboards currently in use for `packageID`, keeping the selection. The
+    /// caller holds the `busy` lock.
+    private func republishViewedRoster(packageID: String) async throws {
+        let viewed = try await SourcePublishedKeyboardProvider(source: .package(packageID)).snapshot()
+        guard viewed.isCurrent, !viewed.roster.isEmpty else { return }
+        try await publishRoster(
+            packageID: packageID,
+            roster: viewed.roster,
+            selection: viewed.activation?.selectedKeyboard,
+            prepare: true,
+            added: nil,
+            baseline: viewed.activation.map { .publication($0) } ?? .absent,
+            preservingSelection: true
+        )
     }
 
     /// The one publish path for add, remove and replace. `prepare` regenerates the compact adapters

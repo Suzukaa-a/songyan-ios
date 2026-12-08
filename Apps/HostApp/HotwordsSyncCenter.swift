@@ -162,12 +162,19 @@ final class HotwordsSyncCenter: ObservableObject {
         }
     }
 
+    /// Every in-memory change goes through here so the version bump that guards `refresh()` and
+    /// `loadInitialStateIfNeeded()` against stale disk reads is never forgotten. Returns the
+    /// snapshot to persist.
+    private func mutateState(_ change: (inout PersistedState) -> Void) -> PersistedState {
+        stateVersion &+= 1
+        change(&state)
+        return state
+    }
+
     func setAutoSync(_ enabled: Bool) {
         guard state.autoSyncEnabled != enabled else { return }
-        stateVersion &+= 1
-        state.autoSyncEnabled = enabled
         loaded = true
-        let snapshot = state
+        let snapshot = mutateState { $0.autoSyncEnabled = enabled }
         Self.ioQueue.async { Self.writePersistedState(snapshot) }
         if enabled {
             scheduleBackgroundRefresh()
@@ -217,19 +224,21 @@ final class HotwordsSyncCenter: ObservableObject {
         do {
             var republishError: (any Error)?
             if let dictData {
-                let applyOutcome = try await applyDictToSongyanPackages(
-                    dictData,
+                let packageIDs = await SchemeImportCenter.shared.installedSongyanPinyinPackageIDs()
+                hasSongyanPinyin = !packageIDs.isEmpty
+                guard !packageIDs.isEmpty else {
+                    throw RecipeInstallError.invalidResource(String(localized: "请先安装输入方案"))
+                }
+                republishError = try await applyDictToSongyanPackages(
+                    packageIDs,
+                    dictData: dictData,
                     enDictData: enDictData,
                     backupBundledIfDisabling: !enabled
                 )
-                republishError = applyOutcome.republishError
             }
             // Once applyManagedPatch has committed on disk, persist state.enabled even if
             // republishing to KeyboardExtension failed so UI never disagrees with disk state.
-            stateVersion &+= 1
-            state.enabled = enabled
-            let snapshot = state
-            await Self.writePersistedStateAsync(snapshot)
+            await Self.writePersistedStateAsync(mutateState { $0.enabled = enabled })
             if !enabled {
                 BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundTaskID)
             } else if state.autoSyncEnabled {
@@ -314,12 +323,12 @@ final class HotwordsSyncCenter: ObservableObject {
                             )
                         }
                     case .needsPatch:
-                        let outcome = try await applyDictToSongyanPackages(
-                            cachedZh,
+                        if let republishError = try await applyDictToSongyanPackages(
+                            packageIDs,
+                            dictData: cachedZh,
                             enDictData: cached.en,
                             backupBundledIfDisabling: false
-                        )
-                        if let republishError = outcome.republishError {
+                        ) {
                             throw republishError
                         }
                     }
@@ -330,11 +339,12 @@ final class HotwordsSyncCenter: ObservableObject {
                     return false
                 }
             }
-            stateVersion &+= 1
-            state.etag = etag ?? state.etag
-            state.lastCheckedAt = now
-            let snapshot = state
-            await Self.writePersistedStateAsync(snapshot)
+            await Self.writePersistedStateAsync(
+                mutateState {
+                    $0.etag = etag ?? $0.etag
+                    $0.lastCheckedAt = now
+                }
+            )
             if manual {
                 notice = String(localized: "热词库已是最新")
             }
@@ -342,25 +352,26 @@ final class HotwordsSyncCenter: ObservableObject {
 
         case .updated(let payload, let etag):
             do {
-                let applyOutcome = try await applyDictToSongyanPackages(
-                    payload.dictData,
+                let republishError = try await applyDictToSongyanPackages(
+                    packageIDs,
+                    dictData: payload.dictData,
                     enDictData: payload.enDictData,
                     backupBundledIfDisabling: false
                 )
                 // Always persist synced dicts & metadata once the package installation succeeded
                 // so a transient republish error can be reconciled without re-downloading.
-                stateVersion &+= 1
-                state.updatedAt = payload.manifest.updatedAt
-                state.entryCount = payload.manifest.totalEntryCount
-                state.dictSha256 = payload.manifest.dictSha256
-                state.enDictSha256 = payload.manifest.enDictSha256
-                state.etag = applyOutcome.republishError == nil ? (etag ?? state.etag) : nil
-                state.lastCheckedAt = now
-                let snapshot = state
-                let bytes = payload.dictData
-                let enBytes = payload.enDictData
-                await Self.writeSyncedDictAsync(bytes, enDictData: enBytes, state: snapshot)
-                if let republishError = applyOutcome.republishError {
+                let snapshot = mutateState {
+                    $0.updatedAt = payload.manifest.updatedAt
+                    $0.entryCount = payload.manifest.totalEntryCount
+                    $0.dictSha256 = payload.manifest.dictSha256
+                    $0.enDictSha256 = payload.manifest.enDictSha256
+                    $0.etag = republishError == nil ? (etag ?? $0.etag) : nil
+                    $0.lastCheckedAt = now
+                }
+                let dictData = payload.dictData
+                let enDictData = payload.enDictData
+                await Self.onIOQueue { Self.writeSyncedDict(dictData, enDictData: enDictData, state: snapshot) }
+                if let republishError {
                     if manual {
                         errorMessage = republishError.localizedDescription
                     }
@@ -402,27 +413,22 @@ final class HotwordsSyncCenter: ObservableObject {
         syncing = true
         defer { syncing = false }
         _ = try? await applyDictToSongyanPackages(
-            HotwordsContract.emptyStubDict(),
+            packageIDs,
+            dictData: HotwordsContract.emptyStubDict(),
             enDictData: HotwordsContract.emptyEnStubDict(),
             backupBundledIfDisabling: true
         )
     }
 
-    private struct ApplyPackagesOutcome {
-        let republishError: (any Error)?
-    }
-
+    /// Installs the dictionaries into every package in [packageIDs]. Throws when installing fails;
+    /// returns the first keyboard republish error, which leaves the installed files in place.
     private func applyDictToSongyanPackages(
-        _ dictData: Data,
+        _ packageIDs: [String],
+        dictData: Data,
         enDictData: Data?,
         backupBundledIfDisabling: Bool
-    ) async throws -> ApplyPackagesOutcome {
+    ) async throws -> (any Error)? {
         let schemeCenter = SchemeImportCenter.shared
-        let packageIDs = await schemeCenter.installedSongyanPinyinPackageIDs()
-        hasSongyanPinyin = !packageIDs.isEmpty
-        guard !packageIDs.isEmpty else {
-            throw RecipeInstallError.invalidResource(String(localized: "请先安装输入方案"))
-        }
         var firstRepublishError: (any Error)?
         for packageID in packageIDs {
             let outcome = try await schemeCenter.applyManagedPatchAndRepublishIfCurrent(
@@ -440,13 +446,13 @@ final class HotwordsSyncCenter: ObservableObject {
                             let existing = context.snapshot.files[HotwordsContract.dictRelativePath],
                             HotwordsContract.countDictEntries(existing) > 0
                         {
-                            Self.writeBundledBackup(existing)
+                            Self.writeBundledBackup(existing, to: Self.bundledBackupURL)
                         }
                         if !FileManager.default.fileExists(atPath: Self.cachedEnDictURL.path),
                             let existingEn = context.snapshot.files[HotwordsContract.enDictRelativePath],
                             HotwordsContract.countDictEntries(existingEn) > 0
                         {
-                            Self.writeBundledEnBackup(existingEn)
+                            Self.writeBundledBackup(existingEn, to: Self.bundledEnBackupURL)
                         }
                     }
                     var extras: [String: Data] = [HotwordsContract.dictRelativePath: dictData]
@@ -455,24 +461,15 @@ final class HotwordsSyncCenter: ObservableObject {
                     }
                     // Backward-compatibility bridge for Songyan Pinyin packages (<= v1.0.5) whose root
                     // dictionary YAMLs do not yet list `- dicts/songyan_hotwords` or `- dicts/songyan_en_hotwords`.
-                    for dictName in ["songyan_pinyin.dict.yaml", "songyan_pinyin_yue.dict.yaml"] {
-                        guard let raw = context.snapshot.files[dictName],
+                    let bridges = enDictData != nil ? Self.rootImports : Self.rootImports.filter { !$0.english }
+                    for bridge in bridges {
+                        guard let raw = context.snapshot.files[bridge.file],
                             let text = String(data: raw, encoding: .utf8),
-                            !text.contains("dicts/songyan_hotwords")
+                            !text.contains(bridge.hotwords)
                         else { continue }
-                        let patched = Self.injectHotwordsImport(into: text)
+                        let patched = Self.injectImport(bridge, into: text)
                         if patched != text, let patchedData = patched.data(using: .utf8) {
-                            extras[dictName] = patchedData
-                        }
-                    }
-                    if enDictData != nil,
-                        let rawEn = context.snapshot.files["songyan_en.dict.yaml"],
-                        let enText = String(data: rawEn, encoding: .utf8),
-                        !enText.contains("dicts/songyan_en_hotwords")
-                    {
-                        let patchedEn = Self.injectEnHotwordsImport(into: enText)
-                        if patchedEn != enText, let patchedEnData = patchedEn.data(using: .utf8) {
-                            extras["songyan_en.dict.yaml"] = patchedEnData
+                            extras[bridge.file] = patchedData
                         }
                     }
                     // Every file in `extras` (including v1.0.5 bridge root dicts) must be listed in
@@ -497,7 +494,7 @@ final class HotwordsSyncCenter: ObservableObject {
                 firstRepublishError = err
             }
         }
-        return ApplyPackagesOutcome(republishError: firstRepublishError)
+        return firstRepublishError
     }
 
     private enum PackageHotwordsStatus {
@@ -526,10 +523,10 @@ final class HotwordsSyncCenter: ObservableObject {
                 else {
                     return false
                 }
-                for rootName in ["songyan_pinyin.dict.yaml", "songyan_pinyin_yue.dict.yaml"] {
-                    let rootURL = active.resourceURL.appendingPathComponent(rootName)
+                for bridge in Self.rootImports where !bridge.english || expectedEnSha != nil {
+                    let rootURL = active.resourceURL.appendingPathComponent(bridge.file)
                     if let rootText = try? String(contentsOf: rootURL, encoding: .utf8),
-                        !rootText.contains("dicts/songyan_hotwords")
+                        !rootText.contains(bridge.hotwords)
                     {
                         return false
                     }
@@ -539,12 +536,6 @@ final class HotwordsSyncCenter: ObservableObject {
                     guard let enData = try? Data(contentsOf: enURL),
                         HotwordsContract.sha256Hex(enData).caseInsensitiveCompare(expectedEnSha) == .orderedSame
                     else {
-                        return false
-                    }
-                    let enRootURL = active.resourceURL.appendingPathComponent("songyan_en.dict.yaml")
-                    if let enRootText = try? String(contentsOf: enRootURL, encoding: .utf8),
-                        !enRootText.contains("dicts/songyan_en_hotwords")
-                    {
                         return false
                     }
                 }
@@ -585,28 +576,34 @@ final class HotwordsSyncCenter: ObservableObject {
         return false
     }
 
-    private nonisolated static func injectHotwordsImport(into dictYaml: String) -> String {
-        let lines = dictYaml.components(separatedBy: "\n")
-        var out: [String] = []
-        var inserted = false
-        for line in lines {
-            out.append(line)
-            if !inserted, line.trimmingCharacters(in: .whitespacesAndNewlines) == "- dicts/songyan_extend" {
-                out.append("  - dicts/songyan_hotwords")
-                inserted = true
-            }
-        }
-        return out.joined(separator: "\n")
+    /// A root dictionary of Songyan Pinyin <= v1.0.5 that may not import its hotwords dictionary
+    /// yet: [hotwords] is inserted right after the [anchor] import.
+    private struct RootImport: Sendable {
+        let file: String
+        let anchor: String
+        let hotwords: String
+        let english: Bool
     }
 
-    private nonisolated static func injectEnHotwordsImport(into dictYaml: String) -> String {
-        let lines = dictYaml.components(separatedBy: "\n")
+    private nonisolated static let rootImports = [
+        RootImport(
+            file: "songyan_pinyin.dict.yaml", anchor: "dicts/songyan_extend", hotwords: "dicts/songyan_hotwords",
+            english: false),
+        RootImport(
+            file: "songyan_pinyin_yue.dict.yaml", anchor: "dicts/songyan_extend", hotwords: "dicts/songyan_hotwords",
+            english: false),
+        RootImport(
+            file: "songyan_en.dict.yaml", anchor: "dicts/songyan_en", hotwords: "dicts/songyan_en_hotwords",
+            english: true),
+    ]
+
+    private nonisolated static func injectImport(_ bridge: RootImport, into dictYaml: String) -> String {
         var out: [String] = []
         var inserted = false
-        for line in lines {
+        for line in dictYaml.components(separatedBy: "\n") {
             out.append(line)
-            if !inserted, line.trimmingCharacters(in: .whitespacesAndNewlines) == "- dicts/songyan_en" {
-                out.append("  - dicts/songyan_en_hotwords")
+            if !inserted, line.trimmingCharacters(in: .whitespacesAndNewlines) == "- \(bridge.anchor)" {
+                out.append("  - \(bridge.hotwords)")
                 inserted = true
             }
         }
@@ -836,12 +833,15 @@ final class HotwordsSyncCenter: ObservableObject {
 
     // MARK: - Persistence (off main actor, serialized on ioQueue)
 
-    private nonisolated static func readPersistedStateAsync() async -> PersistedState {
+    /// Runs [work] on the serial hotwords IO queue, off the main actor.
+    private nonisolated static func onIOQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
         await withCheckedContinuation { cont in
-            ioQueue.async {
-                cont.resume(returning: readPersistedStateUnlocked())
-            }
+            ioQueue.async { cont.resume(returning: work()) }
         }
+    }
+
+    private nonisolated static func readPersistedStateAsync() async -> PersistedState {
+        await onIOQueue { readPersistedStateUnlocked() }
     }
 
     private nonisolated static func readPersistedStateUnlocked() -> PersistedState {
@@ -852,60 +852,27 @@ final class HotwordsSyncCenter: ObservableObject {
     }
 
     private nonisolated static func readCachedDictsAsync() async -> (zh: Data?, en: Data?) {
-        await withCheckedContinuation { cont in
-            ioQueue.async {
-                let zh = try? Data(contentsOf: cachedDictURL)
-                let en = try? Data(contentsOf: cachedEnDictURL)
-                cont.resume(returning: (zh, en))
-            }
-        }
+        await onIOQueue { (try? Data(contentsOf: cachedDictURL), try? Data(contentsOf: cachedEnDictURL)) }
     }
 
+    /// The synced dictionaries, or the bundled ones backed up when hotwords were turned off.
     private nonisolated static func readRestorableDictsAsync() async -> (zh: Data?, en: Data?) {
-        await withCheckedContinuation { cont in
-            ioQueue.async {
-                let zh = (try? Data(contentsOf: cachedDictURL)) ?? (try? Data(contentsOf: bundledBackupURL))
-                let en = (try? Data(contentsOf: cachedEnDictURL)) ?? (try? Data(contentsOf: bundledEnBackupURL))
-                cont.resume(returning: (zh, en))
-            }
+        await onIOQueue {
+            (
+                (try? Data(contentsOf: cachedDictURL)) ?? (try? Data(contentsOf: bundledBackupURL)),
+                (try? Data(contentsOf: cachedEnDictURL)) ?? (try? Data(contentsOf: bundledEnBackupURL))
+            )
         }
     }
 
     private nonisolated static func writePersistedStateAsync(_ state: PersistedState) async {
-        await withCheckedContinuation { cont in
-            ioQueue.async {
-                writePersistedState(state)
-                cont.resume()
-            }
-        }
+        await onIOQueue { writePersistedState(state) }
     }
 
-    private nonisolated static func writeSyncedDictAsync(
-        _ dictData: Data,
-        enDictData: Data?,
-        state: PersistedState
-    ) async {
-        await withCheckedContinuation { cont in
-            ioQueue.async {
-                writeSyncedDict(dictData, enDictData: enDictData, state: state)
-                cont.resume()
-            }
-        }
-    }
-
-    private nonisolated static func writeBundledBackup(_ dictData: Data) {
+    private nonisolated static func writeBundledBackup(_ dictData: Data, to url: URL) {
         ioQueue.sync {
-            let fm = FileManager.default
-            try? fm.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
-            try? dictData.write(to: bundledBackupURL, options: .atomic)
-        }
-    }
-
-    private nonisolated static func writeBundledEnBackup(_ dictData: Data) {
-        ioQueue.sync {
-            let fm = FileManager.default
-            try? fm.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
-            try? dictData.write(to: bundledEnBackupURL, options: .atomic)
+            try? FileManager.default.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
+            try? dictData.write(to: url, options: .atomic)
         }
     }
 
