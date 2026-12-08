@@ -4,89 +4,57 @@
 
 ### 新增
 
-- 「词库」页新增「松烟拼音热词库」：支持手动更新、停用热词库，以及默认关闭的「热词自动同步」（开启前弹窗确认，仅由松烟 App 在后台检查更新，键盘本身永不联网）。
-- 使用松烟拼音时，「输入选项」新增「滑行输入」（默认关闭），可在 26 键上连滑字母输入全拼、双拼（小鹤 / 自然码 / 微软）或英文；开启后会关闭「横滑移动光标」。
-- 「松烟拼音设置」中新增「粤语词库」开关（默认关闭），开启后用拼音或双拼可直接输入常见粤语字词。
-- 发布包现已内置「松烟拼音」（全拼与小鹤、自然码、微软双拼），首次打开自动准备并默认启用；引导页同步更新，且正在使用松烟拼音时，首页「键盘」分区新增「松烟拼音设置」直达入口，并隐藏调试用的内置方案。
-- 「松烟拼音设置」支持调整「关闭 / 轻量 / 均衡」智能模型档位与独立的「上屏联想预测」开关（优先使用本地已有模型，缺失时先提示大小再下载，同时隐藏通用的语法与语言模型入口避免混淆），以及简繁输出、中英混输、表情与颜文字、标点及日期时间快捷输入，且与手写自定义配置互不覆盖。
-- 「语法模型」新增支持 `.sygr` 格式导入与切换，与 `.gram` 自动互斥。
-- 设置中新增「语言模型（.sylm）」：支持导入、切换与删除端侧语言模型，并可单独关闭「上屏联想预测」仅保留打字时的候选重排。
-- 「键盘布局」里可以自己决定 14 键、18 键和 9 键哪几个编码合用一个键：在按键「轻点后」的「编码」里填写，标题只管显示；导入的布局也一样。编码只能是英文字母、数字或半角符号；不合规的编码和重复的编码会标出来，改好之前不能保存；比原来少了的编码会提示，「我的键盘」也会写明输入方案缺哪个键。
+- 内置「松烟拼音」（全拼与小鹤、自然码、微软双拼），首次打开自动启用，并新增专属「松烟拼音设置」页面调整智能模型档位、上屏联想预测、粤语词库、简繁输出、中英混输、表情与标点等选项。
+- 使用松烟拼音时，「输入选项」新增「滑行输入」（默认关闭），可在 26 键上连滑字母输入全拼、双拼（小鹤 / 自然码 / 微软）或英文。
+- 「词库」页新增「松烟拼音热词库」，支持手动更新、停用以及可选的后台自动同步。
+- 设置中新增「语言模型（.sylm）」入口并支持 `.sygr` 语法模型，可单独开关「上屏联想预测」。
+- 「键盘布局」支持在 14 键、18 键和 9 键上自定义每个按键的编码组合。
 
 ### 改进
 
-- 英文模式下输入的完整单词以及中文模式下点选的英文词现在会本地记忆并在补全和滑行输入中优先出现，同时保持不记录密码框。
-- 大幅提升端侧语言模型在 CPU 上的多线程与向量推理速度，且不增加额外内存占用。
-- 优化「输入选项」与安装体验：iPhone 上将宽屏与拆分设置收拢至「大屏与拆分」子页、关闭单手模式时隐藏宽度滑块、在「双拼提示」行显示当前状态；网址输入框空格旁提供常用「.」和「/」；安装松烟拼音时默认仅勾选全拼 26 键并折叠双拼选项。
-- 优化快速连打与长按退格时的端侧语言模型响应速度，调优松烟拼音中英混输默认权重，日常英文词与缩写在中文输入时更容易排在前面。
-- 改进语言模型（`.sylm`）的整句纠错与推理效率：新增复用缓存的局部微创补全与零误伤破音节/多键/换位/漏键修复，轻量与均衡档均可受益；同时优化上屏上下文缓存复用与前缀候选重排范围，进一步降低打字与上屏延迟。
-- 彻底移除「错键纠正」开关并自动清理旧配置，避免邻键纠错抢占准确输入的首选候选并降低打字延迟；同时移除「输入选项」中通用模糊音与旧版 `predict.db` 联想入口，正在使用松烟拼音时也不再重复显示简繁等方案开关。
-- 长按语言切换键弹出键盘菜单后，松手不再立刻关闭：添加了 5 个以上键盘时可自由上下滑动浏览并点按切换，点按空白处关闭，同时保留按住直接滑动选择的快捷手势。
-- 优化键盘切换输入方案与多次重新载入时的内存回收，减少长时间使用后的内存上涨。
-- 全面优化默认键盘视觉观感：采用 iOS 连续圆角键帽与细腻底部阴影、精调浅深色键帽与强调色对比并移除深色模式功能键灰色边框、放宽键帽角标与「中/英」留白，并统一优化工具栏图标质感。
-- 重构「我的键盘」与「添加键盘」交互：主列表仅展示已添加键盘，轻点即可立即切换、左滑直接移除、右侧按钮直达「页面搭配」；点击「添加键盘」弹出按输入方式分组的多选面板，支持一次勾选多个布局并原子添加，不再出现草稿与保存混淆。
-- 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的推理速度与候选重排，「均衡」档位改用同步置信度门控生成，候选显示后不再突然跳变。
-- 键盘长按语言切换键的弹出菜单现在只显示键盘列表与「更多工具」，全角、简繁等选项统一收拢在工具面板中。
-- 「松烟拼音设置」顶栏新增「保存」按钮，并优化「上屏联想预测」开关为即时生效，不再触发耗时的整包重新部署。
+- 「输入选项」的键盘高度改为 80%–125% 连续调节，支持实时拖动预览。
+- 「页面库」可以直接编辑内置页面，并支持一键恢复默认。
+- 英文模式下输入的单词（包括按回车或标点结束）以及中文模式下选中的英文词会本地记忆，在补全和滑行输入中优先出现。
+- 重构「我的键盘」与「添加键盘」，主列表直接展示已添加键盘，支持一次多选添加多个布局。
+- 提升端侧语言模型的整句纠错准确率与推理速度，并优化长时间使用后的内存回收。
+- 移除了「错键纠正」和松烟拼音里的模糊音开关；整理了「输入选项」与「大屏与拆分」设置，网址输入框空格旁提供「.」和「/」。
+- 优化默认键盘外观与交互：精调浅深色键帽与阴影质感；长按语言切换键弹出菜单松手不再立刻关闭，方便滚动切换多个键盘。
 
 ### 修复
 
-- 修复中文输入完整英文单词时可能被误纠错为汉字，以及多音节错键无法修复的问题。
-- 修复打字过程中输入框回调可能将未上屏拼音同步进语言模型或在隐藏上下文的应用中清空已记录上下文的问题，并在长文本连续输入时保持语言模型上下文缓存复用。
-- 修复上屏联想预测在粤语等生僻字后可能出现乱码方块的问题，以及内置松烟拼音随 App 升级时未原地更新并保留设置的问题。
-- 修复更新「松烟拼音」后，已保存的「松烟拼音设置」（智能模型档位、模糊音、简繁与标点等）和已下载的语法模型会被重置的问题。
-- 修复 9 键输入时左侧读音栏出现双层深色阴影方框的问题，统一为圆角单卡配细腻分割线，并恢复 9 键按键字母 `ABC`–`WXYZ` 均匀一致的显示效果；同时优化按键触感预热与冷启动回退，减少首次与切回输入时的震动迟滞。
-- 上屏后的联想预测候选第一位不再显示下划线（预测候选不能按空格确认，仅支持点按上屏）。
-- 「松烟拼音设置」的智能模型档位选择器改用原生分段控件，修复拖动时反复振动与卡顿的问题。
-- 调优松烟拼音中英混输默认权重（搭配内置松烟拼音 v1.0.1），输入英文单词不再被纠错中文挤到后面，纯英文模式联想更全更准。
-- 「添加输入方案」的推荐列表中，已安装的方案（如松烟拼音）现在会正确显示「已安装」，不再继续显示「下载」。
-- 词表位于子目录（如松烟拼音的 `dicts/`）的输入方案现在会正确识别为中文输入法，语言切换键显示「中/英」。
-
-- 万象拼音等输入方案在「我的键盘」里重新有标准 26 键，不再只剩带数字和符号键的 26 键。
-- 在闲鱼等应用里选候选或按空格上屏中文后，光标不再跳到输入框最前面，也不会残留拼音。
+- 修复删除已上屏文字或移动光标后，重新输入相同读音时候选异常的问题。
+- 修复在闲鱼等应用中选词上屏后，光标跳到输入框开头或残留拼音的问题。
+- 修复中文输入完整英文单词时被误纠错为汉字，以及上屏联想在生僻字后偶现乱码方块的问题。
+- 修复更新松烟拼音后已保存设置与模型被重置的问题。
+- 修复 9 键读音栏双层阴影与按键字母对齐问题，并减少首次按键时的触感迟滞。
+- 修复部分输入方案语言切换键显示异常，以及万象拼音缺少标准 26 键的问题。
 
 ### New
 
-- Added "Songyan Pinyin hotwords" in Dictionaries with manual updates, a toggle to disable hotwords, and opt-in background "Auto-sync hotwords" (off by default, confirmed before enabling; performed only by the Songyan app, never by the keyboard).
-- Added "Glide typing" in Input options (off by default, available with Songyan Pinyin) to swipe across 26-key layouts for full pinyin, double pinyin (Xiaohe / Ziranma / Microsoft), or English. Turning it on disables cursor swipe.
-- Added a Cantonese lexicon toggle in Songyan Pinyin settings (off by default) so you can type everyday Cantonese words and phrases with full pinyin or double pinyin.
-- Release builds now bundle Songyan Pinyin (Full Pinyin plus Xiaohe, Ziranma, and Microsoft Shuangpin) so it installs and activates automatically on first launch; onboarding is updated accordingly, a direct "Songyan Pinyin settings" row appears on the home screen under Keyboard while Songyan Pinyin is active, and the internal starter scheme is hidden.
-- Added a dedicated Songyan Pinyin settings page (shown only for Songyan Pinyin) featuring an Off / Light / Balanced model slider and an independent Next-word prediction toggle (reusing existing local models, asking before downloading missing files, and hiding generic Grammar/Language model entries while Songyan Pinyin is active) alongside Simplified/Traditional output, mixed English, emoji & kaomoji, punctuation, and date/time shortcuts without touching hand-edited custom files.
-- Grammar model now supports importing and switching `.sygr` files alongside `.gram` with automatic mutual exclusion.
-- Added Language model (`.sylm`) in Settings to import, switch, and remove on-device language models, with an independent toggle to disable post-commit prediction while keeping live typing reranking.
-- In Keyboard layouts you can choose which codes share a key on 14-, 18- and 9-key layouts: fill in Codes under a key's tap action, while its title only sets what it shows; imported layouts work the same way. Codes must be letters, digits or half-width marks; invalid or repeated codes are named and block saving until fixed, codes dropped from the original are pointed out, and My Keyboards says which keys an input scheme is missing.
+- Bundled Songyan Pinyin (Full Pinyin plus Xiaohe, Ziranma, and Microsoft Shuangpin) with automatic first-launch setup, and added a dedicated "Songyan Pinyin settings" page for smart model tiers, next-word prediction, Cantonese lexicon, Simplified/Traditional output, mixed English, emoji, and punctuation.
+- Added "Glide typing" in Input options (off by default, available with Songyan Pinyin) to swipe across 26-key layouts for full pinyin, double pinyin (Xiaohe / Ziranma / Microsoft), or English.
+- Added "Songyan Pinyin hotwords" in Dictionaries with manual updates, a disable toggle, and optional background auto-sync.
+- Added "Language model (.sylm)" in Settings and `.sygr` grammar model support, with an independent toggle for next-word prediction.
+- Added custom key code grouping for 14-, 18-, and 9-key layouts in Keyboard layouts.
 
 ### Improved
 
-- Completed words typed in English mode and English candidates explicitly selected in Chinese mode are now remembered locally and prioritized in completions and glide typing, while password fields never learn.
-- Significantly accelerated on-device language model CPU inference through multi-threading and vector optimizations without increasing memory usage.
-- Refined Input options and scheme setup: grouped wide-screen and split settings under a dedicated "Large screens & split" sub-page on iPhone, hid one-hand width while off, surfaced current status on "Shuangpin hints", placed "." and "/" beside Space in URL fields, and pre-selected only primary 26-key pinyin when installing Songyan Pinyin.
-- Improved on-device language model responsiveness during fast typing and held Backspace, and tuned Songyan Pinyin's mixed-English default weight so everyday English words and abbreviations rank higher during Chinese input.
-- Upgraded on-device language model (`.sylm`) accuracy and typing speed across both Light and Balanced tiers with KV-cached surgical span patching, zero-hijack broken-keystroke typo repair (broken syllables, double-taps, transpositions, and omissions), faster commit-time KV-cache reuse, and leaner per-keystroke candidate reranking.
-- Retired the Typo correction toggle and automatically turned off any previously enabled typo correction so adjacent-key substitution no longer hijacks accurate candidates or slows down typing; also removed generic Fuzzy pinyin and legacy `predict.db` prediction entries from Input options and hid duplicate schema switches while Songyan Pinyin is active.
-- Long-pressing the language switch key now keeps the keyboard menu open on stationary release so you can smoothly scroll and tap any keyboard when 5 or more keyboards are added (or tap outside to dismiss), while preserving one-stroke hold-and-slide selection.
-- Improved native memory reclamation across keyboard reloads and appearances to curb memory footprint growth during extended use.
-- Refined default iOS keyboard aesthetics with continuous squircle keycaps, subtle tactile shadows, balanced light/dark palettes (removing harsh dark-mode control-key outlines), cleaner corner-hint and language-key spacing, and polished toolbar icons.
-- Streamlined My Keyboards and Add Keyboard UX: My Keyboards now shows a clean flat list of added keyboards (tap to switch immediately, swipe to remove, trailing button for Page composition) paired with a dedicated multi-select Add Keyboard sheet grouped by input method, eliminating draft/save confusion.
-- Improved sentence scoring for grammar models (`.sygr`) and on-device inference speed and reranking for language models (`.sylm`); Balanced mode uses synchronous confidence-gated generation so top candidates never jump after appearing.
-- Long-pressing the language switch key on the keyboard now shows only keyboards and "More tools"; schema toggles such as full-width and script conversion stay in the tools panel.
-- Added a top-bar Save button to Songyan Pinyin settings and made the Next-word prediction toggle take effect immediately without a full schema redeploy.
+- Replaced the 3 fixed keyboard height presets in Input options with a continuous 80%–125% control and a live draggable preview.
+- Built-in pages in Page Library can now be edited directly with one-tap Restore Defaults.
+- Completed English words (including words ended by Enter or punctuation) and English words chosen in Chinese mode are now remembered locally for completions and glide typing.
+- Streamlined My Keyboards and Add Keyboard into a flat list of added keyboards with multi-select layout adding.
+- Improved on-device language model accuracy, typing speed, and memory reclamation during extended use.
+- Removed the Typo correction toggle and Songyan Pinyin fuzzy pinyin options; reorganized Input options and Large screens & split, and placed "." and "/" beside Space in URL fields.
+- Refined default keyboard visuals and interaction: polished light/dark keycaps and shadows, and kept the long-press keyboard menu open on release for scrolling through multiple keyboards.
 
 ### Fixed
 
-- Fixed exact English words occasionally being miscorrected into Chinese during mixed input, and fixed multi-syllable typo repair misses.
-- Fixed host text callbacks overwriting language model context with uncommitted inline spelling or wiping tracked context in apps that hide text before the cursor, and preserved context cache reuse during continuous long-text typing.
-- Fixed post-commit next-word predictions occasionally showing garbled replacement glyphs after uncommon or Cantonese characters, and fixed bundled Songyan Pinyin failing to update in place while preserving settings on app upgrade.
-- Fixed saved Songyan Pinyin settings (model tier, fuzzy pinyin, script mode, punctuation, etc.) and downloaded grammar models being reset when updating Songyan Pinyin.
-- Fixed muddy double-layered shadow boxes in the 9-key left reading rail by rendering it as a unified card with crisp hairline dividers, restored uniform `ABC`–`WXYZ` key labels on 9-key, and pre-warmed key haptics with instant fallback to reduce cold-start haptic lag.
-- Removed the primary-candidate underline from the first post-commit prediction candidate, since predictions are tap-only and cannot be confirmed with Space.
-- Replaced the model tier slider in Songyan Pinyin settings with a native segmented picker to fix repeated haptics and stutter when switching tiers.
-- Tuned Songyan Pinyin's mixed-English default weight alongside bundled Songyan Pinyin v1.0.1 so English words surface accurately in mixed input and ABC English mode.
-- Recommended schemes in Add input scheme now display "Installed" instead of "Download" when already installed.
-- Input schemes whose dictionaries live in subdirectories (such as Songyan Pinyin's `dicts/`) are now properly detected as Chinese input methods.
-
-- My Keyboards again offers the standard 26-key layout for input schemes such as 万象拼音, not only a 26-key layout with extra digit and symbol keys.
-- In apps such as Xianyu, committing Chinese with a candidate or Space no longer moves the cursor to the start of the field or leaves the spelling behind.
+- Fixed unexpected candidates when retyping the same spelling right after deleting committed text or moving the cursor.
+- Fixed committing Chinese in apps such as Xianyu moving the cursor to the start of the field or leaving spelling behind.
+- Fixed full English words being miscorrected into Chinese during mixed input, and garbled prediction glyphs after uncommon characters.
+- Fixed saved Songyan Pinyin settings and downloaded models being reset after updating Songyan Pinyin.
+- Fixed double-layered shadows in the 9-key reading rail, restored uniform key labels, and reduced cold-start haptic lag.
+- Fixed language switch key labels for some schemes and restored the standard 26-key layout for schemes such as 万象拼音.
 
 ## 0.2.0 (2026-11-20)
 
