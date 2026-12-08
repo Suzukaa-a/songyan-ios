@@ -273,6 +273,53 @@ extension InputSession {
         enqueueCodeKeys([EngineCodeKeyToken.backspace])
     }
 
+    /// Appends a multi-character raw code sequence (e.g. a glided word) in one atomic `setRawInput`
+    /// call when safe, so composition and on-device LM reranking run once instead of per character.
+    public func appendRawInput(_ text: String) {
+        guard !text.isEmpty else { return }
+        settlePendingCodes()
+        guard mode == .chinese, !snapshot.isAsciiMode else {
+            for ch in text { tap(.code(String(ch))) }
+            return
+        }
+        let canUseAtomic = !snapshot.isComposing || (snapshot.preeditSelStart == 0 && !snapshot.rawInput.isEmpty)
+        if canUseAtomic {
+            let next = snapshot.isComposing ? snapshot.rawInput + text : text
+            if let updated = try? engine.setRawInput(next) {
+                apply(updated)
+                return
+            }
+        }
+        for ch in text {
+            tap(.code(String(ch)))
+        }
+    }
+
+    /// Removes `count` trailing raw input characters in one atomic engine step (or clears the
+    /// composition when `count` covers the whole buffer), avoiding N separate LM reranks on undo.
+    public func trimRawInput(count: Int) {
+        guard count > 0 else { return }
+        settlePendingCodes()
+        guard snapshot.isComposing else { return }
+        if snapshot.preeditSelStart == 0 {
+            let raw = snapshot.rawInput
+            if raw.count <= count {
+                if let cleared = try? engine.cancelComposition() {
+                    apply(cleared)
+                }
+                return
+            }
+            if let updated = try? engine.setRawInput(String(raw.dropLast(count))) {
+                apply(updated)
+                return
+            }
+        }
+        for _ in 0..<count {
+            if !snapshot.isComposing { break }
+            deleteInComposition()
+        }
+    }
+
     /// True when an additional backspace is guaranteed to stay strictly inside the active
     /// composition (never crossing into host text deletion), so rapid or held deletes can be
     /// coalesced onto `codeKeyQueue` without blocking the main thread on `settlePendingCodes()`.

@@ -352,8 +352,8 @@ extension KeyboardController {
         SongyanGlideProfile.isSongyanPinyinPackage(availableSchemas.map(\.id))
     }
 
-    /// True only when glide typing is turned on, inside a normal text field, under Songyan Pinyin,
-    /// and on a 26-key surface (including 9-key switched to 26-key English mode).
+    /// True when glide typing is turned on, inside a normal text field, under Songyan Pinyin,
+    /// and on any letter surface (26-key, 14-key, 18-key, 9-key, or custom letter layouts).
     public func canGlideType(isLettersPage: Bool, enabled: Bool) -> Bool {
         guard !retired, inputUnavailableReason == nil,
             enabled,
@@ -363,7 +363,7 @@ extension KeyboardController {
             isSongyanPinyinPackage
         else { return false }
         if isEnglishMode { return true }
-        return layout == .qwerty26 && SongyanGlideProfile.from(schemaID: selectedSchemaID) != nil
+        return SongyanGlideProfile.from(schemaID: selectedSchemaID) != nil
     }
 
     public func handleGlideFinish(points: [GlidePoint], keyCenters: [GlideKeyCenter], enabled: Bool = true) {
@@ -395,7 +395,23 @@ extension KeyboardController {
                 guard let self, !self.retired, self.glideGeneration == expectedGen, let top = cands.first else {
                     return
                 }
-                self.applyPinyinGlideResult(pinyin: top.text)
+                let encoded: String
+                if self.layout != .qwerty26 {
+                    var transportByLetter: [Character: Character] = [:]
+                    for center in keyCenters {
+                        if let lower = center.ch.lowercased().first {
+                            transportByLetter[lower] = center.transport
+                        }
+                    }
+                    encoded = String(
+                        top.text.map { ch in
+                            let lower = ch.lowercased().first ?? ch
+                            return transportByLetter[lower] ?? ch
+                        })
+                } else {
+                    encoded = top.text
+                }
+                self.applyPinyinGlideResult(pinyin: encoded)
             }
         }
     }
@@ -462,9 +478,7 @@ extension KeyboardController {
             lastGlideStrokeLengths.removeAll()
         }
         lastGlideEnglishCommit = nil
-        for ch in pinyin {
-            session.tap(.code(String(ch)))
-        }
+        session.appendRawInput(pinyin)
         if snapshot.isComposing {
             lastGlideStrokeLengths.append(pinyin.count)
         } else {
@@ -476,10 +490,7 @@ extension KeyboardController {
         guard !lastGlideStrokeLengths.isEmpty || lastGlideEnglishCommit != nil else { return false }
         session.settlePendingCodes()
         if snapshot.isComposing, let count = lastGlideStrokeLengths.popLast() {
-            for _ in 0..<count {
-                if !snapshot.isComposing { break }
-                session.deleteInComposition()
-            }
+            session.trimRawInput(count: count)
             if !snapshot.isComposing {
                 lastGlideStrokeLengths.removeAll()
             }

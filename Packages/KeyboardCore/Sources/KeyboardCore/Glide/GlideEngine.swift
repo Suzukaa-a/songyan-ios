@@ -20,13 +20,23 @@ public struct GlideKeyCenter: Equatable, Sendable {
     public let y: Float
     public let width: Float
     public let height: Float
+    /// Code sent to the active Rime adapter when tapping this key (equals `ch` on 26-key).
+    public let transport: Character
 
-    public init(ch: Character, x: Float, y: Float, width: Float, height: Float) {
+    public init(
+        ch: Character,
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+        transport: Character? = nil
+    ) {
         self.ch = ch
         self.x = x
         self.y = y
         self.width = width
         self.height = height
+        self.transport = transport ?? ch
     }
 }
 
@@ -267,15 +277,36 @@ public enum GlideGeometry {
         }
 
         public func nearbyKeys(x: Float, y: Float, maxDistKeys: Float = 1.45, limit: Int = 5) -> [(Character, Float)] {
-            var hits: [(Character, Float)] = []
-            hits.reserveCapacity(6)
+            var hits: [(GlideKeyCenter, Float)] = []
+            hits.reserveCapacity(12)
             for k in allKeys {
                 let d = hypot((x - k.x) / keyWidth, (y - k.y) / keyHeight)
-                if d <= maxDistKeys { hits.append((k.ch, d)) }
+                if d <= maxDistKeys { hits.append((k, d)) }
             }
             hits.sort { $0.1 < $1.1 }
-            if hits.count > limit { hits.removeSubrange(limit...) }
-            return hits
+            var result: [(Character, Float)] = []
+            result.reserveCapacity(limit * 2)
+            var distinctPositions = 0
+            var lastX: Float?
+            var lastY: Float?
+            let maxLetters = min(limit * 3, 14)
+            for (k, d) in hits {
+                let samePos: Bool
+                if let lx = lastX, let ly = lastY {
+                    samePos = abs(k.x - lx) <= keyWidth * 0.05 && abs(k.y - ly) <= keyHeight * 0.05
+                } else {
+                    samePos = false
+                }
+                if !samePos {
+                    if distinctPositions >= limit { break }
+                    distinctPositions += 1
+                    lastX = k.x
+                    lastY = k.y
+                }
+                if result.count >= maxLetters { break }
+                result.append((k.ch, d))
+            }
+            return result
         }
 
         public func keyDistance(x: Float, y: Float, ch: Character) -> Float {

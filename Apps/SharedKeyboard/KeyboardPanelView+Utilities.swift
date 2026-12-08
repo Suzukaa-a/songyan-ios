@@ -23,6 +23,22 @@ extension KeyboardPanelView {
                     // additionalTools (which contains KeyboardOptionsView, always rendered);
                     // not instantiated directly here, to avoid duplicating them in the same panel.
                     utilitiesSection
+                    if let onStartHeightResize {
+                        KeyboardToolsSection(title: String(localized: "键盘")) {
+                            KeyboardToolsRow(
+                                icon: "arrow.up.and.down",
+                                title: String(localized: "调整键盘高度"),
+                                detail: "\(KeyboardHeightPreferences.currentPercent)%",
+                                showsChevron: true,
+                                accessibilityHint: String(localized: "直接在键盘上上下拖动调整高度")
+                            ) {
+                                emitSelectionFeedback()
+                                showsUtilitiesMenu = false
+                                onStartHeightResize()
+                            }
+                            .accessibilityIdentifier("keyboard.resizeHeight")
+                        }
+                    }
                     if let additionalTools {
                         additionalTools
                     }

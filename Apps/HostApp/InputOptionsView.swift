@@ -12,18 +12,13 @@ import UIKit
 /// Live draggable keyboard height preview paired with a continuous slider (80%–125%).
 private struct DraggableKeyboardHeightControl: View {
     @Binding var storedValue: String
-    @State private var dragStartPercent: Double?
 
     private var currentPercent: Int {
         KeyboardHeightPreset.resolvePercent(storedValue)
     }
 
-    private var previewRowHeight: CGFloat {
-        26 * CGFloat(currentPercent) / 100
-    }
-
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             HStack {
                 Text("\(currentPercent)%")
                     .font(.subheadline.weight(.medium))
@@ -37,55 +32,6 @@ private struct DraggableKeyboardHeightControl: View {
                     .buttonStyle(.borderless)
                 }
             }
-
-            VStack(spacing: 4) {
-                Capsule()
-                    .fill(Color.secondary.opacity(0.45))
-                    .frame(width: 36, height: 4)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 20)
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 1)
-                            .onChanged { value in
-                                let base = dragStartPercent ?? Double(currentPercent)
-                                if dragStartPercent == nil { dragStartPercent = base }
-                                let next = Int((base - Double(value.translation.height) * 0.5).rounded())
-                                storedValue = KeyboardHeightPreset.wireValue(percent: next)
-                            }
-                            .onEnded { _ in
-                                dragStartPercent = nil
-                            }
-                    )
-
-                ForEach([10, 9, 9], id: \.self) { count in
-                    HStack(spacing: 3) {
-                        ForEach(0..<count, id: \.self) { _ in
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .fill(Color(.systemBackground))
-                        }
-                    }
-                    .frame(height: previewRowHeight)
-                }
-                HStack(spacing: 3) {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(Color(.tertiarySystemFill))
-                        .frame(maxWidth: .infinity)
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(Color(.systemBackground))
-                        .frame(maxWidth: .infinity)
-                        .layoutPriority(2)
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(Color(.tertiarySystemFill))
-                        .frame(maxWidth: .infinity)
-                }
-                .frame(height: previewRowHeight)
-            }
-            .padding(8)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color(.secondarySystemFill))
-            )
 
             Slider(
                 value: Binding(
@@ -213,7 +159,7 @@ struct InputOptionsView: View {
                     ) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("滑行输入")
-                            Text("在 26 键上连滑字母打字。开启后会关闭「横滑移动光标」。")
+                            Text("在键盘上连滑字母打字。开启后会关闭「横滑移动光标」。")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -365,7 +311,7 @@ struct InputOptionsView: View {
         } header: {
             Text("键盘高度")
         } footer: {
-            Text("上下拖动预览顶部或滑块调节，横屏保持紧凑高度。")
+            Text("也可以在键盘的「键盘设置」里直接拖动键盘调整高度；横屏保持紧凑高度。")
         }
     }
 

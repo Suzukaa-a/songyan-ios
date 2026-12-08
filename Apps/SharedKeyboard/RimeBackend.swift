@@ -950,6 +950,18 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         return snapshot
     }
 
+    public func setRawInput(_ input: String) throws -> EngineSnapshot? {
+        guard hostInputIsReady else { throw EngineBackendError.notReady }
+        guard let engine = rime else { throw EngineBackendError.engineNotStarted }
+        try requireAvailableInput()
+        guard let state = try engine.setRawInput(input) else { return nil }
+        lastState = state
+        lastErrorText = nil
+        var snapshot = Self.snapshot(from: state)
+        applyDisplay(&snapshot, from: state)
+        return snapshot
+    }
+
     #if SONGYAN_TEST_FAILPOINTS
         /// Test-only bridge (macOS real-engine harness): force the next post-clear
         /// state read to fail. Never compiled into app targets.

@@ -84,6 +84,8 @@ public struct KeyboardPanelView: View {
     let openHostApp: ((URL, @escaping @MainActor (Bool) -> Void) -> Void)?
     /// Extension-only real dismissal for the wide-screen header button. Nil in the app trial.
     let dismissKeyboard: (() -> Void)?
+    /// Opens live drag-to-resize height adjustment directly on the keyboard surface.
+    let onStartHeightResize: (() -> Void)?
     /// Candidate-area presentation config (the third user-customizable layer: the candidate area beyond key layout and skin).
     /// The stored property is named apart from the same-named candidate bar view.
     private let candidateBarDefinition: CandidateBarDefinition
@@ -206,6 +208,7 @@ public struct KeyboardPanelView: View {
         toolPanelEntry: ((@escaping () -> Void) -> AnyView)? = nil,
         openHostApp: ((URL, @escaping @MainActor (Bool) -> Void) -> Void)? = nil,
         dismissKeyboard: (() -> Void)? = nil,
+        onStartHeightResize: (() -> Void)? = nil,
         candidateBar candidateBarDefinition: CandidateBarDefinition = .systemDefault,
         hostBindingTick: Int = 0,
         shuangpinHints: ShuangpinHintSnapshot? = nil, shuangpinHintRevision: UInt64 = 0,
@@ -249,6 +252,7 @@ public struct KeyboardPanelView: View {
         self.toolPanelEntry = toolPanelEntry
         self.openHostApp = openHostApp
         self.dismissKeyboard = dismissKeyboard
+        self.onStartHeightResize = onStartHeightResize
         self.candidateBarDefinition = candidateBarDefinition
         // The host rebuilds this value on every pass; only the first one seeds the state. The
         // cache reads the shared defaults once per layout and process, so the first frame is

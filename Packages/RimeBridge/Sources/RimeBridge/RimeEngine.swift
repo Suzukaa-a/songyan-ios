@@ -694,6 +694,20 @@ public final class RimeEngine: @unchecked Sendable {
         }
     }
 
+    /// Replaces the raw uncommitted input string in one engine op so multi-character insertions
+    /// (such as glide typing or stroke undo) run composition and neural LM reranking only once.
+    public func setRawInput(_ input: String) throws -> RimeState? {
+        try queue.sync {
+            try requireReadableSessionOnQueue()
+            guard let api = rime_get_api() else { return nil }
+            let ok = input.withCString { ptr in
+                api.pointee.set_input(session, ptr) != 0
+            }
+            guard ok else { return nil }
+            return try actionSnapshotOnQueue()
+        }
+    }
+
     /// Programmatic confirmation of the current composition. Unlike Return,
     /// this commits the composed candidate rather than a schema's raw-code action.
     @discardableResult

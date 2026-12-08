@@ -26,6 +26,9 @@ public enum KeyboardHeightPreferences {
     public static var currentPercent: Int {
         KeyboardHeightPreset.resolvePercent(defaults.string(forKey: presetKey))
     }
+    public static func setPercent(_ percent: Int) {
+        defaults.set(KeyboardHeightPreset.wireValue(percent: percent), forKey: presetKey)
+    }
 }
 
 /// The candidate text scale. The keyboard reads the in-process copy while it draws and re-reads the

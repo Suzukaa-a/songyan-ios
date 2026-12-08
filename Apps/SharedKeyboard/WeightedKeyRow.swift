@@ -503,8 +503,7 @@ final class KeyboardGlideAnchor: UIView, UIGestureRecognizerDelegate {
         guard glideTyping?.isActive() == true, glideTyping?.isIdle() == true,
             bounds.contains(touch.location(in: self)),
             let keyButton = letterButton(for: touch.view),
-            let startChar = Self.glideChar(of: keyButton),
-            !keyButton.ownsSidewaysGesture
+            let startChar = Self.glideChar(of: keyButton)
         else { return false }
         let centers = collectKeyCenters(in: recognizer.view)
         guard !centers.isEmpty else { return false }
@@ -523,15 +522,60 @@ final class KeyboardGlideAnchor: UIView, UIGestureRecognizerDelegate {
         return nil
     }
 
-    static func glideChar(of button: AlternateCharacterKey.CharacterButton) -> Character? {
-        guard let action = button.cap?.action else { return nil }
+    static func glideChars(of button: AlternateCharacterKey.CharacterButton) -> [(ch: Character, transport: Character)]
+    {
+        guard let cap = button.cap else { return [] }
         let text: String
-        switch action {
-        case .code(let s), .literal(let s): text = s
-        default: return nil
+        let isCode: Bool
+        switch cap.action {
+        case .code(let s):
+            text = s
+            isCode = true
+        case .literal(let s):
+            text = s
+            isCode = false
+        default:
+            return []
         }
-        guard text.count == 1, let ch = text.first, GlideGeometry.keyIndex(ch) >= 0 else { return nil }
-        return ch.lowercased().first
+        guard text.count == 1, let first = text.first else { return [] }
+        let transport = first.lowercased().first ?? first
+        if isCode, first >= "2" && first <= "9" {
+            let t9: String
+            switch first {
+            case "2": t9 = "abc"
+            case "3": t9 = "def"
+            case "4": t9 = "ghi"
+            case "5": t9 = "jkl"
+            case "6": t9 = "mno"
+            case "7": t9 = "pqrs"
+            case "8": t9 = "tuv"
+            case "9": t9 = "wxyz"
+            default: t9 = ""
+            }
+            // Prefer explicit ASCII letters shown on the key if custom-grouped, else standard T9.
+            let combined = (cap.subtitle ?? "") + cap.title
+            var seen: Set<Character> = []
+            let explicit = combined.lowercased().filter { c in
+                c >= "a" && c <= "z" && seen.insert(c).inserted
+            }
+            let letters = explicit.count >= 2 ? Array(explicit) : Array(t9)
+            return letters.map { ($0, transport) }
+        }
+        if GlideGeometry.keyIndex(first) >= 0 {
+            var seen: Set<Character> = []
+            let titleLetters = cap.title.lowercased().filter { c in
+                c >= "a" && c <= "z" && seen.insert(c).inserted
+            }
+            if titleLetters.count >= 2 && titleLetters.count <= 4 && titleLetters.contains(transport) {
+                return titleLetters.map { ($0, transport) }
+            }
+            return [(transport, transport)]
+        }
+        return []
+    }
+
+    static func glideChar(of button: AlternateCharacterKey.CharacterButton) -> Character? {
+        glideChars(of: button).first?.ch
     }
 
     private func collectKeyCenters(in root: UIView?) -> [GlideKeyCenter] {
@@ -540,17 +584,21 @@ final class KeyboardGlideAnchor: UIView, UIGestureRecognizerDelegate {
         out.reserveCapacity(GlideGeometry.keyCount)
         func visit(_ view: UIView) {
             guard !view.isHidden, view.alpha > 0 else { return }
-            if let button = view as? AlternateCharacterKey.CharacterButton,
-                let ch = Self.glideChar(of: button)
-            {
-                let rect = button.convert(button.bounds, to: self)
-                if rect.width > 4 && rect.height > 4 {
-                    out.append(
-                        GlideKeyCenter(
-                            ch: ch, x: Float(rect.midX), y: Float(rect.midY),
-                            width: Float(rect.width), height: Float(rect.height)))
+            if let button = view as? AlternateCharacterKey.CharacterButton {
+                let entries = Self.glideChars(of: button)
+                if !entries.isEmpty {
+                    let rect = button.convert(button.bounds, to: self)
+                    if rect.width > 4 && rect.height > 4 {
+                        for entry in entries {
+                            out.append(
+                                GlideKeyCenter(
+                                    ch: entry.ch, x: Float(rect.midX), y: Float(rect.midY),
+                                    width: Float(rect.width), height: Float(rect.height),
+                                    transport: entry.transport))
+                        }
+                    }
+                    return
                 }
-                return
             }
             for sub in view.subviews { visit(sub) }
         }

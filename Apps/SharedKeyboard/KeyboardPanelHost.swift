@@ -83,6 +83,8 @@ public struct KeyboardPanelHost: View {
     private var compactReadingRow: Bool { presentationBudget?.compact ?? (verticalSizeClass == .compact) }
     @State private var storedHeightPreset = KeyboardHeightPreferences.current
     @State private var storedHeightPercent = KeyboardHeightPreferences.currentPercent
+    @State private var isResizingHeight = false
+    @State private var heightDragStartPercent: Int?
     @State private var storedCandidateTextSize = CandidateTextSizePreferences.current
     @State private var storedCandidateComments = CandidateCommentPreferences.current
     @State private var storedCollapsedCandidateComments = CollapsedCandidateCommentPreferences.current
@@ -259,6 +261,11 @@ public struct KeyboardPanelHost: View {
 
     public var body: some View {
         phaseSurface
+            .overlay {
+                if isResizingHeight {
+                    heightResizeOverlay
+                }
+            }
             // Every scroller in the keyboard (built-in or DIY layout, tools, symbols,
             // error details) inherits this: iOS 26's soft edge blur never applies.
             .sharpCandidateScrollEdges()
@@ -515,6 +522,9 @@ public struct KeyboardPanelHost: View {
                 toolPanelEntry: toolPanelEntry,
                 openHostApp: openHostApp,
                 dismissKeyboard: dismissKeyboard,
+                onStartHeightResize: {
+                    isResizingHeight = true
+                },
                 candidateBar: appearanceSnapshot.document.candidateBar,
                 hostBindingTick: hostBindingTick,
                 shuangpinHints: shuangpinHints, shuangpinHintRevision: shuangpinHintRevision,
@@ -808,6 +818,104 @@ public struct KeyboardPanelHost: View {
                 compact: compactReadingRow, heightPreset: storedHeightPreset,
                 heightPercent: storedHeightPercent,
                 physicalMainRows: definitionShell.mainRows))
+    }
+
+    private func applyLiveHeightPercent(_ percent: Int) {
+        let clamped = min(max(percent, KeyboardHeightPreset.minPercent), KeyboardHeightPreset.maxPercent)
+        guard clamped != storedHeightPercent else { return }
+        storedHeightPercent = clamped
+        storedHeightPreset = KeyboardHeightPreset.resolve(KeyboardHeightPreset.wireValue(percent: clamped))
+        reportPresentationBudget()
+        onPanelHeightChange?(fixedShellHeight)
+    }
+
+    private func finishHeightResize() {
+        KeyboardHeightPreferences.setPercent(storedHeightPercent)
+        heightDragStartPercent = nil
+        isResizingHeight = false
+        reportPresentationBudget()
+        onPanelHeightChange?(fixedShellHeight)
+    }
+
+    private var heightResizeOverlay: some View {
+        let accent = appearance.accentForeground
+        let textColor = appearance.color("text")
+        let keyColor = appearance.color("key")
+        let panelColor = appearance.color("panel")
+        return ZStack(alignment: .top) {
+            Color.black.opacity(0.28)
+                .overlay {
+                    Text(String(localized: "上下拖动调整键盘高度"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(textColor)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule().fill(keyColor.opacity(0.92))
+                        )
+                        .padding(.top, 22)
+                }
+
+            HStack {
+                Button(String(localized: "恢复默认")) {
+                    applyLiveHeightPercent(KeyboardHeightPreset.defaultPercent)
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(textColor)
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                VStack(spacing: 3) {
+                    Capsule()
+                        .fill(accent)
+                        .frame(width: 36, height: 4)
+                    Text("\(storedHeightPercent)%")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(accent)
+                }
+
+                Spacer()
+
+                Button(String(localized: "完成")) {
+                    finishHeightResize()
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(accent))
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .background(panelColor)
+        }
+        .overlay(
+            Rectangle()
+                .strokeBorder(accent, lineWidth: 2)
+        )
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .onChanged { value in
+                    let base = heightDragStartPercent ?? storedHeightPercent
+                    if heightDragStartPercent == nil { heightDragStartPercent = base }
+                    let deltaPt = -(value.location.y - value.startLocation.y)
+                    let next = base + Int((deltaPt / 3.5).rounded())
+                    applyLiveHeightPercent(next)
+                }
+                .onEnded { _ in
+                    heightDragStartPercent = nil
+                }
+        )
+        .onDisappear {
+            if isResizingHeight {
+                KeyboardHeightPreferences.setPercent(storedHeightPercent)
+                isResizingHeight = false
+            }
+        }
     }
 
     private func reloadShuangpinHints() {

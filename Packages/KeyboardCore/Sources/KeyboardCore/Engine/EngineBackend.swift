@@ -64,6 +64,10 @@ public protocol EngineBackend: AnyObject {
     /// snapshot must be the real read (real `isComposing == false`) with no pending commit.
     func cancelComposition() throws -> EngineSnapshot
 
+    /// Replaces the raw uncommitted input buffer in one engine step (single compose + LM pass).
+    /// Nil means the backend does not expose atomic replacement and callers fall back to key taps.
+    func setRawInput(_ input: String) throws -> EngineSnapshot?
+
     /// Dismisses post-commit prediction without committing or deleting host text; returns the current snapshot unchanged when there is none.
     func dismissPrediction() throws -> EngineSnapshot
 
@@ -232,6 +236,7 @@ public extension EngineBackend {
     /// No dedicated clear API by default: falls back to Esc (demo engine and test stubs keep this).
     /// The real engine: see `RimeBackend.cancelComposition()` (librime `clear_composition`).
     func cancelComposition() throws -> EngineSnapshot { try processKey("Esc") }
+    func setRawInput(_ input: String) throws -> EngineSnapshot? { nil }
     /// Dismisses post-commit prediction (`EngineSnapshot.isPrediction`) without committing
     /// any candidate. Default: return unchanged when there is none, otherwise hand Esc to
     /// the scheme (librime-predict's predictor dismisses on Esc).
