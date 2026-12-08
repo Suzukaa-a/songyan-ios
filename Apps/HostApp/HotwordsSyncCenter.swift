@@ -53,6 +53,12 @@ final class HotwordsSyncCenter: ObservableObject {
         storageDirectory.appendingPathComponent("songyan_hotwords.dict.yaml")
     }
 
+    nonisolated static var bundledBackupURL: URL {
+        storageDirectory.appendingPathComponent("songyan_hotwords_bundled_backup.dict.yaml")
+    }
+
+    private nonisolated static let ioQueue = DispatchQueue(label: "app.songyan.ime.hotwords.io")
+
     static func registerBackgroundTask() {
         guard !backgroundRegistered else { return }
         backgroundRegistered = BGTaskScheduler.shared.register(forTaskWithIdentifier: backgroundTaskID, using: .main) {
@@ -60,11 +66,12 @@ final class HotwordsSyncCenter: ObservableObject {
             let work = Task { @MainActor in
                 let center = HotwordsSyncCenter.shared
                 await center.refresh()
+                var ok = true
                 if center.state.autoSyncEnabled && center.state.enabled && center.hasSongyanPinyin {
-                    await center.syncNow(manual: false)
+                    ok = await center.syncNow(manual: false)
                 }
                 center.scheduleBackgroundRefresh()
-                task.setTaskCompleted(success: center.errorMessage == nil)
+                task.setTaskCompleted(success: ok)
             }
             task.expirationHandler = { @Sendable in work.cancel() }
         }
@@ -101,7 +108,7 @@ final class HotwordsSyncCenter: ObservableObject {
         guard state.autoSyncEnabled != enabled else { return }
         state.autoSyncEnabled = enabled
         let snapshot = state
-        Task.detached(priority: .utility) { Self.writePersistedState(snapshot) }
+        Self.ioQueue.async { Self.writePersistedState(snapshot) }
         if enabled {
             scheduleBackgroundRefresh()
         } else {
@@ -131,17 +138,18 @@ final class HotwordsSyncCenter: ObservableObject {
             dictData = HotwordsContract.emptyStubDict()
         } else {
             dictData = await Task.detached(priority: .utility) {
-                try? Data(contentsOf: Self.cachedDictURL)
+                (try? Data(contentsOf: Self.cachedDictURL))
+                    ?? (try? Data(contentsOf: Self.bundledBackupURL))
             }.value
         }
 
         do {
             if let dictData {
-                try await applyDictToSongyanPackages(dictData)
+                try await applyDictToSongyanPackages(dictData, backupBundledIfDisabling: !enabled)
             }
             state.enabled = enabled
             let snapshot = state
-            await Task.detached(priority: .utility) { Self.writePersistedState(snapshot) }.value
+            await Self.writePersistedStateAsync(snapshot)
             if !enabled {
                 BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundTaskID)
             } else if state.autoSyncEnabled {
@@ -152,10 +160,11 @@ final class HotwordsSyncCenter: ObservableObject {
         }
     }
 
-    func syncNow(manual: Bool = true) async {
-        guard !syncing else { return }
+    @discardableResult
+    func syncNow(manual: Bool = true) async -> Bool {
+        guard !syncing else { return false }
         if !loaded { await refresh() }
-        guard state.enabled else { return }
+        guard state.enabled else { return true }
         syncing = true
         notice = nil
         errorMessage = nil
@@ -166,19 +175,18 @@ final class HotwordsSyncCenter: ObservableObject {
             if manual {
                 errorMessage = String(localized: "当前版本尚未启用热词库在线同步。")
             }
-            return
+            return false
         }
 
-        let currentSha = state.dictSha256
-        let currentEtag = state.etag
-        let fetchResult = await Task.detached(priority: .utility) {
-            await Self.fetchVerifiedHotwords(
-                baseURLs: HotwordsContract.defaultBaseURLs,
-                anchors: anchors,
-                currentDictSha256: currentSha,
-                currentEtag: currentEtag
-            )
-        }.value
+        let hasCachedFile = FileManager.default.fileExists(atPath: Self.cachedDictURL.path)
+        let currentSha = hasCachedFile ? state.dictSha256 : nil
+        let currentEtag = hasCachedFile ? state.etag : nil
+        let fetchResult = await Self.fetchVerifiedHotwords(
+            baseURLs: HotwordsContract.defaultBaseURLs,
+            anchors: anchors,
+            currentDictSha256: currentSha,
+            currentEtag: currentEtag
+        )
 
         let now = Date()
         switch fetchResult {
@@ -186,14 +194,15 @@ final class HotwordsSyncCenter: ObservableObject {
             state.etag = etag ?? state.etag
             state.lastCheckedAt = now
             let snapshot = state
-            await Task.detached(priority: .utility) { Self.writePersistedState(snapshot) }.value
+            await Self.writePersistedStateAsync(snapshot)
             if manual {
                 notice = String(localized: "热词库已是最新")
             }
+            return true
 
         case .updated(let payload, let etag):
             do {
-                try await applyDictToSongyanPackages(payload.dictData)
+                try await applyDictToSongyanPackages(payload.dictData, backupBundledIfDisabling: false)
                 state.updatedAt = payload.manifest.updatedAt
                 state.entryCount = payload.manifest.entryCount
                 state.dictSha256 = payload.manifest.dictSha256
@@ -201,16 +210,16 @@ final class HotwordsSyncCenter: ObservableObject {
                 state.lastCheckedAt = now
                 let snapshot = state
                 let bytes = payload.dictData
-                await Task.detached(priority: .utility) {
-                    Self.writeSyncedDict(bytes, state: snapshot)
-                }.value
+                await Self.writeSyncedDictAsync(bytes, state: snapshot)
                 if manual {
                     notice = String(localized: "热词库已更新（\(payload.manifest.entryCount) 条）")
                 }
+                return true
             } catch {
                 if manual {
                     errorMessage = error.localizedDescription
                 }
+                return false
             }
 
         case .failed(let kind):
@@ -222,10 +231,11 @@ final class HotwordsSyncCenter: ObservableObject {
                     errorMessage = String(localized: "无法获取热词库更新，请稍后再试。")
                 }
             }
+            return false
         }
     }
 
-    private func applyDictToSongyanPackages(_ dictData: Data) async throws {
+    private func applyDictToSongyanPackages(_ dictData: Data, backupBundledIfDisabling: Bool) async throws {
         let schemeCenter = SchemeImportCenter.shared
         await schemeCenter.refresh()
         let packageIDs = Self.songyanPinyinPackageIDs(in: schemeCenter.installedPackages)
@@ -240,15 +250,49 @@ final class HotwordsSyncCenter: ObservableObject {
                     guard let recipe = try HotwordsContract.makeRecipe(schemaIDs: schemaIDs) else {
                         return nil
                     }
+                    if backupBundledIfDisabling,
+                        !FileManager.default.fileExists(atPath: Self.cachedDictURL.path),
+                        let existing = context.snapshot.files[HotwordsContract.dictRelativePath],
+                        HotwordsContract.countDictEntries(existing) > 0
+                    {
+                        Self.writeBundledBackup(existing)
+                    }
+                    var extras: [String: Data] = [HotwordsContract.dictRelativePath: dictData]
+                    // Backward-compatibility bridge for Songyan Pinyin packages (<= v1.0.5) whose root
+                    // dictionary YAML does not yet list `- dicts/songyan_hotwords` under `import_tables`.
+                    for dictName in ["songyan_pinyin.dict.yaml", "songyan_pinyin_yue.dict.yaml"] {
+                        guard let raw = context.snapshot.files[dictName],
+                            let text = String(data: raw, encoding: .utf8),
+                            !text.contains("dicts/songyan_hotwords")
+                        else { continue }
+                        let patched = Self.injectHotwordsImport(into: text)
+                        if patched != text, let patchedData = patched.data(using: .utf8) {
+                            extras[dictName] = patchedData
+                        }
+                    }
                     return ManagedPatchPlan<Int>(
                         recipe: recipe,
-                        extraFiles: [HotwordsContract.dictRelativePath: dictData],
+                        extraFiles: extras,
                         change: dictData.count
                     )
                 },
                 verify: { (_: RimeEngine, _: [String], _: RecipeDeployment, _: Int) in }
             )
         }
+    }
+
+    private nonisolated static func injectHotwordsImport(into dictYaml: String) -> String {
+        let lines = dictYaml.components(separatedBy: "\n")
+        var out: [String] = []
+        var inserted = false
+        for line in lines {
+            out.append(line)
+            if !inserted, line.trimmingCharacters(in: .whitespaces) == "- dicts/songyan_extend" {
+                out.append("  - dicts/songyan_hotwords")
+                inserted = true
+            }
+        }
+        return out.joined(separator: "\n")
     }
 
     private static func songyanPinyinPackageIDs(in packages: [SchemeImportCenter.InstalledPackage]) -> [String] {
@@ -270,6 +314,53 @@ final class HotwordsSyncCenter: ObservableObject {
         case failed(FetchFailureKind)
     }
 
+    private final class HTTPSRedirectGuard: NSObject, URLSessionTaskDelegate, Sendable {
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            if request.url?.scheme?.lowercased() == "https" {
+                completionHandler(request)
+            } else {
+                completionHandler(nil)
+            }
+        }
+    }
+
+    private nonisolated static func downloadBounded(
+        session: URLSession,
+        request: URLRequest,
+        maxBytes: Int,
+        delegate: HTTPSRedirectGuard
+    ) async throws -> (Data, HTTPURLResponse) {
+        let (bytes, resp) = try await session.bytes(for: request, delegate: delegate)
+        guard let http = resp as? HTTPURLResponse,
+            http.url?.scheme?.lowercased() == "https"
+        else {
+            throw URLError(.badServerResponse)
+        }
+        if http.statusCode == 304 {
+            return (Data(), http)
+        }
+        if http.expectedContentLength > Int64(maxBytes) {
+            throw URLError(.dataLengthExceedsMaximum)
+        }
+        var data = Data()
+        if http.expectedContentLength > 0 {
+            data.reserveCapacity(min(Int(http.expectedContentLength), maxBytes))
+        }
+        for try await byte in bytes {
+            if data.count >= maxBytes {
+                throw URLError(.dataLengthExceedsMaximum)
+            }
+            data.append(byte)
+        }
+        return (data, http)
+    }
+
     private nonisolated static func fetchVerifiedHotwords(
         baseURLs: [String],
         anchors: HotwordsContract.TrustAnchors,
@@ -280,11 +371,13 @@ final class HotwordsSyncCenter: ObservableObject {
         config.timeoutIntervalForRequest = 20
         config.timeoutIntervalForResource = 45
         config.waitsForConnectivity = false
-        let session = URLSession(configuration: config)
+        let redirectGuard = HTTPSRedirectGuard()
+        let session = URLSession(configuration: config, delegate: redirectGuard, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
 
         var lastFailure: FetchFailureKind = .network
         for rawBase in baseURLs {
+            if Task.isCancelled { return .failed(.network) }
             let base = rawBase.trimmingCharacters(in: .whitespacesAndNewlines)
                 .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             guard let manifestURL = URL(string: "\(base)/\(HotwordsContract.manifestFilename)"),
@@ -300,10 +393,12 @@ final class HotwordsSyncCenter: ObservableObject {
             let manifestData: Data
             let manifestHTTP: HTTPURLResponse
             do {
-                let (data, resp) = try await session.data(for: manifestReq)
-                guard let http = resp as? HTTPURLResponse else { continue }
-                manifestData = data
-                manifestHTTP = http
+                (manifestData, manifestHTTP) = try await downloadBounded(
+                    session: session,
+                    request: manifestReq,
+                    maxBytes: HotwordsContract.maxManifestBytes,
+                    delegate: redirectGuard
+                )
             } catch {
                 lastFailure = .network
                 continue
@@ -313,9 +408,7 @@ final class HotwordsSyncCenter: ObservableObject {
             if manifestHTTP.statusCode == 304 {
                 return .notModified(etag: etag ?? currentEtag)
             }
-            guard (200...299).contains(manifestHTTP.statusCode),
-                manifestData.count <= HotwordsContract.maxManifestBytes
-            else {
+            guard (200...299).contains(manifestHTTP.statusCode) else {
                 lastFailure = .network
                 continue
             }
@@ -346,18 +439,18 @@ final class HotwordsSyncCenter: ObservableObject {
             let gzData: Data
             let payloadHTTP: HTTPURLResponse
             do {
-                let (data, resp) = try await session.data(for: payloadReq)
-                guard let http = resp as? HTTPURLResponse else { continue }
-                gzData = data
-                payloadHTTP = http
+                (gzData, payloadHTTP) = try await downloadBounded(
+                    session: session,
+                    request: payloadReq,
+                    maxBytes: HotwordsContract.maxGzipBytes,
+                    delegate: redirectGuard
+                )
             } catch {
                 lastFailure = .network
                 continue
             }
 
-            guard (200...299).contains(payloadHTTP.statusCode),
-                gzData.count <= HotwordsContract.maxGzipBytes
-            else {
+            guard (200...299).contains(payloadHTTP.statusCode) else {
                 lastFailure = .network
                 continue
             }
@@ -377,13 +470,41 @@ final class HotwordsSyncCenter: ObservableObject {
         return .failed(lastFailure)
     }
 
-    // MARK: - Persistence (off main actor)
+    // MARK: - Persistence (off main actor, serialized on ioQueue)
 
     private nonisolated static func readPersistedState() -> PersistedState {
-        guard let data = try? Data(contentsOf: stateFileURL),
-            let decoded = try? JSONDecoder().decode(PersistedState.self, from: data)
-        else { return PersistedState() }
-        return decoded
+        ioQueue.sync {
+            guard let data = try? Data(contentsOf: stateFileURL),
+                let decoded = try? JSONDecoder().decode(PersistedState.self, from: data)
+            else { return PersistedState() }
+            return decoded
+        }
+    }
+
+    private nonisolated static func writePersistedStateAsync(_ state: PersistedState) async {
+        await withCheckedContinuation { cont in
+            ioQueue.async {
+                writePersistedState(state)
+                cont.resume()
+            }
+        }
+    }
+
+    private nonisolated static func writeSyncedDictAsync(_ dictData: Data, state: PersistedState) async {
+        await withCheckedContinuation { cont in
+            ioQueue.async {
+                writeSyncedDict(dictData, state: state)
+                cont.resume()
+            }
+        }
+    }
+
+    private nonisolated static func writeBundledBackup(_ dictData: Data) {
+        ioQueue.sync {
+            let fm = FileManager.default
+            try? fm.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
+            try? dictData.write(to: bundledBackupURL, options: .atomic)
+        }
     }
 
     private nonisolated static func writePersistedState(_ state: PersistedState) {
