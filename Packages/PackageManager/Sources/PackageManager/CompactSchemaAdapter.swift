@@ -189,8 +189,24 @@ public enum CompactSchemaAdapter {
         for (auxNamespace, auxPrismID) in adaptedAuxiliaryPrisms {
             guard var auxSection = root[auxNamespace] as? [String: Any] else { continue }
             auxSection["prism"] = auxPrismID
-            if nineKey { auxSection["enable_completion"] = false }
+            // Folded keyboards match many Chinese acronyms for any short English word; disable
+            // prefix completions and lift exact table matches ahead of script_translator so
+            // `folded_en_filter` can frequency-sort and interleave top English words in O(1).
+            auxSection["enable_completion"] = false
+            auxSection["initial_quality"] = 2.5
             root[auxNamespace] = auxSection
+        }
+        if !adaptedAuxiliaryPrisms.isEmpty, var engine = root["engine"] as? [String: Any] {
+            var filters = engine["filters"] as? [String] ?? []
+            if !filters.contains("folded_en_filter") {
+                if let uniq = filters.firstIndex(of: "uniquifier") {
+                    filters.insert("folded_en_filter", at: uniq)
+                } else {
+                    filters.append("folded_en_filter")
+                }
+            }
+            engine["filters"] = filters
+            root["engine"] = engine
         }
         var algebra = speller["algebra"] as? [String] ?? []
         let preserveCanonical = nineKey && canonicalTelephoneDerive

@@ -150,7 +150,9 @@ struct LayoutEditorView: View {
     /// The codes field of the selected key on a merged layout (14, 18 or 9 keys): a key that sends a
     /// code. Changing it writes out every key's codes first, so the others keep their grouping.
     private func selectedKeyCodes(_ key: LayoutKey) -> KeyCodesField? {
-        guard let kind = LayoutFold.kind(of: draft), key.action.type == .code else { return nil }
+        guard let kind = LayoutFold.kind(of: draft), key.action.type == .code,
+            key.action.value != "'"
+        else { return nil }
         let path = selected
         return KeyCodesField(value: String(LayoutFold.codesOn(draft, kind: kind, key: key))) { text in
             let written = LayoutFold.writtenOut(draft, kind: kind)
@@ -202,7 +204,40 @@ struct LayoutEditorView: View {
     @ViewBuilder
     private var wholeSections: some View {
         Section(String(localized: "点键编辑")) {
-            KeyboardPreviewView(layout: draft, onSelectKey: { selected = $0 })
+            KeyboardPreviewView(
+                layout: draft,
+                onSelectKey: { selected = $0 },
+                onSelectShellKey: { key, leading in
+                    let letterCount = bottomIndex ?? draft.rows.count
+                    guard letterCount > 0 else { return }
+                    let rowIndex = letterCount - 1
+                    var rows = draft.rows
+                    var keys = rows[rowIndex].keys
+                    // Leaving the bundled main shell drops its automatic side keys, so materialize
+                    // both missing sides together and select the one the user tapped.
+                    let allKeys = rows.flatMap(\.keys)
+                    let isMerged = draft.input.builtinLayout == .merged14 || draft.input.builtinLayout == .merged18
+                    let leadingKey =
+                        leading
+                        ? key
+                        : (isMerged
+                            ? LayoutKey(label: "分词", width: 1.5, action: .init(.code, value: "'"))
+                            : LayoutKey(label: "⇧", width: 1.5, action: .init(.shift)))
+                    let trailingKey =
+                        leading
+                        ? LayoutKey(label: "⌫", width: 1.5, action: .init(.backspace))
+                        : key
+                    let hasLeading = allKeys.contains {
+                        $0.action.type == .shift || ($0.action.type == .code && $0.action.value == "'")
+                    }
+                    let hasTrailing = allKeys.contains { $0.action.type == .backspace }
+                    if !hasLeading { keys.insert(leadingKey, at: 0) }
+                    if !hasTrailing { keys.append(trailingKey) }
+                    rows[rowIndex] = LayoutRow(keys: keys)
+                    draft = replacingRows(rows)
+                    let selectedIndex = leading ? 0 : (keys.count - 1)
+                    selected = .row(rowIndex, key: selectedIndex)
+                })
         }
         // The selected key's fields sit right under the preview that selects it.
         if let key = draft.key(at: selected) {
@@ -265,9 +300,9 @@ struct LayoutEditorView: View {
             .accessibilityIdentifier("t9QuickSymbols.editor")
             let values = BuiltinLayouts.t9QuickSymbolValues(
                 for: draft, inherited: inheritedQuickSymbols.symbols, ascii: false)
-            LabeledContent(String(localized: "侧键"), value: values.prefix(3).joined(separator: " "))
+            LabeledContent(String(localized: "侧键"), value: values.prefix(4).joined(separator: " "))
             if BuiltinLayouts.usesPhone9QuickSymbols(draft) {
-                LabeledContent(String(localized: "首键连续点按"), value: values.dropFirst(3).joined(separator: " "))
+                LabeledContent(String(localized: "首键连续点按"), value: values.dropFirst(4).joined(separator: " "))
             }
             Button(String(localized: "恢复默认快捷符号")) { draft = draft.settingT9QuickSymbols("") }
                 .accessibilityIdentifier("t9QuickSymbols.restore")
@@ -294,7 +329,7 @@ struct LayoutEditorView: View {
             for: draft, inherited: inheritedQuickSymbols.symbols, ascii: false)
         let ascii = BuiltinLayouts.t9QuickSymbolValues(
             for: draft, inherited: inheritedQuickSymbols.symbols, ascii: true)
-        let keys = zip(chinese.prefix(3), ascii.prefix(3)).map { value, asciiValue in
+        let keys = zip(chinese.prefix(4), ascii.prefix(4)).map { value, asciiValue in
             LayoutKey(
                 label: value, action: .init(.literal, value: value, asciiValue: asciiValue), titleMode: .automatic)
         }

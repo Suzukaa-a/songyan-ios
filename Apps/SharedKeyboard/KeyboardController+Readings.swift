@@ -85,15 +85,18 @@ extension KeyboardController {
         let revision = session.compositionRevision
         let fromIndex = readingFilter.nextIndex
         // Each hop holds the engine queue; a key landing mid-hop waits for it on the
-        // main thread. Small hops keep that worst case short while typing.
-        let quantum = min(snapshot.pageSize, 4)
+        // main thread. 8 candidates per hop cuts round-trips in half while staying sub-millisecond.
+        let quantum = min(snapshot.pageSize, 8)
         // Publish a row at a time, never cell by cell: the first composition batch
         // prefetches the leading candidates, and a filtered read keeps scanning (in
         // bounded hops) until a full row of matches exists or the list ends.
         let requested =
             !readingFilter.isFiltering && fromIndex < Self.automaticReadingPrefetchLimit
             ? Self.automaticReadingPrefetchLimit - fromIndex
-            : (readingFilter.isFiltering ? Self.automaticReadingPrefetchLimit : quantum)
+            : (readingFilter.isFiltering
+                ? max(quantum, Self.filteredReadingScanLimit - fromIndex)
+                : quantum)
+        let boundedRequest = min(requested, 192)
         let filter = readingFilter
         let rowTarget = filter.isFiltering ? Self.filteredReadingRowTarget : Int.max
         pendingReadingRead = (revision, fromIndex)
@@ -106,7 +109,7 @@ extension KeyboardController {
             do {
                 result = .success(
                     try await CandidateReadingBatch.read(
-                        fromIndex: fromIndex, count: requested, quantum: quantum,
+                        fromIndex: fromIndex, count: boundedRequest, quantum: quantum,
                         isCurrent: {
                             session.engine === engine && canLoadReadings
                                 && session.compositionRevision == revision
@@ -135,7 +138,7 @@ extension KeyboardController {
                     rememberCharacterReadings(page)
                     let firstMatch = readingFilter.matches.first?.index
                     readingFilter.append(
-                        page, requested: stoppedAtRow ? page.count : requested,
+                        page, requested: stoppedAtRow ? page.count : boundedRequest,
                         revision: revision)
                     if readingFilter.isFiltering, readingFilter.matches.first?.index != firstMatch {
                         publishFilteredMarkedComposition()
@@ -163,6 +166,14 @@ extension KeyboardController {
         else { return }
         readingFilter.select(value)
         publishFilteredMarkedComposition()
+        // Immediately scan deeper when a syllable filter leaves fewer than a full row of matches,
+        // matching Android so multi-syllable 9-key selections never appear truncated.
+        if readingFilter.matches.count < Self.filteredReadingRowTarget,
+            readingFilter.nextIndex < Self.filteredReadingScanLimit,
+            canLoadReadings
+        {
+            loadMoreReadings()
+        }
     }
     public func undoReadingSelection() {
         guard session.compactSpellingLayout else { return }

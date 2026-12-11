@@ -103,7 +103,7 @@ final class CandidateReadingBatchTests: XCTestCase {
 
     @MainActor
     func testInvalidBoundsAndMalformedPagesFailClosed() async throws {
-        for (count, quantum) in [(0, 8), (65, 8), (64, 0), (64, 9)] {
+        for (count, quantum) in [(0, 8), (193, 8), (64, 0), (64, 9)] {
             do {
                 _ = try await CandidateReadingBatch.read(
                     fromIndex: 0, count: count, quantum: quantum,

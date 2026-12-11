@@ -318,7 +318,7 @@ public enum CandidateReadingBatch {
         enough: ([ReadingCandidate]) -> Bool = { _ in false },
         fetch: (Int, Int) async throws -> [ReadingCandidate]?
     ) async throws -> [ReadingCandidate]? {
-        guard fromIndex >= 0, count > 0, count <= 64, quantum > 0, quantum <= 8,
+        guard fromIndex >= 0, count > 0, count <= 192, quantum > 0, quantum <= 8,
             fromIndex <= Int.max - count
         else { throw ReadError.invalidRequest }
         var batch: [ReadingCandidate] = []

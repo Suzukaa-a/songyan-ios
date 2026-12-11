@@ -68,5 +68,13 @@ final class CompactFoldCodesTests: XCTestCase {
         XCTAssertEqual(aux14.count, 1)
         XCTAssertEqual(aux14[0].namespace, "en_ext")
         XCTAssertTrue(String(decoding: aux14[0].body, as: UTF8.self).contains("xlit/"))
+
+        let generated9 = try CompactSchemaAdapter.generate(
+            compiled: compiled, sourceID: "songyan_quanpin", fold: .phone9,
+            adaptedAuxiliaryPrisms: [aux9[0].namespace: aux9[0].schemaID])
+        let generatedText = String(decoding: generated9.body, as: UTF8.self)
+        XCTAssertTrue(generatedText.contains("folded_en_filter"))
+        XCTAssertTrue(generatedText.contains("initial_quality: 2.5"))
+        XCTAssertTrue(generatedText.contains("enable_completion: false"))
     }
 }

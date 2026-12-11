@@ -49,10 +49,36 @@ extension KeyboardController {
             readingKeys: readingKeyMap)
     }
 
+    /// Unconfirmed raw input for the active tail segment: after a partial candidate selection
+    /// (e.g. selecting 思 from 744264), `snapshot.rawInput` still holds the confirmed prefix `74`,
+    /// whereas candidates and their readings cover only the remaining segment `4264`.
+    var activeSegmentRawInput: String {
+        let raw = session.snapshot.rawInput
+        if let report = ambiguityPicker.report,
+            report.revisionInput == raw,
+            report.segment.lowerBound > 0,
+            report.segment.lowerBound < raw.utf8.count
+        {
+            let tail = Self.substring(raw, utf8Range: report.segment.lowerBound..<raw.utf8.count)
+            if !tail.isEmpty { return tail }
+        }
+        let s = session.snapshot
+        if s.preeditSelStart > 0 {
+            let bytes = Array(s.preedit.utf8)
+            if s.preeditSelStart < bytes.count,
+                let tail = String(bytes: bytes[s.preeditSelStart...], encoding: .utf8)
+            {
+                let compact = tail.filter { $0 != " " }
+                if !compact.isEmpty, compact.allSatisfy(\.isASCII) { return compact }
+            }
+        }
+        return raw
+    }
+
     func syncReadingCoverage() {
         readingFilter.setCoverage(
             ReadingInputCoverage(
-                input: session.snapshot.rawInput,
+                input: activeSegmentRawInput,
                 keyForLetter: readingKeyMap, exactKeys: exactTokenLetters))
     }
 
@@ -137,6 +163,7 @@ extension KeyboardController {
             ambiguityReadID = nil
             ambiguityReportSource = report == nil ? nil : source
             ambiguityPicker.update(report: report, revision: revision, isEligible: true)
+            syncReadingCoverage()
             settleRailSelection()
             let summary =
                 "\(report == nil ? 0 : 1):\(report?.options.count ?? 0):\(report?.isComplete == true ? 1 : 0):\(report?.isLockable == true ? 1 : 0):\(ambiguityPicker.showsPicker ? 1 : 0)"

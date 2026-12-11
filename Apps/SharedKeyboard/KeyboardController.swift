@@ -108,7 +108,10 @@ public final class KeyboardController: ObservableObject {
     /// would chain reads through the *entire* candidate list after every key, and each
     /// read holds the engine queue that the next key's `processKey` waits on while each
     /// append re-renders the whole panel. Filtering still reads on until a match.
-    public static let automaticReadingPrefetchLimit = 128
+    /// Keep unfiltered keystroke prefetch lean so 9-key typing stays responsive; once a syllable
+    /// is tapped in the reading rail, `filteredReadingScanLimit` scans deeper for matches.
+    public static let automaticReadingPrefetchLimit = 24
+    public static let filteredReadingScanLimit = 192
     /// Matches that fill the filtered candidate row; a filtered batch stops early here.
     static let filteredReadingRowTarget = 12
     /// True once the automatic reading prefetch for this composition is complete.

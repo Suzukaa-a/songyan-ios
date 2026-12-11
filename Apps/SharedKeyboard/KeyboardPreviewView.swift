@@ -14,6 +14,7 @@ public struct KeyboardPreviewView: View {
     public var candidateBar: CandidateBarDefinition
     public var previewDark: Bool?
     private let onSelectKey: ((LayoutKeyPath) -> Void)?
+    private let onSelectShellKey: ((LayoutKey, Bool) -> Void)?
     @State private var sample = PreviewSample.idle
     @State private var inspected: LayoutKey?
     @State private var selectedPath: LayoutKeyPath?
@@ -24,13 +25,15 @@ public struct KeyboardPreviewView: View {
     public init(
         layout: LayoutDefinition, skin: SkinDefinition = .systemDefault,
         candidateBar: CandidateBarDefinition = .systemDefault,
-        previewDark: Bool? = nil, onSelectKey: ((LayoutKeyPath) -> Void)? = nil
+        previewDark: Bool? = nil, onSelectKey: ((LayoutKeyPath) -> Void)? = nil,
+        onSelectShellKey: ((LayoutKey, Bool) -> Void)? = nil
     ) {
         self.layout = layout
         self.skin = skin
         self.candidateBar = candidateBar
         self.previewDark = previewDark
         self.onSelectKey = onSelectKey
+        self.onSelectShellKey = onSelectShellKey
     }
 
     private var editing: Bool { onSelectKey != nil }
@@ -64,7 +67,8 @@ public struct KeyboardPreviewView: View {
                         inspected = key
                         selectedPath = path
                         onSelectKey?(path)
-                    })
+                    },
+                    onSelectShellKey: onSelectShellKey)
             }
             if editing {
                 Text("轻点要修改的按键").font(.caption).foregroundStyle(.secondary)
@@ -114,6 +118,7 @@ struct KeyboardMainLayoutPreview: View {
     /// False on the keyboard itself: the keyboard's own candidate band is above the keys.
     var showsHeader = true
     let onSelect: (LayoutKeyPath, LayoutKey) -> Void
+    var onSelectShellKey: ((LayoutKey, Bool) -> Void)? = nil
 
     /// The main layout's own page, in Chinese: the ABC and 123 pages the user picked have their own
     /// previews in the page library.
@@ -278,8 +283,18 @@ struct KeyboardMainLayoutPreview: View {
             KeyboardStandardQwertyPad(
                 split: split,
                 row: { index, metrics in standardQwertyRow(index, metrics: metrics, split: split) },
-                shift: { ShiftKey(state: .off, isEnglishMode: isEnglishMode, tap: {}, doubleTap: {}) },
-                delete: { RepeatingDeleteKey {} })
+                shift: {
+                    shellEditable(
+                        ShiftKey(state: .off, isEnglishMode: isEnglishMode, tap: {}, doubleTap: {}),
+                        key: LayoutKey(label: "⇧", width: 1.5, action: .init(.shift)),
+                        leading: true)
+                },
+                delete: {
+                    shellEditable(
+                        RepeatingDeleteKey {},
+                        key: LayoutKey(label: "⌫", width: 1.5, action: .init(.backspace)),
+                        leading: false)
+                })
         case .mergedPad:
             KeyboardMergedPad(
                 rows: facts.mainRows, split: split,
@@ -288,8 +303,18 @@ struct KeyboardMainLayoutPreview: View {
                         key, path: .row(row, key: index),
                         id: "merged-\(row)-\(index)")
                 },
-                separator: { KeyboardMergedSeparatorKey(isComposing: composing) {} },
-                delete: { RepeatingDeleteKey {} })
+                separator: {
+                    shellEditable(
+                        KeyboardMergedSeparatorKey(isComposing: composing) {},
+                        key: LayoutKey(label: "分词", width: 1.5, action: .init(.code, value: "'")),
+                        leading: true)
+                },
+                delete: {
+                    shellEditable(
+                        RepeatingDeleteKey {},
+                        key: LayoutKey(label: "⌫", width: 1.5, action: .init(.backspace)),
+                        leading: false)
+                })
         case .configuredRows:
             HStack(spacing: 4) {
                 auxiliaryColumn(.leading)
@@ -303,6 +328,23 @@ struct KeyboardMainLayoutPreview: View {
         case .symbolRows, .authoredChromePage, .phoneDigitPad, .categorySymbolPage, .authoredRows, .phonePad:
             // Drawn by the body, or never shown by a main-layout preview.
             EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func shellEditable<Content: View>(
+        _ content: Content, key: LayoutKey, leading: Bool
+    ) -> some View {
+        if editing, let onSelectShellKey {
+            content
+                .allowsHitTesting(false)
+                .overlay {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { onSelectShellKey(key, leading) }
+                }
+        } else {
+            content
         }
     }
 
