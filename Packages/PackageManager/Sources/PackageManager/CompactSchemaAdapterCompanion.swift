@@ -49,7 +49,10 @@ public extension CompactSchemaAdapter {
         /// The companion schema for `fold`, or nil when typing on that layout cannot reach any
         /// of this source's spellings (a numeric key space only fits the 9-key layout), so the
         /// layout is skipped.
-        public func companion(fold: CompactFold) throws -> Data? {
+        public func companion(
+            fold: CompactFold,
+            adaptedAuxiliaryPrisms: [String: String] = [:]
+        ) throws -> Data? {
             guard
                 let physical = CompactSchemaAdapter.physicalFold(sourceAlphabet: projection.alphabet, fold: fold),
                 CompactSchemaAdapter.hasReachableSpelling(projection, fold: physical, compactFold: fold)
@@ -57,7 +60,8 @@ public extension CompactSchemaAdapter {
             return try CompactSchemaAdapter.generate(
                 compiled: compiled, sourceID: sourceID, fold: fold,
                 displayCapability: fold.isPhoneDigits ? phoneDisplay : letterGroupDisplay,
-                sourceProjection: projection)
+                sourceProjection: projection,
+                adaptedAuxiliaryPrisms: adaptedAuxiliaryPrisms)
         }
     }
 }

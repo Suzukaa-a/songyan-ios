@@ -47,6 +47,9 @@ struct SkinManagementView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
     @State private var importing = false
+    @State private var pastingJSON = false
+    @State private var pasteText = ""
+    @State private var pasteError: String?
     @State private var importError: String?
     @State private var savedDestination: AppearanceDocument?
     @State private var showsSaved = false
@@ -118,6 +121,15 @@ struct SkinManagementView: View {
             } label: {
                 Label(String(localized: "导入外观文件"), systemImage: "square.and.arrow.down")
             }
+            Button {
+                pasteError = nil
+                let clip = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                pasteText = clip.hasPrefix("{") ? clip : ""
+                pastingJSON = true
+            } label: {
+                Label(String(localized: "粘贴外观 JSON"), systemImage: "doc.on.clipboard")
+            }
+            .accessibilityIdentifier("appearance.pasteJSON")
             WebEditLink()
             Section {
                 Toggle(String(localized: "大屏时放大间距和字号"), isOn: $scalesKeyGaps)
@@ -176,6 +188,73 @@ struct SkinManagementView: View {
                 }
             }
             .onChange(of: showsSaved) { if !showsSaved { savedDestination = nil } }
+            .sheet(isPresented: $pastingJSON) {
+                NavigationStack {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("粘贴外观 JSON 文本即可直接导入。")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button(String(localized: "从剪贴板粘贴")) {
+                                if let text = UIPasteboard.general.string {
+                                    pasteText = text
+                                    pasteError = nil
+                                }
+                            }
+                            .font(.footnote)
+                        }
+                        TextEditor(text: $pasteText)
+                            .font(.system(.footnote, design: .monospaced))
+                            .padding(8)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                            )
+                        if let pasteError {
+                            Text(pasteError)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                    .padding()
+                    .navigationTitle(String(localized: "粘贴外观 JSON"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(String(localized: "取消")) { pastingJSON = false }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(String(localized: "导入")) {
+                                let trimmed = pasteText.trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard !trimmed.isEmpty else {
+                                    pasteError = String(localized: "请先粘贴外观 JSON 内容。")
+                                    return
+                                }
+                                do {
+                                    let imported = try AppearanceDocument.decodeImported(Data(trimmed.utf8))
+                                        .normalized()
+                                    pasteError = nil
+                                    Task {
+                                        do {
+                                            try await manager.save(imported, replacing: true)
+                                            pastingJSON = false
+                                            savedDestination = imported
+                                            showsSaved = true
+                                        } catch {
+                                            pasteError = error.localizedDescription
+                                        }
+                                    }
+                                } catch {
+                                    pasteError = error.localizedDescription
+                                }
+                            }
+                            .disabled(
+                                pasteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || manager.isMutating)
+                        }
+                    }
+                }
+            }
     }
 }
 
@@ -322,6 +401,12 @@ struct AppearanceDetailView: View {
                     do {
                         exportDocument = SkinFileDocument(data: try document.encoded())
                         exporting = true
+                    } catch { self.error = error.localizedDescription }
+                }
+                Button(String(localized: "复制 JSON"), systemImage: "doc.on.doc") {
+                    do {
+                        UIPasteboard.general.string = String(decoding: try document.encoded(), as: UTF8.self)
+                        toast = String(localized: "已复制外观 JSON")
                     } catch { self.error = error.localizedDescription }
                 }
                 if !document.isBuiltin {

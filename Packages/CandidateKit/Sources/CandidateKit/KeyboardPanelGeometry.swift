@@ -380,7 +380,7 @@ public enum KeyboardHeightPreset: String, CaseIterable, Hashable, Sendable {
         storedValue.flatMap(Self.init(rawValue:)) ?? .standard
     }
 
-    public static let minPercent = 80
+    public static let minPercent = 60
     public static let maxPercent = 125
     public static let defaultPercent = 100
 

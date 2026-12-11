@@ -45,8 +45,9 @@ public enum KeyboardOneHandLayoutPolicy {
     public static func clampedWidthPercent(_ value: Int) -> Int {
         min(max(value, widthPercentRange.lowerBound), widthPercentRange.upperBound)
     }
-    /// Lower bound of the narrowed content so alphabetic keys stay usable.
-    public static let minimumContentWidth: Double = 320
+    /// Lower bound of the narrowed content so the full 60%..90% range works on standard iPhones
+    /// (60% of 375 pt = 225 pt) while keeping alphabetic keys tappable.
+    public static let minimumContentWidth: Double = 225
     /// The gutter carries the restore control, which needs a 44pt target.
     public static let minimumGutterWidth: Double = 44
     /// Standard iPhone portrait widths start here.

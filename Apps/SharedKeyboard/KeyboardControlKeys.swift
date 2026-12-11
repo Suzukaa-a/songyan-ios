@@ -827,11 +827,18 @@ struct RepeatingDeleteKey: UIViewRepresentable {
         private var startedWithComposition = false
         private var swipeStart: CGPoint?
         private var swipeState: KeyboardDeleteSwipePolicy.State?
+        private var lastSwipeX: Double?
+        private var lastSwipeTimestamp: TimeInterval?
         /// The slide was already tried for this press; it is not retried on every move.
         private var swipeTried = false
+        /// Upward clear already triggered during this press; suppresses repeat and further gestures.
+        private var upwardClearTriggered = false
+
+        private static let upwardClearThreshold: CGFloat = 32
 
         private var canRepeat: Bool {
             isEnabled && isTracking && isHighlighted && window != nil && swipeState == nil
+                && !upwardClearTriggered
                 && (!startedWithComposition || hasComposition())
         }
 
@@ -868,16 +875,19 @@ struct RepeatingDeleteKey: UIViewRepresentable {
             finishSwipe(commit: false)
         }
 
-        // MARK: Slide left to mark text
+        // MARK: Slide left to mark text / swipe up to clear composition
 
         override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
             swipeStart = touch.location(in: window)
             swipeTried = false
+            upwardClearTriggered = false
+            lastSwipeX = nil
+            lastSwipeTimestamp = nil
             return super.beginTracking(touch, with: event)
         }
 
         override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
-            if swipe != nil, window != nil { trackSwipe(touch.location(in: window)) }
+            if swipe != nil, window != nil { trackSwipe(touch.location(in: window), timestamp: touch.timestamp) }
             return super.continueTracking(touch, with: event)
         }
 
@@ -891,11 +901,21 @@ struct RepeatingDeleteKey: UIViewRepresentable {
             super.cancelTracking(with: event)
         }
 
-        private func trackSwipe(_ point: CGPoint) {
-            guard let swipe, let start = swipeStart else { return }
+        private func trackSwipe(_ point: CGPoint, timestamp: TimeInterval) {
+            guard let swipe, let start = swipeStart, !upwardClearTriggered else { return }
             if let state = swipeState {
+                let x = Double(point.x)
+                let dxStep = x - (lastSwipeX ?? x)
+                let dtMs = max(1.0, (timestamp - (lastSwipeTimestamp ?? timestamp)) * 1000.0)
+                let movingLeft = dxStep < 0
+                let speedPtPerMs = movingLeft ? (-dxStep / dtMs) : 0
+                let totalLeftTravelPt = max(0.0, Double(start.x) - x)
+                let stepWidth = KeyboardDeleteSwipePolicy.stepWidth(
+                    speedPtPerMs: speedPtPerMs, totalLeftTravelPt: totalLeftTravelPt, movingLeft: movingLeft)
+                lastSwipeX = x
+                lastSwipeTimestamp = timestamp
                 let next = KeyboardDeleteSwipePolicy.move(
-                    state, x: Double(point.x), startX: Double(start.x), reach: swipe.reach())
+                    state, x: x, startX: Double(start.x), stepWidth: stepWidth, reach: swipe.reach())
                 guard next != state else { return }
                 swipeState = next
                 if next.count != state.count {
@@ -904,18 +924,33 @@ struct RepeatingDeleteKey: UIViewRepresentable {
                 }
                 return
             }
+            let dx = point.x - start.x
+            let dy = point.y - start.y
+            // Optional swipe-up on Delete clears the live composition (setting-gated, off by default).
+            if startedWithComposition, dy <= -Self.upwardClearThreshold, abs(dy) > abs(dx) * 1.25 {
+                if hasComposition(), swipe.clearComposition() {
+                    upwardClearTriggered = true
+                    stopRepeating()
+                    KeyboardFeedbackService.shared.selectionChanged()
+                }
+                return
+            }
             guard !swipeTried,
-                KeyboardDeleteSwipePolicy.canBegin(dx: Double(point.x - start.x), dy: Double(point.y - start.y))
+                KeyboardDeleteSwipePolicy.canBegin(dx: Double(dx), dy: Double(dy))
             else { return }
             swipeTried = true
             // A press that started on a composition keeps deleting from it.
             guard !startedWithComposition, !hasComposition(), swipe.begin() else { return }
             stopRepeating()
+            lastSwipeX = Double(point.x)
+            lastSwipeTimestamp = timestamp
             swipeState = KeyboardDeleteSwipePolicy.begin(startX: Double(start.x))
             KeyboardFeedbackService.shared.caretModeEntered()
         }
 
         private func finishSwipe(commit: Bool) {
+            lastSwipeX = nil
+            lastSwipeTimestamp = nil
             guard swipeState != nil else { return }
             swipeState = nil
             swipe?.end(commit)

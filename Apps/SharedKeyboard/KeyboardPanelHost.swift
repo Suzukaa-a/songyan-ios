@@ -551,7 +551,9 @@ public struct KeyboardPanelHost: View {
                 oneHand: oneHandAvailable
                     ? OneHandToolbarControl(mode: oneHandMode) {
                         setOneHandMode(oneHandMode == .off ? lastOneHandSide : .off)
-                    } : nil
+                    } : nil,
+                oneHandWidthRatio: plan.active && panelSize.width > 0
+                    ? plan.contentWidth / Double(panelSize.width) : 1.0
             )
             // Host-trait changes (field focus / forced light/dark field) may not
             // publish `objectWillChange`, so bump a tick to force a repaint of the
@@ -568,8 +570,23 @@ public struct KeyboardPanelHost: View {
         .overlay(alignment: plan.gutterOnLeft ? .leading : .trailing) {
             if plan.active {
                 OneHandGutterRepresentable(
+                    panelWidth: Double(panelSize.width),
+                    gutterOnLeft: plan.gutterOnLeft,
+                    widthPercent: oneHandWidthPercent,
                     swap: { setOneHandMode(oneHandMode == .left ? .right : .left) },
-                    restore: { setOneHandMode(.off) }
+                    restore: { setOneHandMode(.off) },
+                    onResizeWidth: { percent in
+                        let clamped = KeyboardOneHandLayoutPolicy.clampedWidthPercent(percent)
+                        if clamped != oneHandWidthPercent {
+                            oneHandWidthPercent = clamped
+                            KeyboardRoutedTouch.clear()
+                        }
+                    },
+                    onCommitWidth: { percent in
+                        let clamped = KeyboardOneHandLayoutPolicy.clampedWidthPercent(percent)
+                        oneHandWidthPercent = clamped
+                        KeyboardOneHandPreferences.setWidthPercent(clamped)
+                    }
                 )
                 .frame(width: CGFloat(plan.gutterWidth), height: layoutShellHeight)
                 .contentShape(Rectangle())
@@ -1146,42 +1163,83 @@ struct OneHandModeRow: View {
 
 /// SwiftUI bridge for the gutter controls, framed to the whole gutter.
 private struct OneHandGutterRepresentable: UIViewRepresentable {
+    let panelWidth: Double
+    let gutterOnLeft: Bool
+    let widthPercent: Int
     let swap: () -> Void
     let restore: () -> Void
+    let onResizeWidth: (Int) -> Void
+    let onCommitWidth: (Int) -> Void
     @Environment(\.keyboardAppearance) private var appearance
 
     func makeUIView(context: Context) -> OneHandGutterControl {
-        let control = OneHandGutterControl(swap: swap, restore: restore)
+        let control = OneHandGutterControl(
+            swap: swap, restore: restore, onResizeWidth: onResizeWidth, onCommitWidth: onCommitWidth)
+        control.panelWidth = panelWidth
+        control.gutterOnLeft = gutterOnLeft
+        control.currentWidthPercent = widthPercent
         control.affordanceTint = appearance.text(on: "panel", secondary: true)
+        control.accentTint = appearance.uiAccentForeground
         return control
     }
 
     func updateUIView(_ uiView: OneHandGutterControl, context: Context) {
+        uiView.panelWidth = panelWidth
+        uiView.gutterOnLeft = gutterOnLeft
+        uiView.currentWidthPercent = widthPercent
         uiView.swap = swap
         uiView.restore = restore
+        uiView.onResizeWidth = onResizeWidth
+        uiView.onCommitWidth = onCommitWidth
         uiView.affordanceTint = appearance.text(on: "panel", secondary: true)
+        uiView.accentTint = appearance.uiAccentForeground
     }
 }
 
-/// Fills the blank gutter of one-handed mode, with the two controls of the Android keyboard at
-/// its bottom: move the keys to the other side, and restore the full width. The rest of the
-/// gutter swallows touches. Being one UIControl keeps the whole gutter out of
-/// `FeedbackInputView`'s nearest-key gap routing (which returns this control itself, so the
-/// touch picks its button here), and it reports its window frame so the gutter never types.
+/// Fills the blank gutter of one-handed mode, with a vertical drag grip to resize width live and
+/// the two controls at its bottom: move the keys to the other side, and restore the full width.
+/// Being one UIControl keeps the whole gutter out of `FeedbackInputView`'s nearest-key gap routing
+/// (which returns this control itself, so the touch picks its button or resize drag here), and it
+/// reports its window frame so the gutter never types.
 final class OneHandGutterControl: UIControl {
+    var panelWidth: Double = 390
+    var gutterOnLeft: Bool = true
+    var currentWidthPercent: Int = KeyboardOneHandLayoutPolicy.defaultWidthPercent
     var swap: () -> Void
     var restore: () -> Void
+    var onResizeWidth: (Int) -> Void
+    var onCommitWidth: (Int) -> Void
     var affordanceTint: UIColor = .secondaryLabel {
-        didSet { buttons.forEach { $0.tintColor = affordanceTint } }
+        didSet {
+            buttons.forEach { $0.tintColor = affordanceTint }
+            if !isDraggingResize { gripPill.backgroundColor = affordanceTint.withAlphaComponent(0.45) }
+        }
     }
+    var accentTint: UIColor = .tintColor {
+        didSet {
+            if isDraggingResize { gripPill.backgroundColor = accentTint }
+        }
+    }
+    private let gripPill = UIView()
     private let swapButton: GutterButton
     private let restoreButton: GutterButton
     private var buttons: [GutterButton] { [swapButton, restoreButton] }
+    private var isDraggingResize = false
+    private var dragStartWindowX: CGFloat = 0
+    private var dragStartPercent: Int = KeyboardOneHandLayoutPolicy.defaultWidthPercent
+    private var lastDraggedPercent: Int = KeyboardOneHandLayoutPolicy.defaultWidthPercent
     static let buttonHeight: CGFloat = 48
 
-    init(swap: @escaping () -> Void, restore: @escaping () -> Void) {
+    init(
+        swap: @escaping () -> Void,
+        restore: @escaping () -> Void,
+        onResizeWidth: @escaping (Int) -> Void = { _ in },
+        onCommitWidth: @escaping (Int) -> Void = { _ in }
+    ) {
         self.swap = swap
         self.restore = restore
+        self.onResizeWidth = onResizeWidth
+        self.onCommitWidth = onCommitWidth
         swapButton = GutterButton(
             symbol: "arrow.left.arrow.right", label: String(localized: "键盘换到另一侧"),
             identifier: "keyboard.oneHand.swap")
@@ -1192,6 +1250,11 @@ final class OneHandGutterControl: UIControl {
         // Near-transparent so the control still receives touches.
         backgroundColor = UIColor(white: 0, alpha: 0.01)
         isAccessibilityElement = false
+        gripPill.isUserInteractionEnabled = false
+        gripPill.layer.cornerRadius = 2.5
+        gripPill.layer.cornerCurve = .continuous
+        gripPill.backgroundColor = affordanceTint.withAlphaComponent(0.45)
+        addSubview(gripPill)
         swapButton.onActivate = { [weak self] in self?.perform(.swap) }
         restoreButton.onActivate = { [weak self] in self?.perform(.restore) }
         buttons.forEach(addSubview)
@@ -1204,7 +1267,7 @@ final class OneHandGutterControl: UIControl {
 
     /// A degenerate layout pass must not claim coverage it cannot deliver.
     private var coversGutter: Bool {
-        window != nil && !isHidden && bounds.width >= 44 && bounds.height >= 2 * Self.buttonHeight
+        window != nil && !isHidden && bounds.width >= 20 && bounds.height >= 2 * Self.buttonHeight
     }
 
     override func didMoveToWindow() {
@@ -1221,6 +1284,12 @@ final class OneHandGutterControl: UIControl {
         let height = Self.buttonHeight
         restoreButton.frame = CGRect(x: 0, y: bounds.maxY - height, width: bounds.width, height: height)
         swapButton.frame = CGRect(x: 0, y: bounds.maxY - 2 * height, width: bounds.width, height: height)
+        let topSpace = max(0, bounds.height - 2 * height)
+        let gripHeight = min(44, max(24, topSpace * 0.45))
+        let gripWidth: CGFloat = 5
+        let gripX = gutterOnLeft ? max(4, bounds.width - gripWidth - 6) : min(bounds.width - gripWidth - 4, 6)
+        gripPill.frame = CGRect(
+            x: gripX, y: max(8, (topSpace - gripHeight) / 2), width: gripWidth, height: gripHeight)
         updateRoutingRegion()
     }
 
@@ -1238,15 +1307,54 @@ final class OneHandGutterControl: UIControl {
         KeyboardFeedbackService.shared.selectionChanged()
     }
 
-    /// Acts on touch-down, as the whole-gutter restore did; a touch outside both buttons does nothing.
+    /// Bottom buttons act on touch-down; dragging horizontally in the upper gutter resizes width live.
     override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
         let point = touch.location(in: self)
         if swapButton.frame.contains(point) {
             perform(.swap)
+            return false
         } else if restoreButton.frame.contains(point) {
             perform(.restore)
+            return false
         }
-        return false
+        guard isEnabled, let window else { return false }
+        isDraggingResize = true
+        dragStartWindowX = touch.location(in: window).x
+        dragStartPercent = currentWidthPercent
+        lastDraggedPercent = currentWidthPercent
+        gripPill.backgroundColor = accentTint
+        return true
+    }
+
+    override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        guard isDraggingResize, let window, panelWidth > 0 else { return false }
+        let dx = Double(touch.location(in: window).x - dragStartWindowX)
+        // Dragging away from the keyboard widens it; dragging toward the keyboard narrows it.
+        let deltaWidth = gutterOnLeft ? -dx : dx
+        let deltaPercent = Int((deltaWidth / panelWidth * 100.0).rounded())
+        let next = KeyboardOneHandLayoutPolicy.clampedWidthPercent(dragStartPercent + deltaPercent)
+        if next != lastDraggedPercent {
+            lastDraggedPercent = next
+            onResizeWidth(next)
+        }
+        return true
+    }
+
+    override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
+        finishResizeDrag()
+        super.endTracking(touch, with: event)
+    }
+
+    override func cancelTracking(with event: UIEvent?) {
+        finishResizeDrag()
+        super.cancelTracking(with: event)
+    }
+
+    private func finishResizeDrag() {
+        guard isDraggingResize else { return }
+        isDraggingResize = false
+        gripPill.backgroundColor = affordanceTint.withAlphaComponent(0.45)
+        onCommitWidth(lastDraggedPercent)
     }
 }
 

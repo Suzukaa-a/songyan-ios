@@ -373,6 +373,11 @@ public enum KeyboardOneHandPreferences {
         return KeyboardOneHandLayoutPolicy.clampedWidthPercent(
             stored ?? KeyboardOneHandLayoutPolicy.defaultWidthPercent)
     }
+    public static func setWidthPercent(_ percent: Int) {
+        SharedPreferences.set(
+            KeyboardOneHandLayoutPolicy.clampedWidthPercent(percent),
+            forKey: widthPercentKey, in: defaults)
+    }
 }
 
 /// Sliding sideways over the keys moves the cursor while nothing is being typed; off by default.
@@ -430,6 +435,14 @@ extension EnvironmentValues {
 /// Holding Delete and sliding left marks text to delete on release; off by default.
 public enum KeyboardDeleteSwipePreferences {
     public static let key = "keyboard.deleteSwipeSelect.v1"
+    public static var isEnabled: Bool {
+        (SharedPreferences.object(forKey: key, in: KeyboardOneHandPreferences.defaults) as? Bool) ?? false
+    }
+}
+
+/// Swiping up on Delete clears uncommitted composition; off by default.
+public enum KeyboardSwipeUpDeleteClearPreferences {
+    public static let key = "keyboard.swipeUpDeleteClearsPreedit.v1"
     public static var isEnabled: Bool {
         (SharedPreferences.object(forKey: key, in: KeyboardOneHandPreferences.defaults) as? Bool) ?? false
     }
@@ -742,6 +755,8 @@ public struct KeyboardAppearance: Equatable, Sendable {
     /// the skin's gaps grow with it. Only the painted cap shrinks; touch areas still meet, so no
     /// tap lands in a dead gap.
     public var keyGapScale = 1.0
+    /// Proportional font shrink factor when narrowed in one-handed mode (`0.74...1.0`).
+    public var narrowLabelScale = 1.0
     /// Device-level choice to widen gaps on wide boards at all; read when the appearance is built.
     public var scalesKeyGaps = KeyGapScalingPreferences.current
     /// Device-level: draw the skin background behind the keys. The keys are then separated from
@@ -779,6 +794,7 @@ public struct KeyboardAppearance: Equatable, Sendable {
     /// an identical appearance.
     public static func == (lhs: KeyboardAppearance, rhs: KeyboardAppearance) -> Bool {
         lhs.dark == rhs.dark && lhs.skin == rhs.skin && lhs.keyGapScale == rhs.keyGapScale
+            && lhs.narrowLabelScale == rhs.narrowLabelScale
             && lhs.scalesKeyGaps == rhs.scalesKeyGaps
             && lhs.drawsSkinBackground == rhs.drawsSkinBackground
             && lhs.candidateTextSize == rhs.candidateTextSize
@@ -811,8 +827,9 @@ public struct KeyboardAppearance: Equatable, Sendable {
     private var keyScale: Double {
         skin.typography.keySize / SkinDefinition.systemDefault.typography.keySize * labelScale
     }
-    /// Labels on a wide board grow with its columns (`StandardKeyRowGeometry.labelScale`).
-    var labelScale: Double { StandardKeyRowGeometry.labelScale(keyGapScale) }
+    /// Labels on a wide board grow with its columns (`StandardKeyRowGeometry.labelScale`),
+    /// and shrink proportionally in one-handed mode so keycaps stay legible inside narrower columns.
+    var labelScale: Double { StandardKeyRowGeometry.labelScale(keyGapScale) * narrowLabelScale }
 
     /// The candidate bar on a wide board: its padding and spacing grow with the candidate text,
     /// the same rate as key labels, so the candidates keep their proportions to the keys.
@@ -855,10 +872,16 @@ public struct KeyboardAppearance: Equatable, Sendable {
     }
 
     /// This appearance on a board whose letter rows are `width` wide.
-    public func scalingKeyGaps(width: Double, split: ActiveLayoutSplit?) -> Self {
+    public func scalingKeyGaps(width: Double, split: ActiveLayoutSplit?, narrowRatio: Double = 1.0) -> Self {
         var scaled = self
         scaled.keyGapScale = scalesKeyGaps ? StandardKeyRowGeometry(width: width, split: split).keyGapScale() : 1
+        scaled.narrowLabelScale = Self.clampedNarrowLabelScale(for: narrowRatio)
         return scaled
+    }
+
+    public static func clampedNarrowLabelScale(for narrowRatio: Double) -> Double {
+        guard narrowRatio < 0.999 else { return 1.0 }
+        return min(1.0, max(0.74, narrowRatio))
     }
 
     public func visualRect(in bounds: CGRect) -> CGRect {
@@ -867,17 +890,24 @@ public struct KeyboardAppearance: Equatable, Sendable {
     /// A choice on the 9-key rail: the rail draws one control-coloured column, outlined once, so
     /// each choice takes the control colour without an outline of its own.
     public static let railChoiceRole = "railChoice"
-    private static func paletteRole(_ role: String) -> String { role == railChoiceRole ? "control" : role }
+    /// A quick symbol inside the 9-key unified leading card: transparent slot whose text contrasts
+    /// against the surrounding `"key"` card surface.
+    public static let railKeyRole = "railKey"
+    private static func paletteRole(_ role: String) -> String {
+        if role == railChoiceRole { return "control" }
+        if role == railKeyRole { return "key" }
+        return role
+    }
 
     public func color(_ name: String) -> Color { Color(uiColor: uiColor(name)) }
     public func uiColor(_ name: String) -> UIColor {
         // The rail already paints the column; a second translucent fill per choice showed as boxes.
-        name == Self.railChoiceRole ? .clear : palette.fill(name)
+        (name == Self.railChoiceRole || name == Self.railKeyRole) ? .clear : palette.fill(name)
     }
     /// Flat dark borderless skins draw a subtle hairline around function keys so they remain distinct
     /// from the tray; skins that already separate keys via subtle elevation shadow skip the outline.
     public func borderWidth(for role: String) -> Double {
-        if role == Self.railChoiceRole { return 0 }
+        if role == Self.railChoiceRole || role == Self.railKeyRole { return 0 }
         if (role == "control" || role == "accent") && palette.outlinesControls && skin.keycap.shadow == "none" {
             return 0.5
         }
@@ -1128,6 +1158,7 @@ final class SkinCapLayer: CALayer {
             appearance.skin.keycap.shadow == "subtle"
             && !suppressShadow
             && role != KeyboardAppearance.railChoiceRole
+            && role != KeyboardAppearance.railKeyRole
             && fill.cgColor.alpha > 0.01
         let restOpacity: Float = hasShadow ? (appearance.dark ? 0.36 : 0.20) : 0
         shadowColor = UIColor.black.cgColor

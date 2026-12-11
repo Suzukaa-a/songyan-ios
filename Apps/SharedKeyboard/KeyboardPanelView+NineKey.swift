@@ -65,11 +65,12 @@ extension KeyboardPanelView {
                         .padding(.vertical, keyAppearance.keyInsetY)
                 }
             } else {
-                // The first three type directly; from the fourth on, there is no long press here: tapping the main-area first key cycles through them.
+                // The first four sit in one unified card; from the fifth on, tapping the main-area first key cycles through them.
                 KeyboardPhoneSymbolRail(
                     caps: SymbolPageTable.quickRail(
                         symbols: activeDefinition?.t9QuickSymbols ?? quickSymbols.symbols,
                         ascii: controller.usesASCIIPunctuation), metrics: metrics,
+                    unifiedCard: true,
                     onSelect: { handleKey($0.action) })
             }
         }

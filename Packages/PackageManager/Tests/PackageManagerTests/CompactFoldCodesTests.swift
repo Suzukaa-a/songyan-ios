@@ -34,4 +34,39 @@ final class CompactFoldCodesTests: XCTestCase {
         let id = CompactSchemaAdapter.identifier(sourceID: "pinyin", fold: fold)
         XCTAssertTrue(CompactSchemaAdapter.isGeneratedCompanionID(id), id)
     }
+
+    func testAuxiliaryEnglishPrismsAreRewrittenForPhone9AndMerged14() throws {
+        let sourceYAML = """
+            schema:
+              schema_id: songyan_quanpin
+              name: 松烟拼音
+            engine:
+              translators:
+                - script_translator
+                - table_translator@en_ext
+            speller:
+              alphabet: zyxwvutsrqponmlkjihgfedcba
+            translator:
+              dictionary: songyan_pinyin
+              prism: songyan_pinyin
+            en_ext:
+              dictionary: en_ext
+              enable_sentence: false
+              enable_completion: true
+            """
+        let compiled = Data(sourceYAML.utf8)
+        let aux9 = CompactSchemaAdapter.auxiliaryPrismCompanions(
+            compiled: compiled, sourceID: "songyan_quanpin", fold: .phone9)
+        XCTAssertEqual(aux9.count, 1)
+        XCTAssertEqual(aux9[0].namespace, "en_ext")
+        XCTAssertEqual(aux9[0].dictionary, "en_ext")
+        XCTAssertTrue(aux9[0].schemaID.contains("en_ext"))
+        XCTAssertTrue(String(decoding: aux9[0].body, as: UTF8.self).contains("xlit/"))
+
+        let aux14 = CompactSchemaAdapter.auxiliaryPrismCompanions(
+            compiled: compiled, sourceID: "songyan_quanpin", fold: .merged14)
+        XCTAssertEqual(aux14.count, 1)
+        XCTAssertEqual(aux14[0].namespace, "en_ext")
+        XCTAssertTrue(String(decoding: aux14[0].body, as: UTF8.self).contains("xlit/"))
+    }
 }

@@ -103,10 +103,10 @@ final class OneHandLayoutPolicyTests: XCTestCase {
     // MARK: Standard portrait widths narrow for real
 
     /// Exact widths for the shipped iPhone portrait sizes: content is floored at
-    /// 320pt, the gutter takes the rest and always clears the 44pt control minimum.
+    /// 225pt, the gutter takes the rest and always clears the 44pt control minimum.
     func testStandardPortraitWidthsProduceExactContentAndGutter() {
         let cases: [(width: Double, content: Double)] = [
-            (375, 320),  // 375*0.85=318.75 floored 318, then the 320 floor wins; gutter 55
+            (375, 318),  // 375*0.85=318.75 floored 318; gutter 57
             (390, 331),  // 331.5 -> 331, gutter 59
             (393, 334),  // 334.05 -> 334, gutter 59
             (402, 341),  // 341.7 -> 341, gutter 61
@@ -139,12 +139,12 @@ final class OneHandLayoutPolicyTests: XCTestCase {
         }
     }
 
-    /// 320pt content is exactly the floor: a panel whose 85% share would fall
-    /// below it still activates by taking the floor (and a wider gutter).
+    /// 225pt content is the floor: a panel whose chosen width would fall
+    /// below it still activates by taking the floor.
     func testContentFloorBeatsRatioWithoutDisabling() {
-        let plan = KeyboardOneHandLayoutPolicy.plan(mode: .left, panelWidth: 375, isAvailable: true)
-        XCTAssertEqual(plan.contentWidth, 320)
-        XCTAssertEqual(plan.gutterWidth, 55)
+        let plan = KeyboardOneHandLayoutPolicy.plan(mode: .left, panelWidth: 375, isAvailable: true, widthPercent: 60)
+        XCTAssertEqual(plan.contentWidth, 225)
+        XCTAssertEqual(plan.gutterWidth, 150)
     }
 
     // MARK: The plan is the actual layout contract (no scaling)
@@ -168,14 +168,28 @@ final class OneHandLayoutPolicyTests: XCTestCase {
         let narrow = KeyboardOneHandLayoutPolicy.plan(mode: .left, panelWidth: 440, isAvailable: true, widthPercent: 75)
         XCTAssertEqual(narrow.contentWidth, 330)
         XCTAssertEqual(narrow.gutterWidth, 110)
-        // Below the content floor the floor wins.
+        // At 60% of 390pt (234pt), above the 225pt floor, the chosen width takes effect.
         let floor = KeyboardOneHandLayoutPolicy.plan(mode: .left, panelWidth: 390, isAvailable: true, widthPercent: 60)
-        XCTAssertEqual(floor.contentWidth, 320)
+        XCTAssertEqual(floor.contentWidth, 234)
+        // At 60% of 375pt (minimumPanelWidth), content hits the 225pt floor exactly.
+        let clamped = KeyboardOneHandLayoutPolicy.plan(
+            mode: .left, panelWidth: 375, isAvailable: true, widthPercent: 60)
+        XCTAssertEqual(clamped.contentWidth, 225)
         // The widest choice keeps the 44pt gutter rather than leaving the mode.
         let wide = KeyboardOneHandLayoutPolicy.plan(mode: .right, panelWidth: 440, isAvailable: true, widthPercent: 90)
         XCTAssertTrue(wide.active)
         XCTAssertEqual(wide.gutterWidth, 44)
         XCTAssertEqual(KeyboardOneHandLayoutPolicy.clampedWidthPercent(20), 60)
         XCTAssertEqual(KeyboardOneHandLayoutPolicy.clampedWidthPercent(99), 90)
+    }
+
+    func testKeyboardHeightPresetAllowsDownToSixtyPercent() {
+        XCTAssertEqual(KeyboardHeightPreset.minPercent, 60)
+        XCTAssertEqual(KeyboardHeightPreset.wireValue(percent: 60), "60")
+        XCTAssertEqual(KeyboardHeightPreset.resolvePercent("60"), 60)
+        XCTAssertEqual(KeyboardHeightPreset.resolvePercent("45"), 60)
+        XCTAssertLessThan(
+            KeyboardHeightPreset.keyHeight(percent: 60, compact: false),
+            KeyboardHeightPreset.keyHeight(percent: 80, compact: false))
     }
 }

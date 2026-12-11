@@ -143,14 +143,14 @@ public enum BuiltinLayouts {
         return t9QuickSymbolValues(saved: definition.t9QuickSymbols ?? inherited, ascii: ascii)
     }
 
-    /// The first three items typed directly by the leading rail, top to bottom.
+    /// The first four items typed directly by the leading rail, top to bottom.
     public static func t9QuickRailValues(saved: String, ascii: Bool) -> [String] {
-        Array(t9QuickSymbolValues(saved: saved, ascii: ascii).prefix(3))
+        Array(t9QuickSymbolValues(saved: saved, ascii: ascii).prefix(4))
     }
 
-    /// From the 4th item on: cycled by repeated taps on the first key of the main area.
+    /// From the 5th item on: cycled by repeated taps on the first key of the main area.
     public static func t9QuickCycleValues(saved: String, ascii: Bool) -> [String] {
-        Array(t9QuickSymbolValues(saved: saved, ascii: ascii).dropFirst(3))
+        Array(t9QuickSymbolValues(saved: saved, ascii: ascii).dropFirst(4))
     }
 
     /// Full-width to half-width punctuation. Used only in ASCII mode; Chinese mode keeps the user's characters.

@@ -6,10 +6,11 @@ import LayoutKit
 import OSLog
 import UIKit
 
-/// Engine capability for on-demand Tier-3 reranking triggered after a brief typing pause.
+/// Engine capability for on-demand Tier-3 reranking and post-backspace LM refresh triggered after a brief typing pause.
 protocol Tier3OnDemandTriggering: AnyObject, Sendable {
     var isTier3OnDemandActive: Bool { get }
-    func triggerTier3OnDemand(expectedInput: String, nonce: UInt64) -> EngineSnapshot?
+    var isNeuralModelActive: Bool { get }
+    func triggerTier3OnDemand(expectedInput: String, nonce: UInt64, force: Bool) -> EngineSnapshot?
 }
 
 extension KeyboardController {
@@ -202,6 +203,7 @@ extension KeyboardController {
             !(ambiguityPicker.phase == .locked && ambiguityEligible),
             session.canCoalesceComposingBackspace
         {
+            lastActionWasBackspace = true
             session.enqueueCodeKeys([EngineCodeKeyToken.backspace])
             return
         }
@@ -243,8 +245,10 @@ extension KeyboardController {
                 }
             }
         } else if settled {
+            lastActionWasBackspace = true
             session.deleteInComposition()
         } else {
+            lastActionWasBackspace = true
             session.tap(.backspace)
         }
     }
@@ -418,10 +422,11 @@ extension KeyboardController {
 
     func scheduleTier3TriggerIfNeeded() {
         cancelTier3Trigger()
+        let afterBackspace = lastActionWasBackspace
         guard !retired,
             !liveGlideActive,
             let trigger = session.engine as? any Tier3OnDemandTriggering,
-            trigger.isTier3OnDemandActive,
+            trigger.isTier3OnDemandActive || (afterBackspace && trigger.isNeuralModelActive),
             snapshot.isComposing, !snapshot.isPrediction,
             !isEnglishMode, !snapshot.isAsciiMode,
             session.pendingCodes.isEmpty,
@@ -429,11 +434,13 @@ extension KeyboardController {
         else {
             if !snapshot.isComposing || snapshot.rawInput.isEmpty {
                 lastTier3TriggeredInput = nil
+                lastActionWasBackspace = false
             }
             return
         }
+        lastActionWasBackspace = false
         let expectedInput = snapshot.rawInput
-        if lastTier3TriggeredInput == expectedInput {
+        if !afterBackspace, lastTier3TriggeredInput == expectedInput {
             return
         }
         lastTier3TriggeredInput = nil
@@ -448,14 +455,15 @@ extension KeyboardController {
                 self.snapshot.isComposing, !self.snapshot.isPrediction,
                 !self.isEnglishMode, !self.snapshot.isAsciiMode,
                 self.snapshot.rawInput == expectedInput,
-                trigger.isTier3OnDemandActive
+                trigger.isTier3OnDemandActive || (afterBackspace && trigger.isNeuralModelActive)
             else { return }
             self.tier3DebounceTask = nil
             self.tier3TriggerNonce &+= 1
             let nonce = self.tier3TriggerNonce
             let refreshed: EngineSnapshot? = try? await EngineOpQueue.async {
                 guard liveRevision.matches(expectedRevision) else { return nil }
-                return trigger.triggerTier3OnDemand(expectedInput: expectedInput, nonce: nonce)
+                return trigger.triggerTier3OnDemand(
+                    expectedInput: expectedInput, nonce: nonce, force: afterBackspace)
             }
             guard !Task.isCancelled, !self.retired,
                 self.session.engine === trigger,

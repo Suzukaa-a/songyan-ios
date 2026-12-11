@@ -635,36 +635,70 @@ struct KeyboardPhoneDigitTrailingRail: View {
     }
 }
 
-/// The three fixed symbol slots of a phone keypad's leading rail.
+/// The fixed symbol slots of a phone keypad's leading rail.
 ///
 /// `firstKeyAlternates` is for callers whose only path to further symbols is long press (the 123
 /// page's punctuation rail). The 9-key letter page cycles the rest on its first key instead, so it
 /// passes none: no redundant menu and no hint for an unreachable one.
 struct KeyboardPhoneSymbolRail: View {
+    @Environment(\.keyboardAppearance) private var appearance
     static let titleSize: Double = 19
     let caps: [KeyCap]
     let metrics: PhoneKeypadMetrics
     var firstKeyAlternates: [KeyCap] = []
+    /// When true (the idle 9-key letter pad), up to four marks share one unified rounded key card
+    /// with no internal gaps or individual keycap borders.
+    var unifiedCard = false
     let onSelect: (KeyCap) -> Void
 
     var body: some View {
-        VStack(spacing: CGFloat(metrics.spacing)) {
-            ForEach(Array(caps.prefix(3).enumerated()), id: \.element.id) { index, cap in
-                AlternateCharacterKey(
-                    cap: cap,
-                    alternates: index == 0 ? firstKeyAlternates : [],
-                    phoneKey: true, phoneSideKey: true,
-                    titleSize: Self.titleSize,
-                    onSelect: onSelect
-                )
-                // One rail slot equals one number row, so the rail and the 3×3 grid share lines.
-                .frame(height: CGFloat(metrics.rowHeight))
-                .accessibilityHint(
-                    index == 0 && !firstKeyAlternates.isEmpty
-                        ? String(localized: "长按输入更多符号") : "")
+        if unifiedCard {
+            let visible = Array(caps.prefix(4))
+            VStack(spacing: 0) {
+                ForEach(Array(visible.enumerated()), id: \.element.id) { index, cap in
+                    AlternateCharacterKey(
+                        cap: cap,
+                        alternates: index == 0 ? firstKeyAlternates : [],
+                        phoneKey: true, phoneSideKey: true,
+                        visualRole: KeyboardAppearance.railKeyRole,
+                        titleSize: Self.titleSize,
+                        onSelect: onSelect
+                    )
+                    .frame(maxHeight: .infinity)
+                    .accessibilityHint(
+                        index == 0 && !firstKeyAlternates.isEmpty
+                            ? String(localized: "长按输入更多符号") : "")
+                }
             }
+            .frame(height: CGFloat(metrics.mainHeight))
+            .mask {
+                RoundedRectangle(cornerRadius: appearance.keyCornerRadius, style: .continuous)
+                    .padding(.horizontal, appearance.keyInsetX)
+                    .padding(.vertical, appearance.keyInsetY)
+            }
+            .background {
+                SkinKeyBackground(role: "key")
+            }
+            .buttonStyle(KeyboardPressStyle())
+        } else {
+            VStack(spacing: CGFloat(metrics.spacing)) {
+                ForEach(Array(caps.prefix(3).enumerated()), id: \.element.id) { index, cap in
+                    AlternateCharacterKey(
+                        cap: cap,
+                        alternates: index == 0 ? firstKeyAlternates : [],
+                        phoneKey: true, phoneSideKey: true,
+                        titleSize: Self.titleSize,
+                        onSelect: onSelect
+                    )
+                    // One rail slot equals one number row, so the rail and the 3×3 grid share lines.
+                    .frame(height: CGFloat(metrics.rowHeight))
+                    .accessibilityHint(
+                        index == 0 && !firstKeyAlternates.isEmpty
+                            ? String(localized: "长按输入更多符号") : "")
+                }
+            }
+            .buttonStyle(KeyboardPressStyle())
         }
-        .buttonStyle(KeyboardPressStyle())
     }
 }
 

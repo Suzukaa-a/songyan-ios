@@ -4,6 +4,9 @@
 
 ### 新增
 
+- 「输入选项」新增「上滑删除键清空输入」（默认关闭）：打字时在删除键上向上滑即可清空尚未上屏的内容。
+- 「键盘外观」新增「粘贴外观 JSON」导入和「复制 JSON」导出，可以直接粘贴分享的外观文本。
+- 9 键、14 键与 18 键支持中英混输。
 - 「词库」页新增「松烟拼音热词库」，支持手动更新、停用以及默认关闭的后台自动同步。
 - 使用松烟拼音时，「输入选项」新增专属「滑行输入」（默认关闭）：在 26 键（含九键切出的英文页）上连滑字母即可输入全拼、双拼（小鹤 / 自然码 / 微软）或英文，支持智能连续组词、自动补空格、备选替换与轻点退格整词撤销；与「横滑移动光标」互斥，空格拖动移动光标保持可用。
 - 「松烟拼音设置」中新增「粤语词库」开关（默认关闭），开启后用拼音或双拼可直接输入常见粤语字词。
@@ -15,6 +18,12 @@
 
 ### 改进
 
+- 9 键左侧常用标点改为四行无分割整卡样式（`，。？！`），分类符号页将「返回」移至空格右侧以便顺手返回。
+- 单手模式支持在侧边空白区拖动实时调节宽度，按键与候选栏字号也会随键盘宽度同步缩放。
+- 「输入选项」与键盘内拖动调节的键盘高度下限放宽至 60%。
+- 「左滑删除键选择文字」支持随滑动速度与距离渐进加速，向右回拉仍按单字微调。
+- 任意包含完整 26 个字母的自定义布局现均可正常显示双拼提示。
+- 错键纠正现与语言模型整句重排衔接，改善 `t` 与 `y` 等邻键误触后的候选表现；退格后也会继续启用语言模型重排。
 - 优化键盘冷启动弹出速度与锁屏/后台内存占用：提升首帧资源读取优先级、移除主线程脚本扫描与重复读盘，并延迟按需加载滑行词典、在锁屏或后台时主动回收临时缓存。
 - 松烟拼音打字更快，长句时尤其明显；邻近按键打错时的纠正更准确，选中纠正后的词不再把打错的拼音记进用户词库。
 - 滑行输入不再限制 26 键，14 键、18 键、9 键与自定义字母布局均可使用，支持边滑边出候选并放宽轨迹容差，改为单次提交减少快速连滑时的候选卡顿。
@@ -40,6 +49,7 @@
 
 ### 修复
 
+- 修复 9 键选定拼音或连打时偶发吞候选、少字的问题。
 - 修复滑行输入在快速连续输入时偶尔丢掉后一段滑行、英文滑行后接着点字母会和上一个词连在一起，以及滑行认错的英文词被记住的问题；全拼滑行现在也能用 lue、nue 拼法，首次滑行不再卡顿。
 - 修复键盘关闭后英文记忆丢失最近学到的词，以及记住的词较多后不再保存的问题。
 - 修复更新 App 或重新安装松烟拼音后热词库被换回内置版本、已关闭的热词库被重新打开，以及热词库更新失败后显示已更新的问题。
@@ -62,6 +72,9 @@
 
 ### New
 
+- Added "Swipe up on Delete to clear input" in Input options (off by default): swipe up on Delete while composing to discard uncommitted input.
+- Added "Paste appearance JSON" import and "Copy JSON" export in Keyboard appearance so shared appearance JSON can be imported directly from the clipboard.
+- Added mixed English input support on 9-key, 14-key, and 18-key layouts.
 - Added "Songyan Pinyin hotwords" in Dictionaries with manual updates, a disable toggle, and opt-in background auto-sync (off by default).
 - Added Songyan Pinyin–exclusive "Glide typing" in Input options (off by default, shown while Songyan Pinyin is active): trace across letters on 26-key layouts (including the 26-key English page from 9-key) to type full pinyin, double pinyin (Xiaohe / Ziranma / Microsoft), or English with smart continuous composing, automatic spacing, alternate-word replacement, and single-tap Backspace word undo; mutually exclusive with "Slide to move cursor", while spacebar cursor drag stays available.
 - Added a Cantonese lexicon toggle in Songyan Pinyin settings (off by default) so you can type everyday Cantonese words and phrases with full pinyin or double pinyin.
@@ -73,6 +86,12 @@
 
 ### Improved
 
+- Styled the 9-key left quick-punctuation column as a unified 4-row card (`，。？！`) and moved Return to the right of Space on the categorized symbol page for one-thumb reach.
+- One-handed mode now supports dragging the side gutter handle to resize keyboard width live, and scales key and candidate font sizes down proportionally with the narrower width.
+- Lowered the minimum keyboard height to 60% in both Input options and live on-keyboard height resizing.
+- Added progressive speed- and distance-based acceleration to "Swipe left on Delete to select", while keeping single-character precision when sliding back right.
+- Shuangpin hints now display on any custom layout covering all 26 letters.
+- Unified broken-keystroke typo repair with language-model sentence scoring (including `t`/`y` slips) and kept language-model reranking active after Backspace.
 - Faster keyboard cold-start popup and lower suspended memory on lock/background: elevated first-frame resource reads, moved script loading off the main thread, eliminated duplicate startup reads, deferred glide lexicons until actual glide strokes, and trimmed transient caches on background/lock.
 - Typing with Songyan Pinyin is faster, especially in long sentences; corrections for neighboring-key typos are more accurate, and picking a corrected word no longer saves the mistyped spelling to your user dictionary.
 - Glide typing is no longer limited to 26-key layouts (now works on 14-, 18-, 9-key, and custom letter layouts), shows live candidates while sliding with more forgiving path tolerance, and feeds strokes atomically to avoid candidate stutter with the on-device language model.
@@ -98,6 +117,7 @@
 
 ### Fixed
 
+- Fixed 9-key layouts occasionally swallowing candidates or dropping characters after selecting a syllable or during continuous typing.
 - Fixed glide typing occasionally dropping the next glide during fast input, a letter tapped after an English glide joining the previous word, and misrecognized glided English words being remembered; Full Pinyin glides now accept lue and nue, and the first glide no longer stalls.
 - Fixed English memory losing recently learned words after the keyboard closes and no longer saving once it holds many words.
 - Fixed hotwords reverting to the built-in version or turning back on after an app update or reinstalling Songyan Pinyin, and showing as updated after a failed update.

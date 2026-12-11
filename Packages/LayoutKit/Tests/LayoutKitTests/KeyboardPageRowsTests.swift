@@ -168,7 +168,8 @@ final class KeyboardPageRowsTests: XCTestCase {
         let categorized = KeyboardControlPolicy(
             page: .symbols, isEnglishMode: false, hasGlobe: true,
             isPhoneLayout: true, usesASCIIPunctuation: false, includesBottomEnter: false)
-        XCTAssertEqual(categorized.key(at: .utility), .symbolLock)
+        XCTAssertEqual(categorized.key(at: .language), .symbolLock)
+        XCTAssertEqual(categorized.key(at: .utility), .language)
     }
 
     /// The letter page's comma and its long-press marks are the sentence marks, so the

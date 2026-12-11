@@ -23,7 +23,7 @@ public extension CompactSchemaAdapter {
     /// to `display_generator_version` in `keyboard-adapter-display.json` and, with the source's
     /// compiled digest, decides whether an installed generation must be rebuilt. The wire
     /// `keyboard_adapter` `version` is controlled separately by `SchemaDisplayCapability.supportedVersion`.
-    static let displayGeneratorVersion = 11
+    static let displayGeneratorVersion = 12
 
     /// One spelling after source-algebra projection. `isNormal`/`isCorrection` come from librime's
     /// `Spelling.properties.type == kNormalSpelling` and `is_correction`, tagged by the native
@@ -518,7 +518,8 @@ public extension CompactSchemaAdapter {
     static func generate(
         compiled: Data, sourceID: String, fold compactFold: CompactFold,
         displayCapability: DisplayCapability?,
-        sourceProjection: SourceProjection? = nil
+        sourceProjection: SourceProjection? = nil,
+        adaptedAuxiliaryPrisms: [String: String] = [:]
     ) throws -> Data {
         // Dispatch on the SAME primary-producer contract `adaptability` uses (read
         // from the compiled schema, not the projection's cached class), so a table
@@ -589,7 +590,8 @@ public extension CompactSchemaAdapter {
             canonicalTelephoneDerive: preserveCanonical,
             prependAlgebra: prependAlgebra,
             extraAlphabet: aliasRewrite ? tokenAliasCharacters(sourceProjection!) : "",
-            eraseSourceDigitSpellings: sourceProjection.map(erasesSourceDigitSpellings) ?? false)
+            eraseSourceDigitSpellings: sourceProjection.map(erasesSourceDigitSpellings) ?? false,
+            adaptedAuxiliaryPrisms: adaptedAuxiliaryPrisms)
         let target = identifier(sourceID: sourceID, fold: compactFold)
         // The rewrite capability is authorized only when the companion's OWN baked
         // layer is exactly what this generator intended. It is independent of

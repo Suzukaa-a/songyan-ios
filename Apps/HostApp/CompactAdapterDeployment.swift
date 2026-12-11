@@ -196,13 +196,16 @@ enum CompactAdapterDeployment {
                     String(localized: "无法为输入方式「\(source)」生成按键显示：\(String(describing: error))"))
             }
 
+            let availableDicts: Set<String> = Set(
+                ((try? fm.contentsOfDirectory(atPath: build.path)) ?? [])
+                    .compactMap { name in
+                        name.hasSuffix(".table.bin") ? String(name.dropLast(".table.bin".count)) : nil
+                    })
             // Requested layouts are always compact (needsGeneratedAdapter): letter groups or phone digits.
             for task in routes.companions {
                 try Task.checkCancellation()
                 let layout = task.layout
                 let fold = task.fold
-                // A layout that cannot fold this source's own physical alphabet is skipped, not forced.
-                guard let data = try plan.companion(fold: fold) else { continue }
                 let target = CompactSchemaAdapter.identifier(sourceID: source, fold: fold)
                 let generated = userDataURL.appendingPathComponent(InstalledPackageLayout.schemaFile(target))
                 guard
@@ -212,6 +215,31 @@ enum CompactAdapterDeployment {
                     throw RecipeInstallError.deployment(
                         String(localized: "生成的键盘适配名称与已有输入方式冲突：\(target)"))
                 }
+                var adaptedAux: [String: String] = [:]
+                for aux in CompactSchemaAdapter.auxiliaryPrismCompanions(
+                    compiled: compiled, sourceID: source, fold: fold,
+                    availableDictionaries: availableDicts)
+                {
+                    guard
+                        !fm.fileExists(
+                            atPath: resourceURL.appendingPathComponent(InstalledPackageLayout.schemaFile(aux.schemaID))
+                                .path)
+                    else { continue }
+                    let auxFile = userDataURL.appendingPathComponent(InstalledPackageLayout.schemaFile(aux.schemaID))
+                    try? aux.body.write(to: auxFile, options: .atomic)
+                    try? fm.setAttributes(
+                        [.modificationDate: Date().addingTimeInterval(2)],
+                        ofItemAtPath: auxFile.path)
+                    if (try? engine.deploySchemaFile(auxFile)) != nil,
+                        fm.fileExists(atPath: build.appendingPathComponent("\(aux.schemaID).prism.bin").path)
+                    {
+                        adaptedAux[aux.namespace] = aux.schemaID
+                    } else {
+                        try? fm.removeItem(at: auxFile)
+                    }
+                }
+                // A layout that cannot fold this source's own physical alphabet is skipped, not forced.
+                guard let data = try plan.companion(fold: fold, adaptedAuxiliaryPrisms: adaptedAux) else { continue }
                 try data.write(to: generated, options: .atomic)
                 // Ensure the rewritten source is strictly newer than any recorded
                 // build timestamp so a same-ID re-deploy actually replaces the

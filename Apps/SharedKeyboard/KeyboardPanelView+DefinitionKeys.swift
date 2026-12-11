@@ -399,22 +399,19 @@ extension KeyboardPanelView {
             // Hints follow the letters each key carries, one per letter; a merged key
             // shows them in columns under its letters. The bundled merged pad draws
             // lowercase letters and keeps its digits on the 123 page.
-            let letterGroup = LetterGroupLayout.group(of: key, in: activeDefinition) ?? []
+            let letterGroup = ShuangpinHintOverlay.letterGroup(for: key, in: activeDefinition) ?? []
             let presetKey = knownMainShellPresetKey(for: id, key: key)
             let knownShellFaceUnchanged = presetKey.map { bundledKeyFaceUnchanged(key, preset: $0) } == true
+            // Show Shuangpin hints on any layout that covers all 26 letters, including
+            // user-customized layouts with edited faces or added non-letter rows.
             let showsLetterHints =
                 page == .letters && !controller.isEnglishMode
-                && ShuangpinHintOverlay.letterGroups(for: activeDefinition) != nil
+                && ShuangpinHintOverlay.coversAllLetters(in: activeDefinition)
             let groupHints =
                 showsLetterHints
                 ? ShuangpinHintOverlay.hints(
                     for: key, in: activeDefinition, labels: shuangpinHints?.activePreset?.hints ?? [:],
-                    // A known bundled main shell keeps its bundled hint policy while its face is
-                    // untouched; an edited face keeps the author's labels, and imported/DIY
-                    // definitions never get the bundled policy.
-                    preservingSecondaryLabel:
-                        !(isBundledDefinition
-                        || (knownMainShellPreset != nil && knownShellFaceUnchanged))) : []
+                    preservingSecondaryLabel: false) : []
             let overlayHint = letterGroup.count == 1 ? groupHints.first ?? nil : nil
             let mergedHints = letterGroup.count > 1 && groupHints.contains { $0 != nil } ? groupHints : []
             let mergedShell = usesBundledMergedPad

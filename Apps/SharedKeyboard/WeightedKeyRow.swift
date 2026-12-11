@@ -17,13 +17,15 @@ struct KeyboardCursorSwipe {
     let move: (Int) -> Void
 }
 
-/// The Delete key's slide-to-mark gesture; the live gates are checked only when a slide starts.
+/// The Delete key's slide-to-mark and optional swipe-up-to-clear gestures; the live gates are checked only when a gesture starts.
 struct KeyboardDeleteSwipe {
     /// Starts marking; false leaves Delete exactly as without the setting.
     let begin: () -> Bool
     let reach: () -> Int
     let update: (Int) -> Void
     let end: (_ commit: Bool) -> Void
+    /// Optional swipe-up on Delete to clear uncommitted composition (setting-gated, off by default).
+    var clearComposition: () -> Bool = { false }
 }
 
 private struct KeyboardDeleteSwipeKey: EnvironmentKey { static var defaultValue: KeyboardDeleteSwipe? { nil } }

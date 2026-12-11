@@ -120,6 +120,8 @@ public struct KeyboardPanelView: View {
     let onReadingRowReport: ((CandidateReadingRowReport) -> Void)?
     /// The toolbar's one-handed button; nil where this surface offers no one-handed mode.
     let oneHand: OneHandToolbarControl?
+    /// Ratio of narrowed one-handed width to full panel width (`1.0` when full-width).
+    let oneHandWidthRatio: Double
     @State var page: KeyboardPage = .letters
     /// Panel-local symbol language chosen by a language/symbol key. It overrides the selected
     /// page's default and the controller punctuation state for this keyboard session only; the
@@ -221,7 +223,8 @@ public struct KeyboardPanelView: View {
         readingRowBandHeight: CGFloat? = nil,
         topTrim: CGFloat = 0,
         onReadingRowReport: ((CandidateReadingRowReport) -> Void)? = nil,
-        oneHand: OneHandToolbarControl? = nil
+        oneHand: OneHandToolbarControl? = nil,
+        oneHandWidthRatio: Double = 1.0
     ) {
         self.controller = controller
         self.keyHeightOverride = keyHeightOverride
@@ -234,6 +237,7 @@ public struct KeyboardPanelView: View {
         self.candidateAreaReserved = candidateAreaReserved
         self.onReadingRowReport = onReadingRowReport
         self.oneHand = oneHand
+        self.oneHandWidthRatio = oneHandWidthRatio
         self.onSelectLayout = onSelectLayout
         self.onSelectLayoutBound = onSelectLayoutBound
         self.systemKeyboardSwitch = systemKeyboardSwitch
@@ -399,7 +403,8 @@ public struct KeyboardPanelView: View {
     /// The appearance every key on this board draws with: columns wider than a phone's grow the
     /// skin's key gaps in proportion. One value for all pages, so flipping a page never changes them.
     var keyAppearance: KeyboardAppearance {
-        appearance.scalingKeyGaps(width: widthBox.contentWidth, split: activeSplit)
+        appearance.scalingKeyGaps(
+            width: widthBox.contentWidth, split: activeSplit, narrowRatio: oneHandWidthRatio)
     }
 
     private func wideMaximumContentWidth(rawWidth: Double, fullWidth: Double) -> Double? {
@@ -1067,7 +1072,11 @@ public struct KeyboardPanelView: View {
                 },
                 reach: { controller.deleteSwipeReach },
                 update: { controller.updateDeleteSwipe(count: $0) },
-                end: { controller.endDeleteSwipe(commit: $0) })
+                end: { controller.endDeleteSwipe(commit: $0) },
+                clearComposition: {
+                    guard KeyboardSwipeUpDeleteClearPreferences.isEnabled else { return false }
+                    return controller.discardComposition()
+                })
         )
         .environment(
             \.keyboardDeleteHasComposition,

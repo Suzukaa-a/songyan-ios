@@ -275,7 +275,7 @@ final class KeyboardControlPolicyTests: XCTestCase {
         }
         XCTAssertEqual(keys(.letters), [.page, .language, .space, .symbolPage])
         XCTAssertEqual(keys(.numeric), [.returnToLetters, .language, .space, .utility])
-        XCTAssertEqual(keys(.symbols), [.language, .page, .space, .symbolLock])
+        XCTAssertEqual(keys(.symbols), [.page, .symbolLock, .space, .language])
         XCTAssertEqual(keys(.letters, globe: true), [.page, .language, .globe, .space, .symbolPage])
         let letters = KeyboardControlPolicy(
             page: .letters, isEnglishMode: false, hasGlobe: false, isPhoneLayout: true,
@@ -445,7 +445,7 @@ final class KeyboardControlPolicyTests: XCTestCase {
         XCTAssertEqual(stored.action, .init(.literal, value: "，"))
     }
 
-    /// Rail first three + first-key cycle must exactly partition the saved order: no duplicates, no gaps, same order.
+    /// Rail first four + first-key cycle must exactly partition the saved order: no duplicates, no gaps, same order.
     func testQuickSymbolPartitionCoversSavedOrderExactlyOnce() {
         for ascii in [false, true] {
             for saved in ["，。？！、…：；（）【】", "@/-()…", "@（，,、。.?？!！）…@", "。"] {
@@ -453,11 +453,11 @@ final class KeyboardControlPolicyTests: XCTestCase {
                 let rail = BuiltinLayouts.t9QuickRailValues(saved: saved, ascii: ascii)
                 let cycle = BuiltinLayouts.t9QuickCycleValues(saved: saved, ascii: ascii)
                 XCTAssertEqual(rail + cycle, ordered, "saved=\(saved) ascii=\(ascii)")
-                XCTAssertLessThanOrEqual(rail.count, 3)
+                XCTAssertLessThanOrEqual(rail.count, 4)
                 XCTAssertEqual(Set(rail).count, rail.count, "the rail must not repeat")
                 XCTAssertEqual(Set(cycle).count, cycle.count, "the cycle must not repeat")
                 XCTAssertTrue(Set(rail).isDisjoint(with: Set(cycle)), "the two reachability sets must not overlap")
-                XCTAssertEqual(cycle, Array(ordered.dropFirst(3)))
+                XCTAssertEqual(cycle, Array(ordered.dropFirst(4)))
                 XCTAssertFalse(
                     cycle.isEmpty,
                     "the original first-key marks keep the tail non-empty, so the first key never becomes dead")
@@ -465,24 +465,24 @@ final class KeyboardControlPolicyTests: XCTestCase {
         }
     }
 
-    /// Default sequence: the rail is exactly the top three frequent symbols, and the cycle starts at the 4th item and keeps the original first-key marks.
-    func testDefaultOrderGivesRailThreeAndCycleFromFourth() {
+    /// Default sequence: the rail is exactly the top four frequent symbols, and the cycle starts at the 5th item and keeps the original first-key marks.
+    func testDefaultOrderGivesRailFourAndCycleFromFifth() {
         let saved = T9QuickSymbolStore.defaultSymbols
         XCTAssertEqual(
             BuiltinLayouts.t9QuickRailValues(saved: saved, ascii: false),
-            ["，", "。", "？"])
+            ["，", "。", "？", "！"])
         XCTAssertEqual(
             BuiltinLayouts.t9QuickCycleValues(saved: saved, ascii: false),
-            ["！", "、", "…", "@", "/", ".", ":", "_", "-"])
+            ["、", "…", "@", "/", ".", ":", "_", "-"])
         // ASCII: map full-width first, then de-duplicate (`、`->`,` and `，`->`,` collide, keeping only the first occurrence's position).
-        XCTAssertEqual(BuiltinLayouts.t9QuickRailValues(saved: saved, ascii: true), [",", ".", "?"])
+        XCTAssertEqual(BuiltinLayouts.t9QuickRailValues(saved: saved, ascii: true), [",", ".", "?", "!"])
         XCTAssertEqual(
             BuiltinLayouts.t9QuickCycleValues(saved: saved, ascii: true),
-            ["!", "...", "@", "/", ":", "_", "-"])
+            ["...", "@", "/", ":", "_", "-"])
         for ascii in [false, true] {
             let cycle = BuiltinLayouts.t9QuickCycleValues(saved: saved, ascii: ascii)
             let rail = BuiltinLayouts.t9QuickRailValues(saved: saved, ascii: ascii)
-            XCTAssertTrue(Set(rail).isDisjoint(with: Set(cycle)), "the first three must not reappear in the cycle")
+            XCTAssertTrue(Set(rail).isDisjoint(with: Set(cycle)), "the first four must not reappear in the cycle")
         }
     }
 
@@ -725,7 +725,8 @@ final class KeyboardControlPolicyTests: XCTestCase {
         let grid = KeyboardControlPolicy(
             page: .symbols, isEnglishMode: false, hasGlobe: true,
             isPhoneLayout: true, usesASCIIPunctuation: false, includesBottomEnter: false)
-        XCTAssertEqual(grid.key(at: .utility), .symbolLock)
+        XCTAssertEqual(grid.key(at: .language), .symbolLock)
+        XCTAssertEqual(grid.key(at: .utility), .language)
     }
 
     /// Builtin 9-key 2-9 long-press must work and use the layout's declared digit.
@@ -842,7 +843,8 @@ final class KeyboardControlPolicyTests: XCTestCase {
                 let category = KeyboardControlPolicy(
                     page: .symbols, isEnglishMode: false, hasGlobe: globe, isPhoneLayout: false,
                     usesASCIIPunctuation: false, usesCategorySymbolPage: true, offersSymbolLibrary: true)
-                XCTAssertEqual(category.key(at: .utility), .symbolLock)
+                XCTAssertEqual(category.key(at: .language), .symbolLock)
+                XCTAssertEqual(category.key(at: .utility), .language)
             }
         }
     }

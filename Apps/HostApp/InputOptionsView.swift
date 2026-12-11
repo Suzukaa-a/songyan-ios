@@ -9,7 +9,7 @@ import UIKit
 /// Input options (app side): same source as the in-keyboard instant options (capabilities are read from the actually deployed scheme,
 /// saved per scheme identity; this page only reads/writes settings and never starts the engine, and whether an option takes effect is
 /// decided by what the keyboard actually reads back). Says so when the current scheme has no verified options.
-/// Live draggable keyboard height preview paired with a continuous slider (80%–125%).
+/// Live draggable keyboard height preview paired with a continuous slider (60%–125%).
 private struct DraggableKeyboardHeightControl: View {
     @Binding var storedValue: String
 
@@ -104,6 +104,8 @@ struct InputOptionsView: View {
     @ObservedObject private var shuangpinHintManager = ShuangpinHintManager.shared
     @AppStorage(KeyboardDeleteSwipePreferences.key, store: KeyboardOneHandPreferences.defaults)
     private var deleteSwipeEnabled = false
+    @AppStorage(KeyboardSwipeUpDeleteClearPreferences.key, store: KeyboardOneHandPreferences.defaults)
+    private var swipeUpDeleteClearEnabled = false
     @AppStorage(KeyboardReadingPlacementPreferences.key, store: KeyboardReadingPlacementPreferences.defaults)
     private var readingPlacementValue = ReadingPlacement.row.rawValue
     /// Per-physical wide-screen dock. Read once per visit, written through the same shared
@@ -193,6 +195,15 @@ struct InputOptionsView: View {
                     }
                 }
                 .accessibilityIdentifier("inputOptions.deleteSwipe")
+                Toggle(isOn: $swipeUpDeleteClearEnabled) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("上滑删除键清空输入")
+                        Text("打字时在删除键上向上滑，清空尚未上屏的内容。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("inputOptions.swipeUpDeleteClear")
             }
             keyboardHeightSection
             readingPlacementSection

@@ -501,8 +501,8 @@ public struct KeyboardPageDefinition: Codable, Equatable, Identifiable, Sendable
     private static var categoryChrome: KeyboardPageChrome {
         KeyboardPageChrome(
             bottom: [
-                // The categorized default return keeps the native language/tools menu.
-                returnToLettersLanguageKey, pageSwitchKey(.numeric), globeKey, spaceKey, symbolLockKey,
+                // Put 返回 right of space directly over the 9-key 符 trigger so open & return share the same thumb spot.
+                pageSwitchKey(.numeric), symbolLockKey, globeKey, spaceKey, returnToLettersLanguageKey,
             ],
             trailing: [
                 railKey("⌫", .init(.backspace), span: 1), railKey("重输", .init(.clearInput), span: 1),

@@ -277,10 +277,10 @@ final class BilingualLiteralTests: XCTestCase {
         XCTAssertEqual(symbols[0].action.pageSwitchTarget, .letters)
 
         let categorized = try XCTUnwrap(KeyboardPagePresets.symbolsCategorized.materialized().chrome?.bottom)
-        XCTAssertEqual(categorized.map(\.action.type), [.languageSwitch, .pageSwitch, .globe, .space, .symbolLock])
-        XCTAssertEqual(categorized[0].label, "返回")
-        XCTAssertEqual(categorized[0].action.languageSwitchBehavior, .letters)
-        XCTAssertEqual(categorized[1].action.pageSwitchTarget, .numeric)
+        XCTAssertEqual(categorized.map(\.action.type), [.pageSwitch, .symbolLock, .globe, .space, .languageSwitch])
+        XCTAssertEqual(categorized[0].action.pageSwitchTarget, .numeric)
+        XCTAssertEqual(categorized[4].label, "返回")
+        XCTAssertEqual(categorized[4].action.languageSwitchBehavior, .letters)
 
         let keypad = try XCTUnwrap(KeyboardPagePresets.numericKeypad.chrome)
         XCTAssertEqual(

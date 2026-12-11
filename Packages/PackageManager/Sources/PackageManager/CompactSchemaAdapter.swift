@@ -48,12 +48,96 @@ public enum CompactSchemaAdapter {
         return "keyboard_" + hash + "_" + fold.id
     }
 
+    public struct AuxiliaryPrismCompanion: Equatable, Sendable {
+        public let schemaID: String
+        public let namespace: String
+        public let dictionary: String
+        public let body: Data
+    }
+
+    /// Builds folded prism dependency schemas for qualifying auxiliary word-table translators
+    /// (`table_translator@<ns>` with a separate dictionary, `abc` tag, and `enable_sentence: false`,
+    /// e.g. `songyan_en` / `melt_eng`). Uses single-pass `xlit` rules so compilation stays O(N).
+    public static func auxiliaryPrismCompanions(
+        compiled: Data, sourceID: String, fold compactFold: CompactFold,
+        availableDictionaries: Set<String>? = nil
+    ) -> [AuxiliaryPrismCompanion] {
+        guard compiled.count <= RecipeResourceBudget.sourceFile,
+            let text = String(data: compiled, encoding: .utf8),
+            let root = (try? BoundedYAML.load(yaml: text)) as? [String: Any],
+            let producer = Self.autoAdaptableProducer(inCompiled: compiled),
+            producer.klass == .script,
+            let engine = root["engine"] as? [String: Any],
+            let translators = engine["translators"] as? [String]
+        else { return [] }
+        let primaryDict = (root[producer.namespace] as? [String: Any])?["dictionary"] as? String
+        let target = identifier(sourceID: sourceID, fold: compactFold)
+        let foldMap = compactFold.map
+        let foldTarget = String(Self.foldableLetters.map { foldMap[$0] ?? $0 })
+        let auxAlphabet = String(Set(foldTarget).sorted())
+        var result: [AuxiliaryPrismCompanion] = []
+        var seen = Set<String>()
+        for entry in translators {
+            guard entry.hasPrefix("table_translator@") else { continue }
+            let ns = String(entry.dropFirst("table_translator@".count))
+            guard !ns.isEmpty, ns != producer.namespace, seen.insert(ns).inserted else { continue }
+            guard
+                ns.allSatisfy({
+                    ($0 >= "a" && $0 <= "z") || ($0 >= "A" && $0 <= "Z") || ($0 >= "0" && $0 <= "9") || $0 == "_"
+                })
+            else {
+                continue
+            }
+            guard let section = root[ns] as? [String: Any],
+                let auxDict = section["dictionary"] as? String, !auxDict.isEmpty,
+                auxDict != primaryDict
+            else { continue }
+            if let availableDictionaries, !availableDictionaries.contains(auxDict) { continue }
+            if let tag = section["tag"] as? String, tag != "abc" { continue }
+            guard (section["enable_sentence"] as? Bool) == false else { continue }
+            let auxSchemaID = "\(target)_\(ns)"
+            let doc: [String: Any] = [
+                "schema": [
+                    "schema_id": auxSchemaID,
+                    "name": auxSchemaID,
+                    "version": "1",
+                ],
+                "engine": [
+                    "processors": ["speller"],
+                    "segmentors": ["abc_segmentor"],
+                    "translators": ["table_translator"],
+                ],
+                "speller": [
+                    "alphabet": auxAlphabet,
+                    "algebra": [
+                        "xlit/ABCDEFGHIJKLMNOPQRSTUVWXYZ/abcdefghijklmnopqrstuvwxyz/",
+                        "xlit/\(Self.foldableLetters)/\(foldTarget)/",
+                    ],
+                ],
+                "translator": [
+                    "dictionary": auxDict,
+                    "prism": auxSchemaID,
+                    "enable_user_dict": false,
+                    "enable_sentence": false,
+                    "enable_encoder": false,
+                ],
+            ]
+            guard let dumped = try? Yams.dump(object: doc, sortKeys: true) else { continue }
+            result.append(
+                AuxiliaryPrismCompanion(
+                    schemaID: auxSchemaID, namespace: ns, dictionary: auxDict,
+                    body: Data(dumped.utf8)))
+        }
+        return result
+    }
+
     public static func generate(
         compiled: Data, sourceID: String, fold compactFold: CompactFold,
         canonicalTelephoneDerive: Bool = false,
         prependAlgebra: [String]? = nil,
         extraAlphabet: String = "",
-        eraseSourceDigitSpellings: Bool = false
+        eraseSourceDigitSpellings: Bool = false,
+        adaptedAuxiliaryPrisms: [String: String] = [:]
     ) throws -> Data {
         guard compiled.count <= RecipeResourceBudget.sourceFile,
             let text = String(data: compiled, encoding: .utf8),
@@ -102,6 +186,12 @@ public enum CompactSchemaAdapter {
         // Post-commit prediction (predictor / predict_translator and their config) is inherited
         // as is: it keys on commits, not on the spelling, so compact input predicts the same.
         root[producer.namespace] = translator
+        for (auxNamespace, auxPrismID) in adaptedAuxiliaryPrisms {
+            guard var auxSection = root[auxNamespace] as? [String: Any] else { continue }
+            auxSection["prism"] = auxPrismID
+            if nineKey { auxSection["enable_completion"] = false }
+            root[auxNamespace] = auxSection
+        }
         var algebra = speller["algebra"] as? [String] ?? []
         let preserveCanonical = nineKey && canonicalTelephoneDerive
         if let prependAlgebra {

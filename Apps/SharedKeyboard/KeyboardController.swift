@@ -108,7 +108,7 @@ public final class KeyboardController: ObservableObject {
     /// would chain reads through the *entire* candidate list after every key, and each
     /// read holds the engine queue that the next key's `processKey` waits on while each
     /// append re-renders the whole panel. Filtering still reads on until a match.
-    public static let automaticReadingPrefetchLimit = 64
+    public static let automaticReadingPrefetchLimit = 128
     /// Matches that fill the filtered candidate row; a filtered batch stops early here.
     static let filteredReadingRowTarget = 12
     /// True once the automatic reading prefetch for this composition is complete.
@@ -155,6 +155,9 @@ public final class KeyboardController: ObservableObject {
     var tier3DebounceTask: Task<Void, Never>?
     var tier3TriggerNonce: UInt64 = 0
     var lastTier3TriggeredInput: String?
+    /// Tracks whether the most recent composing edit was a backspace so rapid-backspace LM skips
+    /// are flushed after a brief pause even when on-demand Tier-3 is off.
+    var lastActionWasBackspace = false
 
     // MARK: Post-key completion coalescing state (see KeyboardController+Readings.swift)
 

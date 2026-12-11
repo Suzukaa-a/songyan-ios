@@ -434,7 +434,7 @@ struct KeyboardMainLayoutPreview: View {
                 KeyboardPhoneSymbolRail(
                     caps: SymbolPageTable.quickRail(
                         symbols: quickSymbols, ascii: usesASCIIPunctuation),
-                    metrics: metrics, onSelect: { _ in })
+                    metrics: metrics, unifiedCard: true, onSelect: { _ in })
             }
         case .declared:
             KeyboardPhoneDeclaredRail(

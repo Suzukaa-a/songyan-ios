@@ -166,6 +166,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     private let allowedSchemaIDs: Set<String>?
     private var storedLastState: RimeState = .empty
     private var storedActiveSchema = ""
+    private var storedNeuralModelLoaded = false
     private var storedTier3OnDemandActive = false
     private var storedNeuralEnabled = true
     private var storedInBatchRemaining = 0
@@ -989,6 +990,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             storedEnabledSchemas = []
             storedLastState = .empty
             storedActiveSchema = ""
+            storedNeuralModelLoaded = false
             storedTier3OnDemandActive = false
             storedNeuralEnabled = true
             storedInBatchRemaining = 0
@@ -1027,6 +1029,11 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     }
 
     // MARK: - SongyanLM (.sylm) runtime sync
+
+    /// True whenever a `.sylm` model is loaded and neural scoring is enabled (including Lite tier).
+    public var isNeuralModelActive: Bool {
+        locked { storedNeuralModelLoaded && storedNeuralEnabled }
+    }
 
     /// True only when a `.sylm` model is loaded, neural scoring is enabled (not a password field),
     /// and the active schema enables on-demand Tier-3 (`songyan_lm/tier3` + `songyan_lm/tier3_on_demand`).
@@ -1073,7 +1080,10 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             schemaBool(
                 engine: engine, running: runningSchema, source: sourceSchema, key: "songyan_lm/tier3_on_demand")
             ?? false
-        update { storedTier3OnDemandActive = loaded && tier3 && onDemand }
+        update {
+            storedNeuralModelLoaded = loaded
+            storedTier3OnDemandActive = loaded && tier3 && onDemand
+        }
     }
 
     private func schemaString(engine: RimeEngine, running: String, source: String, key: String) -> String? {
@@ -1106,10 +1116,14 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         return nil
     }
 
-    /// Runs one-shot on-demand Tier-3 reranking on the serial engine queue when still composing
-    /// `expectedInput`, updating cached state and returning the refreshed snapshot (never commits).
-    public func triggerTier3OnDemand(expectedInput: String, nonce: UInt64) -> EngineSnapshot? {
-        guard hostInputIsReady, isTier3OnDemandActive, inputUnavailableReason == nil,
+    /// Runs one-shot on-demand Tier-3 reranking (or flushes a post-rapid-backspace LM skip when
+    /// `force` is true) on the serial engine queue while still composing `expectedInput`, updating
+    /// cached state and returning the refreshed snapshot (never commits).
+    public func triggerTier3OnDemand(
+        expectedInput: String, nonce: UInt64, force: Bool = false
+    ) -> EngineSnapshot? {
+        guard hostInputIsReady, isTier3OnDemandActive || (force && isNeuralModelActive),
+            inputUnavailableReason == nil,
             let engine = rime
         else { return nil }
         guard let state = engine.triggerTier3IfComposing(expectedInput: expectedInput, nonce: nonce),

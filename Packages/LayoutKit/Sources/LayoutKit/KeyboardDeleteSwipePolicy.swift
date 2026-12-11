@@ -14,9 +14,41 @@ public enum KeyboardDeleteSwipePolicy {
         settingOn && !isComposing && !hasPendingCodes && !voiceOverRunning
     }
 
+    /// Base horizontal travel per marked character (pt), and minimum accelerated step (pt).
+    public static let baseStepWidth: Double = KeyboardCursorDragPolicy.stepWidth
+    public static let minStepWidth: Double = 4.0
+
     /// Whether a move of (`dx`, `dy`) from the touch-down point turns the held Delete into a swipe.
     public static func canBegin(dx: Double, dy: Double) -> Bool {
         dx <= -KeyboardCursorDragPolicy.startDistance && abs(dx) > abs(dy)
+    }
+
+    /// Progressive acceleration for swipe-left delete: faster drags and longer leftward travel
+    /// shrink the step width so erasing a sentence takes one smooth swipe, while dragging back
+    /// right keeps `baseStepWidth` for precise rollback.
+    public static func stepWidth(
+        speedPtPerMs: Double, totalLeftTravelPt: Double, movingLeft: Bool
+    ) -> Double {
+        guard movingLeft else { return baseStepWidth }
+        let speedStep: Double
+        if speedPtPerMs >= 1.4 {
+            speedStep = 4.5
+        } else if speedPtPerMs >= 0.8 {
+            speedStep = 6.5
+        } else if speedPtPerMs >= 0.4 {
+            speedStep = 9.0
+        } else {
+            speedStep = baseStepWidth
+        }
+        let distanceFactor: Double
+        if totalLeftTravelPt >= 180 {
+            distanceFactor = 0.55
+        } else if totalLeftTravelPt >= 100 {
+            distanceFactor = 0.75
+        } else {
+            distanceFactor = 1.0
+        }
+        return max(minStepWidth, speedStep * distanceFactor)
     }
 
     /// `count` characters are marked; `anchorX` is where the next step is measured from. It follows the

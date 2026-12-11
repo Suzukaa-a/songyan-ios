@@ -97,4 +97,21 @@ final class KeyboardDeleteSwipePolicyTests: XCTestCase {
         XCTAssertEqual(KeyboardDeleteSwipePolicy.reachable(long).count, KeyboardDeleteSwipePolicy.reachLimit)
         XCTAssertEqual(KeyboardDeleteSwipePolicy.reachable("短"), "短")
     }
+
+    func testStepWidthAcceleratesWithSpeedAndDistanceWhenMovingLeftOnly() {
+        let base = KeyboardDeleteSwipePolicy.baseStepWidth
+        XCTAssertEqual(
+            KeyboardDeleteSwipePolicy.stepWidth(speedPtPerMs: 0.1, totalLeftTravelPt: 20, movingLeft: true), base)
+        let fast = KeyboardDeleteSwipePolicy.stepWidth(speedPtPerMs: 1.5, totalLeftTravelPt: 20, movingLeft: true)
+        XCTAssertLessThan(fast, base)
+        let far = KeyboardDeleteSwipePolicy.stepWidth(speedPtPerMs: 0.2, totalLeftTravelPt: 200, movingLeft: true)
+        XCTAssertLessThan(far, base)
+        let fastAndFar = KeyboardDeleteSwipePolicy.stepWidth(
+            speedPtPerMs: 1.6, totalLeftTravelPt: 220, movingLeft: true)
+        XCTAssertGreaterThanOrEqual(fastAndFar, KeyboardDeleteSwipePolicy.minStepWidth)
+        XCTAssertLessThan(fastAndFar, fast)
+        // Moving right always uses baseStepWidth for precise rollback.
+        XCTAssertEqual(
+            KeyboardDeleteSwipePolicy.stepWidth(speedPtPerMs: 2.0, totalLeftTravelPt: 250, movingLeft: false), base)
+    }
 }

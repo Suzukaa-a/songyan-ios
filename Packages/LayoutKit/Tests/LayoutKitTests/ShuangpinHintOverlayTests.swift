@@ -86,4 +86,22 @@ final class ShuangpinHintOverlayTests: XCTestCase {
             ShuangpinHintOverlay.hints(
                 for: literal, in: BuiltinLayouts.qwerty26, labels: ["q": "iu"], preservingSecondaryLabel: false), [])
     }
+
+    func testCoversAllLettersAcceptsCustomizedLayoutWithExtraRowsAndEditedLabels() {
+        var rows = BuiltinLayouts.qwerty26.rows
+        // Add a custom top number row and edit a key label so it's no longer strict bundled qwerty.
+        let numberRow = LayoutRow(
+            keys: ["1", "2", "3", "4", "5"].map { LayoutKey(label: $0, action: .init(.literal, value: $0)) })
+        rows.insert(numberRow, at: 0)
+        let custom = LayoutDefinition(
+            id: "custom.qwerty.num", name: "自定义26键", input: .init(builtinLayout: .qwerty26), rows: rows)
+        XCTAssertTrue(ShuangpinHintOverlay.coversAllLetters(in: custom))
+        XCTAssertFalse(ShuangpinHintOverlay.coversAllLetters(in: BuiltinLayouts.phone9))
+        // Removing one letter drops coverage.
+        var missingZ = BuiltinLayouts.qwerty26.rows
+        missingZ[2] = LayoutRow(keys: missingZ[2].keys.filter { $0.action.value != "z" })
+        let incomplete = LayoutDefinition(
+            id: "custom.incomplete", name: "缺字", input: .init(builtinLayout: .qwerty26), rows: missingZ)
+        XCTAssertFalse(ShuangpinHintOverlay.coversAllLetters(in: incomplete))
+    }
 }

@@ -624,7 +624,8 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 : visualRole ?? (cap?.action == .enter ? "accent" : ((isControl || phoneSideKey) ? "control" : "key"))
             capLayer.update(
                 in: self, appearance: appearance, role: role, pressed: isHighlighted,
-                suppressShadow: visualRole == KeyboardAppearance.railChoiceRole)
+                suppressShadow: visualRole == KeyboardAppearance.railChoiceRole
+                    || visualRole == KeyboardAppearance.railKeyRole)
             // A disabled key (e.g. "Search" with an empty search field) must be visibly untappable.
             alpha = isEnabled ? 1 : 0.45
             title.textColor = appearance.text(on: role)
@@ -632,7 +633,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
             // Corner hints recede gently behind the primary glyph so the letter grid reads cleanly.
             alternateHint.textColor = appearance.text(on: role, secondary: true).withAlphaComponent(0.5)
             let base =
-                titleSize
+                titleSize.map { $0 * appearance.narrowLabelScale }
                 ?? (isControl || phoneSideKey
                     ? appearance.controlTextSize
                     : phoneKey ? appearance.phoneKeyTextSize : appearance.keyTextSize)
@@ -640,7 +641,8 @@ struct AlternateCharacterKey: UIViewRepresentable {
             // Resolve the hint policy here so any appearance refresh (including a
             // press) re-applies the right font size and line behaviour before the
             // frames are computed in `layoutSubviews`.
-            let secondaryFont = appearance.uiFont(appearance.skin.typography.secondarySize)
+            let secondaryFont = appearance.uiFont(
+                appearance.skin.typography.secondarySize * appearance.narrowLabelScale)
             let content = appearance.visualRect(in: bounds).insetBy(dx: 3, dy: 2)
             let contentWidth = content.width
             applyHintLayout(to: subtitle, availableWidth: contentWidth, natural: secondaryFont, shrinks: true)

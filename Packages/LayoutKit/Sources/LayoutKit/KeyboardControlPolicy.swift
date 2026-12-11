@@ -192,12 +192,12 @@ public struct KeyboardControlPolicy: Equatable, Sendable {
             }
         case .symbols:
             if usesCategorySymbolPage {
-                // Categorized grid: the page position returns (keeping the language), the
-                // language position opens 123, and the utility position is the lock.
+                // Categorized grid: 123 on the left, 锁定 beside it, and 返回 (.language -> returnToLetters)
+                // in the utility slot right over the 9-key 符 trigger so opening and returning share the same thumb spot.
                 switch slot {
-                case .page: return .language
-                case .language: return .page
-                case .utility: return .symbolLock
+                case .page: return .page
+                case .language: return .symbolLock
+                case .utility: return .language
                 default: return slot
                 }
             }
