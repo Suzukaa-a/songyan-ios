@@ -70,7 +70,7 @@ public struct SymbolLibraryView: View {
                 headerBar(layout).frame(height: layout.titleBarHeight)
                 bandSeparator(layout)
                 if model.searchKeyboardVisible {
-                    queryBar.frame(height: layout.titleBarHeight)
+                    queryBar.frame(height: layout.queryBarHeight)
                     bandSeparator(layout)
                 }
                 HStack(spacing: 0) {
@@ -87,9 +87,7 @@ public struct SymbolLibraryView: View {
                 if model.searchKeyboardVisible {
                     bandSeparator(layout)
                     searchKeypad(
-                        keypadKeyHeight: min(
-                            keypadKeyHeight,
-                            max(30, (layout.contentHeight - 8) / 3.4)))
+                        keypadKeyHeight: layout.searchKeypadKeyHeight(panelHeight: geometry.size.height))
                 }
             }
             // No fill of its own: the panel shows the keyboard surface behind it.
@@ -341,7 +339,8 @@ public struct SymbolLibraryView: View {
                 } label: {
                     Image(systemName: "delete.left")
                         .font(appearance.font(appearance.controlIconSize))
-                        .frame(width: 44, height: 44)
+                        .frame(width: 40)
+                        .frame(maxHeight: .infinity)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(SymbolPanelPressStyle())
@@ -350,7 +349,8 @@ public struct SymbolLibraryView: View {
                     model.searchKey(.clear)
                 } label: {
                     Text("清空").font(appearance.font(appearance.skin.typography.secondarySize + 1))
-                        .frame(minWidth: 44, minHeight: 44)
+                        .frame(minWidth: 40)
+                        .frame(maxHeight: .infinity)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(SymbolPanelPressStyle())
@@ -579,10 +579,10 @@ public struct SymbolLibraryView: View {
             Group {
                 if let symbol {
                     Image(systemName: symbol)
-                        .font(appearance.font(appearance.controlIconSize))
+                        .font(appearance.font(min(appearance.controlIconSize, height * 0.54)))
                 } else if let title {
                     Text(title)
-                        .font(appearance.font(appearance.skin.typography.keySize))
+                        .font(appearance.font(min(appearance.skin.typography.keySize, height * 0.56)))
                 }
             }
             .frame(

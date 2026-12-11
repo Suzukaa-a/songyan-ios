@@ -100,4 +100,26 @@ final class QuickContentLayoutTests: XCTestCase {
             XCTAssertLessThanOrEqual(chrome(layout), height + 0.01)
         }
     }
+
+    func testSearchKeypadPreservesVisibleResultAreaAcrossHeights() {
+        for height in [CGFloat(180), 220, 260, 290, 320] {
+            let layout = QuickContentLayout.resolve(height: height, railItemCount: 8)
+            let keyHeight = layout.searchKeypadKeyHeight(panelHeight: height)
+            XCTAssertGreaterThanOrEqual(keyHeight, 20)
+            XCTAssertLessThanOrEqual(keyHeight, 34)
+            let used =
+                layout.titleBarHeight + layout.queryBarHeight + layout.separatorHeight * 3
+                + keyHeight * 3 + 16
+            let resultHeight = height - used
+            if height >= 240 {
+                XCTAssertGreaterThanOrEqual(
+                    resultHeight, 60,
+                    "portrait search must leave at least one full result row at \(height)pt (got \(resultHeight))")
+            } else {
+                XCTAssertGreaterThanOrEqual(
+                    resultHeight, 24,
+                    "short/60% search must still show results at \(height)pt (got \(resultHeight))")
+            }
+        }
+    }
 }

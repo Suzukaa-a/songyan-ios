@@ -551,18 +551,26 @@ struct AlternateCharacterKey: UIViewRepresentable {
             }
             let visual = appearance.visualRect(in: bounds)
             let content = visual.insetBy(dx: 3, dy: 2)
+            // Bottom syllable hints span wider inside the cap so long finals ("iang/uang") stay untruncated.
+            let subtitleRect = visual.insetBy(dx: 1.5, dy: 2)
             // Corner hints stay clear of the continuous squircle corner arc so digits/marks never crowd the edge.
             let cornerInsetX = max(4.5, CGFloat(appearance.keyCornerRadius) * 0.55)
-            let cornerHintRect = visual.insetBy(dx: cornerInsetX, dy: 3)
+            let cornerInsetY: CGFloat = bounds.height > 0 && bounds.height < 36 ? 1.5 : 3
+            let cornerHintRect = visual.insetBy(dx: cornerInsetX, dy: cornerInsetY)
             // Hint policy (`KeyHintLayoutPolicy`): every hint is one line and bottom-aligned, and a
             // key that shows or reserves a hint band puts its letter at the row's shared baseline.
             let hintHeight = bottomHintHeight
-            let subtitleHeight = CGFloat(KeyHintLayoutPolicy.height(lineHeight: Double(subtitle.font.lineHeight)))
+            let minHintBand = KeyHintLayoutPolicy.singleLineHeight * Double(verticalLabelScale)
+            let subtitleHeight = CGFloat(
+                KeyHintLayoutPolicy.height(lineHeight: Double(subtitle.font.lineHeight), minimumHeight: minHintBand))
             subtitle.frame = CGRect(
-                x: content.minX, y: content.maxY - subtitleHeight, width: content.width, height: subtitleHeight)
+                x: subtitleRect.minX, y: subtitleRect.maxY - subtitleHeight,
+                width: subtitleRect.width, height: subtitleHeight)
             alternateHint.frame = CGRect(
                 x: cornerHintRect.minX, y: cornerHintRect.minY, width: cornerHintRect.width,
-                height: CGFloat(KeyHintLayoutPolicy.height(lineHeight: Double(alternateHint.font.lineHeight))))
+                height: CGFloat(
+                    KeyHintLayoutPolicy.height(
+                        lineHeight: Double(alternateHint.font.lineHeight), minimumHeight: minHintBand)))
             // Primary labels share one baseline even when a key has no secondary label. Every
             // appearance goes through the policy: a fixed title box overlapped the hint on short
             // keys such as landscape rows.
@@ -626,26 +634,36 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 in: self, appearance: appearance, role: role, pressed: isHighlighted,
                 suppressShadow: visualRole == KeyboardAppearance.railChoiceRole
                     || visualRole == KeyboardAppearance.railKeyRole)
-            // A disabled key (e.g. "Search" with an empty search field) must be visibly untappable.
-            alpha = isEnabled ? 1 : 0.45
+            // Keep the keycap surface intact when disabled so dark-mode controls don't sink into the tray,
+            // while dimming the label content so untappable keys stay clearly inactive.
+            alpha = 1
+            let contentAlpha: CGFloat = isEnabled ? 1 : 0.45
+            title.alpha = contentAlpha
+            subtitle.alpha = contentAlpha
+            alternateHint.alpha = contentAlpha
+            for label in columnHints { label.alpha = contentAlpha }
             title.textColor = appearance.text(on: role)
             subtitle.textColor = appearance.text(on: role, secondary: true)
             // Corner hints recede gently behind the primary glyph so the letter grid reads cleanly.
             alternateHint.textColor = appearance.text(on: role, secondary: true).withAlphaComponent(0.5)
+            let vScale = verticalLabelScale
             let base =
-                titleSize.map { $0 * appearance.narrowLabelScale }
-                ?? (isControl || phoneSideKey
-                    ? appearance.controlTextSize
-                    : phoneKey ? appearance.phoneKeyTextSize : appearance.keyTextSize)
+                (titleSize.map { $0 * appearance.narrowLabelScale }
+                    ?? (isControl || phoneSideKey
+                        ? appearance.controlTextSize
+                        : phoneKey ? appearance.phoneKeyTextSize : appearance.keyTextSize))
+                * vScale
             // Hints first: the title size depends on the room the bottom hint leaves.
             // Resolve the hint policy here so any appearance refresh (including a
             // press) re-applies the right font size and line behaviour before the
             // frames are computed in `layoutSubviews`.
             let secondaryFont = appearance.uiFont(
-                appearance.skin.typography.secondarySize * appearance.narrowLabelScale)
-            let content = appearance.visualRect(in: bounds).insetBy(dx: 3, dy: 2)
+                appearance.skin.typography.secondarySize * appearance.narrowLabelScale * vScale)
+            let visual = appearance.visualRect(in: bounds)
+            let content = visual.insetBy(dx: 3, dy: 2)
             let contentWidth = content.width
-            applyHintLayout(to: subtitle, availableWidth: contentWidth, natural: secondaryFont, shrinks: true)
+            let subtitleWidth = visual.insetBy(dx: 1.5, dy: 2).width
+            applyHintLayout(to: subtitle, availableWidth: subtitleWidth, natural: secondaryFont, shrinks: true)
             applyHintLayout(to: alternateHint, availableWidth: contentWidth, natural: secondaryFont, shrinks: false)
             let columnWidth = CGFloat(
                 KeyHintLayoutPolicy.columnWidth(
@@ -734,14 +752,24 @@ struct AlternateCharacterKey: UIViewRepresentable {
             if title.attributedText != string { title.attributedText = string }
         }
 
+        /// Scales typography proportionally when keyboard height drops below 42pt (e.g. 60% height),
+        /// preventing corner marks and Shuangpin hints from colliding with the primary letter.
+        private var verticalLabelScale: CGFloat {
+            guard bounds.height > 0, bounds.height < 42 else { return 1 }
+            return max(0.72, bounds.height / 42)
+        }
+
         /// Height of the hint line under the title: the subtitle, the per-letter columns, or the band a
         /// key without a hint keeps so its letter stays level with its row; 0 when the layout has none.
         private var bottomHintHeight: CGFloat {
+            let minHintBand = KeyHintLayoutPolicy.singleLineHeight * Double(verticalLabelScale)
             if let first = columnHints.first {
-                return CGFloat(KeyHintLayoutPolicy.height(lineHeight: Double(first.font.lineHeight)))
+                return CGFloat(
+                    KeyHintLayoutPolicy.height(lineHeight: Double(first.font.lineHeight), minimumHeight: minHintBand))
             }
             guard !(subtitle.text ?? "").isEmpty || reservesHintBand else { return 0 }
-            return CGFloat(KeyHintLayoutPolicy.height(lineHeight: Double(subtitle.font.lineHeight)))
+            return CGFloat(
+                KeyHintLayoutPolicy.height(lineHeight: Double(subtitle.font.lineHeight), minimumHeight: minHintBand))
         }
 
         /// The letters of a merged cap: the picked (or first) letter in the primary tone.

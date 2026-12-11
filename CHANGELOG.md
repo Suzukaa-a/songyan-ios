@@ -49,6 +49,7 @@
 
 ### 修复
 
+- 修复「粘贴外观 JSON」粘贴后「导入」按钮保持不可用及导入内置外观 JSON 报错的问题，并支持自动识别带代码块包裹的 JSON；同时修复「快捷内容」搜索结果被键盘遮挡、键盘低高度下角标与双拼提示拥挤以及小鹤双拼 `l` 键 `iang/uang` 被省略截断的问题。
 - 修复 9 键选定拼音或连打时偶发吞候选、少字的问题。
 - 修复滑行输入在快速连续输入时偶尔丢掉后一段滑行、英文滑行后接着点字母会和上一个词连在一起，以及滑行认错的英文词被记住的问题；全拼滑行现在也能用 lue、nue 拼法，首次滑行不再卡顿。
 - 修复键盘关闭后英文记忆丢失最近学到的词，以及记住的词较多后不再保存的问题。
@@ -117,6 +118,7 @@
 
 ### Fixed
 
+- Fixed the Import button staying disabled after pasting in "Paste appearance JSON" and importing built-in appearance JSON failing (with automatic unwrapping of fenced JSON snippets); also fixed Quick content search results being squeezed by the mini keypad, cramped keycap labels and hints at 60% height, and `iang/uang` truncating on the Xiaohe `l` key.
 - Fixed 9-key layouts occasionally swallowing candidates or dropping characters after selecting a syllable or during continuous typing.
 - Fixed glide typing occasionally dropping the next glide during fast input, a letter tapped after an English glide joining the previous word, and misrecognized glided English words being remembered; Full Pinyin glides now accept lue and nue, and the first glide no longer stalls.
 - Fixed English memory losing recently learned words after the keyboard closes and no longer saving once it holds many words.

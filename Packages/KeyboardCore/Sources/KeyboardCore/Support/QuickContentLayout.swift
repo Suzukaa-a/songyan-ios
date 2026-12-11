@@ -18,6 +18,8 @@ public struct QuickContentLayout: Equatable, Sendable {
     public let density: Density
     /// Back / title / search row.
     public let titleBarHeight: CGFloat
+    /// Search query bar height when keyboard search is active.
+    public let queryBarHeight: CGFloat
     /// One divider; part of the budget, so it never adds to the panel.
     public let separatorHeight: CGFloat
     /// Height left for the leading column and the content side by side; never negative.
@@ -49,6 +51,7 @@ public struct QuickContentLayout: Equatable, Sendable {
         let height = max(0, height)
         let density: Density = height >= 240 ? .regular : (height >= 176 ? .compact : .minimal)
         let title: CGFloat = density == .regular ? 44 : (density == .compact ? 40 : 36)
+        let queryBar: CGFloat = density == .regular ? 36 : 32
         // Just wide enough for three characters (常用语, 颜文字) at the category-rail
         // size the 9-key symbol page uses; every other point goes to the symbol grid.
         let railWidth: CGFloat = 60
@@ -73,6 +76,7 @@ public struct QuickContentLayout: Equatable, Sendable {
         return Self(
             density: density,
             titleBarHeight: title * scale,
+            queryBarHeight: queryBar * scale,
             separatorHeight: Self.separator * scale,
             contentHeight: content,
             railWidth: railWidth,
@@ -82,5 +86,18 @@ public struct QuickContentLayout: Equatable, Sendable {
             kaomojiColumnMinWidth: kaomojiWidth,
             kaomojiColumnCount: kaomojiColumns,
             showsRecents: density == .regular && content >= 150)
+    }
+
+    /// Key height for the 3-row internal ASCII search keypad, preserving visible room for results
+    /// even when the keyboard height is scaled down to 60% or in landscape.
+    public func searchKeypadKeyHeight(panelHeight: CGFloat) -> CGFloat {
+        let chrome = titleBarHeight + queryBarHeight + separatorHeight * 3
+        let available = max(0, panelHeight - chrome)
+        // Reserve room for at least one full row of result cards above the 3-row keypad.
+        let minResults = min(available * 0.45, max(52, min(92, available * 0.40)))
+        // 3 rows need 2 inter-row gaps (4pt) + top/bottom padding (8pt) = 16pt overhead.
+        let keypadOverhead: CGFloat = 16
+        let budget = max(0, available - minResults - keypadOverhead)
+        return min(34, max(20, budget / 3))
     }
 }

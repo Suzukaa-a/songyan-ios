@@ -30,8 +30,8 @@ public enum KeyHintLayoutPolicy {
 
     /// A hint never takes more than one line.
     public static let maximumLines = 1
-    /// A hint may shrink this far before it is truncated.
-    public static let minimumScaleFactor: Double = 0.6
+    /// A hint may shrink this far before it is truncated (allows 9-char finals like "iang/uang" on 26-key).
+    public static let minimumScaleFactor: Double = 0.54
     /// The height of a one-line hint (points); also the band a key reserves for a hint it lacks.
     public static let singleLineHeight: Double = 12
 
