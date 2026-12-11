@@ -133,21 +133,21 @@ for ascii in [false, true] {
         precondition(Set(literalValues(category.caps)).count == category.caps.count, "\(category.title) deduplicates")
     }
 
-    // Quick symbols: the first three are typed directly (left rail); item 4 onward rotates on repeated taps of the main-area first key.
-    // The two kinds of reachability must EXACTLY partition the same ordered list, and the first three must not reappear in the rotation.
+    // Quick symbols: the first four are typed directly (left rail); item 5 onward rotates on repeated taps of the main-area first key.
+    // The two kinds of reachability must EXACTLY partition the same ordered list, and the first four must not reappear in the rotation.
     let defaults = SymbolPageTable.quickRail(symbols: T9QuickSymbolStore.defaultSymbols, ascii: ascii)
     let defaultValues = literalValues(defaults)
     let defaultCycle = SymbolPageTable.quickCycle(symbols: T9QuickSymbolStore.defaultSymbols, ascii: ascii)
     let defaultOrdered = BuiltinLayouts.t9QuickSymbolValues(saved: T9QuickSymbolStore.defaultSymbols,
                                                            ascii: ascii)
-    let defaultRailExpected = ascii ? [",", ".", "?"] : ["，", "。", "？"]
+    let defaultRailExpected = ascii ? [",", ".", "?", "!"] : ["，", "。", "？", "！"]
     let defaultCycleExpected = ascii
-        ? ["!", "...", "@", "/", ":", "_", "-"]
-        : ["！", "、", "…", "@", "/", ".", ":", "_", "-"]
-    precondition(defaultValues == defaultRailExpected, "default rail is exactly the first three")
-    precondition(defaultCycle == defaultCycleExpected, "default cycle starts at the fourth item")
+        ? ["...", "@", "/", ":", "_", "-"]
+        : ["、", "…", "@", "/", ".", ":", "_", "-"]
+    precondition(defaultValues == defaultRailExpected, "default rail is exactly the first four")
+    precondition(defaultCycle == defaultCycleExpected, "default cycle starts at the fifth item")
     precondition(defaultValues + defaultCycle == defaultOrdered, "rail and cycle must partition the order")
-    precondition(Set(defaultValues).isDisjoint(with: Set(defaultCycle)), "the first three must not repeat")
+    precondition(Set(defaultValues).isDisjoint(with: Set(defaultCycle)), "the first four must not repeat")
     precondition(Set(defaultValues).count == defaultValues.count)
     precondition(Set(defaults.map(\.id)).count == defaults.count)
     precondition(Set(defaultCycle).count == defaultCycle.count, "cycle must deduplicate")
@@ -181,12 +181,12 @@ for ascii in [false, true] {
     if ascii {
         precondition(customOrdered == ["@", "(", ",", ".", "?", "!", ")", "...", "/", ":", "_", "-"],
                      "ASCII adapts full-width punctuation and deduplicates collisions without reordering")
-        precondition(customValues == ["@", "(", ","], "ASCII rail keeps the first three in order")
+        precondition(customValues == ["@", "(", ",", "."], "ASCII rail keeps the first four in order")
     } else {
         precondition(customOrdered == ["@", "（", "，", ",", "、", "。", ".", "?", "？", "!", "！", "）",
                                        "…", "/", ":", "_", "-"],
                      "Chinese mode preserves the user's full/half-width characters in order")
-        precondition(customValues == ["@", "（", "，"], "Chinese rail keeps the first three in order")
+        precondition(customValues == ["@", "（", "，", ","], "Chinese rail keeps the first four in order")
     }
     precondition(customValues + customCycle == customOrdered, "custom rail and cycle must partition")
     precondition(Set(customValues).isDisjoint(with: Set(customCycle)))

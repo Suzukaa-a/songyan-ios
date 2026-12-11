@@ -72,7 +72,7 @@ final class CompactFoldCodesTests: XCTestCase {
         let generated9 = try CompactSchemaAdapter.generate(
             compiled: compiled, sourceID: "songyan_quanpin", fold: .phone9,
             adaptedAuxiliaryPrisms: [aux9[0].namespace: aux9[0].schemaID])
-        let generatedText = String(decoding: generated9.body, as: UTF8.self)
+        let generatedText = String(decoding: generated9, as: UTF8.self)
         XCTAssertTrue(generatedText.contains("folded_en_filter"))
         XCTAssertTrue(generatedText.contains("initial_quality: 2.5"))
         XCTAssertTrue(generatedText.contains("enable_completion: false"))
