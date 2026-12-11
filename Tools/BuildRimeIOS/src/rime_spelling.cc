@@ -193,10 +193,10 @@ bool decode_highlighted_syllables(rime::Session* session,
   if (!config) return false;
 
   // Provenance: exactly one script translator, otherwise the source is unknown.
-  const std::vector<std::string> namespaces =
-      single_producer_namespaces(config);
-  if (namespaces.size() != 1) return false;
-  const std::string name_space = namespaces.front();
+  const rime_identity::ProducerRef producer =
+      rime_identity::single_producer(config);
+  if (producer.klass != rime_identity::ProducerClass::kScript) return false;
+  const std::string& name_space = producer.name_space;
 
   const auto& composition = context->composition();
   if (composition.empty()) return false;
@@ -208,13 +208,21 @@ bool decode_highlighted_syllables(rime::Session* session,
       rime::Candidate::GetGenuineCandidate(selected));
   if (!phrase) return false;
 
-  // Only script-exclusive candidate types: `phrase`/`user_phrase`. Everything a
-  // table translator can emit (table/user_table/completion/sentence) is refused,
-  // so a foreign translator's integer codes can never be decoded as this one's.
+  // Accept script_translator's own candidate types plus SongyanLM neural
+  // candidates synthesized from the same script_translator's SyllableIds.
+  // Checking `producer.klass == kScript` above and `phrase->language()->name() == language`
+  // below prevents foreign table translators (e.g. songyan_en) from being decoded.
   const std::string type = phrase->type();
   const bool is_static_phrase = type == "phrase";
   const bool is_user_phrase = type == "user_phrase";
-  if (!is_static_phrase && !is_user_phrase) return false;
+  const bool is_script_sentence =
+      type == "sentence" && rime::As<rime::Sentence>(phrase) != nullptr;
+  const bool is_songyan_lm_phrase =
+      type == "songyan_lm_lattice" || type == "songyan_lm_tier3" ||
+      type == "songyan_lm_patch";
+  if (!is_static_phrase && !is_user_phrase && !is_script_sentence &&
+      !is_songyan_lm_phrase)
+    return false;
 
   // A Shadow/filter that changed text, preedit or the covered range is no longer
   // provably this Phrase.
@@ -258,7 +266,9 @@ bool decode_highlighted_syllables(rime::Session* session,
       !table_has_exact_entry(dictionary, code, phrase->text()))
     return false;
 
-  if (!dictionary->Decode(code, syllables) || syllables->empty()) return false;
+  if (!dictionary->Decode(code, syllables) ||
+      syllables->size() != code.size())
+    return false;
   g_decode_count.fetch_add(1, std::memory_order_relaxed);
   *delimiter = delimiter_for(config, name_space);
   return true;
