@@ -100,6 +100,9 @@ RIME 引擎、`.sygr` / `.sylm` 模型和用户词典均在本地运行。只有
 - [DEBUG.md](DEBUG.md) — 模拟器自动化与日志
 - [SECURITY.md](SECURITY.md) — 安全问题报告方式
 
-## 许可
+## 许可与应用商店上架声明
 
-Copyright © 2026 Suzukaa-a。[GPL-3.0-only](LICENSE)。第三方许可：[ThirdPartyNotices.txt](Resources/Legal/ThirdPartyNotices.txt) 与 [ThirdPartyNotices-iOS.txt](Resources/Legal/ThirdPartyNotices-iOS.txt)。
+Copyright © 2026 Suzukaa-a。本项目采用 [GPL-3.0-only](LICENSE) 开源许可。第三方许可：[ThirdPartyNotices.txt](Resources/Legal/ThirdPartyNotices.txt) 与 [ThirdPartyNotices-iOS.txt](Resources/Legal/ThirdPartyNotices-iOS.txt)。
+
+- **应用商店上架排他与商标保留（自首次提交起全部版本适用）：** 松烟（Songyan）在 **Apple App Store** 及其他应用商店的官方上架与分发权仅保留给版权持有人（**Suzukaa-a**），除非事先获得书面授权或额外许可例外。由于 Apple App Store 分发条款与 GPLv3 不兼容，在未获 Suzukaa-a 书面许可例外的情况下，任何第三方均不得将本项目自首次提交至今任意版本或其衍生版本上架至 Apple App Store；同时依据 GPLv3 第 7(e) 条，GPL-3.0 不授予任何商标、名称、图标或品牌使用权，未经书面许可，任何第三方均不得使用「**松烟 / Songyan**」名称、应用图标或官方 Bundle ID（`app.songyan.ime`）在任何应用商店分发构建。
+- **授权例外：** 如需申请应用商店上架授权或商业许可例外，请联系版权持有人 Suzukaa-a。

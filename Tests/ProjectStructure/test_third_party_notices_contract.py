@@ -56,11 +56,10 @@ class ThirdPartyNoticesContractTests(unittest.TestCase):
         self.assertTrue((LEGAL / "licenses/opencc-1.1.9-LICENSE.txt").is_file())
 
     def test_adapted_schemas_have_offline_terms_and_change_notices(self):
-        # The root LICENSE is a copyright header followed by the verbatim GPL text.
+        # The root LICENSE is the verbatim FSF GPL-3.0 text so GitHub licensee detects it cleanly.
         gpl = (LEGAL / "licenses/GPL-3.0.txt").read_bytes()
         root_license = (ROOT / "LICENSE").read_bytes()
-        self.assertTrue(root_license.endswith(gpl))
-        self.assertIn(b"Copyright (C) 2026", root_license[: len(root_license) - len(gpl)])
+        self.assertEqual(root_license, gpl)
         self.assertIn(b"GNU GENERAL PUBLIC LICENSE", gpl)
         self.assertIn("GNU LESSER GENERAL PUBLIC LICENSE",
                       (LEGAL / "licenses/LGPL-3.0.txt").read_text(encoding="utf-8"))

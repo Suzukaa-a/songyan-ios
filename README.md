@@ -100,6 +100,9 @@ Open `Songyan.xcodeproj`, or run `make sim-stage` to build and install on the iO
 - [DEBUG.md](DEBUG.md) — simulator automation and logs
 - [SECURITY.md](SECURITY.md) — reporting security issues
 
-## License
+## License & App Store Distribution
 
-Copyright © 2026 Suzukaa-a. [GPL-3.0-only](LICENSE). Third-party notices: [ThirdPartyNotices.txt](Resources/Legal/ThirdPartyNotices.txt) and [ThirdPartyNotices-iOS.txt](Resources/Legal/ThirdPartyNotices-iOS.txt).
+Copyright © 2026 Suzukaa-a. Licensed under [GPL-3.0-only](LICENSE). Third-party notices: [ThirdPartyNotices.txt](Resources/Legal/ThirdPartyNotices.txt) and [ThirdPartyNotices-iOS.txt](Resources/Legal/ThirdPartyNotices-iOS.txt).
+
+- **Exclusive App Store distribution & trademarks (all versions from initial commit onward):** Official distribution of Songyan (松烟) on the **Apple App Store** and other app marketplaces is reserved exclusively for the copyright holder (**Suzukaa-a**), unless prior written authorization or a license exception has been granted. Because Apple App Store distribution terms are incompatible with GPLv3, third-party distribution of Songyan or derivative works on the Apple App Store is not permitted under GPL-3.0-only without a separate written exception from Suzukaa-a. Furthermore, under GPLv3 §7(e), GPL-3.0 grants no trademark or brand rights: without prior written permission from Suzukaa-a, no third party may publish or distribute any build from any commit (from the initial commit onward) on any app store using the name **Songyan / 松烟**, its logo or app icons, or official bundle identifiers (`app.songyan.ime`).
+- **Authorization & exceptions:** If you would like written authorization for App Store distribution or a separate commercial license exception, please contact Suzukaa-a.
