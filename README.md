@@ -12,11 +12,7 @@ English · [简体中文](README.zh-CN.md)
 
 <br>
 
-<img src=".github/screenshots/keyboard-26.png" width="240" alt="Songyan 26-key keyboard">
-&nbsp;&nbsp;
-<img src=".github/screenshots/songyan-pinyin.png" width="240" alt="Songyan Pinyin settings">
-&nbsp;&nbsp;
-<img src=".github/screenshots/keyboard-height.png" width="240" alt="Draggable keyboard height">
+<img src=".github/screenshots/hero.png" width="820" alt="Songyan for iOS — Songyan Pinyin settings, 26-key typing, and layout editor">
 
 </div>
 
@@ -25,48 +21,48 @@ English · [简体中文](README.zh-CN.md)
 | Area | What's included |
 | --- | --- |
 | **Engine & Schemes** | Built on [RIME](https://rime.im). Bundles **Songyan Pinyin** (Full Pinyin, Xiaohe, Ziranma, Microsoft Double Pinyin) and runs any third-party RIME scheme (rime-ice, wanxiang, Zhuyin, Cangjie, Quick, Jyutping, Japanese, Lua scripts, `custom.yaml`). |
-| **On-Device Models** | Local CPU inference for `.sygr` grammar models and `.sylm` language models (whole-sentence reranking, typo recovery, next-word prediction). Also supports `.gram` models. |
-| **Key Folding** | Automatically folds any 26-key RIME scheme onto **9, 14, or 18 keys** with shared dictionaries and user learning. |
-| **Layout & Theme Editor** | Edit every key, built-in page, 9/14/18-key code grouping, split cut points, toolbar, and real-time draggable keyboard height. JSON layout and theme files are shared with [Songyan for Android](https://github.com/Suzukaa-a/songyan-android). |
-| **Typing Tools** | 26-key glide typing (Songyan Pinyin), local English word memory, spacebar cursor drag, backspace swipe delete, phrases, symbol library, and JavaScript scripts. |
+| **On-Device Models & Typo Repair** | Local CPU inference for `.sygr` grammar models and `.sylm` language models (whole-sentence reranking, broken-keystroke typo repair, next-word prediction), plus `.gram` support. 26-key Songyan Pinyin also repairs neighboring-key slips via touch position even without a language model. |
+| **Multi-Key Folding** | Automatically folds any 26-key RIME scheme onto **9, 14, or 18 keys** with shared dictionaries, user learning, and mixed Chinese-English input. |
+| **Layouts, Sizing & Themes** | Edit every key, built-in page, 9/14/18-key code grouping, split cut points, toolbar, custom fonts, live draggable keyboard height (`60%–125%`), and live draggable one-handed width. Layout and appearance JSON files are shared with [Songyan for Android](https://github.com/Suzukaa-a/songyan-android). |
+| **Typing & Scripts** | Multi-layout glide typing (Songyan Pinyin), local English word memory, spacebar cursor drag, progressive delete gestures, post-commit undo, phrases, symbol library, and JavaScript scripts. |
 
-## Songyan Pinyin & On-Device Models
+## Songyan Pinyin, Dictionaries & On-Device Models
 
-Songyan bundles **Songyan Pinyin** and prepares it on first launch.
+<p align="center">
+  <img src=".github/screenshots/lm-demo.png" width="820" alt="Songyan Pinyin and on-device LM demo — hotwords, literary whole-sentence reranking, and next-word prediction with post-commit undo">
+</p>
 
-- **Model tiers:** Downloadable on demand in **Songyan Pinyin Settings** (**Off / Light / Balance**) with a separate **Next-word prediction** toggle. Custom `.sygr`, `.gram`, and `.sylm` files can also be imported directly.
+Songyan bundles **Songyan Pinyin** and prepares it automatically on first launch.
+
+- **Model tiers:** Downloadable on demand in **Songyan Pinyin Settings** (**Off / Light / Balanced**) with a separate **Next-word prediction** toggle. Custom `.sygr`, `.gram`, and `.sylm` files can also be imported directly.
+- **Dictionaries & hotwords:** Manage **Songyan Pinyin hotwords** (manual refresh, disable toggle, and opt-in background sync) alongside custom dictionaries under **Dictionaries**. Export, back up, and merge learned RIME user dictionaries across updates.
 - **Scheme options:** Simplified / Traditional (standard, Taiwan, Hong Kong), Cantonese lexicon toggle, mixed Chinese-English input, emoji & kaomoji, punctuation styles, and date/time shortcuts. Settings are written to `songyan_app_settings.yaml`, leaving hand-edited `*.custom.yaml` untouched.
-- **User dictionary:** Export, back up, and merge learned RIME user dictionaries across updates.
 
 ## Layouts, Folding & Customization
 
 <p align="center">
-  <img src=".github/screenshots/keyboard-9.png" width="250" alt="9-key layout">
-  &nbsp;
-  <img src=".github/screenshots/keyboard-14.png" width="250" alt="14-key layout">
-  &nbsp;
-  <img src=".github/screenshots/layout-editor.png" width="250" alt="Layout editor">
+  <img src=".github/screenshots/layouts.png" width="820" alt="9-key, 14-key, and 18-key folded layouts">
 </p>
 
-- **Direct editing:** Edit built-in layouts and pages directly (with one-tap reset to defaults), or export JSON files to share across iOS and Android.
-- **Custom multi-key codes:** Define which letters share each key on 9, 14, and 18-key layouts directly in the editor.
-- **Keyboard height:** Drag the preview handle or slider (`80%–125%`) in **Input Options** to adjust portrait height continuously.
-- **iPad & split keyboard:** Splits into two halves past your width threshold with configurable per-row cut points, center gap, alignment, and side margins. iPhone includes one-handed mode.
+- **Direct editing & custom key codes:** Edit built-in layouts and pages directly (with one-tap reset to defaults), or export JSON files to share across iOS and Android. Define which letters share each key on 9-, 14-, and 18-key layouts directly in the editor.
+- **Live keyboard height & one-handed width:** Adjust portrait keyboard height continuously from **`60%–125%`** in **Input Options** or drag directly on the live keyboard via Keyboard Settings. In one-handed mode on iPhone, drag the side gutter handle to resize width live with proportional font scaling.
+- **iPad & split keyboard:** Splits into two halves past your width threshold with configurable per-row cut points, center gap, alignment, and side margins.
 
 <p align="center">
-  <img src=".github/screenshots/split-26.png" width="780" alt="Split 26-key layout on iPad">
+  <img src=".github/screenshots/split-26.png" width="820" alt="Split 26-key layout on iPad">
 </p>
 
-- **Appearances:** Built-in themes plus custom JSON themes from the [web theme editor](https://suzukaa-a.github.io/songyan-themes/), with configurable candidate bar style and preedit position.
+- **Appearances & fonts:** Built-in themes, clipboard JSON import/export (**Paste appearance JSON** / **Copy JSON**), or custom JSON themes from the [web theme editor](https://suzukaa-a.github.io/songyan-themes/), with configurable candidate bar style and preedit position. Import custom fonts separately for keys and the candidate bar.
 
 <p align="center">
-  <img src=".github/screenshots/appearances.png" width="780" alt="Keyboard appearances">
+  <img src=".github/screenshots/appearances.png" width="820" alt="Songyan for iOS appearances">
 </p>
 
-## Typing & Scripts
+## Typing, Gestures & Scripts
 
-- **Glide typing:** Optional 26-key swipe input for Songyan Pinyin (Full Pinyin, Double Pinyin, and English).
-- **English memory:** Learns completed English words and English words committed in Chinese mode locally (disabled in password fields).
+- **Glide typing:** Optional swipe input for Songyan Pinyin across **26-, 18-, 14-, 9-key, and custom letter layouts** (Full Pinyin, Xiaohe / Ziranma / Microsoft Double Pinyin, and English), with live candidates while sliding, continuous composing, and stroke-by-stroke Backspace undo.
+- **Typo repair & English memory:** 26-key neighboring-key touch-position correction works even with the language model off (including trailing `-ian`/`-ain` transpositions and Ziranma/Microsoft Double Pinyin), and English mode surfaces spelling suggestions for mistyped words. Completed English words are remembered locally (disabled in password fields).
+- **Gestures & undo:** Spacebar cursor drag, progressive-speed **Swipe left on Delete to select**, optional **Swipe up on Delete to clear input**, and optional **Post-commit undo** to revert a committed Chinese phrase back to its spelling.
 - **JavaScript scripts:** Add custom JS snippets (for example, calling your own LLM API to polish or translate text) with result preview and undo.
 
 ## Install
@@ -78,11 +74,22 @@ Requires **iOS 17.0+** or **iPadOS 17.0+**.
 
 ## Privacy
 
-The RIME engine, `.sygr` / `.sylm` models, and learned dictionaries run locally on device. Network requests occur only when you download a scheme, dictionary, or model, or when you run a JavaScript script you added (restricted to declared hosts or addresses you enter, requiring Allow Full Access).
+The RIME engine, `.sygr` / `.sylm` models, and learned dictionaries run locally on device. Network requests occur only when you download a scheme, dictionary, or model, or when you run a JavaScript script you added (restricted to declared hosts or addresses you enter, requiring Allow Full Access). Password fields disable learning and post-commit undo.
 
 ## Known Issues
 
 - **Extra 17 pt gap above the keyboard (iOS 26 / 27):** Switching apps while the keyboard is visible, or switching from a system keyboard with a top bar, can cause iOS to add a blank strip above third-party keyboards. Switching to the Emoji keyboard and back clears it. Reported to Apple ([forum](https://developer.apple.com/forums/thread/843093), FB24460699, FB25094825).
+
+## Songyan Ecosystem
+
+| Repository | Description |
+| --- | --- |
+| **songyan-ios** (this repo) | Customizable RIME keyboard for iPhone and iPad |
+| [songyan-android](https://github.com/Suzukaa-a/songyan-android) | Customizable RIME keyboard for Android |
+| [songyan-pinyin](https://github.com/Suzukaa-a/songyan-pinyin) | Modern Simplified Chinese Pinyin & Double Pinyin RIME scheme, lexicon, Cantonese table & hotwords |
+| [songyan-lm](https://github.com/Suzukaa-a/songyan-lm) | On-device `.sylm` language models, `.sygr` grammar models, C++ `mmap` runtimes & `librime` plugin |
+| [songyan-asr](https://github.com/Suzukaa-a/songyan-asr) | On-device streaming Mandarin / Cantonese / English ASR (`.syasr`) & standalone Android addon |
+| [songyan-themes](https://github.com/Suzukaa-a/songyan-themes) | Static web appearance editor ([open online](https://suzukaa-a.github.io/songyan-themes/)) shared by Android & iOS |
 
 ## Build from Source
 

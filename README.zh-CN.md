@@ -12,11 +12,7 @@
 
 <br>
 
-<img src=".github/screenshots/keyboard-26.png" width="240" alt="松烟 26 键键盘">
-&nbsp;&nbsp;
-<img src=".github/screenshots/songyan-pinyin.png" width="240" alt="松烟拼音设置">
-&nbsp;&nbsp;
-<img src=".github/screenshots/keyboard-height.png" width="240" alt="实时拖动调节键盘高度">
+<img src=".github/screenshots/hero.png" width="820" alt="松烟 iOS 版 — 松烟拼音设置、26 键打字与布局编辑器">
 
 </div>
 
@@ -25,48 +21,48 @@
 | 模块 | 说明 |
 | --- | --- |
 | **引擎与方案** | 基于 [RIME](https://rime.im)。内置**松烟拼音**（全拼、小鹤、自然码、微软双拼），也支持导入任意第三方 RIME 方案（雾凇拼音、万象拼音、注音、仓颉、速成、粤拼、日语、Lua 脚本与 `custom.yaml`）。 |
-| **端侧模型** | 本地 CPU 推理 `.sygr` 语法模型与 `.sylm` 语言模型，用于整句重排、错拼纠错与上屏联想；同时兼容 `.gram` 模型。 |
-| **多键折叠** | 任意 26 键 RIME 方案可直接折叠成 **9 键、14 键或 18 键**，共享同一份词库与用户词典。 |
-| **布局与外观** | 每个键、内置页面、9/14/18 键编码分组、拆分切点、工具栏均可编辑，键盘高度支持实时拖动调节。布局与外观 JSON 与 [松烟 Android 版](https://github.com/Suzukaa-a/songyan-android) 通用。 |
-| **输入与工具** | 26 键滑行输入（松烟拼音）、本地英文词记忆、空格拖动移光标、退格左滑删除、常用语、符号库与 JavaScript 脚本。 |
+| **端侧模型与纠错** | 本地 CPU 推理 `.sygr` 语法模型与 `.sylm` 语言模型，用于整句重排、错键纠正与上屏联想，同时兼容 `.gram` 模型；使用松烟拼音 26 键时，即使关闭语言模型也能结合落点自动纠正邻键误触。 |
+| **多键折叠** | 任意 26 键 RIME 方案可直接折叠成 **9 键、14 键或 18 键**，共享同一份词库与用户词典，并支持中英混输。 |
+| **布局、尺寸与外观** | 每个键、内置页面、9/14/18 键编码分组、拆分切点、工具栏与自定义字体均可编辑；键盘高度（`60%–125%`）与单手宽度均支持实时拖动调节。布局与外观 JSON 与 [松烟 Android 版](https://github.com/Suzukaa-a/songyan-android) 通用。 |
+| **输入与脚本** | 多布局滑行输入（松烟拼音）、本地英文词记忆、空格拖动移光标、渐进加速左滑删除选字、上屏后提示撤销、常用语、符号库与 JavaScript 脚本。 |
 
-## 松烟拼音与端侧模型
+## 松烟拼音、词库与端侧模型
 
-安装包内置**松烟拼音**，首次打开自动准备。
+<p align="center">
+  <img src=".github/screenshots/lm-demo.png" width="820" alt="松烟拼音与端侧语言模型演示 — 热词长句、生僻字整句重排与上屏预测撤销">
+</p>
+
+安装包内置**松烟拼音**，首次打开自动准备并默认启用。
 
 - **模型档位：** 在「松烟拼音设置」中按需下载，提供「关闭 / 轻量 / 均衡」三档，以及独立的「上屏联想预测」开关；也支持直接导入自定义 `.sygr`、`.gram`、`.sylm` 文件。
+- **热词库与自定义词库：** 在「词库」中管理「松烟拼音热词库」（支持手动更新、停用及默认关闭的后台自动同步）与自定义词库；支持导出、备份与合并 RIME 用户词典。
 - **方案设置：** 支持简繁输出（简体、繁体、台湾、香港）、粤语词库开关、中英混输、表情与颜文字、标点样式和日期时间快捷输入。配置写入 `songyan_app_settings.yaml`，不修改手写的 `*.custom.yaml`。
-- **用户词典：** 支持导出、备份与合并 RIME 用户词典。
 
 ## 布局、折叠与外观
 
 <p align="center">
-  <img src=".github/screenshots/keyboard-9.png" width="250" alt="九键键盘">
-  &nbsp;
-  <img src=".github/screenshots/keyboard-14.png" width="250" alt="14 键键盘">
-  &nbsp;
-  <img src=".github/screenshots/layout-editor.png" width="250" alt="布局编辑器">
+  <img src=".github/screenshots/layouts.png" width="820" alt="9 键、14 键与 18 键多键折叠">
 </p>
 
-- **直接编辑内置项：** 键盘布局和页面库中的内置预设都可以直接点开修改，并支持一键恢复预设；导出后的 JSON 可与 Android 版互用。
-- **自定义编码分组：** 9 键、14 键、18 键可在编辑器中自定义每个键对应的字母编码。
-- **实时调节键盘高度：** 在「输入选项」中上下拖动预览顶部或滑块（`80%–125%`）连续调整竖屏键盘高度。
-- **iPad 与大屏拆分：** 宽度超过阈值自动拆成左右两半，每行拆分位置、中间间距、对齐方式与两侧留白可单独设置；iPhone 支持单手模式。
+- **直接编辑与自定义编码：** 键盘布局和页面库中的内置预设都可以直接点开修改并一键恢复默认，导出后的 JSON 可与 Android 版互用。9 键、14 键、18 键可在编辑器中自定义每个键对应的字母编码。
+- **实时调节高度与单手宽度：** 竖屏键盘高度支持 **`60%–125%`** 连续调节，既可在「输入选项」拖动预览，也能在键盘设置里直接上下拖动键盘顶部实时缩放。iPhone 单手模式可直接拖动侧边空白区实时调整宽度，字号随宽度同步缩放。
+- **iPad 与大屏拆分：** 宽度超过阈值自动拆成左右两半，每行拆分位置、中间间距、对齐方式与两侧留白可单独设置。
 
 <p align="center">
-  <img src=".github/screenshots/split-26.png" width="780" alt="iPad 拆分 26 键">
+  <img src=".github/screenshots/split-26.png" width="820" alt="iPad 拆分 26 键">
 </p>
 
-- **键盘外观：** 内置多套主题，也可用[网页外观编辑器](https://suzukaa-a.github.io/songyan-themes/)制作并导入 JSON；候选栏样式与拼音显示位置可调。
+- **键盘外观与字体：** 内置多套主题，支持通过剪贴板「粘贴外观 JSON」/「复制 JSON」分享，也可用[网页外观编辑器](https://suzukaa-a.github.io/songyan-themes/)制作并导入 JSON；候选栏样式与拼音显示位置可调。支持分别导入并设置候选栏与按键字体。
 
 <p align="center">
-  <img src=".github/screenshots/appearances.png" width="780" alt="键盘外观">
+  <img src=".github/screenshots/appearances.png" width="820" alt="松烟 iOS 版键盘外观">
 </p>
 
-## 输入体验与脚本
+## 输入、手势与脚本
 
-- **滑行输入：** 使用松烟拼音时，可在「输入选项」中开启 26 键连滑输入（支持全拼、双拼与英文）。
-- **英文词记忆：** 本地记录英文模式输入的词，以及中文模式下主动点选或按 Enter 上屏的英文词（密码框不记录）。
+- **滑行输入：** 使用松烟拼音时，可在「输入选项」中开启连滑输入，支持 **26 键、18 键、14 键、9 键与自定义字母布局**（全拼、小鹤 / 自然码 / 微软双拼与英文），边滑边出候选，连续拼写并支持按退格键逐笔撤销。
+- **智能纠错与英文词记忆：** 使用松烟拼音 26 键时，即使未开启语言模型也能结合按键落点纠正邻键误触（支持 `-ian`/`-ain` 换位与自然码、微软双拼）；英文模式拼错单词时候选栏会提供相近拼写建议。本地记忆英文模式下输入的完整词及中文模式下确认的英文词（密码框不记录）。
+- **手势与撤销：** 支持空格拖动移光标、渐进加速的「左滑删除键选择文字」、可选「上滑删除键清空输入」，以及可选「上屏后提示撤销」（轻点即可撤回刚上屏的中文词句并恢复原拼音）。
 - **JavaScript 脚本：** 粘贴或导入 JS 代码扩展键盘能力（如接入自己的大模型润色、翻译），结果先预览再替换或插入，支持撤销。
 
 ## 安装
@@ -78,11 +74,22 @@
 
 ## 隐私
 
-RIME 引擎、`.sygr` / `.sylm` 模型和用户词典均在本地运行。只有你主动下载方案、词库、模型，或运行自行添加的 JavaScript 脚本时才会联网（脚本仅能访问声明的域名或你填写的地址，且需要开启「允许完全访问」）。
+RIME 引擎、`.sygr` / `.sylm` 模型和用户词典均在本地运行。只有你主动下载方案、词库、模型，或运行自行添加的 JavaScript 脚本时才会联网（脚本仅能访问声明的域名或你填写的地址，且需要开启「允许完全访问」）。密码框会关闭学习与上屏撤销提示。
 
 ## 已知问题
 
 - **键盘上方多出 17 pt 空白（iOS 26 / 27）：** 键盘弹出时切换 App，或从带顶栏的系统键盘切到松烟后，iOS 可能在第三方键盘上方多出一条空白。切到表情键盘再切回即可恢复。已反馈给 Apple（[论坛](https://developer.apple.com/forums/thread/843093)，FB24460699、FB25094825）。
+
+## 松烟生态
+
+| 仓库 | 说明 |
+| --- | --- |
+| **songyan-ios**（本仓库） | 松烟输入法 iPhone / iPad 版 |
+| [songyan-android](https://github.com/Suzukaa-a/songyan-android) | 松烟输入法 Android 版 |
+| [songyan-pinyin](https://github.com/Suzukaa-a/songyan-pinyin) | 松烟拼音与双拼 RIME 输入方案、词库、粤语词表与热词库 |
+| [songyan-lm](https://github.com/Suzukaa-a/songyan-lm) | 端侧 `.sylm` 语言模型、`.sygr` 语法模型、C++ `mmap` 运行时与 `librime` 插件 |
+| [songyan-asr](https://github.com/Suzukaa-a/songyan-asr) | 端侧流式普通话 / 方言 / 粤语 / 英文语音识别模型（`.syasr`）与独立 Android 扩展 |
+| [songyan-themes](https://github.com/Suzukaa-a/songyan-themes) | 网页外观编辑器（[在线打开](https://suzukaa-a.github.io/songyan-themes/)），Android 与 iOS 通用 |
 
 ## 从源码构建
 
