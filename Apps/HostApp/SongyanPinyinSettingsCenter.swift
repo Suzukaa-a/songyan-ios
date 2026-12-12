@@ -933,7 +933,8 @@ extension SchemeImportCenter {
                             try NeuralLanguageModelRecipe.make(
                                 schemaIDs: wiringTargets,
                                 enabled: settings.performanceTier != .off,
-                                prediction: predictionEnabled))
+                                prediction: predictionEnabled,
+                                keepFilterSchemaIDs: SongyanPinyinScheme.typoRepairSchemaIDs))
                     }
                 }
                 return ManagedPatchPlan(

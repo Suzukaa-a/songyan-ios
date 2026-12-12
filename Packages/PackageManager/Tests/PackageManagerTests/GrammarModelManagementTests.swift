@@ -249,7 +249,32 @@ final class GrammarModelManagementTests: XCTestCase {
             schemaIDs: ["rime_ice"], enabled: false, prediction: false)
         let disabledYaml = try XCTUnwrap(String(data: disabledRecipe.source, encoding: .utf8))
         XCTAssertFalse(disabledYaml.contains("translator/max_sentences"))
+        XCTAssertFalse(disabledYaml.contains("songyan_lm_filter"))
         XCTAssertTrue(disabledYaml.contains("songyan_lm/prediction: false"))
+
+        let keepFilterRecipe = try NeuralLanguageModelRecipe.make(
+            schemaIDs: ["songyan_pinyin", "songyan_flypy", "songyan_mspy"],
+            enabled: false,
+            prediction: false,
+            keepFilterSchemaIDs: SongyanPinyinScheme.typoRepairSchemaIDs)
+        let keepFilterYaml = try XCTUnwrap(String(data: keepFilterRecipe.source, encoding: .utf8))
+        XCTAssertFalse(keepFilterYaml.contains("translator/max_sentences"))
+        XCTAssertFalse(keepFilterYaml.contains("songyan_lm_predictor"))
+        XCTAssertTrue(
+            keepFilterYaml.contains(
+                "  songyan_pinyin.custom.yaml:\n    - patch/+:\n        engine/filters/@after last: songyan_lm_filter"
+            ),
+            keepFilterYaml)
+        XCTAssertTrue(
+            keepFilterYaml.contains(
+                "  songyan_flypy.custom.yaml:\n    - patch/+:\n        engine/filters/@after last: songyan_lm_filter"
+            ),
+            keepFilterYaml)
+        XCTAssertTrue(
+            keepFilterYaml.contains(
+                "  songyan_mspy.custom.yaml:\n    - patch/+:\n        songyan_lm/prediction: false"
+            ),
+            keepFilterYaml)
     }
 
     func testSygrGrammarRecipeInjectsMaxHomophonesOnlyWhenUnset() throws {

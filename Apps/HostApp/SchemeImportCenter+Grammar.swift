@@ -294,8 +294,11 @@ extension SchemeImportCenter {
         plannedRecipe = nil
         message = String(localized: "正在保存…")
         let planTask = Task.detached { () throws -> DeclarativeRecipePlan in
+            let keepFilter: Set<String> =
+                SongyanPinyinScheme.isSongyanPinyin(schemaIDs: schemaIDs)
+                ? SongyanPinyinScheme.typoRepairSchemaIDs : []
             let recipe = try NeuralLanguageModelRecipe.make(
-                schemaIDs: schemaIDs, enabled: enabled, prediction: prediction)
+                schemaIDs: schemaIDs, enabled: enabled, prediction: prediction, keepFilterSchemaIDs: keepFilter)
             var files = workspace.sources?.files ?? [:]
             files[recipe.path] = recipe.source
             return try DeclarativeRecipePlan(

@@ -415,7 +415,8 @@ extension SchemeImportCenter {
                 // Always target the existing Songyan Pinyin package in-place even if its ID matches
                 // `imported.declaration.id` or its active entry schema is a double-pinyin variant.
                 guard let existing = existingIdentity else {
-                    return try HotwordsSyncCenter.carryingHotwords(into: imported)
+                    let carried = try HotwordsSyncCenter.carryingHotwords(into: imported)
+                    return try SongyanPinyinPatch.wiringDefaultTypoRepairFilter(in: carried)
                 }
                 var updated = try imported.updatingInstallation(id: existing.id, name: existing.name)
                 if let location = installedResources[existing.id],
@@ -423,7 +424,8 @@ extension SchemeImportCenter {
                 {
                     updated = try updated.carryingModels(from: record)
                 }
-                return try HotwordsSyncCenter.carryingHotwords(into: updated)
+                let carried = try HotwordsSyncCenter.carryingHotwords(into: updated)
+                return try SongyanPinyinPatch.wiringDefaultTypoRepairFilter(in: carried)
             }.value
             expectedGeneration =
                 installedPackages.first { $0.id == prepared.declaration.id }?.active.installation
@@ -530,7 +532,8 @@ extension SchemeImportCenter {
             }
             let withModels = try sourcePrepared.preparingModels(models)
             prepared = try await Task.detached(priority: .userInitiated) {
-                try HotwordsSyncCenter.carryingHotwords(into: withModels)
+                let carried = try HotwordsSyncCenter.carryingHotwords(into: withModels)
+                return try SongyanPinyinPatch.wiringDefaultTypoRepairFilter(in: carried)
             }.value
         } catch {
             fail(.nothingCommitted, error)

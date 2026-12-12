@@ -21,6 +21,13 @@ public enum SongyanPinyinScheme {
         "songyan_mspy",
     ]
 
+    /// Schemas whose key layout supports broken-input neighbor typo repair inside `songyan_lm_filter`
+    /// even without a `.sylm` model loaded.
+    public static let typoRepairSchemaIDs: Set<String> = [
+        "songyan_pinyin",
+        "songyan_flypy",
+    ]
+
     private static let allSchemaSet = Set(allSchemaIDs)
 
     /// True only when the scheme package explicitly includes the `songyan_pinyin` primary schema.
@@ -466,6 +473,34 @@ public enum SongyanPinyinPatch {
         return try DeclarativeRecipe(
             path: SongyanPinyinPatchContract.recipeName + ".recipe.yaml",
             source: Data((lines.joined(separator: "\n") + "\n").utf8))
+    }
+
+    /// Wires `songyan_lm_filter` into `songyan_pinyin.custom.yaml` and `songyan_flypy.custom.yaml`
+    /// on import using the same managed `# Rx:` block that `NeuralLanguageModelRecipe` owns, so
+    /// broken-input typo repair works out of the box even before a `.sylm` tier is enabled.
+    public static func wiringDefaultTypoRepairFilter(
+        in prepared: PreparedSchemeImport
+    ) throws -> PreparedSchemeImport {
+        guard SongyanPinyinScheme.isSongyanPinyin(schemaIDs: prepared.schemaIDs) else { return prepared }
+        let targets = prepared.schemaIDs.filter { SongyanPinyinScheme.typoRepairSchemaIDs.contains($0) }.sorted()
+        guard !targets.isEmpty else { return prepared }
+        let rx = "\(prepared.declaration.id):\(NeuralLanguageModelRecipe.recipeName):"
+        let body =
+            "  - patch/+:\n"
+            + "      engine/filters/@after last: songyan_lm_filter\n"
+            + "      songyan_lm/prediction: false\n"
+        var patched: [String: Data] = [:]
+        for schemaID in targets {
+            let customPath = "\(schemaID).custom.yaml"
+            let existing = prepared.preparedBytes(for: customPath).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            if existing.contains("# Rx: \(rx)") || existing.contains("songyan_lm_filter") {
+                continue
+            }
+            let merged = try RecipePlanSupport.patch(existing, body: body, rx: rx)
+            patched[customPath] = Data(merged.utf8)
+        }
+        guard !patched.isEmpty else { return prepared }
+        return try prepared.carryingFiles(patched)
     }
 
     /// Renders `<user_data_dir>/songyan_app_settings.yaml` matching Schema Settings Contract v1 verbatim.

@@ -438,4 +438,45 @@ final class SongyanPinyinSettingsTests: XCTestCase {
             grammarRecipe.installPatterns,
             [SongyanPinyinScheme.settingsFileName, "songyan_gram_12m.sygr"])
     }
+
+    func testWiringDefaultTypoRepairFilterAddsManagedFilterBlockForSupportedSchemas() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("songyan-typo-filter-\(UUID().uuidString)", isDirectory: true)
+        let source = root.appendingPathComponent("source", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let files: [String: String] = [
+            "manifest.yaml": "id: songyan-pinyin\nname: 松烟拼音\nschemaSettingsContractVersion: 1\n",
+            "default.yaml":
+                "schema_list:\n  - schema: songyan_pinyin\n  - schema: songyan_flypy\n  - schema: songyan_mspy\n",
+            "songyan_pinyin.schema.yaml": "schema:\n  schema_id: songyan_pinyin\n  name: 松烟拼音\n",
+            "songyan_flypy.schema.yaml": "schema:\n  schema_id: songyan_flypy\n  name: 小鹤双拼\n",
+            "songyan_mspy.schema.yaml": "schema:\n  schema_id: songyan_mspy\n  name: 微软双拼\n",
+        ]
+        for (name, content) in files {
+            try Data(content.utf8).write(to: source.appendingPathComponent(name))
+        }
+
+        let manager = RecipePackageManager(rootURL: root.appendingPathComponent("store"))
+        let prepared = try manager.prepareSchemeImport(directory: source)
+        let wired = try SongyanPinyinPatch.wiringDefaultTypoRepairFilter(in: prepared)
+
+        let pinyinCustom = try XCTUnwrap(
+            wired.preparedBytes(for: "songyan_pinyin.custom.yaml").flatMap { String(data: $0, encoding: .utf8) })
+        let flypyCustom = try XCTUnwrap(
+            wired.preparedBytes(for: "songyan_flypy.custom.yaml").flatMap { String(data: $0, encoding: .utf8) })
+        let expectedMarker = "# Rx: \(prepared.declaration.id):\(NeuralLanguageModelRecipe.recipeName): {"
+        XCTAssertTrue(pinyinCustom.contains(expectedMarker), pinyinCustom)
+        XCTAssertTrue(pinyinCustom.contains("engine/filters/@after last: songyan_lm_filter"), pinyinCustom)
+        XCTAssertFalse(pinyinCustom.contains("translator/max_sentences"), pinyinCustom)
+        XCTAssertTrue(flypyCustom.contains("engine/filters/@after last: songyan_lm_filter"), flypyCustom)
+        XCTAssertNil(wired.preparedBytes(for: "songyan_mspy.custom.yaml"))
+
+        // Idempotent when called a second time.
+        let again = try SongyanPinyinPatch.wiringDefaultTypoRepairFilter(in: wired)
+        XCTAssertEqual(
+            again.preparedBytes(for: "songyan_pinyin.custom.yaml"),
+            wired.preparedBytes(for: "songyan_pinyin.custom.yaml"))
+    }
 }

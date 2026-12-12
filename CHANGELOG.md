@@ -18,6 +18,7 @@
 
 ### 改进
 
+- 使用松烟拼音时，即使未开启语言模型，在 26 键打字误触相邻按键（如把「比如」`bi ru` 按成 `bi eu`）也能结合按键落点自动纠错，不影响正常拼写与中英混输。
 - 9 键左侧常用标点改为四行无分割整卡样式（`，。？！`），分类符号页将「返回」移至空格右侧以便顺手返回。
 - 单手模式支持在侧边空白区拖动实时调节宽度，按键与候选栏字号也会随键盘宽度同步缩放。
 - 「输入选项」与键盘内拖动调节的键盘高度下限放宽至 60%。
@@ -87,6 +88,7 @@
 
 ### Improved
 
+- With Songyan Pinyin, neighboring-key typos on 26-key layouts (such as typing `bi eu` for `bi ru`) are now corrected using touch position even when the language model is off, without affecting normal spelling or mixed English input.
 - Styled the 9-key left quick-punctuation column as a unified 4-row card (`，。？！`) and moved Return to the right of Space on the categorized symbol page for one-thumb reach.
 - One-handed mode now supports dragging the side gutter handle to resize keyboard width live, and scales key and candidate font sizes down proportionally with the narrower width.
 - Lowered the minimum keyboard height to 60% in both Input options and live on-keyboard height resizing.

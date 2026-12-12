@@ -255,7 +255,8 @@ public enum NeuralLanguageModelRecipe {
     public static func make(
         schemaIDs: [String],
         enabled: Bool,
-        prediction: Bool
+        prediction: Bool,
+        keepFilterSchemaIDs: Set<String> = []
     ) throws -> DeclarativeRecipe {
         let ids = Array(Set(schemaIDs)).sorted()
         guard !ids.isEmpty, ids.allSatisfy({ $0.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil })
@@ -282,6 +283,11 @@ public enum NeuralLanguageModelRecipe {
                 lines.append("        translator/max_sentences: 5")
                 lines.append("        songyan_lm/prediction: \(prediction ? "true" : "false")")
             } else {
+                if keepFilterSchemaIDs.contains(schema) {
+                    // Keep songyan_lm_filter without a .sylm model so broken-input neighbor typo
+                    // repair still runs via dictionary/grammar Viterbi on supported schemas.
+                    lines.append("        engine/filters/@after last: songyan_lm_filter")
+                }
                 lines.append("        songyan_lm/prediction: false")
             }
         }
