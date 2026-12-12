@@ -107,7 +107,7 @@ struct InputOptionsView: View {
     @AppStorage(KeyboardSwipeUpDeleteClearPreferences.key, store: KeyboardOneHandPreferences.defaults)
     private var swipeUpDeleteClearEnabled = false
     @AppStorage(KeyboardCommitUndoPreferences.key, store: KeyboardOneHandPreferences.defaults)
-    private var commitUndoEnabled = true
+    private var commitUndoEnabled = false
     @AppStorage(KeyboardReadingPlacementPreferences.key, store: KeyboardReadingPlacementPreferences.defaults)
     private var readingPlacementValue = ReadingPlacement.row.rawValue
     /// Per-physical wide-screen dock. Read once per visit, written through the same shared

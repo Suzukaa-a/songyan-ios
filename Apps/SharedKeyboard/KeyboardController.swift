@@ -629,7 +629,7 @@ public final class KeyboardController: ObservableObject {
     /// Short-lived offer to undo the most recent completed Chinese composition commit.
     @Published public private(set) var commitUndoOffer: CommitUndoOffer?
     /// Whether post-commit undo offers are enabled; overridable by host or tests.
-    public var commitUndoEnabled: () -> Bool = { true }
+    public var commitUndoEnabled: () -> Bool = { false }
     /// Effective undo offer visible to the UI, honoring live preference changes.
     public var activeCommitUndoOffer: CommitUndoOffer? {
         commitUndoEnabled() ? commitUndoOffer : nil

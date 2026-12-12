@@ -4,7 +4,7 @@
 
 ### 新增
 
-- 中文词句上屏后候选栏会短暂显示「撤销」按钮，轻点即可撤回刚才上屏的内容并恢复原拼音重新选词，可在「输入选项」关闭（密码框不显示）。
+- 「输入选项」新增「上屏后提示撤销」（默认关闭）：开启后中文词句上屏时候选栏会短暂显示「撤销」按钮，轻点即可撤回刚才上屏的内容并恢复原拼音重新选词（密码框不显示）。
 - 「输入选项」新增「上滑删除键清空输入」（默认关闭）：打字时在删除键上向上滑即可清空尚未上屏的内容。
 - 「键盘外观」新增「粘贴外观 JSON」导入和「复制 JSON」导出，可以直接粘贴分享的外观文本。
 - 9 键、14 键与 18 键支持中英混输。
@@ -76,7 +76,7 @@
 
 ### New
 
-- After committing a multi-character Chinese composition, a brief "Undo" button appears in the candidate bar: tap it to revert the committed text and restore the original spelling to pick another candidate; can be turned off in Input Options (hidden in password fields).
+- Added "Post-commit undo" in Input Options (off by default): when enabled, committing a multi-character Chinese composition briefly shows an "Undo" button in the candidate bar to revert the text and restore the original spelling (hidden in password fields).
 - Added "Swipe up on Delete to clear input" in Input options (off by default): swipe up on Delete while composing to discard uncommitted input.
 - Added "Paste appearance JSON" import and "Copy JSON" export in Keyboard appearance so shared appearance JSON can be imported directly from the clipboard.
 - Added mixed English input support on 9-key, 14-key, and 18-key layouts.
