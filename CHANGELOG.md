@@ -19,6 +19,7 @@
 
 ### 改进
 
+- 滑行输入末尾冲出字母区（如划到换行、空格或屏幕边缘抬手）时不再丢失整笔输入或被末尾轨迹拖偏，同时减少短划起步时误闪长词。
 - 松烟拼音纠错新增全拼末位 `-ian`/`-ain` 换位（如 `jintain` →「今天」）与自然码、微软双拼支持，并按手指按下与轻滑落点记录按键偏移；英文模式拼错单词时，候选栏会补充相近拼写建议供轻点替换。
 - 使用松烟拼音时，即使未开启语言模型，在 26 键打字误触相邻按键（如把「比如」`bi ru` 按成 `bi eu`）也能结合按键落点自动纠错，不影响正常拼写与中英混输。
 - 9 键左侧常用标点改为四行无分割整卡样式（`，。？！`），分类符号页将「返回」移至空格右侧以便顺手返回。
@@ -91,6 +92,7 @@
 
 ### Improved
 
+- Glide typing no longer drops or skews the stroke when your finger overshoots past the letter keys onto Return, Space, or the screen edge, and short initial drags are less likely to flash unrelated long words.
 - Expanded Songyan Pinyin typo correction with trailing `-ian`/`-ain` transposition repair (such as `jintain` → "今天"), Ziranma and Microsoft Shuangpin support, and touch-down / slide-recovery key-offset tracking; in English mode, mistyped words now surface close spelling suggestions to tap and replace.
 - With Songyan Pinyin, neighboring-key typos on 26-key layouts (such as typing `bi eu` for `bi ru`) are now corrected using touch position even when the language model is off, without affecting normal spelling or mixed English input.
 - Styled the 9-key left quick-punctuation column as a unified 4-row card (`，。？！`) and moved Return to the right of Space on the categorized symbol page for one-thumb reach.

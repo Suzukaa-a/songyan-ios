@@ -327,6 +327,19 @@ public enum GlideGeometry {
             guard let k = self[ch] else { return 10 }
             return hypot((x - k.x) / keyWidth, (y - k.y) / keyHeight)
         }
+
+        /// Whether `(x, y)` lies inside or on the immediate border of any letter key, excluding
+        /// surrounding non-letter surfaces such as Space, Return, Delete, and the candidate bar.
+        func isInsideLetterArea(
+            x: Float, y: Float, maxDistKeys: Float = GlideGeometry.letterAreaRadius
+        ) -> Bool {
+            for k in allKeys {
+                let w = max(k.width, keyWidth)
+                let h = max(k.height, keyHeight)
+                if hypot((x - k.x) / w, (y - k.y) / h) <= maxDistKeys { return true }
+            }
+            return false
+        }
     }
 
     public struct ResampledPath: Sendable {
@@ -424,7 +437,7 @@ public enum GlideGeometry {
         if tplLengthKeys > 0.25 && path.totalLengthKeys > 0.25 {
             let big = max(tplLengthKeys, path.totalLengthKeys)
             let small = min(tplLengthKeys, path.totalLengthKeys)
-            lenRatio = min(big / small - 1, 2.5)
+            lenRatio = min(big / small - 1, 4.5)
         } else {
             lenRatio = 0
         }
@@ -509,6 +522,41 @@ public enum GlideGeometry {
             dstY[i] = (srcY[i] - meanY) / scale
         }
     }
+    static let letterAreaRadius: Float = 0.78
+    static let endKeyRadius: Float = 1.60
+    static let overshootEndKeyRadius: Float = 1.85
+
+    /// Drops trailing samples recorded after a fast swipe leaves the letter grid (e.g. momentum
+    /// carrying the thumb past `n`/`m` onto Return, Space, or the screen edge), so the overshoot
+    /// tail neither warps the trajectory nor pushes the release point outside the end-key radius.
+    static func trimTrailingOvershoot(points: [GlidePoint], keyMap: KeyMap) -> (points: [GlidePoint], trimmed: Bool) {
+        guard points.count >= 2, !keyMap.allKeys.isEmpty else { return (points, false) }
+        if let last = points.last, keyMap.isInsideLetterArea(x: last.x, y: last.y) {
+            return (points, false)
+        }
+        var lastInside = -1
+        for i in stride(from: points.count - 2, through: 0, by: -1) {
+            if keyMap.isInsideLetterArea(x: points[i].x, y: points[i].y) {
+                lastInside = i
+                break
+            }
+        }
+        guard lastInside >= 0 else { return (points, false) }
+        if lastInside >= 1 {
+            return (Array(points[0...lastInside]), true)
+        }
+        let a = points[0]
+        let b = points[1]
+        for step in stride(from: 3, through: 1, by: -1) {
+            let t = Float(step) * 0.25
+            let mx = a.x + (b.x - a.x) * t
+            let my = a.y + (b.y - a.y) * t
+            if keyMap.isInsideLetterArea(x: mx, y: my) {
+                return ([a, GlidePoint(x: mx, y: my, timestampMs: b.timestampMs)], true)
+            }
+        }
+        return (Array(points[0...1]), true)
+    }
 }
 
 /// Fast English glide decoder backed by `glide_en_lexicon.txt` plus guarded learned words & bigrams.
@@ -547,9 +595,13 @@ public final class EnglishGlideDecoder: Sendable {
     ) -> [GlideCandidate] {
         guard points.count >= 2, !keyCenters.isEmpty, limit > 0 else { return [] }
         let keyMap = GlideGeometry.KeyMap(keyCenters)
-        guard let path = GlideGeometry.resample(points: points, keyMap: keyMap) else { return [] }
-        let startKeys = keyMap.nearbyKeys(x: path.rawStartX, y: path.rawStartY, maxDistKeys: 1.60, limit: 5)
-        let endKeys = keyMap.nearbyKeys(x: path.rawEndX, y: path.rawEndY, maxDistKeys: 1.60, limit: 5)
+        let (effectivePoints, trimmed) = GlideGeometry.trimTrailingOvershoot(points: points, keyMap: keyMap)
+        guard let path = GlideGeometry.resample(points: effectivePoints, keyMap: keyMap) else { return [] }
+        let startKeys = keyMap.nearbyKeys(
+            x: path.rawStartX, y: path.rawStartY, maxDistKeys: GlideGeometry.endKeyRadius, limit: 5)
+        let endRadius = trimmed ? GlideGeometry.overshootEndKeyRadius : GlideGeometry.endKeyRadius
+        let endKeys = keyMap.nearbyKeys(
+            x: path.rawEndX, y: path.rawEndY, maxDistKeys: endRadius, limit: 5)
         guard !startKeys.isEmpty, !endKeys.isEmpty else { return [] }
 
         var tmpRawX = [Float](repeating: 0, count: 32)
@@ -702,10 +754,14 @@ public final class PinyinGlideDecoder: Sendable {
     ) -> [GlideCandidate] {
         guard points.count >= 2, !keyCenters.isEmpty, limit > 0 else { return [] }
         let keyMap = GlideGeometry.KeyMap(keyCenters)
-        guard let path = GlideGeometry.resample(points: points, keyMap: keyMap) else { return [] }
+        let (effectivePoints, trimmed) = GlideGeometry.trimTrailingOvershoot(points: points, keyMap: keyMap)
+        guard let path = GlideGeometry.resample(points: effectivePoints, keyMap: keyMap) else { return [] }
 
-        let startKeys = keyMap.nearbyKeys(x: path.rawStartX, y: path.rawStartY, maxDistKeys: 1.60, limit: 5)
-        let endKeys = keyMap.nearbyKeys(x: path.rawEndX, y: path.rawEndY, maxDistKeys: 1.60, limit: 5)
+        let startKeys = keyMap.nearbyKeys(
+            x: path.rawStartX, y: path.rawStartY, maxDistKeys: GlideGeometry.endKeyRadius, limit: 5)
+        let endRadius = trimmed ? GlideGeometry.overshootEndKeyRadius : GlideGeometry.endKeyRadius
+        let endKeys = keyMap.nearbyKeys(
+            x: path.rawEndX, y: path.rawEndY, maxDistKeys: endRadius, limit: 5)
         guard !startKeys.isEmpty, !endKeys.isEmpty else { return [] }
 
         var tmpRawX = [Float](repeating: 0, count: 32)

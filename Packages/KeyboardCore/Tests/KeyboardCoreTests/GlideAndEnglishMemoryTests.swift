@@ -208,6 +208,52 @@ final class GlideAndEnglishMemoryTests: XCTestCase {
                 .contains { $0.text == "zhanlue" })
     }
 
+    func testOvershootOntoReturnOrSpaceStillDecodesPinyinAndEnglish() {
+        let centers = qwertyCenters(includeSemicolon: false)
+        let mCenter = centers.first { $0.ch == "m" }!
+        let returnCorner = GlidePoint(x: mCenter.x + mCenter.width * 1.6, y: mCenter.y + mCenter.height * 1.1)
+        let overshootTail = [
+            GlidePoint(x: mCenter.x - mCenter.width * 0.1, y: mCenter.y + mCenter.height * 0.1),
+            GlidePoint(x: mCenter.x + mCenter.width * 0.4, y: mCenter.y + mCenter.height * 0.25),
+            GlidePoint(x: mCenter.x + mCenter.width * 1.0, y: mCenter.y + mCenter.height * 0.6),
+            returnCorner,
+        ]
+
+        let pinyin = PinyinGlideDecoder(profile: .quanpin)
+        let manOvershoot = trace("man", centers: centers) + overshootTail
+        let manCands = pinyin.decode(points: manOvershoot, keyCenters: centers, limit: 4)
+        XCTAssertEqual(manCands.first?.text, "man", "got \(manCands.map(\.text))")
+
+        for word in ["women", "jintian"] {
+            let cands = pinyin.decode(
+                points: trace(word, centers: centers) + overshootTail, keyCenters: centers, limit: 4)
+            XCTAssertTrue(cands.contains { $0.text == word }, "expected \(word), got \(cands.map(\.text))")
+        }
+
+        let nCenter = centers.first { $0.ch == "n" }!
+        let enManSpaceOvershoot =
+            trace("man", centers: centers)
+            + [
+                GlidePoint(x: nCenter.x, y: nCenter.y + nCenter.height * 1.1),
+                GlidePoint(x: nCenter.x + nCenter.width * 0.2, y: nCenter.y + nCenter.height * 1.9),
+            ]
+        let enCands = EnglishGlideDecoder().decode(points: enManSpaceOvershoot, keyCenters: centers, limit: 4)
+        XCTAssertEqual(enCands.first?.text.lowercased(), "man", "got \(enCands.map(\.text))")
+
+        let oCenter = centers.first { $0.ch == "o" }!
+        let helloOvershoot =
+            trace("hello", centers: centers)
+            + [
+                GlidePoint(x: oCenter.x + oCenter.width * 0.05, y: oCenter.y - oCenter.height * 1.1),
+                GlidePoint(x: oCenter.x + oCenter.width * 0.1, y: oCenter.y - oCenter.height * 1.9),
+            ]
+        let helloCands = EnglishGlideDecoder().decode(points: helloOvershoot, keyCenters: centers, limit: 4)
+        XCTAssertEqual(helloCands.first?.text.lowercased(), "hello", "got \(helloCands.map(\.text))")
+
+        let stub = pinyin.decode(points: trace("hgf", centers: centers), keyCenters: centers, limit: 1)
+        XCTAssertNotEqual(stub.first?.text, "gongneng", "short stub should not jump to gongneng")
+    }
+
     func testCancelledDecodeStopsAndReturnsNothing() {
         let centers = qwertyCenters(includeSemicolon: true)
         XCTAssertTrue(
