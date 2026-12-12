@@ -108,6 +108,8 @@ extension KeyboardPanelView {
                 compositionAreaContent
                     .foregroundStyle(Color(uiColor: appearance.text(on: "panel")))
                     .frame(maxWidth: .infinity, alignment: .leading)
+            } else if let offer = controller.commitUndoOffer, statusMessage == nil {
+                commitUndoPill(offer)
             } else {
                 // Idle: draw no content (no fake caption bar). The fixed budget is kept; under the system default
                 // the backing is transparent, showing the iOS keyboard host surface.
@@ -131,6 +133,81 @@ extension KeyboardPanelView {
                 if !Task.isCancelled { controller.loadMoreReadings() }
             }
         }
+    }
+
+    /// Compact post-commit undo pill shown briefly in the idle candidate bar after committing a Chinese composition.
+    private func commitUndoPill(_ offer: CommitUndoOffer) -> some View {
+        HStack(spacing: 4) {
+            HStack(spacing: 0) {
+                Button {
+                    selectionFeedbackAfterEffect { controller.undoLastCommit() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.uturn.backward")
+                            .font(appearance.font(12))
+                        Text("\(String(localized: "撤销"))「\(offer.label())」")
+                            .font(appearance.candidateFont(appearance.skin.typography.secondarySize))
+                            .lineLimit(1)
+                    }
+                    .padding(.leading, 10)
+                    .padding(.trailing, 6)
+                    .frame(minHeight: 28)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(KeyboardPressStyle())
+                .accessibilityLabel("\(String(localized: "撤销")) \(offer.committedText)")
+
+                Button {
+                    controller.dismissCommitUndo()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(appearance.font(10))
+                        .foregroundStyle(Color(uiColor: appearance.text(on: "key", secondary: true)))
+                        .padding(.horizontal, 8)
+                        .frame(minHeight: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(KeyboardPressStyle())
+                .accessibilityLabel(String(localized: "关闭"))
+            }
+            .foregroundStyle(Color(uiColor: appearance.text(on: "key")))
+            .background(Capsule().fill(appearance.color("key")).opacity(0.95))
+            .overlay(
+                Capsule().strokeBorder(
+                    appearance.color("border"), lineWidth: appearance.skin.keycap.borderWidth)
+            )
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, minHeight: candidateRowHeight, maxHeight: candidateRowHeight, alignment: .leading)
+    }
+
+    /// Compact leading undo button shown beside post-commit prediction candidates.
+    private func commitUndoCompactButton(_ offer: CommitUndoOffer) -> some View {
+        Button {
+            selectionFeedbackAfterEffect { controller.undoLastCommit() }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(appearance.font(12))
+                Text(String(localized: "撤销"))
+                    .font(appearance.candidateFont(appearance.skin.typography.secondarySize))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color(uiColor: appearance.text(on: "key")))
+            .padding(.horizontal, 8)
+            .frame(minHeight: 28)
+            .background(Capsule().fill(appearance.color("key")).opacity(0.95))
+            .overlay(
+                Capsule().strokeBorder(
+                    appearance.color("border"), lineWidth: appearance.skin.keycap.borderWidth)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(KeyboardPressStyle())
+        .padding(.leading, 8)
+        .padding(.trailing, 4)
+        .accessibilityLabel("\(String(localized: "撤销")) \(offer.committedText)")
     }
 
     /// The characters a Delete swipe will remove, drawn like a text selection at the left of the candidate bar.
@@ -260,6 +337,11 @@ extension KeyboardPanelView {
                 HStack(spacing: 0) {
                     // Only the collapsed bar: the expanded grid is unchanged.
                     if headerContent == .candidates {
+                        if controller.snapshot.isPrediction, let offer = controller.commitUndoOffer,
+                            statusMessage == nil
+                        {
+                            commitUndoCompactButton(offer)
+                        }
                         inlineReadingSection(rowWidth: geometry.size.width)
                     }
                     if !widthBox.showsSideCandidates { candidateBar }

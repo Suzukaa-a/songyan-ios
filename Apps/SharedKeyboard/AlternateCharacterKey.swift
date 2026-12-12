@@ -1074,9 +1074,16 @@ struct AlternateCharacterKey: UIViewRepresentable {
                     }
                 }
             } else if slidOff {
-                let target = touch.flatMap { characterKey(at: $0.location(in: window)) }
+                let point = touch?.location(in: window)
+                let target = point.flatMap { characterKey(at: $0) }
                 cancelPress()
-                if let target, let cap = target.cap { target.onSelect?(cap) }
+                if let target, let cap = target.cap {
+                    if let point {
+                        let localPt = target.convert(point, from: window)
+                        target.recordTouchOffset(for: cap, at: localPt)
+                    }
+                    target.onSelect?(cap)
+                }
                 return
             } else if didLetterSwipe {
                 // A picked letter types wherever the finger lifts, as a flick does. A flick given
@@ -1097,16 +1104,25 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 }
             } else if exitedDownward {
                 // Same as `slidOff`: lifting over space, Return or another non-character key types nothing.
-                let target = touch.flatMap { characterKey(at: $0.location(in: window)) }
+                let point = touch?.location(in: window)
+                let target = point.flatMap { characterKey(at: $0) }
                 cancelPress()
-                if let target, let cap = target.cap { target.onSelect?(cap) }
+                if let target, let cap = target.cap {
+                    if let point {
+                        let localPt = target.convert(point, from: window)
+                        target.recordTouchOffset(for: cap, at: localPt)
+                    }
+                    target.onSelect?(cap)
+                }
                 return
             } else {
                 selected =
                     !didHold && (exitedUpward || exitedSideways || touch.map(isOnKey) == true)
                         && isHighlighted ? cap : nil
             }
-            let localPt = touch?.location(in: self) ?? touchLocalOrigin
+            // Record the touch-down point (matching rollover and Android) so lift drift toward the
+            // next key does not skew the spatial typo model.
+            let localPt = touchLocalOrigin
             let recordable = (popup == nil && !didSwipeUp && !didLetterSwipe && !slidOff && !exitedDownward)
             cancelPress()
             if let selected {

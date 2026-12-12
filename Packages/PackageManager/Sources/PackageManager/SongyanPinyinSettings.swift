@@ -23,10 +23,7 @@ public enum SongyanPinyinScheme {
 
     /// Schemas whose key layout supports broken-input neighbor typo repair inside `songyan_lm_filter`
     /// even without a `.sylm` model loaded.
-    public static let typoRepairSchemaIDs: Set<String> = [
-        "songyan_pinyin",
-        "songyan_flypy",
-    ]
+    public static let typoRepairSchemaIDs: Set<String> = Set(allSchemaIDs)
 
     private static let allSchemaSet = Set(allSchemaIDs)
 

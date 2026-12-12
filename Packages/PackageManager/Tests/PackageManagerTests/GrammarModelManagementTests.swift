@@ -253,7 +253,7 @@ final class GrammarModelManagementTests: XCTestCase {
         XCTAssertTrue(disabledYaml.contains("songyan_lm/prediction: false"))
 
         let keepFilterRecipe = try NeuralLanguageModelRecipe.make(
-            schemaIDs: ["songyan_pinyin", "songyan_flypy", "songyan_mspy"],
+            schemaIDs: ["songyan_pinyin", "songyan_flypy", "songyan_mspy", "rime_ice"],
             enabled: false,
             prediction: false,
             keepFilterSchemaIDs: SongyanPinyinScheme.typoRepairSchemaIDs)
@@ -272,7 +272,12 @@ final class GrammarModelManagementTests: XCTestCase {
             keepFilterYaml)
         XCTAssertTrue(
             keepFilterYaml.contains(
-                "  songyan_mspy.custom.yaml:\n    - patch/+:\n        songyan_lm/prediction: false"
+                "  songyan_mspy.custom.yaml:\n    - patch/+:\n        engine/filters/@after last: songyan_lm_filter"
+            ),
+            keepFilterYaml)
+        XCTAssertTrue(
+            keepFilterYaml.contains(
+                "  rime_ice.custom.yaml:\n    - patch/+:\n        songyan_lm/prediction: false"
             ),
             keepFilterYaml)
     }

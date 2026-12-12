@@ -11,6 +11,7 @@ extension KeyboardController {
 
     /// Sets the input mode (中/英). Switching to English first confirms the composition, so typed text is not lost.
     public func setInputMode(_ mode: InputMode) {
+        clearCommitUndo()
         cancelPendingGlides()
         settleGlideEnglishCommit()
         if mode == .english && inputMode != .english {
@@ -97,6 +98,7 @@ extension KeyboardController {
     /// cannot move the selection precisely, rather than pretending.
     public func moveCursor(by offset: Int) {
         // The tracked English word belongs to the old insertion point; a caret drag ends a live glide.
+        clearCommitUndo()
         cancelPendingGlides()
         resetEnglishWord()
         // While a spelling is composed the drag walks the engine's caret through it, so a letter
@@ -169,6 +171,7 @@ extension KeyboardController {
     /// commits do not count; public proxy APIs do not promise document acceptance.
     @discardableResult
     public func insertLiteral(_ text: String) -> Bool {
+        clearCommitUndo()
         if externalLiteralDepth == 0 {
             cancelLiveGlidePreview()
             typePendingGlideSpace(before: text)
@@ -206,6 +209,11 @@ extension KeyboardController {
             commitSequence += 1
             if committingRawEnter { learnExplicitEnglishCandidate(text) }
             if externalLiteralDepth == 0 { noteCommitForEnglishWord(text) }
+            if externalLiteralDepth == 0, !committingRawEnter, !isEnglishMode,
+                !hostIsSecureTextEntry, !lastComposingRawInput.isEmpty
+            {
+                pendingCommitForUndo = (text, lastComposingRawInput)
+            }
         }
         return dispatched
     }

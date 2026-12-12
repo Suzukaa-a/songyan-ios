@@ -623,11 +623,60 @@ public final class KeyboardController: ObservableObject {
     public var onMoveCursor: ((Int) -> Void)?
     /// A Delete swipe in progress: the document context read when it began and how many characters are marked.
     var deleteSwipe: (context: String, count: Int)?
-    /// The characters a Delete swipe will remove, shown by the keyboard because the host selection cannot be set;
+    /// Characters a Delete swipe will remove, shown by the keyboard because the host selection cannot be set;
     /// nil when no swipe is marking anything.
     @Published public internal(set) var deleteSwipeText: String?
+    /// Short-lived offer to undo the most recent completed Chinese composition commit.
+    @Published public private(set) var commitUndoOffer: CommitUndoOffer?
+    var lastComposingRawInput = ""
+    var pendingCommitForUndo: (text: String, rawInput: String)?
+    var commitUndoExpiryTask: Task<Void, Never>?
     /// Layout change callback (`KeyboardPadSession` syncs its own layout and persists the selection from it).
     public var onLayoutChanged: ((KeyboardLayoutKind) -> Void)?
+
+    func armCommitUndo(_ offer: CommitUndoOffer?) {
+        commitUndoExpiryTask?.cancel()
+        commitUndoExpiryTask = nil
+        if commitUndoOffer != offer { commitUndoOffer = offer }
+        guard let offer else { return }
+        let remaining = max(0, offer.expiresAt - CACurrentMediaTime())
+        commitUndoExpiryTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000)) } catch { return }
+            guard let self, !Task.isCancelled, !self.retired, self.commitUndoOffer == offer else { return }
+            self.clearCommitUndo()
+        }
+    }
+
+    func clearCommitUndo() {
+        commitUndoExpiryTask?.cancel()
+        commitUndoExpiryTask = nil
+        if commitUndoOffer != nil { commitUndoOffer = nil }
+    }
+
+    public func dismissCommitUndo() {
+        clearCommitUndo()
+    }
+
+    /// Reverts the most recent Chinese composition commit (verifying the host text still ends with
+    /// it) and replays the original key sequence back into the engine so the user can pick again.
+    public func undoLastCommit() {
+        guard !retired, let offer = commitUndoOffer else { return }
+        clearCommitUndo()
+        guard !offer.isExpired(at: CACurrentMediaTime()),
+            !isEnglishMode, !hostIsSecureTextEntry,
+            !snapshot.isComposing, session.pendingCodes.isEmpty,
+            let context = onReadDocumentContext?(),
+            context.hasSuffix(offer.committedText)
+        else { return }
+        if session.snapshot.isPrediction, !session.dismissPrediction() { return }
+        guard
+            onReplaceLiteralSuffix?(
+                String(context.suffix(T9PunctuationCycle.contextLimit)),
+                offer.committedText, "") == true
+        else { return }
+        deleteSequence += offer.committedText.count
+        session.enqueueCodeKeys(offer.rawInput.map(String.init))
+    }
 
     /// - Parameters:
     ///   - layout: initial layout (the caller should normalize it to a layout the resource set offers).
@@ -730,6 +779,9 @@ public final class KeyboardController: ObservableObject {
         onReplaceLiteralSuffix = nil
         deleteSwipe = nil
         deleteSwipeText = nil
+        clearCommitUndo()
+        lastComposingRawInput = ""
+        pendingCommitForUndo = nil
         punctuationCycle.reset()
         resetKana12State()
         onKana12Navigation = nil
@@ -779,6 +831,7 @@ public final class KeyboardController: ObservableObject {
     private func dispatchHandle(_ action: KeyAction) {
         guard !retired else { return }
         cancelTier3Trigger()
+        clearCommitUndo()
         onWillHandleKey?()
         // A key from another surface ends kana12's claim on the composition tail.
         invalidateKana12Ownership()

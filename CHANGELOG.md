@@ -4,6 +4,7 @@
 
 ### 新增
 
+- 中文词句上屏后候选栏会短暂显示「撤销」按钮，轻点即可撤回刚才上屏的内容并恢复原拼音重新选词（密码框不显示）。
 - 「输入选项」新增「上滑删除键清空输入」（默认关闭）：打字时在删除键上向上滑即可清空尚未上屏的内容。
 - 「键盘外观」新增「粘贴外观 JSON」导入和「复制 JSON」导出，可以直接粘贴分享的外观文本。
 - 9 键、14 键与 18 键支持中英混输。
@@ -18,6 +19,7 @@
 
 ### 改进
 
+- 松烟拼音纠错新增全拼末位 `-ian`/`-ain` 换位（如 `jintain` →「今天」）与自然码、微软双拼支持，并按手指按下与轻滑落点记录按键偏移；英文模式拼错单词时，候选栏会补充相近拼写建议供轻点替换。
 - 使用松烟拼音时，即使未开启语言模型，在 26 键打字误触相邻按键（如把「比如」`bi ru` 按成 `bi eu`）也能结合按键落点自动纠错，不影响正常拼写与中英混输。
 - 9 键左侧常用标点改为四行无分割整卡样式（`，。？！`），分类符号页将「返回」移至空格右侧以便顺手返回。
 - 单手模式支持在侧边空白区拖动实时调节宽度，按键与候选栏字号也会随键盘宽度同步缩放。
@@ -74,6 +76,7 @@
 
 ### New
 
+- After committing a multi-character Chinese composition, a brief "Undo" button appears in the candidate bar: tap it to revert the committed text and restore the original spelling to pick another candidate (hidden in password fields).
 - Added "Swipe up on Delete to clear input" in Input options (off by default): swipe up on Delete while composing to discard uncommitted input.
 - Added "Paste appearance JSON" import and "Copy JSON" export in Keyboard appearance so shared appearance JSON can be imported directly from the clipboard.
 - Added mixed English input support on 9-key, 14-key, and 18-key layouts.
@@ -88,6 +91,7 @@
 
 ### Improved
 
+- Expanded Songyan Pinyin typo correction with trailing `-ian`/`-ain` transposition repair (such as `jintain` → "今天"), Ziranma and Microsoft Shuangpin support, and touch-down / slide-recovery key-offset tracking; in English mode, mistyped words now surface close spelling suggestions to tap and replace.
 - With Songyan Pinyin, neighboring-key typos on 26-key layouts (such as typing `bi eu` for `bi ru`) are now corrected using touch position even when the language model is off, without affecting normal spelling or mixed English input.
 - Styled the 9-key left quick-punctuation column as a unified 4-row card (`，。？！`) and moved Return to the right of Space on the categorized symbol page for one-thumb reach.
 - One-handed mode now supports dragging the side gutter handle to resize keyboard width live, and scales key and candidate font sizes down proportionally with the narrower width.

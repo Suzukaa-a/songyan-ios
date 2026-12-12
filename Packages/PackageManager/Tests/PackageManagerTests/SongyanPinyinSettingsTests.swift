@@ -470,8 +470,10 @@ final class SongyanPinyinSettingsTests: XCTestCase {
         XCTAssertTrue(pinyinCustom.contains(expectedMarker), pinyinCustom)
         XCTAssertTrue(pinyinCustom.contains("engine/filters/@after last: songyan_lm_filter"), pinyinCustom)
         XCTAssertFalse(pinyinCustom.contains("translator/max_sentences"), pinyinCustom)
+        let mspyCustom = try XCTUnwrap(
+            wired.preparedBytes(for: "songyan_mspy.custom.yaml").flatMap { String(data: $0, encoding: .utf8) })
         XCTAssertTrue(flypyCustom.contains("engine/filters/@after last: songyan_lm_filter"), flypyCustom)
-        XCTAssertNil(wired.preparedBytes(for: "songyan_mspy.custom.yaml"))
+        XCTAssertTrue(mspyCustom.contains("engine/filters/@after last: songyan_lm_filter"), mspyCustom)
 
         // Idempotent when called a second time.
         let again = try SongyanPinyinPatch.wiringDefaultTypoRepairFilter(in: wired)

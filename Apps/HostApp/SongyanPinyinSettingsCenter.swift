@@ -925,7 +925,13 @@ extension SchemeImportCenter {
                     resources[grammarFileName] = grammarFileResource
                 }
                 var additionalRecipes: [DeclarativeRecipe] = []
-                if syncNeuralWiring {
+                let missingTypoWiring = SongyanPinyinScheme.typoRepairSchemaIDs.contains { id in
+                    enabledIDs.contains(id)
+                        && !(context.snapshot.files["\(id).custom.yaml"]
+                            .flatMap { String(data: $0, encoding: .utf8) }?
+                            .contains("songyan_lm_filter") ?? false)
+                }
+                if syncNeuralWiring || missingTypoWiring {
                     let targetSchemas = SongyanPinyinScheme.targetSchemaIDs(in: enabledIDs)
                     let wiringTargets = targetSchemas.isEmpty ? enabledIDs : targetSchemas
                     if !wiringTargets.isEmpty {

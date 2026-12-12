@@ -33,6 +33,7 @@ extension KeyboardController {
 
     public func selectCandidate(_ index: Int) {
         cancelTier3Trigger()
+        if snapshot.isPrediction { clearCommitUndo() }
         cancelPendingGlides(revertRimePreview: false)
         settleGlideEnglishCommit()
         lastGlideStrokeLengths.removeAll()
@@ -51,6 +52,7 @@ extension KeyboardController {
     @discardableResult
     func selectCandidate(_ selection: PreparedCandidateSelection) -> Bool {
         cancelTier3Trigger()
+        if snapshot.isPrediction { clearCommitUndo() }
         cancelPendingGlides(revertRimePreview: false)
         settleGlideEnglishCommit()
         lastGlideStrokeLengths.removeAll()
@@ -64,6 +66,7 @@ extension KeyboardController {
     /// With an unpaged engine (pageSize == 0) it degrades to in-page selection on the current page, never guessing.
     public func selectCandidate(pageIndex: Int, pageLocalIndex: Int) {
         cancelTier3Trigger()
+        if snapshot.isPrediction { clearCommitUndo() }
         cancelPendingGlides(revertRimePreview: false)
         settleGlideEnglishCommit()
         lastGlideStrokeLengths.removeAll()
@@ -87,6 +90,7 @@ extension KeyboardController {
 
     public func selectCandidateAbsolute(_ index: Int) {
         cancelTier3Trigger()
+        if snapshot.isPrediction { clearCommitUndo() }
         cancelPendingGlides(revertRimePreview: false)
         settleGlideEnglishCommit()
         lastGlideStrokeLengths.removeAll()
@@ -305,6 +309,23 @@ extension KeyboardController {
         if snapshot != s {
             if inputError != nil { inputError = nil }
             snapshot = s
+        }
+        if s.isComposing {
+            lastComposingRawInput = s.rawInput
+            pendingCommitForUndo = nil
+            clearCommitUndo()
+        } else {
+            let pending = pendingCommitForUndo
+            pendingCommitForUndo = nil
+            lastComposingRawInput = ""
+            if let pending {
+                armCommitUndo(
+                    CommitUndoPolicy.offer(
+                        committedText: pending.text, rawInput: pending.rawInput,
+                        wasComposing: true, nowComposing: false,
+                        isEnglish: isEnglishMode, isPrivate: hostIsSecureTextEntry,
+                        now: CACurrentMediaTime()))
+            }
         }
         let unavailableReason = session.inputUnavailableReason
         if inputUnavailableReason != unavailableReason {

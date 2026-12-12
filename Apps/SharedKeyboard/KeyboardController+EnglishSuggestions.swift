@@ -160,6 +160,7 @@ extension KeyboardController {
     /// The host's document or insertion point changed (a UI event): the live glide ends and a queued finish
     /// goes stale, then the tracked word is forgotten.
     public func hostContextDidChange() {
+        clearCommitUndo()
         cancelPendingGlides(revertRimePreview: false)
         resetEnglishWord()
     }
@@ -243,14 +244,49 @@ extension KeyboardController {
             // Coalesce fast typing: only the word the user pauses on is queried, so
             // the serial engine queue is not filled ahead of the next key.
             do { try await Task.sleep(nanoseconds: 30_000_000) } catch { return }
-            let words = try? await EngineOpQueue.async {
-                try engine.wordCompletions(
-                    prefix: word.lowercased(), schemaID: schemaID,
-                    limit: Self.englishCandidateScan)
+            let lower = word.lowercased()
+            let canFallback = learned.isEmpty && EnglishTypoSuggestions.isEligible(word)
+            let fetched: (exact: [String], repairs: [String])? = try? await EngineOpQueue.async {
+                let raw =
+                    try engine.wordCompletions(
+                        prefix: lower, schemaID: schemaID,
+                        limit: Self.englishCandidateScan) ?? []
+                let exact = Self.englishWords(raw)
+                guard exact.isEmpty, canFallback else { return (exact, []) }
+                var repairs: [String] = []
+                var seen = Set<String>()
+                for probe in EnglishTypoSuggestions.exactEditProbes(for: word) {
+                    guard repairs.count < 2 else { break }
+                    let probeRaw =
+                        try engine.wordCompletions(prefix: probe, schemaID: schemaID, limit: 4) ?? []
+                    if let match = Self.englishWords(probeRaw).first(where: { $0.lowercased() == probe }),
+                        seen.insert(probe).inserted
+                    {
+                        repairs.append(match)
+                    }
+                }
+                if repairs.count < 2 {
+                    let bucket =
+                        try engine.wordCompletions(
+                            prefix: EnglishTypoSuggestions.bucketPrefix(for: word),
+                            schemaID: schemaID,
+                            limit: EnglishTypoSuggestions.prefixBucketLimit) ?? []
+                    for match in EnglishTypoSuggestions.rankPrefixBucket(
+                        typed: word, candidates: Self.englishWords(bucket), limit: 2)
+                    {
+                        guard repairs.count < 2 else { break }
+                        if seen.insert(match.lowercased()).inserted {
+                            repairs.append(match)
+                        }
+                    }
+                }
+                return ([], repairs)
             }
             guard !Task.isCancelled, !retired, session.engine === engine, englishWord == word else { return }
-            let merged = learned + Self.englishWords(words ?? [])
-            let shaped = Self.shapeEnglishSuggestions(merged, typed: word)
+            let merged = learned + (fetched?.exact ?? [])
+            let repairs = fetched?.repairs ?? []
+            let source = merged.isEmpty && !repairs.isEmpty ? [word] + repairs : merged
+            let shaped = Self.shapeEnglishSuggestions(source, typed: word)
             englishSuggestionsArePredictions = false
             if englishSuggestions != shaped { englishSuggestions = shaped }
         }
