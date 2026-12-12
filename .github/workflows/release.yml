@@ -117,6 +117,18 @@ jobs:
           } >>"${GITHUB_OUTPUT}"
       - name: Show Xcode version
         run: xcodebuild -version
+      # Reuse the Release-device DerivedData and SwiftPM cache saved by the CI run that just passed
+      # on this exact commit so Publish only re-stamps version/build info and packages the IPA.
+      - name: Restore Xcode build caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .local/ci/app-builds
+            .local/ci/xcode-source-packages
+            .local/xcode-package-cache
+          key: build-v4-${{ runner.os }}-${{ runner.arch }}-Release-device-xcode-27.1-${{ github.sha }}
+          restore-keys: |
+            build-v4-${{ runner.os }}-${{ runner.arch }}-Release-device-xcode-27.1-
       - name: Build Release device app
         env:
           APP_VERSION: ${{ steps.version.outputs.marketing }}

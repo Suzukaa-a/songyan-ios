@@ -7,7 +7,16 @@ source "$root/Tools/BuildRime/VERSIONS.env"
 localization_root="$root/.local/localization-opencc"
 source_root="$localization_root/source"
 build_root="$localization_root/build"
+opencc_bin="$build_root/src/tools/opencc"
+stamp_file="$localization_root/.built-commit"
 mkdir -p "$localization_root"
+if [[ -x "$opencc_bin" && "$(cat "$stamp_file" 2>/dev/null || true)" == "$OPENCC_COMMIT" ]]; then
+  "$opencc_bin" --version
+  if [[ -n "${GITHUB_ENV:-}" ]]; then
+    echo "OPENCC_BIN=$opencc_bin" >> "$GITHUB_ENV"
+  fi
+  exit 0
+fi
 if [[ ! -d "$source_root/.git" ]]; then
   git clone --no-checkout https://github.com/BYVoid/OpenCC.git "$source_root"
 fi
@@ -19,7 +28,8 @@ cmake -S "$source_root" -B "$build_root" \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   -DENABLE_GTEST=OFF -DBUILD_TESTING=OFF -DBUILD_DOCUMENTATION=OFF
 cmake --build "$build_root" --target opencc --parallel 2
-"$build_root/src/tools/opencc" --version
+"$opencc_bin" --version
+printf '%s\n' "$OPENCC_COMMIT" > "$stamp_file"
 if [[ -n "${GITHUB_ENV:-}" ]]; then
-  echo "OPENCC_BIN=$build_root/src/tools/opencc" >> "$GITHUB_ENV"
+  echo "OPENCC_BIN=$opencc_bin" >> "$GITHUB_ENV"
 fi

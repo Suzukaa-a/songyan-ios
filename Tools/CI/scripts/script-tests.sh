@@ -57,6 +57,7 @@ echo "[script-tests] simulator ${SIM_NAME} ${UDID}"
   -packageCachePath "${CI_ROOT}/.local/xcode-package-cache" \
   -clonedSourcePackagesDirPath "${DERIVED}/SourcePackages" \
   -skipPackageUpdates -onlyUsePackageVersionsFromResolvedFile \
+  -jobs "${XCODE_BUILD_JOBS:-4}" \
   CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO \
   DEVELOPMENT_TEAM='' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
   test >"${LOG}" 2>&1 || {

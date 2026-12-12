@@ -73,18 +73,30 @@ jobs:
             .local/swiftpm-cache
             .local/ci/swift-package-builds
             .local/swift-probes
-          key: tests-v3-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-xcode-27.1-${{ hashFiles('Packages/**/Package.swift', 'Packages/**/Package.resolved', 'Tests/IOS/swift_probe.py') }}
+          key: tests-v4-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-xcode-27.1-${{ github.sha }}
           restore-keys: |
-            tests-v3-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-xcode-27.1-
+            tests-v4-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-xcode-27.1-
+      - name: Restore pinned localization converter
+        id: opencc-cache
+        if: matrix.part == 'packages'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .local/localization-opencc
+          key: opencc-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Tools/BuildRime/VERSIONS.env') }}
       - name: Install localization build tools
+        if: matrix.part == 'packages' && steps.opencc-cache.outputs.cache-hit != 'true'
         run: brew install cmake
       - name: Build pinned localization converter
+        if: matrix.part == 'packages'
         run: bash Tools/CI/scripts/build-localization-opencc.sh
+      - name: Save pinned localization converter
+        if: matrix.part == 'packages' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.opencc-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .local/localization-opencc
+          key: ${{ steps.opencc-cache.outputs.cache-primary-key }}
       - name: Run tests
         run: Tools/CI/ci.sh ${{ matrix.part }}
-      - name: Run shared script cases in a simulator
-        if: matrix.part == 'probes'
-        run: Tools/CI/scripts/script-tests.sh
       - name: Save Swift build caches
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -100,6 +112,47 @@ jobs:
         with:
           name: swift-package-test-logs-${{ matrix.part }}
           path: .local/ci/swift-packages/**/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Simulator-backed script contract and execution cases run in parallel with package tests and
+  # probes, with their own DerivedData cache so warm runs finish in minutes instead of cold-building.
+  script-tests:
+    name: Script Tests
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Restore script-test build caches
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .local/ci/script-tests
+            .local/xcode-package-cache
+          key: script-tests-v1-${{ runner.os }}-${{ runner.arch }}-xcode-27.1-${{ github.sha }}
+          restore-keys: |
+            script-tests-v1-${{ runner.os }}-${{ runner.arch }}-xcode-27.1-
+      - name: Run shared script cases in a simulator
+        run: Tools/CI/scripts/script-tests.sh
+      - name: Save script-test build caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .local/ci/script-tests
+            .local/xcode-package-cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Upload failed script-test logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: script-test-logs
+          path: .local/ci/script-tests/xcodebuild.log
           if-no-files-found: ignore
           retention-days: 7
 
@@ -129,9 +182,9 @@ jobs:
             .local/ci/app-builds
             .local/ci/xcode-source-packages
             .local/xcode-package-cache
-          key: build-v3-${{ runner.os }}-${{ runner.arch }}-${{ matrix.configuration }}-${{ matrix.platform }}-xcode-27.1-${{ hashFiles('Songyan.xcodeproj/project.pbxproj', '**/Package.resolved') }}
+          key: build-v4-${{ runner.os }}-${{ runner.arch }}-${{ matrix.configuration }}-${{ matrix.platform }}-xcode-27.1-${{ github.sha }}
           restore-keys: |
-            build-v3-${{ runner.os }}-${{ runner.arch }}-${{ matrix.configuration }}-${{ matrix.platform }}-xcode-27.1-
+            build-v4-${{ runner.os }}-${{ runner.arch }}-${{ matrix.configuration }}-${{ matrix.platform }}-xcode-27.1-
       # The HostApp scheme also builds the embedded keyboard extension. These
       # unsigned products check compiling and linking only; they cannot run.
       - name: Build host app and keyboard extension
