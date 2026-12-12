@@ -871,6 +871,7 @@ public final class KeyboardPadSession: ObservableObject {
 
         let ctrl = KeyboardController(
             layout: bootLayout, board: plan.board, engine: engine, resourceSet: bootSet)
+        ctrl.commitUndoEnabled = { KeyboardCommitUndoPreferences.isEnabled }
         ctrl.drawnLayouts = drawnLayouts
         let fallbackDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
             .first?.appendingPathComponent("EnglishMemory", isDirectory: true)

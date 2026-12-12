@@ -892,16 +892,12 @@ public struct KeyboardPanelView: View {
             isCovered: showsCoveringPanel)
     }
 
-    var activeCommitUndoOffer: CommitUndoOffer? {
-        KeyboardCommitUndoPreferences.isEnabled ? controller.commitUndoOffer : nil
-    }
-
     private func panelSurface(isWide: Bool) -> some View {
         let plan = layoutPlan
         let showsWideDismiss = isWide && dismissKeyboard != nil
         let idle =
             idleToolbarInput.allowsToolbar && controller.deleteSwipeText == nil
-            && activeCommitUndoOffer == nil
+            && controller.activeCommitUndoOffer == nil
         return VStack(spacing: 0) {
             // While composing, the full original budget for candidates, readings, status and fallback badge is kept;
             // Optional tools use the blank band only when strictly idle, without splitting candidate width.

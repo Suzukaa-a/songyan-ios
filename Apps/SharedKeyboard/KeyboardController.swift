@@ -630,6 +630,10 @@ public final class KeyboardController: ObservableObject {
     @Published public private(set) var commitUndoOffer: CommitUndoOffer?
     /// Whether post-commit undo offers are enabled; overridable by host or tests.
     public var commitUndoEnabled: () -> Bool = { true }
+    /// Effective undo offer visible to the UI, honoring live preference changes.
+    public var activeCommitUndoOffer: CommitUndoOffer? {
+        commitUndoEnabled() ? commitUndoOffer : nil
+    }
     var lastComposingRawInput = ""
     var pendingCommitForUndo: (text: String, rawInput: String)?
     var commitUndoExpiryTask: Task<Void, Never>?
