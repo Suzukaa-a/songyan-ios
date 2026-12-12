@@ -108,7 +108,7 @@ extension KeyboardPanelView {
                 compositionAreaContent
                     .foregroundStyle(Color(uiColor: appearance.text(on: "panel")))
                     .frame(maxWidth: .infinity, alignment: .leading)
-            } else if let offer = controller.commitUndoOffer, statusMessage == nil {
+            } else if let offer = activeCommitUndoOffer, statusMessage == nil {
                 commitUndoPill(offer)
             } else {
                 // Idle: draw no content (no fake caption bar). The fixed budget is kept; under the system default
@@ -337,7 +337,7 @@ extension KeyboardPanelView {
                 HStack(spacing: 0) {
                     // Only the collapsed bar: the expanded grid is unchanged.
                     if headerContent == .candidates {
-                        if controller.snapshot.isPrediction, let offer = controller.commitUndoOffer,
+                        if controller.snapshot.isPrediction, let offer = activeCommitUndoOffer,
                             statusMessage == nil
                         {
                             commitUndoCompactButton(offer)

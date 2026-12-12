@@ -628,8 +628,8 @@ public final class KeyboardController: ObservableObject {
     @Published public internal(set) var deleteSwipeText: String?
     /// Short-lived offer to undo the most recent completed Chinese composition commit.
     @Published public private(set) var commitUndoOffer: CommitUndoOffer?
-    /// Whether post-commit undo offers are enabled; overridable in tests.
-    public var commitUndoEnabled: () -> Bool = { KeyboardCommitUndoPreferences.isEnabled }
+    /// Whether post-commit undo offers are enabled; overridable by host or tests.
+    public var commitUndoEnabled: () -> Bool = { true }
     var lastComposingRawInput = ""
     var pendingCommitForUndo: (text: String, rawInput: String)?
     var commitUndoExpiryTask: Task<Void, Never>?
