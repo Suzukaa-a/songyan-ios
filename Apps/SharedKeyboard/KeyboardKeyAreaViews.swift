@@ -670,6 +670,7 @@ struct KeyboardPhoneSymbolRail: View {
                             ? String(localized: "长按输入更多符号") : "")
                 }
             }
+            .padding(.vertical, appearance.keyInsetY + 6)
             .frame(height: CGFloat(metrics.mainHeight))
             .mask {
                 RoundedRectangle(cornerRadius: appearance.keyCornerRadius, style: .continuous)
@@ -677,7 +678,7 @@ struct KeyboardPhoneSymbolRail: View {
                     .padding(.vertical, appearance.keyInsetY)
             }
             .background {
-                SkinKeyBackground(role: "key")
+                SkinKeyBackground(role: "control")
             }
             .buttonStyle(KeyboardPressStyle())
         } else {

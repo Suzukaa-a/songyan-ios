@@ -112,10 +112,12 @@ public enum KeyFlick {
 
     /// Progress of a sideways swipe on a merged key: before the swipe locks and while the move is
     /// mostly sideways it follows `|dx|`; 1 once a letter is picked; 0 for a vertical drag.
-    public static func sidewaysProgress(dx: Double, dy: Double, lockDistance: Double, picked: Bool) -> Double {
+    public static func sidewaysProgress(
+        dx: Double, dy: Double, lockDistance: Double, picked: Bool, startDistance: Double = touchSlop
+    ) -> Double {
         if picked { return 1 }
         guard dx.isFinite, dy.isFinite, abs(dx) > abs(dy) else { return 0 }
-        return fraction(abs(dx) - touchSlop, over: lockDistance - touchSlop)
+        return fraction(abs(dx) - startDistance, over: lockDistance - startDistance)
     }
 
     private static func fraction(_ value: Double, over span: Double) -> Double {

@@ -8,11 +8,12 @@ import Foundation
 /// the touch-down point picks the other letter, and coming to rest near it returns to a
 /// plain tap, the same give-back the 9-key upward flick has.
 public struct LetterSwipeTracker: Equatable, Sendable {
-    /// Sideways travel that locks the swipe (points). Within the 15–20pt range keyboards
-    /// use for flick input, and past the few points a finger rolls during a tap.
-    public static let lockDistance: Double = 18
+    /// Sideways travel that locks the swipe (points). Wide merged keys (14/18-key) see larger
+    /// natural thumb rolls during rapid typing toward neighbouring keys, so requiring 28 pt keeps
+    /// fast taps from accidentally locking a single letter while deliberate picks stay comfortable.
+    public static let lockDistance: Double = 28
     /// Back within this distance of the touch-down point, the press is a tap again.
-    public static let returnDistance: Double = 8
+    public static let returnDistance: Double = 12
 
     public let letterCount: Int
     public private(set) var isLocked = false

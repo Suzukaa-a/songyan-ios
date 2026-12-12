@@ -1143,7 +1143,8 @@ struct AlternateCharacterKey: UIViewRepresentable {
             let dy = Double(lastLocation.y - touchOrigin.y)
             let picked = swipeChoice
             let progress = KeyFlick.sidewaysProgress(
-                dx: dx, dy: dy, lockDistance: LetterSwipeTracker.lockDistance, picked: picked != nil)
+                dx: dx, dy: dy, lockDistance: LetterSwipeTracker.lockDistance, picked: picked != nil,
+                startDistance: LetterSwipeTracker.returnDistance)
             setFlickTarget(progress, side: picked ?? (dx < 0 ? 0 : letterSwipe.count - 1))
         }
 

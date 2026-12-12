@@ -891,11 +891,10 @@ public struct KeyboardAppearance: Equatable, Sendable {
     /// each choice takes the control colour without an outline of its own.
     public static let railChoiceRole = "railChoice"
     /// A quick symbol inside the 9-key unified leading card: transparent slot whose text contrasts
-    /// against the surrounding `"key"` card surface.
+    /// against the surrounding `"control"` card surface (matching the composing reading rail).
     public static let railKeyRole = "railKey"
     private static func paletteRole(_ role: String) -> String {
-        if role == railChoiceRole { return "control" }
-        if role == railKeyRole { return "key" }
+        if role == railChoiceRole || role == railKeyRole { return "control" }
         return role
     }
 

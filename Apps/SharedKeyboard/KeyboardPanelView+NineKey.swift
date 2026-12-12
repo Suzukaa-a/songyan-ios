@@ -56,6 +56,7 @@ extension KeyboardPanelView {
             if showsReadingChoices {
                 ScrollView(.vertical, showsIndicators: false) {
                     LazyVStack(spacing: CGFloat(metrics.spacing)) { t9ReadingChoices(metrics, displayed: displayed) }
+                        .padding(.vertical, keyAppearance.keyInsetY + 6)
                 }
                 .sharpCandidateScrollEdges()
                 // Clip scrolled items to the unified card's rounded edges without shrinking key hit boxes.
