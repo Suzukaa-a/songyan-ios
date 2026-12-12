@@ -25,6 +25,11 @@ final class CommitUndoOfferTests: XCTestCase {
                 committedText: "你好", rawInput: "64426",
                 wasComposing: true, nowComposing: false,
                 isEnglish: false, isPrivate: false, now: 0))
+        XCTAssertNotNil(
+            CommitUndoPolicy.offer(
+                committedText: "西安", rawInput: "xi'an",
+                wasComposing: true, nowComposing: false,
+                isEnglish: false, isPrivate: false, now: 0))
     }
 
     func testRejectsPrivateEnglishPartialSingleCharAndRawAsciiCommits() {

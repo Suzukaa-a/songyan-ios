@@ -628,6 +628,8 @@ public final class KeyboardController: ObservableObject {
     @Published public internal(set) var deleteSwipeText: String?
     /// Short-lived offer to undo the most recent completed Chinese composition commit.
     @Published public private(set) var commitUndoOffer: CommitUndoOffer?
+    /// Whether post-commit undo offers are enabled; overridable in tests.
+    public var commitUndoEnabled: () -> Bool = { KeyboardCommitUndoPreferences.isEnabled }
     var lastComposingRawInput = ""
     var pendingCommitForUndo: (text: String, rawInput: String)?
     var commitUndoExpiryTask: Task<Void, Never>?
@@ -635,14 +637,15 @@ public final class KeyboardController: ObservableObject {
     public var onLayoutChanged: ((KeyboardLayoutKind) -> Void)?
 
     func armCommitUndo(_ offer: CommitUndoOffer?) {
+        let effective = commitUndoEnabled() ? offer : nil
         commitUndoExpiryTask?.cancel()
         commitUndoExpiryTask = nil
-        if commitUndoOffer != offer { commitUndoOffer = offer }
-        guard let offer else { return }
-        let remaining = max(0, offer.expiresAt - CACurrentMediaTime())
+        if commitUndoOffer != effective { commitUndoOffer = effective }
+        guard let effective else { return }
+        let remaining = max(0, effective.expiresAt - CACurrentMediaTime())
         commitUndoExpiryTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000)) } catch { return }
-            guard let self, !Task.isCancelled, !self.retired, self.commitUndoOffer == offer else { return }
+            guard let self, !Task.isCancelled, !self.retired, self.commitUndoOffer == effective else { return }
             self.clearCommitUndo()
         }
     }

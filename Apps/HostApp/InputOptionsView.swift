@@ -106,6 +106,8 @@ struct InputOptionsView: View {
     private var deleteSwipeEnabled = false
     @AppStorage(KeyboardSwipeUpDeleteClearPreferences.key, store: KeyboardOneHandPreferences.defaults)
     private var swipeUpDeleteClearEnabled = false
+    @AppStorage(KeyboardCommitUndoPreferences.key, store: KeyboardOneHandPreferences.defaults)
+    private var commitUndoEnabled = true
     @AppStorage(KeyboardReadingPlacementPreferences.key, store: KeyboardReadingPlacementPreferences.defaults)
     private var readingPlacementValue = ReadingPlacement.row.rawValue
     /// Per-physical wide-screen dock. Read once per visit, written through the same shared
@@ -204,6 +206,15 @@ struct InputOptionsView: View {
                     }
                 }
                 .accessibilityIdentifier("inputOptions.swipeUpDeleteClear")
+                Toggle(isOn: $commitUndoEnabled) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("上屏后提示撤销")
+                        Text("中文上屏后短暂显示撤销按钮，轻点可恢复刚才的拼音重选。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("inputOptions.commitUndo")
             }
             keyboardHeightSection
             readingPlacementSection

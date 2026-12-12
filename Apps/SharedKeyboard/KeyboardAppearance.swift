@@ -448,6 +448,14 @@ public enum KeyboardSwipeUpDeleteClearPreferences {
     }
 }
 
+/// Briefly offers a post-commit Undo pill after committing Chinese text; on by default.
+public enum KeyboardCommitUndoPreferences {
+    public static let key = "keyboard.commitUndo.v1"
+    public static var isEnabled: Bool {
+        (SharedPreferences.object(forKey: key, in: KeyboardOneHandPreferences.defaults) as? Bool) ?? true
+    }
+}
+
 /// Key feel shared by the app and the keyboard extension: the global long-press delay and the
 /// corner-hint flick of character keys. Keys read the in-process copy on every render, so the stored
 /// values are re-read only when a keyboard presentation starts (`refresh`).

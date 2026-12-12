@@ -40927,6 +40927,50 @@
         }
       }
     },
+    "上屏后提示撤销": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確定後の取り消し"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上屏后提示撤销"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上屏後提示撤銷"
+          }
+        }
+      }
+    },
+    "中文上屏后短暂显示撤销按钮，轻点可恢复刚才的拼音重选。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中国語の確定後に取り消しボタンを短時間表示し、タップで入力し直せます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中文上屏后短暂显示撤销按钮，轻点可恢复刚才的拼音重选。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中文上屏後短暫顯示撤銷按鈕，輕點可恢復剛才的拼音重選。"
+          }
+        }
+      }
+    },
     "粘贴外观 JSON": {
       "localizations": {
         "ja": {

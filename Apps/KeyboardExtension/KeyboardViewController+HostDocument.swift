@@ -491,7 +491,7 @@ extension KeyboardViewController: KeyboardPadHost {
         else { return false }
         writeProxy {
             for _ in old { textDocumentProxy.deleteBackward() }
-            textDocumentProxy.insertText(new)
+            if !new.isEmpty { textDocumentProxy.insertText(new) }
         }
         syncNeuralContext(force: true)
         return true

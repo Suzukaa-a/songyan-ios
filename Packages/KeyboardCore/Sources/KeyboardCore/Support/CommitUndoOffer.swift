@@ -56,5 +56,6 @@ public enum CommitUndoPolicy {
         return (ascii >= 97 && ascii <= 122)  // a-z
             || (ascii >= 48 && ascii <= 57)  // 0-9 (9-key)
             || ascii == 59  // ';' (Microsoft Double Pinyin `ing`)
+            || ascii == 39  // '\'' (syllable delimiter)
     }
 }
