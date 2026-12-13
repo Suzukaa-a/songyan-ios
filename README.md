@@ -6,6 +6,7 @@
 
 [![CI](https://github.com/Suzukaa-a/songyan-ios/actions/workflows/ci.yml/badge.svg)](https://github.com/Suzukaa-a/songyan-ios/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Suzukaa-a/songyan-ios?include_prereleases)](https://github.com/Suzukaa-a/songyan-ios/releases)
+[![TestFlight](https://img.shields.io/badge/TestFlight-Beta-0D96F6)](https://testflight.apple.com/join/rppRDeHs)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 English · [简体中文](README.zh-CN.md)
@@ -69,7 +70,9 @@ Songyan bundles **Songyan Pinyin** and prepares it automatically on first launch
 
 Requires **iOS 17.0+** or **iPadOS 17.0+**.
 
-1. Download the IPA from [GitHub Releases](https://github.com/Suzukaa-a/songyan-ios/releases) and install it via AltStore, SideStore, or your own developer certificate. (Sideloadly with a free Apple ID does not grant an App Group, so the keyboard cannot read app settings.)
+1. Choose either installation method:
+   - **TestFlight:** Join the [TestFlight public beta](https://testflight.apple.com/join/rppRDeHs) (limited to 200 testers; please report issues on [GitHub Issues](https://github.com/Suzukaa-a/songyan-ios/issues)).
+   - **Sideload IPA:** Download the IPA from [GitHub Releases](https://github.com/Suzukaa-a/songyan-ios/releases) and install it via AltStore, SideStore, or your own developer certificate. (Sideloadly with a free Apple ID does not grant an App Group, so the keyboard cannot read app settings.)
 2. Enable Songyan under **Settings → General → Keyboard → Keyboards**. Typing works without **Allow Full Access**; turn it on for key sounds, phrases, and scripts that access the network.
 
 ## Privacy

@@ -6,6 +6,7 @@
 
 [![CI](https://github.com/Suzukaa-a/songyan-ios/actions/workflows/ci.yml/badge.svg)](https://github.com/Suzukaa-a/songyan-ios/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Suzukaa-a/songyan-ios?include_prereleases)](https://github.com/Suzukaa-a/songyan-ios/releases)
+[![TestFlight](https://img.shields.io/badge/TestFlight-Beta-0D96F6)](https://testflight.apple.com/join/rppRDeHs)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 [English](README.md) · 简体中文
@@ -69,7 +70,9 @@
 
 需要 **iOS 17.0+** 或 **iPadOS 17.0+**。
 
-1. 从 [GitHub Releases](https://github.com/Suzukaa-a/songyan-ios/releases) 下载 IPA，用 AltStore、SideStore 或自己的开发者证书签名安装。（Sideloadly 使用免费 Apple ID 不会授予 App Group，键盘将读不到 App 里的配置。）
+1. 选择以下任意一种方式安装：
+   - **TestFlight 公测：** 通过 [TestFlight](https://testflight.apple.com/join/rppRDeHs) 加入安装（限 200 人；遇到问题请提交到 [GitHub Issues](https://github.com/Suzukaa-a/songyan-ios/issues)）。
+   - **IPA 自签：** 从 [GitHub Releases](https://github.com/Suzukaa-a/songyan-ios/releases) 下载 IPA，用 AltStore、SideStore 或自己的开发者证书签名安装。（Sideloadly 使用免费 Apple ID 不会授予 App Group，键盘将读不到 App 里的配置。）
 2. 在系统「设置 → 通用 → 键盘 → 键盘」中启用松烟。基础打字不需要开启「允许完全访问」；开启后可使用按键声音、常用语和需要联网的脚本。
 
 ## 隐私
