@@ -2,6 +2,7 @@ import AppearanceKit
 import CandidateKit
 import KeyboardCore
 import LayoutKit
+import PhotosUI
 import SkinKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -139,6 +140,17 @@ struct SkinManagementView: View {
                 Text(String(localized: "在按键后方显示外观的键盘底色和背景；候选栏保持系统外观。"))
             }
             NavigationLink {
+                SkinEditorView(document: manager.applied)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(String(localized: "编辑当前外观"))
+                    Text(String(localized: "配色、背景、按键圆角与字号"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityIdentifier("appearance.editCurrent")
+            NavigationLink {
                 CandidateBarStyleView()
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -161,7 +173,10 @@ struct SkinManagementView: View {
             .accessibilityIdentifier("appearance.fonts")
             if let importError { Text(importError).foregroundStyle(.red) }
         }.navigationTitle(UserTerminology.keyboardAppearance)
-            .onAppear { manager.reload() }
+            .onAppear {
+                drawsSkinBackground = SkinBackgroundPreferences.current
+                manager.reload()
+            }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
                 do {
                     var imported = try AppearanceImportSupport.decode(documentAt: result.get()).normalized()
@@ -432,6 +447,12 @@ struct AppearanceDetailView: View {
                 if let status = manager.applicationStatus(for: document) {
                     Label(status, systemImage: "checkmark.circle").foregroundStyle(.secondary)
                 }
+                NavigationLink {
+                    SkinEditorView(document: document)
+                } label: {
+                    Label(String(localized: "编辑外观"), systemImage: "slider.horizontal.3")
+                }
+                .accessibilityIdentifier("appearance.edit")
                 Button(String(localized: "导出文件"), systemImage: "square.and.arrow.up") {
                     do {
                         exportDocument = SkinFileDocument(data: try document.encoded())
@@ -562,5 +583,613 @@ struct SkinThumbnailBadge: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .stroke(Color.secondary.opacity(0.2), lineWidth: 0.5)
         )
+    }
+}
+
+/// Native in-app editor for an appearance's `SkinDefinition`: edits light/dark colors, solid/gradient/photo
+/// backgrounds, keycap geometry, spacing, and typography against the real `KeyboardPreviewView`.
+struct SkinEditorView: View {
+    private enum EditorTab: Int, CaseIterable {
+        case colors = 0
+        case keycap = 1
+        case typography = 2
+    }
+
+    private enum BackgroundMode: String, CaseIterable {
+        case solid
+        case gradient
+        case image
+    }
+
+    private static let colorGroups: [(title: String, keys: [String])] = [
+        ("表面配色", ["panel", "key", "control", "accent"]),
+        ("文字配色", ["text", "secondaryText", "accentText"]),
+        ("状态与边框", ["pressed", "selected", "border"]),
+    ]
+
+    let sourceDocument: AppearanceDocument
+    @ObservedObject private var manager = AppearanceManager.shared
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var draftName: String
+    @State private var draftSkin: SkinDefinition
+    private let initialName: String
+    private let initialSkin: SkinDefinition
+
+    @State private var editingDark = false
+    @State private var selectedTab: EditorTab = .colors
+    @State private var previewLayout: LayoutDefinition?
+    @State private var pickedPhoto: PhotosPickerItem?
+    @State private var isEncodingPhoto = false
+    @State private var saving = false
+    @State private var confirmingDiscard = false
+    @State private var error: String?
+
+    init(document: AppearanceDocument) {
+        self.sourceDocument = document
+        let working = document.isBuiltin ? document.copy() : document
+        let normalizedSkin = working.skin.normalized()
+        let baseName = working.name
+        self.initialName = baseName
+        self.initialSkin = normalizedSkin
+        _draftName = State(initialValue: baseName)
+        _draftSkin = State(initialValue: normalizedSkin)
+    }
+
+    private var hasChanges: Bool {
+        draftSkin != initialSkin
+            || draftName.trimmingCharacters(in: .whitespacesAndNewlines)
+                != initialName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var activeVariant: SkinDefinition.Variant {
+        (editingDark ? draftSkin.variants.dark : draftSkin.variants.light) ?? SkinDefinition.Variant()
+    }
+
+    private var resolvedColors: [String: SkinColor] {
+        draftSkin.resolvedColors(dark: editingDark)
+    }
+
+    private var backgroundMode: BackgroundMode {
+        switch activeVariant.background?.type {
+        case "linearGradient": return .gradient
+        case "image": return .image
+        default: return .solid
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            previewHeader
+            Divider()
+            Form {
+                if let error {
+                    Section { Text(error).foregroundStyle(.red) }
+                }
+                switch selectedTab {
+                case .colors:
+                    colorsTabContent
+                case .keycap:
+                    keycapTabContent
+                case .typography:
+                    typographyTabContent
+                }
+            }
+        }
+        .navigationTitle(String(localized: "编辑外观"))
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(hasChanges)
+        .toolbar {
+            if hasChanges {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "取消")) { confirmingDiscard = true }
+                }
+            }
+            ToolbarItemGroup(placement: .confirmationAction) {
+                if hasChanges {
+                    Button(String(localized: "还原")) {
+                        draftSkin = initialSkin
+                        draftName = initialName
+                    }
+                    .disabled(saving)
+                }
+                Button(String(localized: "保存")) { save() }
+                    .disabled(saving || isEncodingPhoto)
+                    .accessibilityIdentifier("appearance.editor.save")
+            }
+        }
+        .confirmationDialog(
+            String(localized: "放弃未保存的更改？"),
+            isPresented: $confirmingDiscard,
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "放弃"), role: .destructive) { dismiss() }
+            Button(String(localized: "继续编辑"), role: .cancel) {}
+        } message: {
+            Text(String(localized: "当前外观修改尚未保存。"))
+        }
+        .onAppear { editingDark = colorScheme == .dark }
+        .task {
+            guard previewLayout == nil else { return }
+            if let loaded = try? await AppearancePreviewLoader.load() {
+                previewLayout =
+                    loaded.layouts.first(where: { $0.id == loaded.selectedID }) ?? loaded.layouts.first
+            }
+        }
+        .onChange(of: pickedPhoto) { _, item in
+            guard let item else { return }
+            isEncodingPhoto = true
+            error = nil
+            Task {
+                defer {
+                    isEncodingPhoto = false
+                    pickedPhoto = nil
+                }
+                do {
+                    guard let data = try await item.loadTransferable(type: Data.self) else {
+                        error = String(localized: "无法读取这张图片。")
+                        return
+                    }
+                    let encoded = await Task.detached(priority: .userInitiated) {
+                        SkinBackgroundImageEncoder.encode(data)
+                    }.value
+                    guard let dataURL = encoded else {
+                        error = String(localized: "无法读取这张图片。")
+                        return
+                    }
+                    updateVariant { v in
+                        var bg = SkinDefinition.Background()
+                        bg.type = "image"
+                        bg.image = dataURL
+                        bg.align = v.background?.align ?? "center"
+                        v.background = bg
+                    }
+                } catch {
+                    self.error = String(localized: "无法读取这张图片。")
+                }
+            }
+        }
+    }
+
+    private var previewHeader: some View {
+        VStack(spacing: 8) {
+            if let layout = previewLayout {
+                KeyboardPreviewView(
+                    layout: layout,
+                    skin: draftSkin,
+                    candidateBar: sourceDocument.candidateBar,
+                    previewDark: editingDark,
+                    drawsSkinBackground: true
+                )
+                .padding(.horizontal, 12)
+            } else {
+                DelayedSpinner().frame(height: 150)
+            }
+            HStack(spacing: 8) {
+                Picker(String(localized: "配色模式"), selection: $editingDark) {
+                    Text(String(localized: "浅色")).tag(false)
+                    Text(String(localized: "深色")).tag(true)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 112)
+
+                Picker(String(localized: "编辑分组"), selection: $selectedTab) {
+                    Text(String(localized: "配色")).tag(EditorTab.colors)
+                    Text(String(localized: "按键造型")).tag(EditorTab.keycap)
+                    Text(String(localized: "间距与字号")).tag(EditorTab.typography)
+                }
+                .pickerStyle(.segmented)
+            }
+            .padding(.horizontal, 12)
+        }
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    @ViewBuilder
+    private var colorsTabContent: some View {
+        Section(String(localized: "外观名称")) {
+            TextField(String(localized: "外观名称"), text: $draftName)
+                .accessibilityIdentifier("appearance.editor.name")
+        }
+
+        Section(String(localized: "背景")) {
+            Picker(
+                String(localized: "背景类型"),
+                selection: Binding(
+                    get: { backgroundMode },
+                    set: { setBackgroundMode($0) }
+                )
+            ) {
+                Text(String(localized: "纯色")).tag(BackgroundMode.solid)
+                Text(String(localized: "渐变")).tag(BackgroundMode.gradient)
+                Text(String(localized: "图片")).tag(BackgroundMode.image)
+            }
+            .pickerStyle(.segmented)
+
+            if backgroundMode == .gradient {
+                let stops = gradientStops
+                let direction = activeVariant.background?.direction ?? "vertical"
+                Picker(
+                    String(localized: "渐变方向"),
+                    selection: Binding(
+                        get: { direction },
+                        set: { newDir in
+                            updateGradient(stops: stops, direction: newDir)
+                        }
+                    )
+                ) {
+                    Text(String(localized: "垂直")).tag("vertical")
+                    Text(String(localized: "水平")).tag("horizontal")
+                    Text(String(localized: "对角")).tag("diagonal")
+                }
+                .pickerStyle(.segmented)
+
+                ForEach(stops.indices, id: \.self) { index in
+                    HStack {
+                        ColorPicker(
+                            String(localized: "渐变色 \(index + 1)"),
+                            selection: Binding(
+                                get: { SkinColorHex.swiftUIColor(from: stops[index]) },
+                                set: { newColor in
+                                    var updated = stops
+                                    updated[index] = SkinColorHex.hexString(from: newColor)
+                                    updateGradient(stops: updated, direction: direction)
+                                }
+                            ),
+                            supportsOpacity: true
+                        )
+                        if stops.count > 2 {
+                            Button(role: .destructive) {
+                                var updated = stops
+                                updated.remove(at: index)
+                                updateGradient(stops: updated, direction: direction)
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
+                if stops.count < 4 {
+                    Button(String(localized: "添加渐变色"), systemImage: "plus.circle") {
+                        updateGradient(stops: stops + [stops.last ?? "#2A593F"], direction: direction)
+                    }
+                }
+            } else if backgroundMode == .image {
+                let align = activeVariant.background?.align ?? "center"
+                Picker(
+                    String(localized: "对齐方式"),
+                    selection: Binding(
+                        get: { align },
+                        set: { newAlign in
+                            updateVariant { v in
+                                var bg = v.background ?? SkinDefinition.Background()
+                                bg.type = "image"
+                                bg.align = newAlign
+                                v.background = bg
+                            }
+                        }
+                    )
+                ) {
+                    Text(String(localized: "顶部对齐")).tag("top")
+                    Text(String(localized: "居中")).tag("center")
+                    Text(String(localized: "底部对齐")).tag("bottom")
+                }
+                .pickerStyle(.segmented)
+
+                PhotosPicker(selection: $pickedPhoto, matching: .images) {
+                    if isEncodingPhoto {
+                        ProgressView()
+                    } else {
+                        Label(
+                            activeVariant.background?.image == nil
+                                ? String(localized: "选择图片") : String(localized: "更换图片"),
+                            systemImage: "photo"
+                        )
+                    }
+                }
+            }
+        }
+
+        ForEach(Self.colorGroups, id: \.title) { group in
+            Section(LocalizedStringKey(group.title)) {
+                ForEach(group.keys, id: \.self) { key in
+                    let hex = activeVariant.colors?[key] ?? resolvedColors[key]?.hex ?? "#888888"
+                    ColorPicker(
+                        selection: Binding(
+                            get: { SkinColorHex.swiftUIColor(from: hex) },
+                            set: { newColor in
+                                updateColor(key: key, hex: SkinColorHex.hexString(from: newColor))
+                            }
+                        ),
+                        supportsOpacity: true
+                    ) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(colorRoleTitle(key))
+                            Text(hex.uppercased())
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var keycapTabContent: some View {
+        Section(String(localized: "按键造型")) {
+            editorSlider(
+                title: String(localized: "按键圆角"),
+                value: $draftSkin.keycap.cornerRadius,
+                range: 0...16,
+                step: 1,
+                unit: "pt",
+                decimals: 0
+            )
+            editorSlider(
+                title: String(localized: "按键描边"),
+                value: $draftSkin.keycap.borderWidth,
+                range: 0...2,
+                step: 0.5,
+                unit: "pt",
+                decimals: 1
+            )
+            Toggle(
+                String(localized: "柔和阴影"),
+                isOn: Binding(
+                    get: { draftSkin.keycap.shadow == "subtle" },
+                    set: { draftSkin.keycap.shadow = $0 ? "subtle" : "none" }
+                )
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var typographyTabContent: some View {
+        Section(String(localized: "间距与字号")) {
+            editorSlider(
+                title: String(localized: "按键水平内缩"),
+                value: $draftSkin.spacing.visualInsetX,
+                range: 0...6,
+                step: 0.5,
+                unit: "pt",
+                decimals: 1
+            )
+            editorSlider(
+                title: String(localized: "按键垂直内缩"),
+                value: $draftSkin.spacing.visualInsetY,
+                range: 0...6,
+                step: 0.5,
+                unit: "pt",
+                decimals: 1
+            )
+            editorSlider(
+                title: String(localized: "按键字号"),
+                value: $draftSkin.typography.keySize,
+                range: 16...28,
+                step: 1,
+                unit: "pt",
+                decimals: 0
+            )
+            editorSlider(
+                title: String(localized: "候选字号"),
+                value: $draftSkin.typography.candidateSize,
+                range: 16...30,
+                step: 1,
+                unit: "pt",
+                decimals: 0
+            )
+        }
+        Section(String(localized: "字体风格")) {
+            Picker(String(localized: "字重"), selection: $draftSkin.typography.weight) {
+                Text(String(localized: "常规")).tag("regular")
+                Text(String(localized: "中等")).tag("medium")
+                Text(String(localized: "半粗")).tag("semibold")
+            }
+            .pickerStyle(.segmented)
+
+            Picker(String(localized: "字体风格"), selection: $draftSkin.typography.family) {
+                Text(String(localized: "系统默认")).tag("system")
+                Text(String(localized: "圆体")).tag("rounded")
+                Text(String(localized: "衬线")).tag("serif")
+                Text(String(localized: "等宽")).tag("monospaced")
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
+    private func editorSlider(
+        title: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        step: Double,
+        unit: String,
+        decimals: Int
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(String(format: "%.\(decimals)f \(unit)", value.wrappedValue))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(value: value, in: range, step: step)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var gradientStops: [String] {
+        if let colors = activeVariant.background?.colors, colors.count >= 2 { return colors }
+        if let from = activeVariant.background?.from, let to = activeVariant.background?.to { return [from, to] }
+        let panel = resolvedColors["panel"]?.hex ?? "#ECEFEA"
+        let accent = resolvedColors["accent"]?.hex ?? "#2A593F"
+        return [panel, accent]
+    }
+
+    private func updateVariant(_ transform: (inout SkinDefinition.Variant) -> Void) {
+        var variant = activeVariant
+        transform(&variant)
+        if editingDark {
+            draftSkin.variants.dark = variant
+        } else {
+            draftSkin.variants.light = variant
+        }
+    }
+
+    private func updateColor(key: String, hex: String) {
+        updateVariant { v in
+            var map = v.colors ?? [:]
+            map[key] = hex
+            v.colors = map
+            if key == "panel", v.background == nil || v.background?.type == "solid" {
+                var bg = SkinDefinition.Background()
+                bg.type = "solid"
+                bg.color = hex
+                v.background = bg
+            }
+        }
+    }
+
+    private func updateGradient(stops: [String], direction: String) {
+        updateVariant { v in
+            var bg = SkinDefinition.Background()
+            bg.type = "linearGradient"
+            bg.colors = stops
+            bg.direction = direction
+            v.background = bg
+        }
+    }
+
+    private func setBackgroundMode(_ mode: BackgroundMode) {
+        let panelHex = resolvedColors["panel"]?.hex ?? "#ECEFEA"
+        switch mode {
+        case .solid:
+            updateVariant { v in
+                var bg = SkinDefinition.Background()
+                bg.type = "solid"
+                bg.color = panelHex
+                v.background = bg
+            }
+        case .gradient:
+            updateGradient(stops: gradientStops, direction: activeVariant.background?.direction ?? "vertical")
+        case .image:
+            updateVariant { v in
+                var bg = SkinDefinition.Background()
+                bg.type = "image"
+                bg.image = v.background?.image
+                bg.align = v.background?.align ?? "center"
+                v.background = bg
+            }
+        }
+    }
+
+    private func colorRoleTitle(_ key: String) -> String {
+        switch key {
+        case "panel": return String(localized: "键盘底色")
+        case "key": return String(localized: "按键背景")
+        case "control": return String(localized: "功能键背景")
+        case "accent": return String(localized: "强调色")
+        case "text": return String(localized: "主要文字")
+        case "secondaryText": return String(localized: "次要文字")
+        case "accentText": return String(localized: "强调键文字")
+        case "pressed": return String(localized: "按键按下")
+        case "selected": return String(localized: "候选高亮")
+        case "border": return String(localized: "按键边框")
+        default: return key
+        }
+    }
+
+    private func save() {
+        saving = true
+        error = nil
+        let trimmedName = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
+        var sanitizedSkin = draftSkin
+        // If user selected Image mode without choosing a photo yet, fall back cleanly to solid panel color.
+        for isDark in [false, true] {
+            var v = (isDark ? sanitizedSkin.variants.dark : sanitizedSkin.variants.light) ?? SkinDefinition.Variant()
+            if v.background?.type == "image", v.background?.image == nil {
+                var bg = SkinDefinition.Background()
+                bg.type = "solid"
+                bg.color = sanitizedSkin.resolvedColors(dark: isDark)["panel"]?.hex ?? "#ECEFEA"
+                v.background = bg
+                if isDark { sanitizedSkin.variants.dark = v } else { sanitizedSkin.variants.light = v }
+            }
+        }
+        let hasRichBackground = [sanitizedSkin.variants.light, sanitizedSkin.variants.dark].contains {
+            $0?.background?.type == "linearGradient" || $0?.background?.type == "image"
+        }
+        var target = sourceDocument.isBuiltin ? sourceDocument.copy() : sourceDocument
+        if !trimmedName.isEmpty { target.name = trimmedName }
+        target = target.replacing(skin: sanitizedSkin).normalized()
+        Task {
+            defer { saving = false }
+            do {
+                try await manager.save(target, replacing: true)
+                if hasRichBackground { SkinBackgroundPreferences.current = true }
+                _ = await manager.apply(target)
+                dismiss()
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
+private enum SkinColorHex {
+    static func swiftUIColor(from hex: String) -> Color {
+        guard let c = SkinColor(hex: hex) else { return .gray }
+        return Color(.sRGB, red: c.red, green: c.green, blue: c.blue, opacity: c.alpha)
+    }
+
+    static func hexString(from color: Color) -> String {
+        let uiColor = UIColor(color)
+        var r: CGFloat = 0
+        var g: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 1
+        uiColor.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let ri = Int((max(0, min(1, r)) * 255).rounded())
+        let gi = Int((max(0, min(1, g)) * 255).rounded())
+        let bi = Int((max(0, min(1, b)) * 255).rounded())
+        let ai = Int((max(0, min(1, a)) * 255).rounded())
+        if ai < 255 {
+            return String(format: "#%02X%02X%02X%02X", ri, gi, bi, ai)
+        }
+        return String(format: "#%02X%02X%02X", ri, gi, bi)
+    }
+}
+
+private enum SkinBackgroundImageEncoder {
+    private static let maxSide: CGFloat = 1080
+    private static let targetMaxBytes = 450_000
+    private static let qualities: [CGFloat] = [0.84, 0.72, 0.58, 0.44]
+
+    static func encode(_ rawData: Data) -> String? {
+        guard let image = UIImage(data: rawData) else { return nil }
+        let scaled = scaleDownIfNeeded(image)
+        for quality in qualities {
+            guard let jpeg = scaled.jpegData(compressionQuality: quality) else { continue }
+            if jpeg.count > targetMaxBytes, quality != qualities.last { continue }
+            return "data:image/jpeg;base64," + jpeg.base64EncodedString()
+        }
+        return nil
+    }
+
+    private static func scaleDownIfNeeded(_ image: UIImage) -> UIImage {
+        let size = image.size
+        let longest = max(size.width, size.height)
+        guard longest > maxSide, longest > 0 else { return image }
+        let ratio = maxSide / longest
+        let target = CGSize(width: max(1, (size.width * ratio).rounded()), height: max(1, (size.height * ratio).rounded()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
     }
 }

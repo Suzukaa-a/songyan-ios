@@ -2516,6 +2516,28 @@
         }
       }
     },
+    "上屏后提示撤销": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確定後の取り消し"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上屏后提示撤销"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上屏後提示撤銷"
+          }
+        }
+      }
+    },
     "上屏联想": {
       "localizations": {
         "ja": {
@@ -2644,6 +2666,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "上滑"
+          }
+        }
+      }
+    },
+    "上滑删除键清空输入": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除キーを上にスワイプして入力を消去"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上滑删除键清空输入"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上滑刪除鍵清空輸入"
           }
         }
       }
@@ -3836,6 +3880,28 @@
         }
       }
     },
+    "中文上屏后短暂显示撤销按钮，轻点可恢复刚才的拼音重选。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中国語の確定後に取り消しボタンを短時間表示し、タップで入力し直せます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中文上屏后短暂显示撤销按钮，轻点可恢复刚才的拼音重选。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中文上屏後短暫顯示撤銷按鈕，點一下可恢復剛才的拼音重選。"
+          }
+        }
+      }
+    },
     "中文标点": {
       "localizations": {
         "ja": {
@@ -3898,6 +3964,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "中文符號時輸入"
+          }
+        }
+      }
+    },
+    "中等": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中字"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中等"
           }
         }
       }
@@ -4008,6 +4090,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "主標題"
+          }
+        }
+      }
+    },
+    "主要文字": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メイン文字"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主要文字"
           }
         }
       }
@@ -4305,6 +4403,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "從 Rime 來源配置 / 更新"
+          }
+        }
+      }
+    },
+    "从剪贴板粘贴": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリップボードから貼り付け"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从剪贴板粘贴"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從剪貼簿貼上"
           }
         }
       }
@@ -5863,6 +5983,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "候選項間距"
+          }
+        }
+      }
+    },
+    "候选高亮": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択候補"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "候選高亮"
           }
         }
       }
@@ -7754,6 +7890,22 @@
         }
       }
     },
+    "功能键背景": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "機能キー背景"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "功能鍵背景"
+          }
+        }
+      }
+    },
     "包含 %lld 种输入方式": {
       "localizations": {
         "ja": {
@@ -7794,6 +7946,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "包含輸入方式：%@"
+          }
+        }
+      }
+    },
+    "半粗": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "やや太字"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "半粗"
           }
         }
       }
@@ -9047,6 +9215,38 @@
         }
       }
     },
+    "图片": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "圖片"
+          }
+        }
+      }
+    },
+    "圆体": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "丸ゴシック"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "圓體"
+          }
+        }
+      }
+    },
     "在 26 键上连滑字母打字。开启后会关闭「横滑移动光标」。": {
       "localizations": {
         "ja": {
@@ -9350,18 +9550,18 @@
         }
       }
     },
-    "在键盘上连滑字母打字。开启后会关闭「横滑移动光标」。": {
+    "在键盘上连滑字母打字（不支持 9 键）。开启后会关闭「横滑移动光标」。": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "キーボード上で文字をなぞって入力します。オンにすると「スワイプでカーソル移動」がオフになります。"
+            "value": "キーボード上で文字をなぞって入力します（9キー非対応）。オンにすると「スワイプでカーソル移動」がオフになります。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在鍵盤上連滑字母打字。開啟後會關閉「橫滑移動游標」。"
+            "value": "在鍵盤上連滑字母打字（不支援 9 鍵）。開啟後會關閉「橫滑移動游標」。"
           }
         }
       }
@@ -9494,6 +9694,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "均衡"
+          }
+        }
+      }
+    },
+    "垂直": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "縦方向"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "垂直"
           }
         }
       }
@@ -9960,6 +10176,28 @@
         }
       }
     },
+    "复制 JSON": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON をコピー"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制 JSON"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製 JSON"
+          }
+        }
+      }
+    },
     "复制%@": {
       "localizations": {
         "ja": {
@@ -10334,6 +10572,22 @@
         }
       }
     },
+    "外观名称": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外観の名前"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外觀名稱"
+          }
+        }
+      }
+    },
     "外观没有删除，请重试。": {
       "localizations": {
         "ja": {
@@ -10702,6 +10956,22 @@
         }
       }
     },
+    "字体风格": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォントスタイル"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字體風格"
+          }
+        }
+      }
+    },
     "字形": {
       "localizations": {
         "ja": {
@@ -10742,6 +11012,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "字母頁"
+          }
+        }
+      }
+    },
+    "字重": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字の太さ"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字重"
           }
         }
       }
@@ -11336,6 +11622,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "金鑰儲存到鑰匙圈，不寫進指令碼檔案"
+          }
+        }
+      }
+    },
+    "对角": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "斜め方向"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "對角"
+          }
+        }
+      }
+    },
+    "对齐方式": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "對齊方式"
           }
         }
       }
@@ -13512,6 +13830,28 @@
         }
       }
     },
+    "已复制外观 JSON": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外観 JSON をコピーしました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制外观 JSON"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已複製外觀 JSON"
+          }
+        }
+      }
+    },
     "已安排并入。请调出「松烟」键盘一次，进度可在「学习备份」查看。": {
       "localizations": {
         "ja": {
@@ -14870,6 +15210,22 @@
         }
       }
     },
+    "常规": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "標準"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常規"
+          }
+        }
+      }
+    },
     "并入": {
       "localizations": {
         "ja": {
@@ -14976,6 +15332,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "底行按鍵"
+          }
+        }
+      }
+    },
+    "底部对齐": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下揃え"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "靠下對齊"
           }
         }
       }
@@ -15539,6 +15911,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "強"
+          }
+        }
+      }
+    },
+    "强调色": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アクセント"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "強調色"
+          }
+        }
+      }
+    },
+    "强调键文字": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アクセント文字"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "強調鍵文字"
+          }
+        }
+      }
+    },
+    "当前外观修改尚未保存。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在の外観編集は保存されていません。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前外觀修改尚未儲存。"
           }
         }
       }
@@ -17337,6 +17757,28 @@
         }
       }
     },
+    "打字时在删除键上向上滑，清空尚未上屏的内容。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力中に削除キーを上にスライドすると、未確定の入力をすべて消去します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打字时在删除键上向上滑，清空尚未上屏的内容。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打字時在刪除鍵上向上滑，清空尚未上屏的內容。"
+          }
+        }
+      }
+    },
     "打开 %@ 的详情": {
       "localizations": {
         "ja": {
@@ -18437,6 +18879,38 @@
         }
       }
     },
+    "按键圆角": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーの角丸"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按鍵圓角"
+          }
+        }
+      }
+    },
+    "按键垂直内缩": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーの縦余白"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按鍵垂直內縮"
+          }
+        }
+      }
+    },
     "按键声音": {
       "localizations": {
         "ja": {
@@ -18547,6 +19021,22 @@
         }
       }
     },
+    "按键字号": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーの文字サイズ"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按鍵字級"
+          }
+        }
+      }
+    },
     "按键手感": {
       "localizations": {
         "ja": {
@@ -18569,6 +19059,38 @@
         }
       }
     },
+    "按键按下": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "押下時"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按鍵按下"
+          }
+        }
+      }
+    },
+    "按键描边": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーの枠線"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按鍵描邊"
+          }
+        }
+      }
+    },
     "按键文字": {
       "localizations": {
         "ja": {
@@ -18587,6 +19109,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "按鍵文字"
+          }
+        }
+      }
+    },
+    "按键水平内缩": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーの横余白"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按鍵水平內縮"
+          }
+        }
+      }
+    },
+    "按键背景": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キー背景"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按鍵背景"
           }
         }
       }
@@ -18631,6 +19185,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "按鍵觸感"
+          }
+        }
+      }
+    },
+    "按键边框": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーの枠線色"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按鍵邊框"
+          }
+        }
+      }
+    },
+    "按键造型": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キー形状"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按鍵造型"
           }
         }
       }
@@ -19907,6 +20493,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "文字"
+          }
+        }
+      }
+    },
+    "文字配色": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テキスト"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字配色"
           }
         }
       }
@@ -21776,6 +22378,22 @@
         }
       }
     },
+    "无法读取这张图片。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この画像を読み込めませんでした。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法讀取這張圖片。"
+          }
+        }
+      }
+    },
     "无法读取选项": {
       "localizations": {
         "ja": {
@@ -22757,6 +23375,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "更換"
+          }
+        }
+      }
+    },
+    "更换图片": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像を変更"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更換圖片"
           }
         }
       }
@@ -24653,6 +25287,22 @@
         }
       }
     },
+    "柔和阴影": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "控えめな影"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "柔和陰影"
+          }
+        }
+      }
+    },
     "查看它能读取的内容和会连接的网站": {
       "localizations": {
         "ja": {
@@ -25480,6 +26130,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "橫滑移動游標"
+          }
+        }
+      }
+    },
+    "次要文字": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サブ文字"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次要文字"
           }
         }
       }
@@ -27366,6 +28032,22 @@
         }
       }
     },
+    "水平": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横方向"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "水平"
+          }
+        }
+      }
+    },
     "没在打字时，在键盘上左右拖动来移动光标。": {
       "localizations": {
         "ja": {
@@ -27894,6 +28576,22 @@
         }
       }
     },
+    "浅色": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライト"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "淺色"
+          }
+        }
+      }
+    },
     "测试通过后保存。更新输入方案后需要重新验证。": {
       "localizations": {
         "ja": {
@@ -27979,6 +28677,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "瀏覽更多輸入方案"
+          }
+        }
+      }
+    },
+    "深色": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダーク"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深色"
           }
         }
       }
@@ -28291,6 +29005,22 @@
         }
       }
     },
+    "添加渐变色": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "グラデーション色を追加"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增漸層色"
+          }
+        }
+      }
+    },
     "添加脚本": {
       "localizations": {
         "ja": {
@@ -28577,6 +29307,54 @@
         }
       }
     },
+    "渐变": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "グラデーション"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "漸層"
+          }
+        }
+      }
+    },
+    "渐变方向": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "グラデーション方向"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "漸層方向"
+          }
+        }
+      }
+    },
+    "渐变色 %lld": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "グラデーション色 %lld"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "漸層色 %lld"
+          }
+        }
+      }
+    },
     "源码合计超过64 MiB": {
       "localizations": {
         "ja": {
@@ -28850,6 +29628,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "狀態"
+          }
+        }
+      }
+    },
+    "状态与边框": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "状態と枠線"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "狀態與邊框"
           }
         }
       }
@@ -30053,6 +30847,22 @@
         }
       }
     },
+    "等宽": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等幅"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等寬"
+          }
+        }
+      }
+    },
     "等待键盘响应：请调出「松烟」键盘一次。": {
       "localizations": {
         "ja": {
@@ -30207,6 +31017,50 @@
         }
       }
     },
+    "粘贴外观 JSON": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外観 JSON を貼り付け"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴外观 JSON"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "貼上外觀 JSON"
+          }
+        }
+      }
+    },
+    "粘贴外观 JSON 文本即可直接导入。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外観 JSON テキストを貼り付けて直接読み込めます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴外观 JSON 文本即可直接导入。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "貼上外觀 JSON 文字即可直接匯入。"
+          }
+        }
+      }
+    },
     "粘贴脚本": {
       "localizations": {
         "ja": {
@@ -30295,6 +31149,22 @@
         }
       }
     },
+    "系统默认": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システム"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系統預設"
+          }
+        }
+      }
+    },
     "紧凑": {
       "localizations": {
         "ja": {
@@ -30379,6 +31249,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "糾錯"
+          }
+        }
+      }
+    },
+    "纯色": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "単色"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "純色"
           }
         }
       }
@@ -30823,6 +31709,38 @@
         }
       }
     },
+    "编辑分组": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編集セクション"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編輯分組"
+          }
+        }
+      }
+    },
+    "编辑外观": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外観を編集"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編輯外觀"
+          }
+        }
+      }
+    },
     "编辑常用语": {
       "localizations": {
         "ja": {
@@ -30841,6 +31759,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "編輯常用語"
+          }
+        }
+      }
+    },
+    "编辑当前外观": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在の外観を編集"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編輯目前外觀"
           }
         }
       }
@@ -31347,6 +32281,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "連網的指令碼"
+          }
+        }
+      }
+    },
+    "背景": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "背景スタイル"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "背景"
+          }
+        }
+      }
+    },
+    "背景类型": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "背景タイプ"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "背景類型"
           }
         }
       }
@@ -32451,6 +33417,38 @@
         }
       }
     },
+    "表面配色": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーフェス"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表面配色"
+          }
+        }
+      }
+    },
+    "衬线": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "明朝"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "襯線"
+          }
+        }
+      }
+    },
     "要处理的文字": {
       "localizations": {
         "ja": {
@@ -33410,6 +34408,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "請先新增所需檔案。"
+          }
+        }
+      }
+    },
+    "请先粘贴外观 JSON 内容。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先に外観 JSON を貼り付けてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先粘贴外观 JSON 内容。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先貼上外觀 JSON 內容。"
           }
         }
       }
@@ -36247,6 +37267,22 @@
         }
       }
     },
+    "还原": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リセット"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "還原"
+          }
+        }
+      }
+    },
     "还有内容没下载完，请查看原因后重试。": {
       "localizations": {
         "ja": {
@@ -37699,6 +38735,22 @@
         }
       }
     },
+    "选择图片": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像を選択"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇圖片"
+          }
+        }
+      }
+    },
     "选择已在本次会话生效，但未能保存。下次呼出键盘时请重新选择。": {
       "localizations": {
         "ja": {
@@ -38135,6 +39187,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "配置檢查未完成（HTTP %lld），請檢查網路後重試。"
+          }
+        }
+      }
+    },
+    "配色": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カラー"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配色"
+          }
+        }
+      }
+    },
+    "配色、背景、按键圆角与字号": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カラー、背景、キー形状と文字サイズ"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配色、背景、按鍵圓角與字級"
+          }
+        }
+      }
+    },
+    "配色模式": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カラーモード"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配色模式"
           }
         }
       }
@@ -39211,6 +40311,22 @@
         }
       }
     },
+    "键盘底色": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーボード背景"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鍵盤底色"
+          }
+        }
+      }
+    },
     "键盘引擎未能启动，请重试。": {
       "localizations": {
         "ja": {
@@ -39981,6 +41097,22 @@
         }
       }
     },
+    "间距与字号": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "余白と文字"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "間距與字級"
+          }
+        }
+      }
+    },
     "附加文件": {
       "localizations": {
         "ja": {
@@ -40465,6 +41597,22 @@
         }
       }
     },
+    "顶部对齐": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上揃え"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "靠上對齊"
+          }
+        }
+      }
+    },
     "项目源码与规则 · GPL-3.0": {
       "localizations": {
         "ja": {
@@ -40879,226 +42027,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "，換掉後才能移除。"
-          }
-        }
-      }
-    },
-    "上滑删除键清空输入": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "削除キーを上にスワイプして入力を消去"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "上滑删除键清空输入"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "上滑刪除鍵清空輸入"
-          }
-        }
-      }
-    },
-    "打字时在删除键上向上滑，清空尚未上屏的内容。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "入力中に削除キーを上にスライドすると、未確定の入力をすべて消去します。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打字时在删除键上向上滑，清空尚未上屏的内容。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打字時在刪除鍵上向上滑，清空尚未上屏的內容。"
-          }
-        }
-      }
-    },
-    "上屏后提示撤销": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "確定後の取り消し"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "上屏后提示撤销"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "上屏後提示撤銷"
-          }
-        }
-      }
-    },
-    "中文上屏后短暂显示撤销按钮，轻点可恢复刚才的拼音重选。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "中国語の確定後に取り消しボタンを短時間表示し、タップで入力し直せます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "中文上屏后短暂显示撤销按钮，轻点可恢复刚才的拼音重选。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "中文上屏後短暫顯示撤銷按鈕，點一下可恢復剛才的拼音重選。"
-          }
-        }
-      }
-    },
-    "粘贴外观 JSON": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "外観 JSON を貼り付け"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "粘贴外观 JSON"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "貼上外觀 JSON"
-          }
-        }
-      }
-    },
-    "粘贴外观 JSON 文本即可直接导入。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "外観 JSON テキストを貼り付けて直接読み込めます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "粘贴外观 JSON 文本即可直接导入。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "貼上外觀 JSON 文字即可直接匯入。"
-          }
-        }
-      }
-    },
-    "从剪贴板粘贴": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "クリップボードから貼り付け"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "从剪贴板粘贴"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "從剪貼簿貼上"
-          }
-        }
-      }
-    },
-    "请先粘贴外观 JSON 内容。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "先に外観 JSON を貼り付けてください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请先粘贴外观 JSON 内容。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "請先貼上外觀 JSON 內容。"
-          }
-        }
-      }
-    },
-    "复制 JSON": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "JSON をコピー"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "复制 JSON"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "複製 JSON"
-          }
-        }
-      }
-    },
-    "已复制外观 JSON": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "外観 JSON をコピーしました"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已复制外观 JSON"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已複製外觀 JSON"
           }
         }
       }

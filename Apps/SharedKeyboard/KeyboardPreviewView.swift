@@ -13,6 +13,7 @@ public struct KeyboardPreviewView: View {
     public var skin: SkinDefinition
     public var candidateBar: CandidateBarDefinition
     public var previewDark: Bool?
+    public var drawsSkinBackground: Bool?
     private let onSelectKey: ((LayoutKeyPath) -> Void)?
     private let onSelectShellKey: ((LayoutKey, Bool) -> Void)?
     @State private var sample = PreviewSample.idle
@@ -25,13 +26,15 @@ public struct KeyboardPreviewView: View {
     public init(
         layout: LayoutDefinition, skin: SkinDefinition = .systemDefault,
         candidateBar: CandidateBarDefinition = .systemDefault,
-        previewDark: Bool? = nil, onSelectKey: ((LayoutKeyPath) -> Void)? = nil,
+        previewDark: Bool? = nil, drawsSkinBackground: Bool? = nil,
+        onSelectKey: ((LayoutKeyPath) -> Void)? = nil,
         onSelectShellKey: ((LayoutKey, Bool) -> Void)? = nil
     ) {
         self.layout = layout
         self.skin = skin
         self.candidateBar = candidateBar
         self.previewDark = previewDark
+        self.drawsSkinBackground = drawsSkinBackground
         self.onSelectKey = onSelectKey
         self.onSelectShellKey = onSelectShellKey
     }
@@ -75,7 +78,14 @@ public struct KeyboardPreviewView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .environment(\.keyboardAppearance, KeyboardAppearance(skin: skin, dark: previewDark ?? (colorScheme == .dark)))
+        .environment(
+            \.keyboardAppearance,
+            {
+                var appearance = KeyboardAppearance(skin: skin, dark: previewDark ?? (colorScheme == .dark))
+                if let drawsSkinBackground { appearance.drawsSkinBackground = drawsSkinBackground }
+                return appearance
+            }()
+        )
         .environment(\.keyboardKeyHeight, preferences.keyHeight(compact: verticalSizeClass == .compact))
         .onChange(of: layout) { inspected = nil }
         .task { preferences = await KeyboardPreviewPreferences.load() }
