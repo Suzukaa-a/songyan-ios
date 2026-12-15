@@ -7,6 +7,7 @@
 [![CI](https://github.com/Suzukaa-a/songyan-ios/actions/workflows/ci.yml/badge.svg)](https://github.com/Suzukaa-a/songyan-ios/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Suzukaa-a/songyan-ios?include_prereleases)](https://github.com/Suzukaa-a/songyan-ios/releases)
 [![TestFlight](https://img.shields.io/badge/TestFlight-Beta-0D96F6)](https://testflight.apple.com/join/rppRDeHs)
+[![Telegram](https://img.shields.io/badge/Telegram-Group-26A5E4)](https://t.me/+scK7ZgnDB7hjYTk1)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 [English](README.md) · 简体中文
@@ -53,7 +54,7 @@
   <img src=".github/screenshots/split-26.png" width="820" alt="iPad 拆分 26 键">
 </p>
 
-- **键盘外观与字体：** 内置多套主题，支持通过剪贴板「粘贴外观 JSON」/「复制 JSON」分享，也可用[网页外观编辑器](https://suzukaa-a.github.io/songyan-themes/)制作并导入 JSON；候选栏样式与拼音显示位置可调。支持分别导入并设置候选栏与按键字体。
+- **键盘外观与字体：** 内置多套主题，支持 JSON 文件导入/导出以及通过剪贴板「粘贴外观 JSON」/「复制 JSON」分享；候选栏样式与拼音显示位置可调。支持分别导入并设置候选栏与按键字体。
 
 <p align="center">
   <img src=".github/screenshots/appearances.png" width="820" alt="松烟 iOS 版键盘外观">
@@ -61,7 +62,7 @@
 
 ## 输入、手势与脚本
 
-- **滑行输入：** 使用松烟拼音时，可在「输入选项」中开启连滑输入，支持 **26 键、18 键、14 键、9 键与自定义字母布局**（全拼、小鹤 / 自然码 / 微软双拼与英文），边滑边出候选，连续拼写并支持按退格键逐笔撤销。
+- **滑行输入：** 使用松烟拼音时，可在「输入选项」中开启连滑输入，支持 **26 键、18 键、14 键与自定义字母布局**（含 9 键切出的英文页；支持全拼、小鹤 / 自然码 / 微软双拼与英文），边滑边出候选，连续拼写并支持按退格键逐笔撤销。
 - **智能纠错与英文词记忆：** 使用松烟拼音 26 键时，即使未开启语言模型也能结合按键落点纠正邻键误触（支持 `-ian`/`-ain` 换位与自然码、微软双拼）；英文模式拼错单词时候选栏会提供相近拼写建议。本地记忆英文模式下输入的完整词及中文模式下确认的英文词（密码框不记录）。
 - **手势与撤销：** 支持空格拖动移光标、渐进加速的「左滑删除键选择文字」、可选「上滑删除键清空输入」，以及可选「上屏后提示撤销」（轻点即可撤回刚上屏的中文词句并恢复原拼音）。
 - **JavaScript 脚本：** 粘贴或导入 JS 代码扩展键盘能力（如接入自己的大模型润色、翻译），结果先预览再替换或插入，支持撤销。
@@ -92,7 +93,11 @@ RIME 引擎、`.sygr` / `.sylm` 模型和用户词典均在本地运行。只有
 | [songyan-pinyin](https://github.com/Suzukaa-a/songyan-pinyin) | 松烟拼音与双拼 RIME 输入方案、词库、粤语词表与热词库 |
 | [songyan-lm](https://github.com/Suzukaa-a/songyan-lm) | 端侧 `.sylm` 语言模型、`.sygr` 语法模型、C++ `mmap` 运行时与 `librime` 插件 |
 | [songyan-asr](https://github.com/Suzukaa-a/songyan-asr) | 端侧流式普通话 / 方言 / 粤语 / 英文语音识别模型（`.syasr`）与独立 Android 扩展 |
-| [songyan-themes](https://github.com/Suzukaa-a/songyan-themes) | 网页外观编辑器（[在线打开](https://suzukaa-a.github.io/songyan-themes/)），Android 与 iOS 通用 |
+
+## 交流与反馈
+
+- [Telegram 群组](https://t.me/+scK7ZgnDB7hjYTk1)
+- [GitHub Issues](https://github.com/Suzukaa-a/songyan-ios/issues)
 
 ## 从源码构建
 

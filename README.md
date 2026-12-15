@@ -7,6 +7,7 @@
 [![CI](https://github.com/Suzukaa-a/songyan-ios/actions/workflows/ci.yml/badge.svg)](https://github.com/Suzukaa-a/songyan-ios/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Suzukaa-a/songyan-ios?include_prereleases)](https://github.com/Suzukaa-a/songyan-ios/releases)
 [![TestFlight](https://img.shields.io/badge/TestFlight-Beta-0D96F6)](https://testflight.apple.com/join/rppRDeHs)
+[![Telegram](https://img.shields.io/badge/Telegram-Group-26A5E4)](https://t.me/+scK7ZgnDB7hjYTk1)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 English · [简体中文](README.zh-CN.md)
@@ -53,7 +54,7 @@ Songyan bundles **Songyan Pinyin** and prepares it automatically on first launch
   <img src=".github/screenshots/split-26.png" width="820" alt="Split 26-key layout on iPad">
 </p>
 
-- **Appearances & fonts:** Built-in themes, clipboard JSON import/export (**Paste appearance JSON** / **Copy JSON**), or custom JSON themes from the [web theme editor](https://suzukaa-a.github.io/songyan-themes/), with configurable candidate bar style and preedit position. Import custom fonts separately for keys and the candidate bar.
+- **Appearances & fonts:** Built-in themes, JSON file import/export, and clipboard sharing (**Paste appearance JSON** / **Copy JSON**), with configurable candidate bar style and preedit position. Import custom fonts separately for keys and the candidate bar.
 
 <p align="center">
   <img src=".github/screenshots/appearances.png" width="820" alt="Songyan for iOS appearances">
@@ -61,7 +62,7 @@ Songyan bundles **Songyan Pinyin** and prepares it automatically on first launch
 
 ## Typing, Gestures & Scripts
 
-- **Glide typing:** Optional swipe input for Songyan Pinyin across **26-, 18-, 14-, 9-key, and custom letter layouts** (Full Pinyin, Xiaohe / Ziranma / Microsoft Double Pinyin, and English), with live candidates while sliding, continuous composing, and stroke-by-stroke Backspace undo.
+- **Glide typing:** Optional swipe input for Songyan Pinyin across **26-, 18-, 14-key, and custom letter layouts** (including the 26-key English page of 9-key; Full Pinyin, Xiaohe / Ziranma / Microsoft Double Pinyin, and English), with live candidates while sliding, continuous composing, and stroke-by-stroke Backspace undo.
 - **Typo repair & English memory:** 26-key neighboring-key touch-position correction works even with the language model off (including trailing `-ian`/`-ain` transpositions and Ziranma/Microsoft Double Pinyin), and English mode surfaces spelling suggestions for mistyped words. Completed English words are remembered locally (disabled in password fields).
 - **Gestures & undo:** Spacebar cursor drag, progressive-speed **Swipe left on Delete to select**, optional **Swipe up on Delete to clear input**, and optional **Post-commit undo** to revert a committed Chinese phrase back to its spelling.
 - **JavaScript scripts:** Add custom JS snippets (for example, calling your own LLM API to polish or translate text) with result preview and undo.
@@ -92,7 +93,11 @@ The RIME engine, `.sygr` / `.sylm` models, and learned dictionaries run locally 
 | [songyan-pinyin](https://github.com/Suzukaa-a/songyan-pinyin) | Modern Simplified Chinese Pinyin & Double Pinyin RIME scheme, lexicon, Cantonese table & hotwords |
 | [songyan-lm](https://github.com/Suzukaa-a/songyan-lm) | On-device `.sylm` language models, `.sygr` grammar models, C++ `mmap` runtimes & `librime` plugin |
 | [songyan-asr](https://github.com/Suzukaa-a/songyan-asr) | On-device streaming Mandarin / Cantonese / English ASR (`.syasr`) & standalone Android addon |
-| [songyan-themes](https://github.com/Suzukaa-a/songyan-themes) | Static web appearance editor ([open online](https://suzukaa-a.github.io/songyan-themes/)) shared by Android & iOS |
+
+## Community
+
+- [Telegram Group](https://t.me/+scK7ZgnDB7hjYTk1)
+- [GitHub Issues](https://github.com/Suzukaa-a/songyan-ios/issues)
 
 ## Build from Source
 

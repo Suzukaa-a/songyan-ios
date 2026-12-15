@@ -125,7 +125,6 @@ struct SkinManagementView: View {
                 Label(String(localized: "粘贴外观 JSON"), systemImage: "doc.on.clipboard")
             }
             .accessibilityIdentifier("appearance.pasteJSON")
-            WebEditLink()
             Section {
                 Toggle(String(localized: "大屏时放大间距和字号"), isOn: $scalesKeyGaps)
                     .onChange(of: scalesKeyGaps) { KeyGapScalingPreferences.current = scalesKeyGaps }
@@ -517,15 +516,6 @@ struct AppearanceDetailView: View {
             defaultFilename: "\(document.id)\(AppearanceDocument.fileExtension)"
         ) { result in
             if case .failure(let e) = result { error = e.localizedDescription }
-        }
-    }
-}
-
-/// Appearance files are edited in the web editor; only the host app opens it.
-private struct WebEditLink: View {
-    var body: some View {
-        Link(destination: URL(string: "https://suzukaa-a.github.io/songyan-themes/")!) {
-            Label(String(localized: "在网页上编辑外观"), systemImage: "safari")
         }
     }
 }
