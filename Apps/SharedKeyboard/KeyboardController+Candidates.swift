@@ -204,7 +204,7 @@ extension KeyboardController {
         if inputMode != .english,
             !(session.compactSpellingLayout && readingFilter.isFiltering
                 && readingFilter.revision == session.compositionRevision),
-            !(ambiguityPicker.phase == .locked && ambiguityEligible),
+            !(ambiguityEligible && (ambiguityPicker.phase == .locked || !ambiguityPicker.lockedPrefixes.isEmpty)),
             session.canCoalesceComposingBackspace
         {
             lastActionWasBackspace = true
@@ -226,6 +226,9 @@ extension KeyboardController {
         }
         if ambiguityPicker.phase == .locked, ambiguityEligible {
             _ = undoAmbiguityLock()
+            return
+        }
+        if undoTrailingLockedPrefixIfNeeded() {
             return
         }
         if tryUndoGlideOnBackspace() { return }

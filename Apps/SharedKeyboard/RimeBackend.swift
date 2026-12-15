@@ -1320,7 +1320,11 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             lockMode: mode,
             isComplete: report.complete,
             prefixOptions: report.prefixOptions,
-            optionSemantics: report.optionSemantics)
+            optionSemantics: report.optionSemantics,
+            leadingOptions: report.leadingSpellings.compactMap { entry in
+                entry.lockable ? AmbiguitySpellingsReport.LeadingOption(spelling: entry.spelling, spanEnd: entry.spanEnd) : nil
+            },
+            continuationDelimiter: report.continuationDelimiter)
     }
 
     public func applyAmbiguitySpelling(

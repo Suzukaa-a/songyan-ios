@@ -111,4 +111,38 @@ final class SpellingRailChoicesTests: XCTestCase {
             report: nil, reportRevision: 7, lockedOption: "ni", lockedInput: "ni", readings: readings())
         XCTAssertTrue(stale.isEmpty)
     }
+
+    func testLeadingPrefixOptionsAppearOnRailSortedByLengthThenFrequency() {
+        let groups = ["abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"]
+        var keys: [Character: Character] = [:]
+        for (offset, letters) in groups.enumerated() {
+            for letter in letters { keys[letter] = Character(String(offset + 2)) }
+        }
+        var filter = CandidateReadingFilter()
+        filter.reset(revision: 11)
+        filter.setCoverage(ReadingInputCoverage(input: "9426", keyForLetter: keys))
+        let report = AmbiguitySpellingsReport(
+            revisionInput: "9426", segment: 0..<4,
+            options: ["xian", "xiao", "zhan", "zhao"],
+            allSpellings: ["xian", "xiao", "zhan", "zhao"],
+            lockMode: .tokenAlias, isComplete: true,
+            leadingOptions: [
+                .init(spelling: "xi", spanEnd: 2),
+                .init(spelling: "xia", spanEnd: 3),
+                .init(spelling: "yi", spanEnd: 2),
+                .init(spelling: "zha", spanEnd: 3),
+                .init(spelling: "zi", spanEnd: 2),
+            ],
+            continuationDelimiter: "'")
+        let choices = SpellingRailChoices.resolve(
+            eligible: true, input: "9426", revision: 11,
+            report: report, reportRevision: 11, readings: filter)
+        // Full-span 4-letter syllables precede 3-letter and 2-letter leading prefixes; `zi` is present!
+        XCTAssertEqual(choices.lockOptions.count, 9)
+        XCTAssertTrue(choices.lockOptions.contains("zi"))
+        XCTAssertEqual(Set(choices.lockOptions.prefix(4)), Set(["xian", "xiao", "zhan", "zhao"]))
+        XCTAssertEqual(Set(choices.lockOptions.suffix(3)), Set(["xi", "yi", "zi"]))
+        XCTAssertEqual(report.segment(for: "zi"), 0..<2)
+        XCTAssertEqual(report.segment(for: "zhao"), 0..<4)
+    }
 }

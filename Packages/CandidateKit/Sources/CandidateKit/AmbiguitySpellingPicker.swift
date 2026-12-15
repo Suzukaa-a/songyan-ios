@@ -30,17 +30,23 @@ public struct AmbiguitySpellingPicker: Equatable, Sendable {
         public let chosenOption: String
         public let rewrittenInput: String
         public let rewrittenSegment: Range<Int>
+        public let lockMode: AmbiguityLockMode
+        public let continuationDelimiter: String?
 
         public init(
             originalInput: String, originalSegment: Range<Int>,
             chosenOption: String, rewrittenInput: String,
-            rewrittenSegment: Range<Int>
+            rewrittenSegment: Range<Int>,
+            lockMode: AmbiguityLockMode = .tokenAlias,
+            continuationDelimiter: String? = nil
         ) {
             self.originalInput = originalInput
             self.originalSegment = originalSegment
             self.chosenOption = chosenOption
             self.rewrittenInput = rewrittenInput
             self.rewrittenSegment = rewrittenSegment
+            self.lockMode = lockMode
+            self.continuationDelimiter = continuationDelimiter
         }
     }
 
@@ -50,6 +56,9 @@ public struct AmbiguitySpellingPicker: Equatable, Sendable {
     /// For diagnostics: all reachable spellings (may include non-lockable ones). Never build buttons from them.
     public private(set) var allSpellings: [String] = []
     public private(set) var lock: Lock?
+    /// Locked prefix spans retained after continued typing so Backspace restores the original
+    /// reduced digits when deleting back to the edge of a locked alias instead of slicing it.
+    public private(set) var lockedPrefixes: [Lock] = []
     /// The latest error / rejection reason (user-visible feedback).
     public private(set) var message: String?
     /// Composition revision bound at the last refresh (`InputSession.compositionRevision`).
@@ -84,7 +93,7 @@ public struct AmbiguitySpellingPicker: Equatable, Sendable {
         option: String, revision currentRevision: Int,
         input currentInput: String
     ) -> Bool {
-        guard phase == .available, let report, report.options.contains(option) else { return false }
+        guard phase == .available, let report, report.segment(for: option) != nil else { return false }
         return revision == currentRevision && report.revisionInput == currentInput
     }
 
@@ -144,15 +153,71 @@ public struct AmbiguitySpellingPicker: Equatable, Sendable {
     public mutating func markLocked(
         option: String, originalInput: String,
         originalSegment: Range<Int>, rewrittenInput: String,
-        rewrittenSegment: Range<Int>
+        rewrittenSegment: Range<Int>,
+        lockMode: AmbiguityLockMode = .tokenAlias,
+        continuationDelimiter: String? = nil
     ) {
-        lock = Lock(
+        let newLock = Lock(
             originalInput: originalInput, originalSegment: originalSegment,
             chosenOption: option, rewrittenInput: rewrittenInput,
-            rewrittenSegment: rewrittenSegment)
+            rewrittenSegment: rewrittenSegment,
+            lockMode: lockMode, continuationDelimiter: continuationDelimiter)
+        lock = newLock
+        lockedPrefixes.append(newLock)
         report = nil
         phase = .locked
         message = nil
+    }
+
+    /// Transitions out of the active single-revision `.locked` overlay when the user continues
+    /// typing new code keys after a lock, while keeping the locked span in `lockedPrefixes` so
+    /// later Backspace restores the reduced digits cleanly when reaching the alias boundary.
+    public mutating func releaseActiveLockForContinuedInput() {
+        lock = nil
+        report = nil
+        phase = .idle
+        message = nil
+    }
+
+    /// Returns the trailing locked prefix (and its UTF-8 byte range inside `rawInput`) when
+    /// `rawInput` ends right at that locked alias (with or without its continuation delimiter).
+    public mutating func matchingTrailingPrefixLock(for rawInput: String) -> (lock: Lock, segment: Range<Int>)? {
+        let inputBytes = Array(rawInput.utf8)
+        while let last = lockedPrefixes.last {
+            let rewrittenBytes = Array(last.rewrittenInput.utf8)
+            guard last.rewrittenSegment.lowerBound >= 0,
+                last.rewrittenSegment.upperBound <= rewrittenBytes.count
+            else {
+                lockedPrefixes.removeLast()
+                continue
+            }
+            var aliasSlice = Array(rewrittenBytes[last.rewrittenSegment])
+            let delimByte = last.continuationDelimiter?.utf8.first
+            if let delimByte, aliasSlice.last == delimByte {
+                aliasSlice.removeLast()
+            }
+            let prefixEnd = last.rewrittenSegment.lowerBound + aliasSlice.count
+            guard prefixEnd <= inputBytes.count,
+                Array(inputBytes[last.rewrittenSegment.lowerBound..<prefixEnd]) == aliasSlice
+            else {
+                // Input no longer contains this locked prefix (e.g. partial commit or manual edit).
+                lockedPrefixes.removeLast()
+                continue
+            }
+            if inputBytes.count == prefixEnd {
+                return (last, last.rewrittenSegment.lowerBound..<prefixEnd)
+            }
+            if let delimByte, inputBytes.count == prefixEnd + 1, inputBytes[prefixEnd] == delimByte {
+                return (last, last.rewrittenSegment.lowerBound..<(prefixEnd + 1))
+            }
+            return nil
+        }
+        return nil
+    }
+
+    /// Pops the newest entry from `lockedPrefixes` after restoring it on Backspace.
+    public mutating func popTrailingPrefixLock() {
+        if !lockedPrefixes.isEmpty { lockedPrefixes.removeLast() }
     }
 
     /// Selection failed (stale/unsupported/invalid/failed/rollbackUnverified): enter error and
@@ -172,6 +237,9 @@ public struct AmbiguitySpellingPicker: Equatable, Sendable {
 
     /// After a successful undo, return to the unlocked state (the caller then refreshes to re-evaluate).
     public mutating func markUnlocked() {
+        if let active = lock, lockedPrefixes.last == active {
+            lockedPrefixes.removeLast()
+        }
         lock = nil
         report = nil
         phase = .idle
@@ -184,6 +252,7 @@ public struct AmbiguitySpellingPicker: Equatable, Sendable {
         report = nil
         allSpellings = []
         lock = nil
+        lockedPrefixes = []
         message = nil
     }
 }

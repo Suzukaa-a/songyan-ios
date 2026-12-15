@@ -932,10 +932,10 @@ public final class KeyboardController: ObservableObject {
             handleBackspaceTap()
         case .code(let value):
             typePendingGlideSpace(before: value)
-            // While locked, any ordinary Chinese code key first restores the original reduced input and is
-            // processed only on success; on failure the key is not sent (never produce an alias/canonical + new-code mixed string).
+            // Keep locked syllables across continued digits and `'`, separating alias locks from
+            // following digits with the schema's delimiter so librime decodes the combined phrase.
             if ambiguityPicker.phase == .locked {
-                guard restoreAmbiguityBeforeContinuedInput() else { return }
+                prepareAmbiguityLockForContinuedCode(value)
             }
             let shiftBefore = session.shiftState
             let commitBefore = commitSequence

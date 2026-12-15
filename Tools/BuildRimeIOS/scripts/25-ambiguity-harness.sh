@@ -205,7 +205,17 @@ swiftc -O -Xcc -fmodule-map-file="${RUN_DIR}/RimeKitModule/module.modulemap" \
   "${MAC_LINK_FLAGS[@]}" \
   -target arm64-apple-macos13.0 -o "${RUN_DIR}/harness"
 
-BUILTIN_SHARED="${AMBIG_BUILTIN_SHARED:-${PROJECT_ROOT}/Resources/BuiltinPackages/Basic}"
+if [[ -n "${AMBIG_BUILTIN_SHARED:-}" ]]; then
+  BUILTIN_SHARED="${AMBIG_BUILTIN_SHARED}"
+else
+  BUILTIN_SHARED="${RUN_DIR}/builtin-shared"
+  mkdir -p "${BUILTIN_SHARED}"
+  cp -R "${PROJECT_ROOT}/Resources/BuiltinPackages/Basic/." "${BUILTIN_SHARED}/"
+  if [[ -d "${PROJECT_ROOT}/Resources/EngineResources/opencc" ]]; then
+    mkdir -p "${BUILTIN_SHARED}/opencc"
+    cp -R "${PROJECT_ROOT}/Resources/EngineResources/opencc/." "${BUILTIN_SHARED}/opencc/"
+  fi
+fi
 BUILTIN_USER="${AMBIG_BUILTIN_USER:-$(new_isolated_dir "${RUN_DIR}/builtin-user")}"
 ICE_SHARED="${AMBIG_ICE_SHARED:-}"
 ICE_USER="${AMBIG_ICE_USER:-}"

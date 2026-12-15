@@ -349,6 +349,20 @@ public struct RimeDisplayContext: Hashable, Sendable {
 /// `nil` (not an empty object) when the bridge cannot prove an answer, so an
 /// unavailable result is never mistaken for "not ambiguous".
 public struct RimeAmbiguitySpellings: Hashable, Sendable {
+    /// A leading prefix spelling covering `[segment.start, spanEnd)` inside `revisionInput`
+    /// (`segment.start < spanEnd < segment.end`) whose remainder reaches the segment end.
+    public struct LeadingSpelling: Hashable, Sendable {
+        public let spelling: String
+        public let spanEnd: Int
+        public let lockable: Bool
+
+        public init(spelling: String, spanEnd: Int, lockable: Bool) {
+            self.spelling = spelling
+            self.spanEnd = spanEnd
+            self.lockable = lockable
+        }
+    }
+
     /// Raw-input byte range (start inclusive, end exclusive) of the enumerated
     /// `composition.back()` segment. Raw-input coordinates, never preedit ones.
     public struct Segment: Hashable, Sendable {
@@ -411,6 +425,12 @@ public struct RimeAmbiguitySpellings: Hashable, Sendable {
     /// `mixed`. Empty for the other lock modes. It is DATA for the UI, never an
     /// authorization: `lockable` alone decides what may be applied.
     public let optionSemantics: [String: String]
+    /// Leading prefix spellings (deduplicated, sorted by spelling) covering a proper
+    /// prefix of `segment` whose remainder is reachable in the live syllable graph.
+    public let leadingSpellings: [LeadingSpelling]
+    /// Non-space speller delimiter (typically `'`) used to keep an alias lock separated
+    /// from continued digits; nil when absent or not applicable.
+    public let continuationDelimiter: String?
 
     /// The bridge's default item cap and hard limit; a decoded report can never
     /// exceed the hard limit, and neither value is inferred from `complete`.
@@ -498,10 +518,38 @@ public struct RimeAmbiguitySpellings: Hashable, Sendable {
             else { return nil }
         }
 
+        var decodedLeading: [LeadingSpelling] = []
+        if let rawLeading = root["leading_spellings"] {
+            guard let array = rawLeading as? [[String: Any]], array.count <= Self.hardLimit else {
+                return nil
+            }
+            var previous: String?
+            for entry in array {
+                guard let spelling = entry["spelling"] as? String,
+                    Self.isWireToken(spelling),
+                    let spanEnd = (entry["span_end"] as? NSNumber)?.intValue,
+                    spanEnd > start, spanEnd < end,
+                    let isLockable = entry["lockable"] as? Bool
+                else { return nil }
+                if lockMode == .none, isLockable { return nil }
+                if let prev = previous, spelling <= prev { return nil }
+                previous = spelling
+                decodedLeading.append(
+                    LeadingSpelling(spelling: spelling, spanEnd: spanEnd, lockable: isLockable))
+            }
+        }
+        var decodedDelimiter: String?
+        if let rawDelimiter = root["delimiter"] {
+            guard let delim = rawDelimiter as? String, Self.isPrefixKey(delim) else { return nil }
+            decodedDelimiter = delim
+        }
+
         self.lockMode = lockMode
         self.lockable = lockable
         self.prefixOptions = prefixOptions
         self.optionSemantics = semantics
+        self.leadingSpellings = decodedLeading
+        self.continuationDelimiter = decodedDelimiter
         self.revisionInput = revisionInput
         self.segment = Segment(start: start, end: end)
         self.spellings = spellings

@@ -138,4 +138,35 @@ final class AmbiguitySpellingPickerTests: XCTestCase {
         XCTAssertFalse(picker.lockMatches(rawInput: "9084x"), "the input changed, so the lock is invalid")
         XCTAssertFalse(AmbiguitySpellingPicker().lockMatches(rawInput: "9084"), "no lock")
     }
+
+    func testPersistentPrefixLockSurvivesContinuedInputAndMatchesTrailingBoundary() {
+        var picker = AmbiguitySpellingPicker()
+        let multiReport = AmbiguitySpellingsReport(
+            revisionInput: "7426", segment: 0..<4,
+            options: ["pian", "qian"], allSpellings: ["pian", "qian"],
+            lockMode: .tokenAlias, isComplete: true,
+            leadingOptions: [.init(spelling: "pi", spanEnd: 2), .init(spelling: "qi", spanEnd: 2)],
+            continuationDelimiter: "'")
+        picker.update(report: multiReport, revision: 4, isEligible: true)
+        XCTAssertTrue(picker.accepts(option: "pi", revision: 4, input: "7426"))
+        picker.markLocked(
+            option: "pi", originalInput: "74", originalSegment: 0..<2,
+            rewrittenInput: "90077", rewrittenSegment: 0..<5,
+            lockMode: .tokenAlias, continuationDelimiter: "'")
+        picker.releaseActiveLockForContinuedInput()
+        XCTAssertEqual(picker.phase, .idle)
+        XCTAssertNil(picker.lock)
+        XCTAssertEqual(picker.lockedPrefixes.count, 1)
+        // Trailing digits remain: backspace should delete digits normally, not restore yet.
+        XCTAssertNil(picker.matchingTrailingPrefixLock(for: "90077'26"))
+        // At trailing delimiter boundary or bare alias boundary: restore cleanly!
+        let atDelim = picker.matchingTrailingPrefixLock(for: "90077'")
+        XCTAssertEqual(atDelim?.lock.chosenOption, "pi")
+        XCTAssertEqual(atDelim?.segment, 0..<6)
+        let atBare = picker.matchingTrailingPrefixLock(for: "90077")
+        XCTAssertEqual(atBare?.lock.chosenOption, "pi")
+        XCTAssertEqual(atBare?.segment, 0..<5)
+        picker.popTrailingPrefixLock()
+        XCTAssertTrue(picker.lockedPrefixes.isEmpty)
+    }
 }

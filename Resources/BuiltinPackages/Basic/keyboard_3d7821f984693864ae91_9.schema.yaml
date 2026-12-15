@@ -347,6 +347,7 @@ translator:
   enable_completion: false
   enable_user_dict: true
   initial_quality: 1e+0
+  max_homophones: 32
   max_phrase_length: 8
   prism: keyboard_3d7821f984693864ae91_9
   user_dict: songyan_shared

@@ -175,6 +175,33 @@ std::string json_escape(const std::string& value) {
   return out;
 }
 
+size_t utf8_codepoint_count(const std::string& text) {
+  size_t count = 0;
+  for (unsigned char c : text) {
+    if ((c & 0xC0) != 0x80) ++count;
+  }
+  return count;
+}
+
+// True when `outer` and `inner` cover the same input span with matching
+// preedit, and either keep identical text or represent an OpenCC `simplifier`
+// script conversion (Simplified <-> Traditional) with the same UTF-8 character
+// count. Any other text-changing filter is rejected so readings stay proven.
+bool shadow_preserves_reading(const rime::an<rime::Candidate>& outer,
+                              const rime::an<rime::Candidate>& inner,
+                              bool allow_script_conversion) {
+  if (!outer || !inner) return false;
+  if (outer->start() != inner->start() || outer->end() != inner->end())
+    return false;
+  if (outer->preedit() != inner->preedit()) return false;
+  if (outer->text() == inner->text()) return true;
+  if (!allow_script_conversion) return false;
+  const std::string& outer_text = outer->text();
+  const std::string& inner_text = inner->text();
+  return !outer_text.empty() &&
+         utf8_codepoint_count(outer_text) == utf8_codepoint_count(inner_text);
+}
+
 // Every existing gate in one place, so the joined spelling and the per-token
 // syllable array can never disagree about provenance/range/dictionary. Runs on
 // the caller's serialized engine thread. On success `syllables` holds the
@@ -204,8 +231,33 @@ bool decode_highlighted_syllables(rime::Session* session,
   auto selected = supplied ? supplied : (candidate_index < 0 ? segment.GetSelectedCandidate()
                                      : segment.GetCandidateAt(candidate_index));
   if (!selected) return false;
-  auto phrase = rime::As<rime::Phrase>(
-      rime::Candidate::GetGenuineCandidate(selected));
+
+  // Unwrap UniquifiedCandidate / ShadowCandidate chains down to the genuine
+  // Phrase. OpenCC `simplifier` wraps Phrases in a `ShadowCandidate` with type
+  // "simplified" whose text is converted (e.g. Simplified -> Traditional) while
+  // keeping identical span, preedit and UTF-8 character count.
+  rime::an<rime::Candidate> unwrapped = selected;
+  while (unwrapped) {
+    if (auto unique = rime::As<rime::UniquifiedCandidate>(unwrapped)) {
+      if (unique->items().empty()) return false;
+      auto first = unique->items().front();
+      if (!first || unwrapped->text() != first->text() ||
+          unwrapped->preedit() != first->preedit() ||
+          unwrapped->start() != first->start() ||
+          unwrapped->end() != first->end())
+        return false;
+      unwrapped = first;
+    } else if (auto shadow = rime::As<rime::ShadowCandidate>(unwrapped)) {
+      auto child = shadow->item();
+      if (!shadow_preserves_reading(unwrapped, child,
+                                    shadow->type() == "simplified"))
+        return false;
+      unwrapped = child;
+    } else {
+      break;
+    }
+  }
+  auto phrase = rime::As<rime::Phrase>(unwrapped);
   if (!phrase) return false;
 
   // Accept script_translator's own candidate types plus SongyanLM neural
@@ -224,9 +276,6 @@ bool decode_highlighted_syllables(rime::Session* session,
       !is_songyan_lm_phrase)
     return false;
 
-  // A Shadow/filter that changed text, preedit or the covered range is no longer
-  // provably this Phrase.
-  if (selected->text() != phrase->text()) return false;
   if (selected->preedit() != phrase->preedit()) return false;
   if (selected->start() != phrase->start() || selected->end() != phrase->end())
     return false;
@@ -339,6 +388,127 @@ bool enumerate_segment_interpretations(rime::Session* session,
         }
       }
     }
+  }
+  return true;
+}
+
+// Returns the first non-space ASCII character in `speller/delimiter` (typically
+// `'`), or '\0' when the schema declares no explicit delimiter character.
+char speller_non_space_delimiter(rime::Config* config) {
+  if (!config) return '\0';
+  std::string delims;
+  if (!config->GetString("speller/delimiter", &delims)) return '\0';
+  for (char c : delims) {
+    if (c != ' ' && static_cast<unsigned char>(c) >= 0x20 &&
+        static_cast<unsigned char>(c) < 0x7F) {
+      return c;
+    }
+  }
+  return '\0';
+}
+
+struct LeadingSpelling {
+  std::string spelling;
+  size_t span_end = 0;  // relative to the active slice start (0 < span_end < raw.size())
+  bool lockable = false;
+};
+
+// Enumerates valid leading prefix edges `0 -> end` (0 < end < raw.size()) from
+// the live primary producer's Syllabifier graph whose remainder `[end, target)`
+// reaches `graph.interpreted_length`. Excludes tokens already in `full_span` so
+// a full-span syllable is never duplicated as a prefix option.
+bool enumerate_leading_prefix_spellings(
+    rime::Session* session,
+    const std::string& raw,
+    const std::set<std::string>& full_span,
+    std::vector<LeadingSpelling>* out) {
+  if (!session || !out || raw.empty()) return false;
+  out->clear();
+  if (raw.size() < 2) return true;
+  rime::Schema* schema = session->schema();
+  if (!schema) return false;
+  rime::Config* config = schema->config();
+  if (!config) return false;
+  const std::vector<std::string> namespaces =
+      single_producer_namespaces(config);
+  if (namespaces.size() != 1) return false;
+  const std::string name_space = namespaces.front();
+  rime::Dictionary* dictionary = dictionary_for(schema, name_space);
+  if (!dictionary || !dictionary->loaded()) return false;
+  rime::Prism* prism = dictionary->prism().get();
+  if (!prism) return false;
+
+  rime::Syllabifier syllabifier(delimiter_for(config, name_space), false, false);
+  rime::SyllableGraph graph;
+  syllabifier.BuildSyllableGraph(raw, *prism, &graph);
+
+  const size_t target = std::min(graph.interpreted_length, raw.size());
+  if (target == 0) return true;
+
+  std::string speller_delims;
+  config->GetString("speller/delimiter", &speller_delims);
+
+  // Backward reachability to `target`: vertex `pos` is a valid split point when
+  // the remaining input can continue via non-correction normal/abbreviation
+  // edges (or an explicit speller delimiter) to `target`.
+  std::vector<bool> can_finish(raw.size() + 1, false);
+  can_finish[target] = true;
+  for (size_t pos = target; pos > 1; --pos) {
+    const size_t p = pos - 1;
+    if (!speller_delims.empty() &&
+        speller_delims.find(raw[p]) != std::string::npos && can_finish[p + 1]) {
+      can_finish[p] = true;
+      continue;
+    }
+    const auto it = graph.edges.find(p);
+    if (it == graph.edges.end()) continue;
+    for (const auto& dest : it->second) {
+      const size_t next_pos = dest.first;
+      if (next_pos <= p || next_pos > target || !can_finish[next_pos]) continue;
+      bool valid_edge = false;
+      for (const auto& item : dest.second) {
+        const rime::EdgeProperties& props = item.second;
+        if (props.is_correction) continue;
+        if (props.type == rime::kNormalSpelling ||
+            props.type == rime::kAbbreviation) {
+          valid_edge = true;
+          break;
+        }
+      }
+      if (valid_edge) {
+        can_finish[p] = true;
+        break;
+      }
+    }
+  }
+
+  std::map<std::string, size_t> best_end;
+  const auto edges_start = graph.edges.find(0);
+  if (edges_start != graph.edges.end()) {
+    for (const auto& dest : edges_start->second) {
+      const size_t end_pos = dest.first;
+      if (end_pos == 0 || end_pos >= raw.size() || !can_finish[end_pos]) continue;
+      for (const auto& item : dest.second) {
+        const rime::EdgeProperties& props = item.second;
+        if (props.is_correction || props.type != rime::kNormalSpelling) continue;
+        std::vector<std::string> decoded;
+        rime::Code code;
+        code.push_back(item.first);
+        if (!dictionary->Decode(code, &decoded) || decoded.empty()) continue;
+        const std::string& token = decoded.front();
+        if (full_span.find(token) != full_span.end()) continue;
+        auto found = best_end.find(token);
+        if (found == best_end.end() || end_pos > found->second) {
+          best_end[token] = end_pos;
+        }
+      }
+    }
+  }
+
+  constexpr size_t kLeadingHardLimit = 64;
+  for (const auto& entry : best_end) {
+    if (out->size() >= kLeadingHardLimit) break;
+    out->push_back({entry.first, entry.second, false});
   }
   return true;
 }
@@ -530,16 +700,42 @@ bool live_tail_abc_span(rime::Context* context, const std::string& input,
   return !raw->empty();
 }
 
+void append_leading_and_delimiter_json(
+    std::string* json,
+    size_t segment_start,
+    const std::vector<LeadingSpelling>& leading,
+    char continuation_delim) {
+  if (!leading.empty()) {
+    *json += ",\"leading_spellings\":[";
+    for (size_t i = 0; i < leading.size(); ++i) {
+      if (i) *json += ",";
+      *json += "{\"spelling\":\"" + json_escape(leading[i].spelling) +
+               "\",\"span_end\":" +
+               std::to_string(static_cast<unsigned long long>(
+                   segment_start + leading[i].span_end)) +
+               ",\"lockable\":" + (leading[i].lockable ? "true" : "false") + "}";
+    }
+    *json += "]";
+  }
+  if (continuation_delim != '\0') {
+    *json += ",\"delimiter\":\"" +
+             json_escape(std::string(1, continuation_delim)) + "\"";
+  }
+}
+
 // Serializes the ambiguity report. `spellings` and `lockable` are both already
 // deduplicated + sorted (std::set). The cap is applied to `spellings` first, and
 // `lockable` is emitted ONLY from the spellings actually written out, so the wire
 // invariant `lockable ⊆ spellings` holds even when the list is truncated. A
 // truncated list sets *complete_out = false; the original total is never guessed.
-std::string build_ambiguity_json(const std::string& input, size_t start, size_t end,
-                                 const std::string& mode_name,
-                                 const std::set<std::string>& spellings,
-                                 const std::set<std::string>& lockable, int cap,
-                                 bool* complete_out) {
+std::string build_ambiguity_json(
+    const std::string& input, size_t start, size_t end,
+    const std::string& mode_name,
+    const std::set<std::string>& spellings,
+    const std::set<std::string>& lockable, int cap,
+    bool* complete_out,
+    const std::vector<LeadingSpelling>& leading = {},
+    char continuation_delim = '\0') {
   bool complete = true;
   std::set<std::string> emitted;
   size_t emitted_count = 0;
@@ -570,6 +766,7 @@ std::string build_ambiguity_json(const std::string& input, size_t start, size_t 
   }
   json += "],\"complete\":";
   json += complete ? "true" : "false";
+  append_leading_and_delimiter_json(&json, start, leading, continuation_delim);
   json += "}";
   if (complete_out) *complete_out = complete;
   return json;
@@ -617,7 +814,8 @@ std::string build_prefix_ambiguity_json(
     const std::vector<std::string>& lockable,
     const std::vector<std::string>& prefix_options,
     const std::vector<std::pair<std::string, std::string>>& semantics,
-    bool complete) {
+    bool complete,
+    const std::vector<LeadingSpelling>& leading = {}) {
   std::string json = "{\"revision_input\":\"" + json_escape(input) +
                      "\",\"segment\":{\"start\":" +
                      std::to_string(static_cast<unsigned long long>(start)) +
@@ -646,6 +844,7 @@ std::string build_prefix_ambiguity_json(
   }
   json += "},\"complete\":";
   json += complete ? "true" : "false";
+  append_leading_and_delimiter_json(&json, start, leading, '\0');
   json += "}";
   return json;
 }
@@ -831,6 +1030,61 @@ bool capability_lock_alias(const RewriteCapability& capability,
   return true;
 }
 
+// Scans past already-locked leading alias segments (`<alias><delim>...`) inside
+// `raw` so ambiguity reporting and subsequent locks operate on the next
+// unlocked syllable span. Advances only when a delimiter and at least one
+// trailing byte follow the alias; a standalone locked alias stays at offset 0
+// so undo/restore and single-syllable contracts remain unchanged.
+size_t locked_alias_prefix_offset(const RewriteCapability& capability,
+                                  const std::string& raw,
+                                  char delim) {
+  if (capability.lock_map.empty() || delim == '\0') return 0;
+  if (raw.find(delim) == std::string::npos) return 0;
+  std::set<std::string> aliases;
+  for (const auto& entry : capability.lock_map) {
+    if (!entry.second.empty()) aliases.insert(entry.second);
+  }
+  size_t cursor = 0;
+  while (cursor < raw.size()) {
+    const size_t sep = raw.find(delim, cursor);
+    if (sep == std::string::npos || sep == cursor) break;
+    if (sep + 1 >= raw.size()) break;
+    const std::string piece = raw.substr(cursor, sep - cursor);
+    if (aliases.find(piece) == aliases.end()) break;
+    cursor = sep + 1;
+  }
+  return cursor;
+}
+
+// Live-prism lockability check for a single spelling token under `mode`.
+bool token_is_lockable(rime::Session* session,
+                       const RewriteCapability& capability,
+                       LockMode mode,
+                       const std::string& token) {
+  if (mode == LockMode::kTokenAlias) {
+    std::string alias;
+    if (!capability_lock_alias(capability, token, &alias)) return false;
+    std::set<std::string> alias_set;
+    return enumerate_segment_spellings(session, alias, &alias_set) &&
+           alias_set.size() == 1 && alias_set.find(token) != alias_set.end();
+  }
+  if (mode == LockMode::kDirect) {
+    std::set<std::string> self_set;
+    return enumerate_segment_spellings(session, token, &self_set) &&
+           self_set.size() == 1 && self_set.find(token) != self_set.end();
+  }
+  if (mode == LockMode::kPrefix) {
+    if (token.empty() || token.size() > 64) return false;
+    std::map<std::string, rime::SpellingType> interpretations;
+    if (!prism_key_interpretations(session, token, &interpretations))
+      return false;
+    if (interpretations.size() != 1) return false;
+    const auto& only = *interpretations.begin();
+    return only.first == token && only.second == rime::kNormalSpelling;
+  }
+  return false;
+}
+
 }  // namespace
 
 extern "C" char* rb_copy_highlighted_spelling(uintptr_t session_id) {
@@ -1007,31 +1261,61 @@ extern "C" char* rb_copy_candidate_syllables_json(uintptr_t session_id, int inde
   std::vector<std::vector<std::string>> paths;
   std::set<std::vector<std::string>> seen;
   bool complete = true;
-  std::function<void(rime::an<rime::Candidate>)> visit = [&](auto item) {
-    if (!item || item->text() != root->text() || item->start() != root->start() || item->end() != root->end()) {
-      complete = false; return;
+  std::function<bool(rime::an<rime::Candidate>, const std::string&)> visit =
+      [&](auto item, const std::string& expected_text) -> bool {
+    if (!item || item->text() != expected_text ||
+        item->start() != root->start() || item->end() != root->end()) {
+      complete = false;
+      return false;
     }
     if (auto shadow = rime::As<rime::ShadowCandidate>(item)) {
       auto child = shadow->item();
-      if (!child || item->text() != child->text() || item->preedit() != child->preedit() ||
-          item->start() != child->start() || item->end() != child->end()) { complete = false; return; }
-      visit(child); return;
+      // OpenCC `simplifier` emits ShadowCandidates with type "simplified"
+      // whose text is script-converted (e.g. Simplified -> Traditional) while
+      // keeping the same span, preedit, and UTF-8 character count.
+      if (!shadow_preserves_reading(item, child, shadow->type() == "simplified")) {
+        complete = false;
+        return false;
+      }
+      return visit(child, child->text());
     }
     if (auto unique = rime::As<rime::UniquifiedCandidate>(item)) {
       // Group preedit belongs to its first item. It is NOT a valid equality
       // requirement for other legitimate pronunciations of the same word.
-      if (unique->items().empty()) complete = false;
-      for (const auto& child : unique->items()) visit(child);
-      return;
+      if (unique->items().empty()) {
+        complete = false;
+        return false;
+      }
+      bool any_decoded = false;
+      bool any_non_completion_failed = false;
+      for (const auto& child : unique->items()) {
+        const bool saved_complete = complete;
+        if (visit(child, expected_text)) {
+          any_decoded = true;
+        } else {
+          // A secondary `completion` duplicate from the same script translator
+          // must not poison `complete` once a genuine Phrase child decoded.
+          auto genuine = rime::Candidate::GetGenuineCandidate(child);
+          if (genuine && genuine->type() == "completion") {
+            complete = saved_complete;
+          } else {
+            any_non_completion_failed = true;
+          }
+        }
+      }
+      if (!any_decoded || any_non_completion_failed) complete = false;
+      return any_decoded;
     }
     std::vector<std::string> syllables;
     std::string delimiter;
     if (!decode_highlighted_syllables(session.get(), &syllables, &delimiter, index, item)) {
-      complete = false; return;
+      complete = false;
+      return false;
     }
     if (seen.insert(syllables).second) paths.push_back(syllables);
+    return true;
   };
-  visit(root);
+  visit(root, root->text());
   if (paths.empty()) return nullptr;
   std::string json = std::string("{\"complete\":") + (complete ? "true" : "false") + ",\"paths\":[";
   for (size_t p = 0; p < paths.size(); ++p) {
@@ -1077,16 +1361,8 @@ extern "C" char* rb_copy_ambiguity_spellings_json(uintptr_t session_id,
 
   const std::string input = context->input();
   if (segment.end > input.size()) return nullptr;
-  const std::string raw = input.substr(segment.start, segment.end - segment.start);
-  if (raw.empty()) return nullptr;
-
-  // Provenance + enumeration: the unique primary producer (script or table), its
-  // own dictionary/prism, and the production syllable graph proving the raw is
-  // fully interpreted as one spelling. Multi-syllable splits are deliberately
-  // not listed (they are segmentations, not spellings of this unit).
-  std::set<std::string> spellings;
-  if (!enumerate_segment_spellings(session.get(), raw, &spellings))
-    return nullptr;
+  const std::string segment_raw = input.substr(segment.start, segment.end - segment.start);
+  if (segment_raw.empty()) return nullptr;
 
   int cap = max_items;
   if (cap <= 0) cap = 32;
@@ -1097,6 +1373,33 @@ extern "C" char* rb_copy_ambiguity_spellings_json(uintptr_t session_id,
   // lockable option, while `spellings` still reports the live prism truth.
   const RewriteCapability capability = verified_rewrite_capability(session.get());
   const LockMode mode = lock_mode_of(capability);
+  const char delim = speller_non_space_delimiter(schema->config());
+
+  // When leading alias prefixes (`90xxx'...`) are already locked inside this
+  // segment, advance past them so the report enumerates the unlocked tail.
+  const size_t unlocked_offset =
+      mode == LockMode::kTokenAlias
+          ? locked_alias_prefix_offset(capability, segment_raw, delim)
+          : 0;
+  const size_t active_start = segment.start + unlocked_offset;
+  const std::string raw = segment_raw.substr(unlocked_offset);
+  if (raw.empty()) return nullptr;
+
+  // Provenance + enumeration: the unique primary producer (script or table), its
+  // own dictionary/prism, and the production syllable graph proving the raw is
+  // fully interpreted as one spelling. Leading prefix edges (0 -> end < raw.size)
+  // are reported separately in `leading_spellings` to preserve full-span
+  // compatibility while giving compact rails complete leading-syllable coverage.
+  std::set<std::string> spellings;
+  if (!enumerate_segment_spellings(session.get(), raw, &spellings))
+    return nullptr;
+
+  std::vector<LeadingSpelling> leading;
+  if (!enumerate_leading_prefix_spellings(session.get(), raw, spellings, &leading))
+    return nullptr;
+  for (auto& entry : leading) {
+    entry.lockable = token_is_lockable(session.get(), capability, mode, entry.spelling);
+  }
 
   // The emitted spelling list is capped exactly as before (dedup/sorted order
   // preserved). Every mode builds its options from what is actually emitted, so
@@ -1136,9 +1439,9 @@ extern "C" char* rb_copy_ambiguity_spellings_json(uintptr_t session_id,
     std::vector<std::pair<std::string, std::string>> ordered_semantics(
         semantics.begin(), semantics.end());
     std::string json = build_prefix_ambiguity_json(
-        input, segment.start, segment.end, emitted_spellings,
+        input, active_start, segment.end, emitted_spellings,
         std::vector<std::string>(lockable.begin(), lockable.end()), prefix_options,
-        ordered_semantics, complete);
+        ordered_semantics, complete, leading);
     char* result = static_cast<char*>(malloc(json.size() + 1));
     if (!result) return nullptr;
     std::memcpy(result, json.c_str(), json.size() + 1);
@@ -1153,29 +1456,18 @@ extern "C" char* rb_copy_ambiguity_spellings_json(uintptr_t session_id,
   // token shape; the live prism is the only authority.
   std::set<std::string> lockable;
   for (const auto& spelling : emitted_spellings) {
-    if (mode == LockMode::kTokenAlias) {
-      std::string alias;
-      if (!capability_lock_alias(capability, spelling, &alias)) continue;
-      std::set<std::string> alias_set;
-      if (enumerate_segment_spellings(session.get(), alias, &alias_set) &&
-          alias_set.size() == 1 && alias_set.find(spelling) != alias_set.end())
-        lockable.insert(spelling);
-    } else if (mode == LockMode::kDirect) {
-      // The option IS the rewrite target: the source token must itself be a live
-      // prism key whose full-span enumeration is exactly {option}.
-      std::set<std::string> self_set;
-      if (enumerate_segment_spellings(session.get(), spelling, &self_set) &&
-          self_set.size() == 1 && self_set.find(spelling) != self_set.end())
-        lockable.insert(spelling);
+    if (token_is_lockable(session.get(), capability, mode, spelling)) {
+      lockable.insert(spelling);
     }
   }
 
   const char* mode_name = mode == LockMode::kTokenAlias ? "bounded_token_alias"
                         : mode == LockMode::kDirect ? "direct_token"
                         : "none";
-  std::string json = build_ambiguity_json(input, segment.start, segment.end,
+  const char continuation_delim = mode == LockMode::kTokenAlias ? delim : '\0';
+  std::string json = build_ambiguity_json(input, active_start, segment.end,
                                           mode_name, spellings, lockable, cap,
-                                          nullptr);
+                                          nullptr, leading, continuation_delim);
 
   char* result = static_cast<char*>(malloc(json.size() + 1));
   if (!result) return nullptr;
@@ -1204,33 +1496,76 @@ extern "C" int rb_apply_ambiguity_spelling(uintptr_t session_id,
   const LockMode mode = lock_mode_of(capability);
   if (mode == LockMode::kNone) return RB_AMBIG_UNSUPPORTED;
   const std::string input = context->input();
-  std::string raw;
-  if (!context->IsComposing() || input != expected ||
-      !live_tail_abc_span(context, input, segment_start, segment_end, &raw))
+  if (!context->IsComposing() || input != expected) return RB_AMBIG_STALE;
+
+  const auto& composition = context->composition();
+  if (composition.empty()) return RB_AMBIG_STALE;
+  const rime::Segment& back = composition.back();
+  if (!back.HasTag("abc") || back.end <= back.start || back.end > input.size())
+    return RB_AMBIG_STALE;
+  // Copy segment offsets before set_input() mutates `composition`.
+  const size_t orig_back_start = back.start;
+  const size_t orig_back_end = back.end;
+  const char delim = speller_non_space_delimiter(schema->config());
+  const std::string back_raw = input.substr(orig_back_start, orig_back_end - orig_back_start);
+  const size_t unlocked_offset =
+      mode == LockMode::kTokenAlias
+          ? locked_alias_prefix_offset(capability, back_raw, delim)
+          : 0;
+  const int unlocked_start = static_cast<int>(orig_back_start + unlocked_offset);
+  if (segment_start != unlocked_start || segment_end <= segment_start ||
+      segment_end > static_cast<int>(orig_back_end))
     return RB_AMBIG_STALE;
 
-  // Re-prove the chosen spelling against the CURRENT prism's complete full-span
-  // set. No cached/previous enumeration is trusted. (The prefix mode proves its
-  // options differently — they are coded narrowings, not necessarily tokens of
-  // the segment — so its membership rule lives in its own branch below.)
+  const bool is_leading_prefix = segment_end < static_cast<int>(orig_back_end);
+  const std::string unlocked_raw =
+      input.substr(static_cast<size_t>(segment_start),
+                   orig_back_end - static_cast<size_t>(segment_start));
+  const std::string raw =
+      input.substr(static_cast<size_t>(segment_start),
+                   static_cast<size_t>(segment_end - segment_start));
+  if (raw.empty()) return RB_AMBIG_STALE;
+
+  // Re-prove the chosen spelling against the CURRENT prism. Leading-prefix
+  // locks must be proven as valid prefix edges of `unlocked_raw` ending at
+  // `segment_end`, not merely isolated substrings.
   std::set<std::string> spellings;
-  if (!enumerate_segment_spellings(session.get(), raw, &spellings))
-    return RB_AMBIG_INVALID;
-  if (mode != LockMode::kPrefix &&
-      (chosen.empty() || spellings.find(chosen) == spellings.end()))
-    return RB_AMBIG_INVALID;
+  if (is_leading_prefix) {
+    std::set<std::string> full_span;
+    if (!enumerate_segment_spellings(session.get(), unlocked_raw, &full_span))
+      return RB_AMBIG_INVALID;
+    std::vector<LeadingSpelling> leading;
+    if (!enumerate_leading_prefix_spellings(session.get(), unlocked_raw, full_span, &leading))
+      return RB_AMBIG_INVALID;
+    const size_t requested_len = static_cast<size_t>(segment_end - segment_start);
+    bool boundary_valid = false;
+    bool matched = false;
+    for (const auto& entry : leading) {
+      if (entry.span_end == requested_len) {
+        boundary_valid = true;
+        if (entry.spelling == chosen) {
+          matched = true;
+          break;
+        }
+      }
+    }
+    if (!boundary_valid) return RB_AMBIG_STALE;
+    if (!matched) return RB_AMBIG_INVALID;
+    spellings.insert(chosen);
+  } else {
+    if (!enumerate_segment_spellings(session.get(), raw, &spellings))
+      return RB_AMBIG_INVALID;
+    if (mode != LockMode::kPrefix &&
+        (chosen.empty() || spellings.find(chosen) == spellings.end()))
+      return RB_AMBIG_INVALID;
+  }
 
   // The rewrite target depends on the mode. All are re-proven here:
   //  * alias: the capability's opaque alias must be a prism key that enumerates
   //    to EXACTLY the chosen token (unique), so the merged ambiguity is
-  //    genuinely resolved rather than shifted. This is what makes the alias path
-  //    schema-agnostic: the alias is accepted only when the live prism resolves
-  //    it back to the exact chosen token, whatever that token is.
-  //  * prefix (v4): the chosen key must be an option of THIS raw segment,
-  //    recomputed live: a declared single-character key whose interpretation set
-  //    is a non-empty SUBSET of the segment's; or an exact token (a normal
-  //    interpretation that is itself a live key interpreting to exactly itself).
-  //    The rewrite is DIRECT (no opaque alias exists in this mode).
+  //    genuinely resolved rather than shifted.
+  //  * direct: the chosen token must itself enumerate uniquely to itself.
+  //  * prefix (v4): a live-proven narrowing key or exact token of this segment.
   std::string target = chosen;
   bool prefix_option = false;
   if (mode == LockMode::kTokenAlias) {
@@ -1244,7 +1579,6 @@ extern "C" int rb_apply_ambiguity_spelling(uintptr_t session_id,
       return RB_AMBIG_INVALID;
     target = alias;
   } else if (mode == LockMode::kDirect) {
-    // The direct target must itself enumerate uniquely to the chosen token.
     std::set<std::string> self_set;
     if (!enumerate_segment_spellings(session.get(), chosen, &self_set))
       return RB_AMBIG_INVALID;
@@ -1253,16 +1587,15 @@ extern "C" int rb_apply_ambiguity_spelling(uintptr_t session_id,
     target = chosen;
   } else if (mode == LockMode::kPrefix) {
     if (chosen.empty() || chosen.size() > 64) return RB_AMBIG_INVALID;
-    std::vector<PrefixOption> options;
-    if (!enumerate_prefix_options(session.get(), capability.prefix_keys, raw, &options))
-      return RB_AMBIG_INVALID;
-    for (const auto& option : options) {
-      if (option.key == chosen) { prefix_option = true; break; }
+    if (!is_leading_prefix) {
+      std::vector<PrefixOption> options;
+      if (!enumerate_prefix_options(session.get(), capability.prefix_keys, raw, &options))
+        return RB_AMBIG_INVALID;
+      for (const auto& option : options) {
+        if (option.key == chosen) { prefix_option = true; break; }
+      }
     }
     if (!prefix_option) {
-      // Not a letter-class narrowing: only an EXACT token of this segment may be
-      // locked directly, and only when it is itself a live key resolving to
-      // exactly that token.
       if (spellings.find(chosen) == spellings.end()) return RB_AMBIG_INVALID;
       std::set<std::string> exact_tokens;
       if (!enumerate_exact_token_options(
@@ -1274,35 +1607,45 @@ extern "C" int rb_apply_ambiguity_spelling(uintptr_t session_id,
     target = chosen;
   }
 
+  // When locking a leading prefix in alias mode, insert the schema's explicit
+  // delimiter between the locked alias and trailing reduced digits so librime
+  // keeps the syllable boundary unambiguous (avoiding double delimiters).
+  std::string replacement = target;
+  if (is_leading_prefix && mode == LockMode::kTokenAlias && delim != '\0' &&
+      input[static_cast<size_t>(segment_end)] != delim) {
+    replacement.push_back(delim);
+  }
+
   const std::string rewritten =
-      replace_span(input, segment_start, segment_end, target);
+      replace_span(input, segment_start, segment_end, replacement);
   context->set_input(rewritten);
 
   // Post-validate; never leave a half-written state.
-  const int expected_end = segment_start + static_cast<int>(target.size());
+  const int expected_back_start = static_cast<int>(orig_back_start);
+  const int expected_back_end =
+      static_cast<int>(orig_back_end) + static_cast<int>(replacement.size()) -
+      (segment_end - segment_start);
   bool ok = context->IsComposing() && context->input() == rewritten;
   if (ok) {
-    const auto& composition = context->composition();
-    ok = !composition.empty();
+    const auto& post_composition = context->composition();
+    ok = !post_composition.empty();
     if (ok) {
-      const rime::Segment& back = composition.back();
-      ok = back.HasTag("abc") && static_cast<int>(back.start) == segment_start &&
-           static_cast<int>(back.end) == expected_end;
+      const rime::Segment& post_back = post_composition.back();
+      ok = post_back.HasTag("abc") &&
+           static_cast<int>(post_back.start) == expected_back_start &&
+           static_cast<int>(post_back.end) == expected_back_end;
     }
   }
-  // The rewritten span must still be a valid, non-empty composition unit, and in
-  // the prefix mode it must really narrow: every interpretation of the new span
-  // has to be reachable from the segment the user actually typed. This is the
-  // same subset proof the report advertised, re-run on the post-write state.
-  if (ok && mode == LockMode::kPrefix) {
+  if (ok && mode == LockMode::kPrefix && !is_leading_prefix) {
     std::map<std::string, rime::SpellingType> narrowed;
     ok = prism_key_interpretations(session.get(), target, &narrowed) &&
          !narrowed.empty();
     if (ok) {
       const std::string live_input = context->input();
       std::string live_raw;
-      ok = live_tail_abc_span(context, live_input, segment_start, expected_end,
-                              &live_raw) && live_raw == target;
+      ok = live_tail_abc_span(context, live_input, segment_start,
+                              expected_back_end, &live_raw) &&
+           live_raw == target;
       if (ok) ok = prefix_option || narrowed.size() == 1;
     }
   }
@@ -1337,19 +1680,40 @@ extern "C" int rb_restore_ambiguity_spelling(uintptr_t session_id,
   if (mode == LockMode::kNone) return RB_AMBIG_UNSUPPORTED;
 
   // The live span is the REWRITE TARGET written by apply: the capability's opaque
-  // alias in alias mode, or the token itself in direct mode.
+  // alias in alias mode, or the token itself in direct/prefix mode.
   std::string locked_target = locked;
   if (mode == LockMode::kTokenAlias) {
     if (!capability_lock_alias(capability, locked, &locked_target))
       return RB_AMBIG_INVALID;
   } else if (mode == LockMode::kDirect) {
-    locked_target = locked;  // the span is the token itself
+    locked_target = locked;
   }
   const std::string input = context->input();
-  std::string raw;
-  if (!context->IsComposing() || input != expected ||
-      !live_tail_abc_span(context, input, segment_start, segment_end, &raw))
+  if (!context->IsComposing() || input != expected) return RB_AMBIG_STALE;
+  const auto& composition = context->composition();
+  if (composition.empty()) return RB_AMBIG_STALE;
+  const rime::Segment& back = composition.back();
+  if (!back.HasTag("abc") || back.end <= back.start || back.end > input.size())
     return RB_AMBIG_STALE;
+  // Copy segment offsets before set_input() mutates `composition`.
+  const size_t orig_back_start = back.start;
+  const size_t orig_back_end = back.end;
+  if (segment_start < static_cast<int>(orig_back_start) ||
+      segment_end <= segment_start ||
+      segment_end > static_cast<int>(orig_back_end))
+    return RB_AMBIG_STALE;
+
+  const char delim = speller_non_space_delimiter(config);
+  const std::string raw_span =
+      input.substr(static_cast<size_t>(segment_start),
+                   static_cast<size_t>(segment_end - segment_start));
+  std::string raw = raw_span;
+  // Prefix locks and continued-input locks may carry a trailing delimiter after
+  // the alias (`90xxx'`); strip that single delimiter before comparing/proving.
+  if (mode == LockMode::kTokenAlias && delim != '\0' && !raw.empty() &&
+      raw.back() == delim) {
+    raw.pop_back();
+  }
   if (raw != locked_target) return RB_AMBIG_STALE;
 
   // A reduced code is only the schema's own typeable alphabet, never arbitrary
@@ -1361,11 +1725,7 @@ extern "C" int rb_restore_ambiguity_spelling(uintptr_t session_id,
     if (alphabet.find(c) == std::string::npos) return RB_AMBIG_INVALID;
   }
 
-  // Re-prove the locked span from the CURRENT prism before touching input: the
-  // alias must resolve to exactly the token being unlocked. In the prefix mode
-  // the locked span is the narrowing key itself, and its validity is proved on
-  // the REDUCED side below (the reduced code must still offer that exact key),
-  // which is the strongest form of "this unlock is lossless".
+  // Re-prove the locked span from the CURRENT prism before touching input.
   if (mode != LockMode::kPrefix) {
     std::set<std::string> locked_set;
     if (!enumerate_segment_spellings(session.get(), raw, &locked_set))
@@ -1382,15 +1742,19 @@ extern "C" int rb_restore_ambiguity_spelling(uintptr_t session_id,
       replace_span(input, segment_start, segment_end, reduced);
   context->set_input(rewritten);
 
-  const int expected_end = segment_start + static_cast<int>(reduced.size());
+  const int expected_back_start = static_cast<int>(orig_back_start);
+  const int expected_back_end =
+      static_cast<int>(orig_back_end) + static_cast<int>(reduced.size()) -
+      (segment_end - segment_start);
   bool ok = context->IsComposing() && context->input() == rewritten;
   if (ok) {
-    const auto& composition = context->composition();
-    ok = !composition.empty();
+    const auto& post_composition = context->composition();
+    ok = !post_composition.empty();
     if (ok) {
-      const rime::Segment& back = composition.back();
-      ok = back.HasTag("abc") && static_cast<int>(back.start) == segment_start &&
-           static_cast<int>(back.end) == expected_end;
+      const rime::Segment& post_back = post_composition.back();
+      ok = post_back.HasTag("abc") &&
+           static_cast<int>(post_back.start) == expected_back_start &&
+           static_cast<int>(post_back.end) == expected_back_end;
     }
   }
   // The reduced code must genuinely re-enumerate to the spelling being
@@ -1399,7 +1763,6 @@ extern "C" int rb_restore_ambiguity_spelling(uintptr_t session_id,
     const std::string reduced_raw = context->input().substr(
         static_cast<size_t>(segment_start), reduced.size());
     if (mode == LockMode::kPrefix) {
-      // Lossless means the reduced code still offers exactly this key.
       std::vector<PrefixOption> reduced_options;
       std::set<std::string> reduced_spellings;
       std::set<std::string> reduced_exact;

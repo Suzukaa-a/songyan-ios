@@ -77,4 +77,35 @@ final class CompactFoldCodesTests: XCTestCase {
         XCTAssertTrue(generatedText.contains("initial_quality: 2.5"))
         XCTAssertTrue(generatedText.contains("enable_completion: false"))
     }
+
+    func testNineKeyCompanionRaisesMaxHomophonesTo32WhileCompactLetterKeepsSource() throws {
+        let sourceYAML = """
+            schema:
+              schema_id: songyan_quanpin
+              name: 松烟拼音
+            engine:
+              translators:
+                - script_translator
+            speller:
+              alphabet: zyxwvutsrqponmlkjihgfedcba
+            translator:
+              dictionary: songyan_pinyin
+              prism: songyan_pinyin
+              max_homophones: 8
+            songyan_grammar:
+              max_homophones: 8
+            """
+        let compiled = Data(sourceYAML.utf8)
+        let generated9 = try CompactSchemaAdapter.generate(
+            compiled: compiled, sourceID: "songyan_quanpin", fold: .phone9)
+        let text9 = String(decoding: generated9, as: UTF8.self)
+        XCTAssertTrue(text9.contains("max_homophones: 32"), text9)
+        XCTAssertFalse(text9.contains("max_homophones: 8"), text9)
+
+        let generated14 = try CompactSchemaAdapter.generate(
+            compiled: compiled, sourceID: "songyan_quanpin", fold: .merged14)
+        let text14 = String(decoding: generated14, as: UTF8.self)
+        XCTAssertTrue(text14.contains("max_homophones: 8"), text14)
+        XCTAssertFalse(text14.contains("max_homophones: 32"), text14)
+    }
 }

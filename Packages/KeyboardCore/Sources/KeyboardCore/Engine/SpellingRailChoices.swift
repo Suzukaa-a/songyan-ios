@@ -30,13 +30,14 @@ public struct SpellingRailChoices: Equatable, Sendable {
             report.segment.lowerBound >= 0, !report.segment.isEmpty,
             report.segment.upperBound <= input.utf8.count
         {
+            let candidates = report.allLockableOptions
             result.lockOptions =
                 readings.coverage.flatMap { coverage in
                     SyllableOrder.typedKeys(of: report, in: input).map {
                         SyllableOrder.spellingOptions(
-                            report.options, typedKeys: $0, keyForLetter: coverage.keyForLetter)
+                            candidates, typedKeys: $0, keyForLetter: coverage.keyForLetter)
                     }
-                } ?? report.options
+                } ?? candidates
         }
         if readings.revision == revision {
             result.isFiltering = readings.isFiltering

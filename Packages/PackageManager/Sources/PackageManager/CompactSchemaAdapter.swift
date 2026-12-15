@@ -43,6 +43,21 @@ public enum CompactSchemaAdapter {
         return nil
     }
 
+    /// Minimum `max_homophones` for generated 9-key companions. Nine-key folds 3-4 letters per
+    /// digit, so a single digit span can hold far more distinct syllables than 26-key; librime's
+    /// default (1) or 26-key cap (8) prunes entire Mandarin syllables from the lattice.
+    public static let nineKeyMaxHomophones = 32
+
+    private static func raiseMaxHomophones(in section: inout [String: Any]) {
+        let existing: Int? = {
+            if let value = section["max_homophones"] as? Int { return value }
+            if let number = section["max_homophones"] as? NSNumber { return number.intValue }
+            return nil
+        }()
+        if let existing, existing >= nineKeyMaxHomophones { return }
+        section["max_homophones"] = nineKeyMaxHomophones
+    }
+
     public static func identifier(sourceID: String, fold: CompactFold) -> String {
         let hash = SHA256.hash(data: Data(sourceID.utf8)).prefix(10).map { String(format: "%02x", $0) }.joined()
         return "keyboard_" + hash + "_" + fold.id
@@ -183,6 +198,13 @@ public enum CompactSchemaAdapter {
         // (9) keys it is meaningless, so a companion never inherits the source's switch.
         if translator[TypoCorrection.configLeaf] != nil { translator[TypoCorrection.configLeaf] = false }
         if !nineKey { Self.addExactTokenPreedit(fold.exactTokenPreedit, to: &translator) }
+        if nineKey {
+            Self.raiseMaxHomophones(in: &translator)
+            if var grammar = root["songyan_grammar"] as? [String: Any], grammar["max_homophones"] != nil {
+                Self.raiseMaxHomophones(in: &grammar)
+                root["songyan_grammar"] = grammar
+            }
+        }
         // Post-commit prediction (predictor / predict_translator and their config) is inherited
         // as is: it keys on commits, not on the spelling, so compact input predicts the same.
         root[producer.namespace] = translator

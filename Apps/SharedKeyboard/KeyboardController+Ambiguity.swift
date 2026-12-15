@@ -110,11 +110,13 @@ extension KeyboardController {
         if ambiguityPicker.phase == .locked {
             ambiguityDebounceTask?.cancel()
             ambiguityReadID = nil
-            if ambiguityPicker.lock?.rewrittenInput != snapshot.rawInput {
-                ambiguityPicker.clear()
-                ambiguityReportSource = nil
+            if ambiguityPicker.lock?.rewrittenInput == snapshot.rawInput {
+                return
             }
-            return
+            // Keep locked prefix history for Backspace restoration while querying
+            // the newly unlocked tail segment after continued input.
+            ambiguityPicker.releaseActiveLockForContinuedInput()
+            ambiguityReportSource = nil
         }
         let revision = session.compositionRevision
         let input = snapshot.rawInput
@@ -182,11 +184,13 @@ extension KeyboardController {
         }
     }
 
-    /// Selects a composition option (only from report.lockable). CAS; never selects, commits, or inserts a literal.
+    /// Selects a composition option (only from report.lockable / lockable leadingOptions).
+    /// CAS; never selects, commits, or inserts a literal.
     public func selectAmbiguityOption(_ option: String) {
         guard ambiguityEligible,
             case .available = ambiguityPicker.phase,
             let report = ambiguityPicker.report,
+            let segment = report.segment(for: option),
             ambiguityPicker.accepts(
                 option: option, revision: session.compositionRevision,
                 input: snapshot.rawInput)
@@ -195,7 +199,6 @@ extension KeyboardController {
             return
         }
         let originalInput = report.revisionInput
-        let segment = report.segment
         let outcome = session.applyAmbiguityOption(
             option, expectedInput: originalInput,
             segment: segment)
@@ -207,7 +210,9 @@ extension KeyboardController {
             ambiguityPicker.markLocked(
                 option: option, originalInput: originalInput,
                 originalSegment: segment, rewrittenInput: newInput,
-                rewrittenSegment: segment.lowerBound..<end)
+                rewrittenSegment: segment.lowerBound..<end,
+                lockMode: report.lockMode,
+                continuationDelimiter: report.continuationDelimiter)
             refresh()
         default:
             ambiguityPicker.fail(Self.ambiguityFailureMessage(outcome))
@@ -241,6 +246,57 @@ extension KeyboardController {
             inputError = message
             onInputError?(message)
             refresh()
+            return false
+        }
+    }
+
+    /// Keeps a locked syllable in place when the user continues typing digits or the syllable
+    /// separator `'`. For an alias lock sitting at the end of raw input, inserts the schema's
+    /// non-space delimiter before a new digit so librime keeps the locked syllable separated
+    /// from the next syllable while retaining the lock in `lockedPrefixes` for Backspace undo.
+    func prepareAmbiguityLockForContinuedCode(_ value: String) {
+        guard ambiguityPicker.phase == .locked else { return }
+        guard ambiguityEligible, let lock = ambiguityPicker.lock else {
+            ambiguityPicker.clear()
+            return
+        }
+        let raw = snapshot.rawInput
+        let needsDelimiter =
+            lock.lockMode == .tokenAlias
+            && lock.rewrittenSegment.upperBound == raw.utf8.count
+        let delimiter = lock.continuationDelimiter
+        ambiguityPicker.releaseActiveLockForContinuedInput()
+        if needsDelimiter, let delimiter, !delimiter.isEmpty,
+            value != delimiter, !raw.hasSuffix(delimiter)
+        {
+            session.tap(.code(delimiter))
+        }
+    }
+
+    /// When Backspace reaches the trailing boundary of a persisted locked alias (`90xxx` or
+    /// `90xxx'`), restores its original reduced digits rather than letting librime slice one
+    /// character off the opaque alias.
+    @discardableResult
+    func undoTrailingLockedPrefixIfNeeded() -> Bool {
+        guard ambiguityEligible, snapshot.isComposing else { return false }
+        let raw = snapshot.rawInput
+        guard let match = ambiguityPicker.matchingTrailingPrefixLock(for: raw) else { return false }
+        let reduced = Self.substring(match.lock.originalInput, utf8Range: match.lock.originalSegment)
+        guard !reduced.isEmpty else {
+            ambiguityPicker.popTrailingPrefixLock()
+            return false
+        }
+        let outcome = session.restoreAmbiguity(
+            expectedInput: raw,
+            segment: match.segment,
+            expectedOption: match.lock.chosenOption,
+            reducedCode: reduced)
+        switch outcome {
+        case .applied:
+            ambiguityPicker.popTrailingPrefixLock()
+            refresh()
+            return true
+        default:
             return false
         }
     }

@@ -295,6 +295,99 @@ struct AmbiguityMain {
                 expectedSpelling: "yun", reducedCode: "986")
             check(staleRestore == .stale, "t9 restore on unlocked span -> stale (got \(staleRestore))")
             engine.clearComposition()
+
+            // ---- P0 #1 & P0 #4: leading prefix-edge enumeration + persistent prefix lock ----
+            type("64426")
+            guard let report64426 = engine.ambiguitySpellings() else {
+                fail("t9 64426: bridge refused to answer")
+            }
+            check(report64426.spellings.isEmpty, "t9 64426 has no single full-span spelling")
+            check(
+                report64426.continuationDelimiter == "'",
+                "t9 64426 reports continuation delimiter ''' (got \(String(describing: report64426.continuationDelimiter)))")
+            let leadingNi = report64426.leadingSpellings.first(where: { $0.spelling == "ni" })
+            check(
+                leadingNi?.spanEnd == 2 && leadingNi?.lockable == true,
+                "t9 64426 enumerates lockable leading prefix ni [0,2) (got \(report64426.leadingSpellings))")
+            // Apply leading prefix lock `ni` on `64426`: rewrites only [0,2) -> `90xxx'` and preserves `426`.
+            let prefixApply = engine.applyAmbiguitySpelling(
+                expectedInput: "64426", segmentStart: 0, segmentEnd: 2, spelling: "ni")
+            check(prefixApply == .applied, "t9 64426 prefix lock ni -> applied (got \(prefixApply))")
+            let prefixLocked = engine.state()
+            check(
+                prefixLocked.input.hasSuffix("'426") && prefixLocked.input.hasPrefix("90"),
+                "t9 64426 prefix lock rewrites leading span only (got '\(prefixLocked.input)')")
+            check(
+                prefixLocked.candidates.map(\.text).contains("你好"),
+                "t9 64426 prefix lock surfaces 你好 (got \(prefixLocked.candidates.map(\.text)))")
+            check(
+                prefixLocked.highlightedSpelling == "ni hao",
+                "t9 64426 prefix lock highlighted spelling is 'ni hao' (got '\(prefixLocked.highlightedSpelling)')")
+            // Next report advances past the locked alias prefix to the unlocked tail `426`.
+            guard let tailAfterLock = engine.ambiguitySpellings() else {
+                fail("t9 64426 after prefix lock: bridge refused to answer")
+            }
+            let prefixLen = prefixLocked.input.utf8.count - 3
+            check(
+                tailAfterLock.segment.start == prefixLen && tailAfterLock.segment.end == prefixLocked.input.utf8.count,
+                "t9 tail after prefix lock covers '426' [\(prefixLen),\(prefixLocked.input.utf8.count)) (got [\(tailAfterLock.segment.start),\(tailAfterLock.segment.end)))")
+            check(
+                tailAfterLock.spellings == ["hao"],
+                "t9 tail after prefix lock spells ['hao'] (got \(tailAfterLock.spellings))")
+            // Restoring the prefix span recovers `64426` losslessly.
+            let prefixRestore = engine.restoreAmbiguitySpelling(
+                expectedInput: prefixLocked.input, segmentStart: 0, segmentEnd: prefixLen,
+                expectedSpelling: "ni", reducedCode: "64")
+            check(prefixRestore == .applied, "t9 prefix lock restore -> applied (got \(prefixRestore))")
+            check(engine.state().input == "64426", "t9 prefix lock restore recovers '64426' (got '\(engine.state().input)')")
+            engine.clearComposition()
+
+            // Persistent lock across continued digits: lock `64` -> `ni`, then feed `'` + `426`.
+            type("64")
+            let lock64 = engine.applyAmbiguitySpelling(
+                expectedInput: "64", segmentStart: 0, segmentEnd: 2, spelling: "ni")
+            check(lock64 == .applied, "t9 64 lock ni -> applied (got \(lock64))")
+            let niAlias = engine.state().input
+            type("'426")
+            let continued = engine.state()
+            check(
+                continued.input == "\(niAlias)'426",
+                "t9 continued digits after lock preserve alias + delimiter (got '\(continued.input)')")
+            check(
+                continued.candidates.map(\.text).contains("你好"),
+                "t9 continued digits after lock surface 你好 (got \(continued.candidates.map(\.text)))")
+            // Backspacing back to `niAlias'` and restoring recovers `64` cleanly without slicing the alias.
+            for _ in 0..<3 {
+                _ = try! engine.processKey(RimeKey.backspace)
+            }
+            let atBoundary = engine.state().input
+            check(atBoundary == "\(niAlias)'", "t9 backspace reaches trailing delimiter boundary (got '\(atBoundary)')")
+            let boundaryRestore = engine.restoreAmbiguitySpelling(
+                expectedInput: atBoundary, segmentStart: 0, segmentEnd: atBoundary.utf8.count,
+                expectedSpelling: "ni", reducedCode: "64")
+            check(boundaryRestore == .applied, "t9 trailing delimiter restore -> applied (got \(boundaryRestore))")
+            check(engine.state().input == "64", "t9 trailing delimiter restore recovers '64' (got '\(engine.state().input)')")
+            engine.clearComposition()
+
+            // ---- P0 #3: OpenCC Traditional Chinese (ShadowCandidate) readings preserved ----
+            if FileManager.default.fileExists(atPath: (shared as NSString).appendingPathComponent("opencc/s2t.json")) {
+                engine.setOption("zht", value: true)
+                type("486")
+                let zhtState = engine.state()
+                let zhtPage = (try? engine.readCandidatePage(fromIndex: 0, count: 16, includeReadings: true)) ?? []
+                let tradGuo = zhtPage.first(where: { $0.text == "國" })
+                check(
+                    tradGuo != nil,
+                    "t9 zht 486 produces Traditional 國 (got \(zhtPage.map(\.text)))")
+                check(
+                    tradGuo?.readingsComplete == true && tradGuo?.readingPaths?.contains(["guo"]) == true,
+                    "t9 zht ShadowCandidate 國 keeps readingsComplete=true and path [guo] (got complete=\(String(describing: tradGuo?.readingsComplete)) paths=\(String(describing: tradGuo?.readingPaths)))")
+                check(
+                    zhtState.highlightedSpelling == "guo",
+                    "t9 zht ShadowCandidate 國 decodes highlightedSpelling='guo' (got '\(zhtState.highlightedSpelling)')")
+                engine.clearComposition()
+                engine.setOption("zht", value: false)
+            }
         } else {
             print("SKIP: no t9 schema")
         }

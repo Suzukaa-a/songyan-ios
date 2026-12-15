@@ -360,13 +360,17 @@ public enum SyllableOrder {
     ) -> [String] {
         guard !keyForLetter.isEmpty, !typedKeys.isEmpty else { return options }
         let common = commonRank(for: options)
-        func literal(_ option: String) -> Bool {
+        // Rank full-span literal matches before shorter leading-prefix matches, and both
+        // before non-literal derived spellings; within each length, common Mandarin leads.
+        func literalLength(_ option: String) -> Int {
             let keys = option.lowercased().compactMap { keyForLetter[$0] }
-            return keys.count == option.count && String(keys) == typedKeys
+            guard keys.count == option.count else { return 0 }
+            let mapped = String(keys)
+            return typedKeys.hasPrefix(mapped) ? keys.count : 0
         }
         return options.enumerated().sorted { left, right in
-            let a = literal(left.element), b = literal(right.element)
-            if a != b { return a }
+            let a = literalLength(left.element), b = literalLength(right.element)
+            if a != b { return a > b }
             let x = common[left.element] ?? Int.max, y = common[right.element] ?? Int.max
             return x != y ? x < y : left.offset < right.offset
         }.map(\.element)

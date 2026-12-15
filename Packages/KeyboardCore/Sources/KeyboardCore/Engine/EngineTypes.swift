@@ -556,6 +556,17 @@ public enum EngineBackendError: Error, Equatable, Sendable {
 /// shuangpin, shape codes, zhuyin, dialects, and custom syllable tables alike); nothing is
 /// guessed from pinyin tables, keycaps, candidate comments/literals, or dictionary text.
 public struct AmbiguitySpellingsReport: Equatable, Sendable {
+    /// A lockable leading-prefix spelling covering `segment.lowerBound..<spanEnd` inside `revisionInput`.
+    public struct LeadingOption: Equatable, Sendable {
+        public let spelling: String
+        public let spanEnd: Int
+
+        public init(spelling: String, spanEnd: Int) {
+            self.spelling = spelling
+            self.spanEnd = spanEnd
+        }
+    }
+
     /// The full raw input the tail segment belongs to (used to reject stale taps).
     public let revisionInput: String
     /// UTF-8 byte range [start, end) of the tail segment in raw input.
@@ -575,14 +586,35 @@ public struct AmbiguitySpellingsReport: Equatable, Sendable {
     /// Per-option semantic label (`exact` / `initial` / `mixed`); UI data only, never
     /// authorizes: only items in `options` can be applied. Empty in other modes.
     public let optionSemantics: [String: String]
+    /// Lockable leading-prefix spellings (for multi-syllable digit runs) covering `segment.lowerBound..<spanEnd`.
+    public let leadingOptions: [LeadingOption]
+    /// Schema's non-space delimiter (typically `'`) for keeping a locked alias separated from continued digits.
+    public let continuationDelimiter: String?
+
+    /// All lockable options (full-span first, followed by leading-prefix options).
+    public var allLockableOptions: [String] {
+        guard !leadingOptions.isEmpty else { return options }
+        return options + leadingOptions.map(\.spelling)
+    }
+
+    /// Raw UTF-8 byte span in `revisionInput` that `option` rewrites, or nil when `option` is not lockable.
+    public func segment(for option: String) -> Range<Int>? {
+        if options.contains(option) { return segment }
+        if let leading = leadingOptions.first(where: { $0.spelling == option }) {
+            return segment.lowerBound..<leading.spanEnd
+        }
+        return nil
+    }
+
     /// Fewer than 2 selectable (lockable) spellings = unambiguous.
-    public var isAmbiguous: Bool { options.count >= 2 }
-    public var isLockable: Bool { lockMode != .none && !options.isEmpty }
+    public var isAmbiguous: Bool { options.count + leadingOptions.count >= 2 }
+    public var isLockable: Bool { lockMode != .none && (!options.isEmpty || !leadingOptions.isEmpty) }
 
     public init(
         revisionInput: String, segment: Range<Int>, options: [String],
         allSpellings: [String], lockMode: AmbiguityLockMode, isComplete: Bool,
-        prefixOptions: [String] = [], optionSemantics: [String: String] = [:]
+        prefixOptions: [String] = [], optionSemantics: [String: String] = [:],
+        leadingOptions: [LeadingOption] = [], continuationDelimiter: String? = nil
     ) {
         self.revisionInput = revisionInput
         self.segment = segment
@@ -592,6 +624,8 @@ public struct AmbiguitySpellingsReport: Equatable, Sendable {
         self.isComplete = isComplete
         self.prefixOptions = prefixOptions
         self.optionSemantics = optionSemantics
+        self.leadingOptions = leadingOptions
+        self.continuationDelimiter = continuationDelimiter
     }
 }
 
