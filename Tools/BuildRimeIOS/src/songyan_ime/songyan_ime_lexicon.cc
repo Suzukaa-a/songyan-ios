@@ -462,6 +462,14 @@ class RimeTableLexicon final : public IImeLexicon {
     if (!valid_ || !dict_ || !syllable_ids || len == 0 || max_results == 0) return;
     if (IsJyutpingMode(mode) != IsJyutpingMode(mode_)) return;
 
+    // Delegate single-syllable lookup to the merged frequency-sorted cache so Stage 1
+    // Viterbi always sees the true top-frequency characters (O(1), zero table scan).
+    if (len == 1) {
+      bool ignored_more = false;
+      LookupSingleChars(mode, syllable_ids[0], 0, max_results, out, ignored_more);
+      return;
+    }
+
     rime::Code code;
     code.reserve(len);
     for (size_t i = 0; i < len; ++i) {

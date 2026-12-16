@@ -580,11 +580,12 @@ SyllableLattice BuildSyllableLattice(
             AddLatticeEdge(lat.edges[i], e);
           }
         }
-        // Single-digit initial abbreviation at segment end ONLY (e.g. `436943642` ->
-        // trailing `2` completes `chang`, or single-key `4` -> `he/hao/hui`).
-        // NEVER expand mid-sentence single digits when an exact/prefix parse exists!
-        if (opts.enable_abbrev && len == 1 && at_seg_end && !node->abbrev_ids.empty()) {
+        // Single-digit initial abbreviation at segment end for short/live phrases (n <= 10,
+        // e.g. `436943642` -> trailing `2` completes `chang` for `很正常`, or single key `4`).
+        // Longer completed sentences skip the 64-edge trailing abbrev fanout unless fallback needed.
+        if (opts.enable_abbrev && len == 1 && at_seg_end && n <= 10 && !node->abbrev_ids.empty()) {
           const size_t cap = std::min<size_t>(node->abbrev_ids.size(), 64);
+          const float base_pen = (n > 1) ? 2.15f : kPenaltyAbbrev;
           for (size_t k = 0; k < cap; ++k) {
             const uint16_t aid = node->abbrev_ids[k];
             if (IsMandarinRailJunk(kMandarinSyllables[aid].spelling)) continue;
@@ -593,7 +594,7 @@ SyllableLattice BuildSyllableLattice(
             e.end = static_cast<uint16_t>(i + 1);
             e.syllable_id = aid;
             e.is_abbrev = true;
-            e.penalty = kPenaltyAbbrev + 0.005f * static_cast<float>(k);
+            e.penalty = base_pen + 0.005f * static_cast<float>(k);
             AddLatticeEdge(lat.edges[i], e);
           }
         }
@@ -786,20 +787,6 @@ SyllableLattice BuildSyllableLattice(
           AddLatticeEdge(lat.edges[i], e);
         }
       }
-
-      const bool at_seg_end = (i + len == n) || (lower[i + len] == '\'');
-      if (at_seg_end && node->exact_ids.empty() && !node->prefix_ids.empty()) {
-        const size_t cap = std::min<size_t>(node->prefix_ids.size(), 10);
-        for (size_t k = 0; k < cap; ++k) {
-          LatticeEdge e;
-          e.start = static_cast<uint16_t>(i);
-          e.end = static_cast<uint16_t>(i + len);
-          e.syllable_id = node->prefix_ids[k];
-          e.is_prefix = true;
-          e.penalty = kPenaltyPrefix + 0.01f * static_cast<float>(k);
-          AddLatticeEdge(lat.edges[i], e);
-        }
-      }
     }
   }
 
@@ -818,6 +805,33 @@ SyllableLattice BuildSyllableLattice(
       if (strict_reach[nxt]) {
         strict_reach[i] = true;
         break;
+      }
+    }
+  }
+
+  // Emit trailing unfinished-syllable prefixes ONLY when no clean exact/fuzzy parse covers
+  // the input, so valid exact syllables (`hen`, `jing`, `hang`, `ken`, `huigun`) are never
+  // split into `exact + trailing_1char_prefix` (`he+ni`, `jin+guan`, `hui+gu+ni`).
+  if (!strict_reach[0]) {
+    for (size_t i = 0; i < n; ++i) {
+      if (lock_at_pos[i] >= 0 || lower[i] == '\'') continue;
+      const size_t max_len = std::min(kMaxSyllableKeys, n - i);
+      for (size_t len = 1; len <= max_len; ++len) {
+        if (span_touches_lock(i, i + len) || span_has_sep(i, i + len)) break;
+        const bool at_seg_end = (i + len == n) || (lower[i + len] == '\'');
+        if (!at_seg_end) continue;
+        const auto* node = trie.Walk(std::string_view(lower.data() + i, len));
+        if (!node || !node->exact_ids.empty() || node->prefix_ids.empty()) continue;
+        const size_t cap = std::min<size_t>(node->prefix_ids.size(), 10);
+        for (size_t k = 0; k < cap; ++k) {
+          LatticeEdge e;
+          e.start = static_cast<uint16_t>(i);
+          e.end = static_cast<uint16_t>(i + len);
+          e.syllable_id = node->prefix_ids[k];
+          e.is_prefix = true;
+          e.penalty = kPenaltyPrefix + 0.01f * static_cast<float>(k);
+          AddLatticeEdge(lat.edges[i], e);
+        }
       }
     }
   }

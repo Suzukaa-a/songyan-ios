@@ -14,15 +14,15 @@ namespace songyan::ime {
 namespace {
 
 constexpr size_t kBeamWidth = 16;
+constexpr size_t kT9BeamWidth = 24;
 constexpr size_t kMaxPhraseSyllables = 6;
 constexpr size_t kMaxChainsPerPos = 512;
 constexpr size_t kMaxEnglishSpanLen = 18;
 constexpr size_t kRescoreTopK = 12;
 
 constexpr float kMultiSylCohesion = 1.25f;
+constexpr float kWordBoundaryPenalty = -1.15f;
 constexpr float kUserWordBoost = 1.65f;
-constexpr float kFoldedEnMinWeight2 = -9.5f;
-constexpr float kFoldedEnMinWeight3Plus = -12.3f;
 constexpr float kCswBridgeBonus = 0.35f;
 constexpr float kCswShortPenalty = -2.50f;
 
@@ -46,8 +46,10 @@ struct SylChain {
   uint8_t len = 0;
   std::array<uint16_t, kMaxPhraseSyllables> ids{};
   std::array<uint16_t, kMaxPhraseSyllables> starts{};
+  std::array<uint16_t, kMaxPhraseSyllables> ends{};
   float penalty = 0.0f;
   bool has_typo = false;
+  bool has_non_exact = false;
 };
 
 std::string JoinTokens(const std::vector<std::string>& toks) {
@@ -488,7 +490,9 @@ void ImeEngine::DecodeViterbiAndCsw() {
   en_hits.reserve(8);
   chains.reserve(kMaxChainsPerPos);
 
-  auto push_beam = [](std::vector<BeamNode>& dst, BeamNode&& node) {
+  const size_t beam_width =
+      (config_.mode == InputMode::kT9NineKey) ? kT9BeamWidth : kBeamWidth;
+  auto push_beam = [beam_width](std::vector<BeamNode>& dst, BeamNode&& node) {
     // Deduplicate identical canonical_text keeping highest score.
     for (auto& ex : dst) {
       if (ex.canonical_text == node.canonical_text) {
@@ -496,7 +500,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
         return;
       }
     }
-    if (dst.size() < kBeamWidth) {
+    if (dst.size() < beam_width) {
       dst.push_back(std::move(node));
       return;
     }
@@ -512,6 +516,29 @@ void ImeEngine::DecodeViterbiAndCsw() {
     return p;
   };
 
+  // Returns true if `[start, end)` can be completely segmented by exact CJK edges.
+  auto is_covered_by_exact_cjk = [&](size_t start, size_t end) -> bool {
+    if (start >= end || end > n) return false;
+    const size_t span = end - start;
+    std::vector<bool> reach(span + 1, false);
+    reach[0] = true;
+    for (size_t off = 0; off < span; ++off) {
+      if (!reach[off]) continue;
+      const size_t p = start + off;
+      if (raw_input_[p] == '\'') {
+        reach[off + 1] = true;
+        continue;
+      }
+      for (const auto& e : lattice_.edges[p]) {
+        if (!e.is_exact) continue;
+        if (e.end <= end) {
+          reach[e.end - start] = true;
+        }
+      }
+    }
+    return reach[span];
+  };
+
   // Enumerate bounded syllable chains starting at `start_pos` in BFS order so
   // exact, lowest-penalty syllables are always expanded before abbrev/fuzzy edges.
   auto collect_chains = [&](size_t start_pos) {
@@ -521,14 +548,17 @@ void ImeEngine::DecodeViterbiAndCsw() {
       uint8_t depth;
       std::array<uint16_t, kMaxPhraseSyllables> ids;
       std::array<uint16_t, kMaxPhraseSyllables> starts;
+      std::array<uint16_t, kMaxPhraseSyllables> ends;
       float penalty;
       bool has_typo;
+      bool has_non_exact;
     };
     std::vector<Frame> queue;
     queue.reserve(128);
-    queue.push_back({start_pos, 0, {}, {}, 0.0f, false});
+    queue.push_back({start_pos, 0, {}, {}, {}, 0.0f, false, false});
 
-    const size_t max_chains = (n <= 4) ? 1024 : kMaxChainsPerPos;
+    const bool is_t9_mode = (config_.mode == InputMode::kT9NineKey);
+    const size_t max_chains = (n <= 4) ? 1024 : (is_t9_mode ? 768 : kMaxChainsPerPos);
     for (size_t qhead = 0; qhead < queue.size() && chains.size() < max_chains; ++qhead) {
       const Frame cur = queue[qhead];
       const size_t p = skip_sep(cur.pos);
@@ -539,9 +569,12 @@ void ImeEngine::DecodeViterbiAndCsw() {
       // trailing abbreviations (e.g. 436943642 -> hen zheng chang) never miss.
       const bool at_last_key = (p + 1 == n);
       const size_t fanout_cap =
-          at_last_key ? 64
-                      : ((cur.depth == 0) ? (n <= 4 ? 32 : 18)
-                                          : (cur.depth == 1 ? 8 : (cur.depth == 2 ? 4 : 2)));
+          at_last_key
+              ? 64
+              : ((cur.depth == 0)
+                     ? (n <= 4 ? 32 : (is_t9_mode ? 22 : 18))
+                     : (cur.depth == 1 ? (is_t9_mode ? 10 : 8)
+                                       : (cur.depth == 2 ? (is_t9_mode ? 5 : 4) : 2)));
       size_t used = 0;
       size_t typo_used = 0;
       for (const auto& e : edges) {
@@ -560,17 +593,21 @@ void ImeEngine::DecodeViterbiAndCsw() {
         SylChain sc;
         sc.ids = cur.ids;
         sc.starts = cur.starts;
+        sc.ends = cur.ends;
         sc.ids[cur.depth] = e.syllable_id;
         sc.starts[cur.depth] = static_cast<uint16_t>(p);
+        sc.ends[cur.depth] = e.end;
         sc.len = static_cast<uint8_t>(cur.depth + 1);
         sc.end = static_cast<uint16_t>(nxt);
         sc.penalty = cur.penalty + e.penalty;
         sc.has_typo = cur.has_typo || e.is_typo;
+        sc.has_non_exact = cur.has_non_exact || e.is_prefix || e.is_abbrev;
         chains.push_back(sc);
 
         if (sc.len < kMaxPhraseSyllables && nxt < n &&
-            !(config_.mode == InputMode::kT9NineKey && sc.len >= 4 && edges.size() > 6)) {
-          queue.push_back({nxt, sc.len, sc.ids, sc.starts, sc.penalty, sc.has_typo});
+            !(is_t9_mode && sc.len >= 4 && edges.size() > 6)) {
+          queue.push_back(
+              {nxt, sc.len, sc.ids, sc.starts, sc.ends, sc.penalty, sc.has_typo, sc.has_non_exact});
         }
       }
     }
@@ -604,20 +641,50 @@ void ImeEngine::DecodeViterbiAndCsw() {
 
     // A. Syllable chains -> Chinese/Cantonese dictionary + UserDB transitions.
     collect_chains(pos);
+    const bool is_t9_cur = (config_.mode == InputMode::kT9NineKey);
+    const bool is_dp_cur = (config_.mode == InputMode::kDoublePinyin);
     for (const auto& ch : chains) {
       lexicon_->LookupUserWords(config_.mode, ch.ids.data(), ch.len, 4, user_hits);
-      lexicon_->LookupWords(config_.mode, ch.ids.data(), ch.len, (ch.len == 1 ? 4 : 6), dict_hits);
+      lexicon_->LookupWords(config_.mode, ch.ids.data(), ch.len, (ch.len == 1 ? 8 : 6), dict_hits);
       if (user_hits.empty() && dict_hits.empty()) continue;
 
       auto expand_entry = [&](const LexiconEntry& entry) {
-        const float cohesion = kMultiSylCohesion * static_cast<float>(ch.len - 1);
+        // Award full multi-syllable cohesion for exact chains, and partial cohesion for
+        // real multi-syllable dict phrases formed under abbrev/prefix completion (`nh` ->
+        // `你好`, `zg` -> `中国`, `436943642` -> `很正常`, `9674` -> `我是`) so dict phrases
+        // beat fragmented 1-char chains (`你+和`).
+        const float cohesion =
+            !ch.has_non_exact
+                ? (kMultiSylCohesion * static_cast<float>(ch.len - 1))
+                : ((ch.len >= 2) ? (0.65f * kMultiSylCohesion * static_cast<float>(ch.len - 1))
+                                 : 0.0f);
+        // When the entire 26-key lowercase input is one exact Mandarin syllable (`lia`, `qia`,
+        // `dia`, `chua`, `rua`, `xian`, `bian`), prefer the maximal single syllable over
+        // splitting it into 2 shorter syllables (`li + a`, `qi + a`) unless separated by `'`.
+        // Skip when the user explicitly typed uppercase (`AI`, `OK`, `Go`).
+        bool has_upper_raw = false;
+        if (pos == 0 && ch.end == n && ch.len == 1) {
+          for (char c : raw_input_) {
+            if (c >= 'A' && c <= 'Z') {
+              has_upper_raw = true;
+              break;
+            }
+          }
+        }
+        const float full_single_syl_bonus =
+            (config_.mode == InputMode::kPinyin26 && pos == 0 && ch.end == n && ch.len == 1 &&
+             !ch.has_non_exact && !has_upper_raw)
+                ? 4.80f
+                : 0.0f;
         const float user_boost = entry.is_user_word ? kUserWordBoost : 0.0f;
-        const size_t beam_lim = std::min<size_t>(dp[pos].size(), ch.len == 1 ? 4 : 8);
+        const size_t beam_lim = std::min<size_t>(
+            dp[pos].size(), ch.len == 1 ? (is_t9_cur ? 6 : 5) : (is_t9_cur ? 10 : 8));
         for (size_t bi = 0; bi < beam_lim; ++bi) {
           const auto& prev = dp[pos][bi];
           const float bg = prev.last_word.empty()
                                ? 0.0f
                                : lexicon_->LookupBigram(prev.last_word, entry.text);
+          const float boundary_pen = (prev.word_count > 0) ? kWordBoundaryPenalty : 0.0f;
           BeamNode nxt = prev;
           nxt.canonical_text.append(entry.text);
           nxt.display_text.append(lexicon_->ConvertScript(entry.text));
@@ -625,10 +692,31 @@ void ImeEngine::DecodeViterbiAndCsw() {
                                   ch.ids.begin() + ch.len);
           for (size_t si = 0; si < ch.len; ++si) {
             nxt.syl_pos_ids.push_back({ch.starts[si], ch.ids[si]});
-            nxt.display_tokens.emplace_back(SyllableSpelling(config_.mode, ch.ids[si]));
+            const size_t span_start = ch.starts[si];
+            const size_t span_len =
+                (ch.ends[si] > ch.starts[si]) ? static_cast<size_t>(ch.ends[si] - ch.starts[si]) : 0;
+            if (is_t9_cur) {
+              // On 9-key T9, trim displayed syllable to exact digit span length so preedit
+              // never hallucinates more letters than digits typed (`4` -> `h`, `242` -> `bia`).
+              const std::string_view sp = SyllableSpelling(config_.mode, ch.ids[si]);
+              nxt.display_tokens.emplace_back(sp.substr(0, std::min(sp.size(), span_len)));
+            } else if (is_dp_cur) {
+              // On Double Pinyin, show canonical syllable for complete 2-key pairs and raw
+              // typed letter for a trailing odd 1-key prefix (`g` -> `g`, never `ge`).
+              if (span_len == 2) {
+                nxt.display_tokens.emplace_back(SyllableSpelling(config_.mode, ch.ids[si]));
+              } else {
+                nxt.display_tokens.emplace_back(raw_input_.substr(span_start, span_len));
+              }
+            } else {
+              // On 26-key Full Pinyin & Jyutping, preedit MUST show ONLY the actual typed
+              // characters segmented by syllable boundaries (`g` -> `g`, `bia` -> `bia`).
+              nxt.display_tokens.emplace_back(raw_input_.substr(span_start, span_len));
+            }
           }
           nxt.last_word = entry.text;
-          nxt.score = prev.score + entry.log_prob + cohesion + user_boost + bg - ch.penalty;
+          nxt.score = prev.score + entry.log_prob + cohesion + full_single_syl_bonus + user_boost +
+                      bg + boundary_pen - ch.penalty;
           nxt.has_cjk = true;
           nxt.has_user_word = prev.has_user_word || entry.is_user_word;
           nxt.has_typo = prev.has_typo || ch.has_typo;
@@ -682,9 +770,20 @@ void ImeEngine::DecodeViterbiAndCsw() {
         lexicon_->LookupEnglish(slice, is_t9, exact_only, 3, en_hits);
         if (en_hits.empty()) continue;
 
-        // Check if `slice` is ALSO a valid single CJK syllable (guards against pure-Chinese hijack).
+        // Check if `slice` is ALSO cleanly covered by exact CJK syllable(s) (guards against
+        // both 1-syllable and short multi-syllable pure-Chinese hijack like `maya` -> `吗呀`).
+        // Respect explicit Shift/uppercase (`AI`, `Maya`, `Go`) as intentional English.
+        bool slice_has_upper = false;
+        for (char c : slice) {
+          if (c >= 'A' && c <= 'Z') {
+            slice_has_upper = true;
+            break;
+          }
+        }
         const bool collides_with_syl =
-            !is_t9 && (LookupSyllableId(config_.mode, slice) != kInvalidSyllableId);
+            !is_t9 && !slice_has_upper &&
+            (LookupSyllableId(config_.mode, slice) != kInvalidSyllableId ||
+             (len <= 5 && is_covered_by_exact_cjk(pos, pos + len)));
 
         const size_t nxt_pos = skip_sep(pos + len);
         for (const auto& en : en_hits) {
@@ -694,20 +793,28 @@ void ImeEngine::DecodeViterbiAndCsw() {
             if (en.log_prob < floor_w) continue;
             // Strict T9 folded-English disambiguation penalty so random T9 collisions
             // (`gamma`, `ogham`, `women`, `big`, `gun`, `Jim`, `than`) NEVER beat Chinese!
-            span_bonus = (len == 3) ? -6.20f : (len == 4 ? -5.20f : -4.60f);
+            span_bonus = (len == 3) ? -7.40f : (len == 4 ? -6.40f : -5.80f);
+          } else if (collides_with_syl) {
+            span_bonus = kCswShortPenalty;
           } else {
             span_bonus = (len >= 4 ? (0.45f * static_cast<float>(len - 2)) : 0.0f) +
-                         (collides_with_syl ? kCswShortPenalty : kCswBridgeBonus);
+                         kCswBridgeBonus;
           }
           const size_t beam_lim = std::min<size_t>(dp[pos].size(), 4);
           for (size_t bi = 0; bi < beam_lim; ++bi) {
             const auto& prev = dp[pos][bi];
+            const float boundary_pen = (prev.word_count > 0) ? kWordBoundaryPenalty : 0.0f;
             BeamNode nxt = prev;
             nxt.canonical_text.append(en.text);
             nxt.display_text.append(en.text);
-            nxt.display_tokens.push_back(en.lower.empty() ? en.text : en.lower);
+            if (is_t9) {
+              const std::string& tok = en.lower.empty() ? en.text : en.lower;
+              nxt.display_tokens.emplace_back(tok.substr(0, std::min(tok.size(), len)));
+            } else {
+              nxt.display_tokens.emplace_back(raw_input_.substr(pos, len));
+            }
             nxt.last_word = en.text;
-            nxt.score = prev.score + en.log_prob + span_bonus;
+            nxt.score = prev.score + en.log_prob + span_bonus + boundary_pen;
             nxt.has_english = true;
             nxt.word_count = static_cast<uint16_t>(prev.word_count + 1);
             push_beam(dp[nxt_pos], std::move(nxt));
@@ -801,10 +908,14 @@ void ImeEngine::DecodeViterbiAndCsw() {
   std::vector<ImeCandidate> page1_chars;
   if (n >= 2 && !homophone_sources_.empty()) {
     std::vector<LexiconEntry> char_buf;
-    // Merge top candidates from the first up to 2 leading homophone sources sorted by frequency.
+    // Merge top candidates from up to 2 leading homophone sources that share the same
+    // leading span (`span_end`). Never mix shorter-span `bi` chars (`比`/`必`) into Page 1
+    // of a longer exact syllable like `bian` (`0..4`).
+    const uint16_t primary_span_end = homophone_sources_[0].span_end;
     const size_t src_lim = std::min<size_t>(homophone_sources_.size(), 2);
     for (size_t si = 0; si < src_lim; ++si) {
       auto& src = homophone_sources_[si];
+      if (si > 0 && src.span_end != primary_span_end) continue;
       bool more = false;
       lexicon_->LookupSingleChars(config_.mode, src.syllable_id, 0, 6, char_buf, more);
       for (const auto& entry : char_buf) {
@@ -1056,10 +1167,12 @@ void ImeEngine::RefreshPreeditAndRail() {
     if (!primary_candidates_.empty()) {
       const auto& top = primary_candidates_[0];
       top1_frontier_syl = top.frontier_syllable_id;
-      if (!top.display_syllables.empty() && !top.is_english) {
+      const bool covers_full_raw = (top.span_start == 0 && top.span_end == raw_input_.size());
+      if (covers_full_raw && !top.display_syllables.empty() && !top.is_english) {
         if (!preedit_.empty()) preedit_.push_back(' ');
         preedit_.append(top.display_syllables);
-      } else if (!top.syllable_ids.empty() && !top.is_csw && !top.is_english) {
+      } else if (covers_full_raw && !top.syllable_ids.empty() && !top.is_csw && !top.is_english &&
+                 config_.mode == InputMode::kDoublePinyin) {
         if (!preedit_.empty()) preedit_.push_back(' ');
         preedit_.append(FormatSyllablesPreedit(config_.mode, top.syllable_ids));
       } else {

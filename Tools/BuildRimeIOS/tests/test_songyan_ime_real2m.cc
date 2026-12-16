@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -20,6 +21,7 @@
 #include <rime/service.h>
 
 #include "songyan_ime_bridge.h"
+#include "songyan_ime_syllables.h"
 #include "songyan_omni_v10.h"
 
 namespace fs = std::filesystem;
@@ -726,6 +728,242 @@ int main() {
                 lat_ms.size(), p50, p95);
   }
 
+  // =========================================================================
+  // GROUP G: Exhaustive Regression Gate (Scenarios 53-57)
+  // =========================================================================
+  auto strip_spaces = [](std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (char c : s) {
+      if (c != ' ') out.push_back(c);
+    }
+    return out;
+  };
+
+  // Scenario 53: ALL 26 single letters a..z on 26-key (Stage 1 + Stage 2 + varied contexts)
+  // and Double Pinyin Flypy — ZERO hallucinated letters (e.g. `g` MUST stay `g`, NEVER `gen`).
+  {
+    assert(api->select_schema(sid, "songyan_pinyin"));
+    assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 0) == 1);
+    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
+    const char* contexts[] = {"", "我", "你", "他", "我们"};
+    for (const char* ctx : contexts) {
+      syime_set_context_left(eng, ctx);
+      for (char c = 'a'; c <= 'z'; ++c) {
+        syime_clear(eng);
+        syime_input_key(eng, c, 0, 0);
+        SyImeSnapshot s1{}, s2{};
+        assert(syime_get_snapshot_fast(eng, 0, 8, &s1) == 1);
+        assert(s1.preedit && std::string_view(s1.preedit) == std::string_view(&c, 1));
+        assert(syime_get_snapshot(eng, 0, 8, &s2) == 1);
+        assert(s2.preedit && std::string_view(s2.preedit) == std::string_view(&c, 1));
+        syime_snapshot_free(&s1);
+        syime_snapshot_free(&s2);
+      }
+    }
+    syime_set_context_left(eng, "");
+    // Double Pinyin Flypy single keys a..z also never expand to full syllables on 1 key.
+    assert(api->select_schema(sid, "songyan_flypy"));
+    assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 0) == 1);
+    for (char c = 'a'; c <= 'z'; ++c) {
+      syime_clear(eng);
+      syime_input_key(eng, c, 0, 0);
+      SyImeSnapshot s1{};
+      assert(syime_get_snapshot_fast(eng, 0, 8, &s1) == 1);
+      assert(s1.preedit && std::string_view(s1.preedit) == std::string_view(&c, 1));
+      syime_snapshot_free(&s1);
+    }
+    std::printf("[53] Exhaustive:26-letters  26/26 (26-key S1+S2 x 5 ctx + Flypy) 0 hallucinations PASS\n");
+  }
+
+  // Scenario 54: ALL 416 Mandarin syllables + ALL 927 incremental prefixes on 26-key.
+  {
+    assert(api->select_schema(sid, "songyan_pinyin"));
+    assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 0) == 1);
+    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
+    size_t prefix_checked = 0;
+    size_t full_ok = 0;
+    size_t full_zero = 0;
+    size_t full_split_rare = 0;
+    for (size_t i = 0; i < songyan::ime::kMandarinSyllableCount; ++i) {
+      const std::string_view sp = songyan::ime::kMandarinSyllables[i].spelling;
+      syime_clear(eng);
+      for (size_t k = 0; k < sp.size(); ++k) {
+        syime_input_key(eng, sp[k], 0, 0);
+        SyImeSnapshot s{};
+        assert(syime_get_snapshot_fast(eng, 0, 12, &s) == 1);
+        const std::string_view pref = sp.substr(0, k + 1);
+        assert(s.preedit && strip_spaces(s.preedit) == pref);
+        if (k + 1 < sp.size()) {
+          ++prefix_checked;
+        } else if (s.candidate_count == 0) {
+          ++full_zero;
+        } else if (std::string_view(s.preedit) == sp) {
+          ++full_ok;
+        } else {
+          ++full_split_rare;
+        }
+        syime_snapshot_free(&s);
+      }
+    }
+    // Every single one of the 927 prefixes must have 0 hallucinated letters, and all 413
+    // standard Mandarin syllables (all 416 except empty `hng` and ultra-rare `chua`/`rua`)
+    // must parse cleanly as their exact single syllable without trailing-prefix hijack.
+    assert(prefix_checked == 927);
+    assert(full_zero <= 1);
+    assert(full_split_rare <= 2);
+    assert(full_ok >= 413);
+    std::printf("[54] Exhaustive:416-syl-26k ok=%zu/416 (rare_split=%zu empty=%zu) prefixes=%zu/927 0 halluc PASS\n",
+                full_ok, full_split_rare, full_zero, prefix_checked);
+  }
+
+  // Scenario 55: `bian` Page-1 hygiene, anti-CSW `maya`, and real-sentence regressions.
+  {
+    auto s_bian = TypeAndFastSnap(eng, "bian", 12);
+    assert(s_bian.preedit && std::string_view(s_bian.preedit) == "bian");
+    assert(FindCand(s_bian, "便") >= 0 && FindCand(s_bian, "变") >= 0 && FindCand(s_bian, "边") >= 0);
+    // Page 1 of 4-letter `bian` must NEVER be polluted by shorter-span `bi` (`比`/`必`).
+    assert(FindCand(s_bian, "比") < 0 || FindCand(s_bian, "比") >= 8);
+    assert(FindCand(s_bian, "必") < 0 || FindCand(s_bian, "必") >= 8);
+    syime_snapshot_free(&s_bian);
+
+    const std::pair<const char*, const char*> must_top1[] = {
+        {"bianhua", "变化"},   {"fangbian", "方便"},  {"zhebian", "这边"},
+        {"gaibian", "改变"},   {"suibian", "随便"},   {"yibian", "一边"},
+        {"biancheng", "变成"}, {"huigun", "回滚"},    {"huiyishi", "会议室"},
+    };
+    for (const auto& kv : must_top1) {
+      auto s = TypeAndFastSnap(eng, kv.first, 8);
+      assert(FindCand(s, kv.second) == 0);
+      syime_snapshot_free(&s);
+    }
+
+    // Multi-syllable Chinese anti-CSW-hijack: `...maya` MUST NOT become `Maya`!
+    syime_clear(eng);
+    for (char c : std::string_view("zhecitijianbaogaochulailemaya")) syime_input_key(eng, c, 0, 0);
+    SyImeSnapshot s_maya{};
+    assert(syime_get_snapshot(eng, 0, 8, &s_maya) == 1);
+    assert(s_maya.candidate_count > 0 && s_maya.candidates[0].text != nullptr);
+    assert(std::string_view(s_maya.candidates[0].text).find("Maya") == std::string_view::npos);
+    assert(std::string_view(s_maya.candidates[0].text).find("吗呀") != std::string_view::npos ||
+           std::string_view(s_maya.candidates[0].text).find("嘛呀") != std::string_view::npos);
+    syime_snapshot_free(&s_maya);
+    std::printf("[55] Exhaustive:bian+anti-csw-maya+huigun+huiyishi PASS\n");
+  }
+
+  // Scenario 56: ALL 416 Mandarin syllables on 9-key T9 (0 preedit length mismatches) + `4242426`.
+  {
+    assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/1) == 1);
+    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
+    for (size_t i = 0; i < songyan::ime::kMandarinSyllableCount; ++i) {
+      const std::string_view dg = songyan::ime::kMandarinSyllables[i].digits;
+      syime_clear(eng);
+      for (char c : dg) syime_input_key(eng, c, 0, 0);
+      SyImeSnapshot s{};
+      assert(syime_get_snapshot_fast(eng, 0, 12, &s) == 1);
+      assert(s.candidate_count > 0);
+      assert(s.preedit && strip_spaces(s.preedit).size() == dg.size());
+      syime_snapshot_free(&s);
+    }
+    const std::pair<const char*, const char*> t9_words[] = {
+        {"4242426", "改变"}, {"2426482", "变化"}, {"9432426", "这边"}, {"32642426", "方便"},
+    };
+    for (const auto& kv : t9_words) {
+      syime_clear(eng);
+      for (char c : std::string_view(kv.first)) syime_input_key(eng, c, 0, 0);
+      SyImeSnapshot s{};
+      assert(syime_get_snapshot(eng, 0, 8, &s) == 1);
+      assert(s.preedit && strip_spaces(s.preedit).size() == std::string_view(kv.first).size());
+      assert(FindCand(s, kv.second) == 0);
+      syime_snapshot_free(&s);
+    }
+    std::printf("[56] Exhaustive:416-syl-T9  0/416 preedit len mismatch + 4242426=改变 PASS\n");
+  }
+
+  // Scenario 57: Optional 200-sentence real benchmark head-to-head vs librime (`SONGYAN_BENCH200_TSV`).
+  const std::string bench200_path = EnvOrDefault("SONGYAN_BENCH200_TSV", "");
+  if (!bench200_path.empty() && fs::exists(bench200_path)) {
+    struct BenchRow {
+      std::string keys;
+      std::string digits;
+      std::string target;
+    };
+    std::vector<BenchRow> rows;
+    std::ifstream in(bench200_path);
+    std::string line;
+    while (std::getline(in, line)) {
+      const size_t t1 = line.find('\t');
+      const size_t t2 = (t1 != std::string::npos) ? line.find('\t', t1 + 1) : std::string::npos;
+      if (t1 == std::string::npos || t2 == std::string::npos) continue;
+      rows.push_back({line.substr(0, t1), line.substr(t1 + 1, t2 - t1 - 1), line.substr(t2 + 1)});
+    }
+    assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 0) == 1);
+    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
+    size_t rime_ok = 0, ime26_s1 = 0, ime26_s2 = 0;
+    std::vector<double> lat26;
+    for (const auto& r : rows) {
+      api->clear_composition(sid);
+      for (char c : r.keys) api->process_key(sid, static_cast<int>(c), 0);
+      RimeContext rctx{};
+      RIME_STRUCT_INIT(RimeContext, rctx);
+      if (api->get_context(sid, &rctx)) {
+        if (rctx.menu.num_candidates > 0 && rctx.menu.candidates[0].text &&
+            r.target == rctx.menu.candidates[0].text) {
+          ++rime_ok;
+        }
+        api->free_context(&rctx);
+      }
+      api->clear_composition(sid);
+
+      syime_clear(eng);
+      for (char c : r.keys) syime_input_key(eng, c, 0, 0);
+      SyImeSnapshot s1{}, s2{};
+      auto t0 = std::chrono::steady_clock::now();
+      assert(syime_get_snapshot_fast(eng, 0, 8, &s1) == 1);
+      auto t1 = std::chrono::steady_clock::now();
+      lat26.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
+      assert(syime_get_snapshot(eng, 0, 8, &s2) == 1);
+      assert(s2.candidate_count > 0);
+      assert(s2.preedit && strip_spaces(s2.preedit) == r.keys);
+      if (s1.candidate_count > 0 && s1.candidates[0].text && r.target == s1.candidates[0].text) ++ime26_s1;
+      if (s2.candidates[0].text && r.target == s2.candidates[0].text) ++ime26_s2;
+      syime_snapshot_free(&s1);
+      syime_snapshot_free(&s2);
+    }
+    std::sort(lat26.begin(), lat26.end());
+
+    assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 1) == 1);
+    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
+    size_t t9_ok = 0;
+    std::vector<double> lat9;
+    for (const auto& r : rows) {
+      syime_clear(eng);
+      for (char c : r.digits) syime_input_key(eng, c, 0, 0);
+      SyImeSnapshot s1{}, s2{};
+      auto t0 = std::chrono::steady_clock::now();
+      assert(syime_get_snapshot_fast(eng, 0, 8, &s1) == 1);
+      auto t1 = std::chrono::steady_clock::now();
+      lat9.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
+      syime_snapshot_free(&s1);
+      assert(syime_get_snapshot(eng, 0, 8, &s2) == 1);
+      assert(s2.candidate_count > 0);
+      assert(s2.preedit && strip_spaces(s2.preedit).size() == r.digits.size());
+      if (s2.candidates[0].text && r.target == s2.candidates[0].text) ++t9_ok;
+      syime_snapshot_free(&s2);
+    }
+    std::sort(lat9.begin(), lat9.end());
+    assert(ime26_s2 > rime_ok);
+    assert(t9_ok * 100 >= rows.size() * 40);
+    std::printf(
+        "[57] Bench200 (N=%zu): 26k librime=%zu S1=%zu S2+v10=%zu (p50=%.2fms p95=%.2fms) | "
+        "T9 S2+v10=%zu (p50=%.2fms p95=%.2fms) 0 preedit mismatch PASS\n",
+        rows.size(), rime_ok, ime26_s1, ime26_s2, lat26[lat26.size() / 2],
+        lat26[lat26.size() * 95 / 100], t9_ok, lat9[lat9.size() / 2],
+        lat9[lat9.size() * 95 / 100]);
+  } else {
+    std::printf("[57] Bench200:skipped (SONGYAN_BENCH200_TSV not set)\n");
+  }
+
   if (v10_sess) {
     syime_attach_v10_session(eng, nullptr);
     syv10_session_free(v10_sess);
@@ -736,6 +974,6 @@ int main() {
   api->destroy_session(sid);
   api->finalize();
   fs::remove_all(usr_dir, ec);
-  std::printf("\nALL 52 REAL-2.29M-DICT GAUNTLET SCENARIOS PASSED!\n");
+  std::printf("\nALL 57 REAL-2.29M-DICT EXHAUSTIVE GAUNTLET SCENARIOS PASSED!\n");
   return 0;
 }
