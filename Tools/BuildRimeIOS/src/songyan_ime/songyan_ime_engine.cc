@@ -649,15 +649,19 @@ void ImeEngine::DecodeViterbiAndCsw() {
       if (user_hits.empty() && dict_hits.empty()) continue;
 
       auto expand_entry = [&](const LexiconEntry& entry) {
-        // Award full multi-syllable cohesion for exact chains, and partial cohesion for
-        // real multi-syllable dict phrases formed under abbrev/prefix completion (`nh` ->
-        // `你好`, `zg` -> `中国`, `436943642` -> `很正常`, `9674` -> `我是`) so dict phrases
-        // beat fragmented 1-char chains (`你+和`).
+        // Never award multi-syllable cohesion to typo-repaired chains (prevents a typo'd
+        // 2-char phrase like `ni+he` from beating exact `ni+ye` in CSW sentences such as
+        // `niyeyongclaudema`). Award full cohesion for exact chains and partial cohesion
+        // for multi-syllable dict phrases under abbrev/prefix completion (`nh` -> `你好`,
+        // `436943642` -> `很正常`, `9674` -> `我是`).
         const float cohesion =
-            !ch.has_non_exact
-                ? (kMultiSylCohesion * static_cast<float>(ch.len - 1))
-                : ((ch.len >= 2) ? (0.65f * kMultiSylCohesion * static_cast<float>(ch.len - 1))
-                                 : 0.0f);
+            ch.has_typo
+                ? 0.0f
+                : (!ch.has_non_exact
+                       ? (kMultiSylCohesion * static_cast<float>(ch.len - 1))
+                       : ((ch.len >= 2)
+                              ? (0.65f * kMultiSylCohesion * static_cast<float>(ch.len - 1))
+                              : 0.0f));
         // When the entire 26-key lowercase input is one exact Mandarin syllable (`lia`, `qia`,
         // `dia`, `chua`, `rua`, `xian`, `bian`), prefer the maximal single syllable over
         // splitting it into 2 shorter syllables (`li + a`, `qi + a`) unless separated by `'`.

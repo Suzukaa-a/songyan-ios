@@ -461,7 +461,26 @@ int main() {
     assert(FindCand(s, "你也用Claude吗") == 0);
     assert(std::string_view(s.preedit) == "ni ye yong claude ma");
     assert(std::string_view(s.candidates[0].canonical_syllables) == "ni ye yong claude ma");
+    if (v10_sess) {
+      SyImeSnapshot s2{};
+      assert(syime_rescore_if_current(eng, s.generation, 0, 24, &s2) == 1);
+      PrintSummary(31, "26:niyeyongclaudema(v10)", s2);
+      assert(FindCand(s2, "你也用Claude吗") == 0);
+      syime_snapshot_free(&s2);
+    }
     syime_snapshot_free(&s);
+    // Also verify with off-center touch offsets so slight human tap drift never flips `ye` -> `he`.
+    syime_clear(eng);
+    const std::string_view csw_seq = "niyeyongclaudema";
+    for (size_t idx = 0; idx < csw_seq.size(); ++idx) {
+      const float dx = (csw_seq[idx] == 'y') ? -0.15f : 0.05f;
+      const float dy = (csw_seq[idx] == 'y') ? 0.10f : -0.05f;
+      syime_input_key(eng, csw_seq[idx], dx, dy);
+    }
+    SyImeSnapshot st{};
+    assert(syime_get_snapshot(eng, 0, 12, &st) == 1);
+    assert(FindCand(st, "你也用Claude吗") == 0);
+    syime_snapshot_free(&st);
   }
   {
     auto s = TypeAndFastSnap(eng, "wobajavadaimapushdaogithub");

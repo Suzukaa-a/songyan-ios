@@ -918,6 +918,24 @@ SyllableLattice BuildSyllableLattice(
 
         if (len > kMaxSyllableKeys) continue;
 
+        // Skip blind swap/substitution typo rewrites over an already-exact syllable (`ye`,
+        // `ma`, `ni`) when no non-zero touch offset suggests a slip. Prevents CSW sentences
+        // (where English spans make strict_reach[0]==false) from mutating valid Chinese
+        // syllables (`niyeyongclaudema` -> `ye` staying `ye`, not `he`).
+        const auto* exact_slice_node = trie.Walk(slice);
+        if (exact_slice_node && !exact_slice_node->exact_ids.empty()) {
+          bool has_touch_offset = false;
+          for (size_t k = 0; k < len; ++k) {
+            float dx = 0.0f, dy = 0.0f;
+            if (LookupTouch(touch_trace, i + k, lower[i + k], dx, dy) &&
+                (dx != 0.0f || dy != 0.0f)) {
+              has_touch_offset = true;
+              break;
+            }
+          }
+          if (!has_touch_offset) continue;
+        }
+
         // 2b. Adjacent-key transposition (`nihoa` -> `hao`, `nhiao` -> `ni`+`hao`).
         for (size_t k = 0; k + 1 < len; ++k) {
           if (slice[k] == slice[k + 1]) continue;
