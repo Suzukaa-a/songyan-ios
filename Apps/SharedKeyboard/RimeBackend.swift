@@ -196,7 +196,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     private var storedNeuralModelLoaded = false
     private var storedTier3OnDemandActive = false
     private var storedNeuralEnabled = true
-    private var storedUseNativeImeMiddleware = false
+    private var storedUseNativeImeMiddleware = true
     private var storedNativeImeBound = false
     private var storedNativeImeIsT9 = false
     private var storedNativePageIndex = 0
@@ -607,14 +607,26 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                     storedNativePageIndex = 0
                     storedNativeOptionsDirty = false
                 }
-            } else if ["zht", "zh_tw", "zh_hk", "simplification", "traditionalization"].contains(name) {
-                let composing = locked { storedLastNativeSnapshot?.isComposing == true }
-                if composing {
-                    // Rebinding calls Clear(); defer script-converter refresh until idle so
-                    // toggling an option never wipes an active composition.
-                    update { storedNativeOptionsDirty = true }
+            } else if ["zht", "zh_tw", "zh_hk", "simplification", "traditionalization", "emoji"].contains(name) {
+                if engine.nativeImeRefreshOptions() {
+                    update { storedNativeOptionsDirty = false }
+                    let (composing, pageIndex) = locked {
+                        (storedLastNativeSnapshot?.isComposing == true, storedNativePageIndex)
+                    }
+                    if composing,
+                        let snap = engine.nativeImeSnapshotFast(
+                            offset: pageIndex * Self.nativeImePageSize, limit: Self.nativeImePageSize),
+                        let published = publishNativeStage1(snap, limit: Self.nativeImePageSize)
+                    {
+                        update { storedLastNativeSnapshot = published.isComposing ? published : nil }
+                    }
                 } else {
-                    _ = bindNativeImeMiddleware(isT9Layout: locked { storedNativeImeIsT9 })
+                    let composing = locked { storedLastNativeSnapshot?.isComposing == true }
+                    if composing {
+                        update { storedNativeOptionsDirty = true }
+                    } else {
+                        _ = bindNativeImeMiddleware(isT9Layout: locked { storedNativeImeIsT9 })
+                    }
                 }
             }
         }
@@ -1412,8 +1424,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     // MARK: - SongyanIME native two-stage middleware
 
     /// Feature gate for routing Songyan schemas through the native C++20 two-stage middleware.
-    /// Opt-in / experimental (off by default until real-lexicon 9-key, backspace, and Rime parity
-    /// gaps are resolved; always fails closed to librime when off or on non-Songyan schemas).
+    /// Enabled by default (always fails closed to librime on non-Songyan schemas).
     public var useNativeImeMiddleware: Bool {
         get { locked { storedUseNativeImeMiddleware } }
         set {
@@ -1605,6 +1616,22 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         update { storedNativePageIndex = 0 }
         guard let snap = engine.nativeImeSnapshotFast(offset: 0, limit: limit) else { return nil }
         return publishNativeStage1(snap, limit: limit)
+    }
+
+    @discardableResult
+    public func deleteNativeCandidate(at index: Int) -> EngineSnapshot? {
+        guard shouldRouteToNativeIme(), let engine = rime, index >= 0 else { return nil }
+        let (composing, pageIndex) = locked {
+            (storedLastNativeSnapshot?.isComposing == true, storedNativePageIndex)
+        }
+        guard composing else { return nil }
+        let absoluteIndex = pageIndex * Self.nativeImePageSize + index
+        guard engine.nativeImeDeleteCandidate(at: absoluteIndex),
+            let snap = engine.nativeImeSnapshotFast(
+                offset: pageIndex * Self.nativeImePageSize, limit: Self.nativeImePageSize),
+            let published = publishNativeStage1(snap, limit: Self.nativeImePageSize)
+        else { return nil }
+        return finalizeNativeSnapshot(published, on: engine)
     }
 
     public func setNativeImePrivacy(_ enabled: Bool) {
@@ -1811,7 +1838,22 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             idle.committed = "\n"
             return idle
         case "Left", "Right":
-            // Cursor movement awaits `rb_ime_move_cursor`; fail closed without disturbing composition.
+            guard isComposing else { return currentNativeEngineSnapshot() }
+            let (curPos, rawLen, pageIndex) = locked {
+                (
+                    storedLastNativeSnapshot?.cursorPos ?? 0,
+                    storedLastNativeSnapshot?.rawInput.utf8.count ?? 0,
+                    storedNativePageIndex
+                )
+            }
+            let targetPos = keyValue == "Left" ? max(0, curPos - 1) : min(rawLen, curPos + 1)
+            if targetPos != curPos, engine.nativeImeMoveCursor(targetPos),
+                let snap = engine.nativeImeSnapshotFast(
+                    offset: pageIndex * Self.nativeImePageSize, limit: Self.nativeImePageSize),
+                let published = publishNativeStage1(snap, limit: Self.nativeImePageSize)
+            {
+                return finalizeNativeSnapshot(published, on: engine)
+            }
             return currentNativeEngineSnapshot()
         default:
             if keyValue.utf8.count == 1, let byte = keyValue.utf8.first {
@@ -1928,8 +1970,15 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                             endedWithLiteral = true
                         }
                     case "Left", "Right":
-                        // Cursor movement awaits `rb_ime_move_cursor`; fail closed cleanly.
-                        break
+                        if let cur = engine.nativeImeSnapshotFast(offset: 0, limit: 1), cur.isComposing {
+                            let rawLen = cur.rawInput.utf8.count
+                            let targetPos =
+                                keyValue == "Left" ? max(0, cur.cursorPos - 1) : min(rawLen, cur.cursorPos + 1)
+                            if targetPos != cur.cursorPos, engine.nativeImeMoveCursor(targetPos) {
+                                mutated = true
+                                endedWithLiteral = false
+                            }
+                        }
                     default:
                         if keyValue.utf8.count == 1, let byte = keyValue.utf8.first {
                             let (dx, dy) = PendingTouchOffsets.consumeNextOffset(for: keyValue)

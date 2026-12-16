@@ -1100,6 +1100,16 @@ public final class RimeEngine: @unchecked Sendable {
         }
     }
 
+    /// Refreshes live Rime context options (OpenCC script, emoji, csw, typo, date, privacy)
+    /// inside the bound `songyan_ime` instance without clearing the active composition.
+    @discardableResult
+    public func nativeImeRefreshOptions() -> Bool {
+        queue.sync {
+            guard engine != nil, session != 0, !snapshotRecoveryRequired else { return false }
+            return rb_ime_refresh_options(session) != 0
+        }
+    }
+
     public func isNativeImeActive() -> Bool {
         queue.sync {
             guard engine != nil, session != 0 else { return false }
@@ -1131,6 +1141,14 @@ public final class RimeEngine: @unchecked Sendable {
     }
 
     @discardableResult
+    public func nativeImeMoveCursor(_ pos: Int) -> Bool {
+        queue.sync {
+            guard engine != nil, session != 0, !snapshotRecoveryRequired, pos >= 0 else { return false }
+            return rb_ime_move_cursor(session, pos) != 0
+        }
+    }
+
+    @discardableResult
     public func nativeImeLockSyllable(_ spelling: String, spanStart: Int, spanEnd: Int) -> Bool {
         queue.sync {
             guard engine != nil, session != 0, !snapshotRecoveryRequired,
@@ -1155,6 +1173,14 @@ public final class RimeEngine: @unchecked Sendable {
         queue.sync {
             guard engine != nil, session != 0, !snapshotRecoveryRequired, index >= 0 else { return false }
             return rb_ime_select_candidate(session, index) != 0
+        }
+    }
+
+    @discardableResult
+    public func nativeImeDeleteCandidate(at index: Int) -> Bool {
+        queue.sync {
+            guard engine != nil, session != 0, !snapshotRecoveryRequired, index >= 0 else { return false }
+            return rb_ime_delete_candidate(session, index) != 0
         }
     }
 
