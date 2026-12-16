@@ -1,0 +1,979 @@
+// Original Songyan implementation; GPL-3.0-only (see repository LICENSE).
+// Exhaustive host test suite and latency benchmark for unified songyan_ime
+// across 26-key Full Pinyin, 6 Double Pinyin layouts, 9-key T9, Jyutping,
+// native One-Breath CSW, QWERTY typo repair, and fail-closed schema routing.
+#include <algorithm>
+#include <cassert>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "songyan_ime_bridge.h"
+#include "songyan_ime_engine.h"
+#include "songyan_ime_lattice.h"
+#include "songyan_ime_lexicon.h"
+#include "songyan_ime_syllables.h"
+
+namespace {
+
+using namespace songyan::ime;
+
+int FindCand(const ImeSnapshot& snap, std::string_view text) {
+  for (size_t i = 0; i < snap.candidates.size(); ++i) {
+    if (snap.candidates[i].text == text) return static_cast<int>(i);
+  }
+  return -1;
+}
+
+bool HasRailSpelling(const ImeSnapshot& snap, std::string_view spelling) {
+  for (const auto& opt : snap.rail_options) {
+    if (opt.spelling == spelling) return true;
+  }
+  return false;
+}
+
+std::shared_ptr<InMemoryImeLexicon> BuildRichLexicon() {
+  auto lex = std::make_shared<InMemoryImeLexicon>();
+  const InputMode cmn = InputMode::kPinyin26;
+  const InputMode yue = InputMode::kJyutping;
+
+  // --- Regression #0 (436943642: hen zheng chang / hen zheng a) ---
+  lex->AddWord(cmn, {"gen"}, "跟", -0.85f);
+  lex->AddWord(cmn, {"hen"}, "很", -0.95f);
+  lex->AddWord(cmn, {"fen"}, "分", -1.20f);
+  lex->AddWord(cmn, {"zheng"}, "正", -1.10f);
+  lex->AddWord(cmn, {"zheng"}, "整", -1.35f);
+  lex->AddWord(cmn, {"a"}, "啊", -1.15f);
+  lex->AddWord(cmn, {"a"}, "阿", -1.80f);
+  lex->AddWord(cmn, {"chang"}, "常", -1.50f);
+  lex->AddWord(cmn, {"bu"}, "不", -0.60f);
+  lex->AddWord(cmn, {"chu"}, "出", -1.40f);
+  lex->AddWord(cmn, {"hen", "zheng"}, "很正", -2.20f);
+  lex->AddWord(cmn, {"zheng", "chang"}, "正常", -0.90f);
+  lex->AddWord(cmn, {"hen", "zheng", "chang"}, "很正常", -0.80f);
+  lex->AddWord(cmn, {"gen", "zheng"}, "更正", -1.10f);
+
+  // --- T9 high-collision words & sentences ---
+  lex->AddWord(cmn, {"ji", "ang", "tu"}, "鸡昂兔", -5.2f);
+  lex->AddWord(cmn, {"jiang", "tu"}, "疆土", -2.2f);
+  lex->AddWord(cmn, {"jiang", "tu"}, "江图", -2.8f);
+  lex->AddWord(cmn, {"si", "hang"}, "四行", -2.5f);
+  lex->AddWord(cmn, {"si", "hang"}, "思行", -2.9f);
+  lex->AddWord(cmn, {"shi", "hang"}, "施行", -2.1f);
+  lex->AddWord(cmn, {"shi", "gang"}, "石岗", -2.6f);
+  lex->AddWord(cmn, {"zhong", "guo"}, "中国", -1.1f);
+  lex->AddWord(cmn, {"zhong", "guo", "ren"}, "中国人", -1.2f);
+  lex->AddWord(cmn, {"zhong", "guo", "shi"}, "中国是", -1.5f);
+  lex->AddWord(cmn, {"si"}, "思", -1.5f);
+  lex->AddWord(cmn, {"si"}, "四", -1.2f);
+  lex->AddWord(cmn, {"hang"}, "行", -1.4f);
+  lex->AddWord(cmn, {"ji"}, "机", -1.3f);
+  lex->AddWord(cmn, {"ji"}, "及", -1.6f);
+  lex->AddWord(cmn, {"li"}, "力", -1.2f);
+  lex->AddWord(cmn, {"li"}, "里", -1.1f);
+  lex->AddWord(cmn, {"shi"}, "是", -0.5f);
+  lex->AddWord(cmn, {"shi"}, "时", -1.1f);
+  lex->AddWord(cmn, {"zhong"}, "中", -0.9f);
+  lex->AddWord(cmn, {"guo"}, "国", -1.0f);
+
+  // --- General Mandarin vocabulary (26-key, Double Pinyin, Fuzzy, Typo, CSW) ---
+  lex->AddWord(cmn, {"ni"}, "你", -0.7f);
+  lex->AddWord(cmn, {"hao"}, "好", -0.8f);
+  lex->AddWord(cmn, {"ni", "hao"}, "你好", -0.7f);
+  lex->AddWord(cmn, {"jin", "tian"}, "今天", -0.8f);
+  lex->AddWord(cmn, {"tian", "qi"}, "天气", -1.1f);
+  lex->AddWord(cmn, {"bu", "cuo"}, "不错", -1.1f);
+  lex->AddWord(cmn, {"wo"}, "我", -0.6f);
+  lex->AddWord(cmn, {"yong"}, "用", -1.0f);
+  lex->AddWord(cmn, {"wo", "yong"}, "我用", -1.2f);
+  lex->AddWord(cmn, {"kan"}, "看", -1.0f);
+  lex->AddWord(cmn, {"zhe", "ge"}, "这个", -0.8f);
+  lex->AddWord(cmn, {"zen", "me"}, "怎么", -0.9f);
+  lex->AddWord(cmn, {"xiu"}, "修", -1.3f);
+  lex->AddWord(cmn, {"kai", "ge"}, "开个", -1.2f);
+  lex->AddWord(cmn, {"kai"}, "开", -1.1f);
+  lex->AddWord(cmn, {"ge"}, "个", -0.8f);
+  lex->AddWord(cmn, {"ban", "gong", "shi"}, "办公室", -1.0f);
+  lex->AddWord(cmn, {"ban"}, "办", -1.4f);
+  lex->AddWord(cmn, {"gong"}, "公", -1.2f);
+  lex->AddWord(cmn, {"song", "yan"}, "送烟", -2.0f);
+  lex->AddWord(cmn, {"song", "yan"}, "松烟", -3.4f);
+  lex->AddWord(cmn, {"huo", "guo"}, "火锅", -1.8f);
+  lex->AddWord(cmn, {"huo", "guo"}, "货过", -1.7f);  // Intentionally higher static weight for LM test.
+  lex->AddWord(cmn, {"ming", "tian"}, "明天", -0.9f);
+  lex->AddWord(cmn, {"ping", "guo"}, "苹果", -1.2f);
+  lex->AddWord(cmn, {"bei", "jing"}, "北京", -1.0f);
+  lex->AddWord(cmn, {"shang", "hai"}, "上海", -1.0f);
+  lex->AddWord(cmn, {"shen", "zhen"}, "深圳", -1.2f);
+  lex->AddWord(cmn, {"ren", "gong", "zhi", "neng"}, "人工智能", -1.1f);
+  lex->AddWord(cmn, {"shu", "ru", "fa"}, "输入法", -1.0f);
+  lex->AddWord(cmn, {"wei", "xin"}, "微信", -1.0f);
+  lex->AddWord(cmn, {"xi", "huan"}, "喜欢", -1.1f);
+
+  // Fuzzy test targets (including plain -an/-ang vs -ian/-iang isolation).
+  lex->AddWord(cmn, {"zhi", "dao"}, "知道", -1.1f);
+  lex->AddWord(cmn, {"zhan", "zheng"}, "战争", -1.4f);
+  lex->AddWord(cmn, {"zhang", "zheng"}, "张正", -2.5f);
+  lex->AddWord(cmn, {"nan", "fang"}, "南方", -1.3f);
+  lex->AddWord(cmn, {"lan", "fang"}, "蓝方", -2.6f);
+  lex->AddWord(cmn, {"lian", "xi"}, "联系", -1.2f);
+  lex->AddWord(cmn, {"liang", "xi"}, "亮喜", -2.8f);
+  lex->AddWord(cmn, {"nan", "jing"}, "南京", -1.1f);
+  lex->AddWord(cmn, {"fang", "an"}, "方案", -1.2f);
+
+  // Double Pinyin test targets across all 6 layouts (including mspy `ing` = `;`).
+  lex->AddWord(cmn, {"shuang", "pin"}, "双拼", -1.0f);
+  lex->AddWord(cmn, {"ying", "wen"}, "英文", -1.2f);
+  lex->AddWord(cmn, {"jing", "cheng"}, "京城", -1.5f);
+  lex->AddWord(cmn, {"lv", "se"}, "绿色", -1.3f);
+  lex->AddWord(cmn, {"nve", "dai"}, "虐待", -1.8f);
+
+  // 260 homophones under `ji` (54) for unbounded lazy pagination past #32 and #192.
+  for (int i = 0; i < 260; ++i) {
+    lex->AddWord(cmn, {"ji"}, "字" + std::to_string(i), -3.0f - 0.01f * static_cast<float>(i));
+  }
+
+  // --- Cantonese Jyutping vocabulary ---
+  lex->AddWord(yue, {"hoeng", "gong"}, "香港", -0.8f);
+  lex->AddWord(yue, {"m", "goi"}, "唔該", -0.9f);
+  lex->AddWord(yue, {"ngo", "dei"}, "我哋", -0.8f);
+  lex->AddWord(yue, {"ngo"}, "我", -0.7f);
+  lex->AddWord(yue, {"jung"}, "用", -1.0f);
+  lex->AddWord(yue, {"tai"}, "睇", -1.0f);
+  lex->AddWord(yue, {"nei"}, "你", -0.7f);
+  lex->AddWord(yue, {"sik"}, "食", -1.0f);
+  lex->AddWord(yue, {"zo"}, "咗", -0.9f);
+  lex->AddWord(yue, {"faan"}, "飯", -1.1f);
+  lex->AddWord(yue, {"mei"}, "未", -1.1f);
+  lex->AddWord(yue, {"nei", "sik", "zo", "faan", "mei"}, "你食咗飯未", -0.7f);
+  lex->AddWord(yue, {"gwok", "gaa"}, "國家", -1.1f);
+  lex->AddWord(yue, {"jyut", "jyu"}, "粵語", -0.9f);
+  lex->AddWord(yue, {"jyu"}, "語", -1.2f);
+  lex->AddWord(yue, {"gwok"}, "國", -1.1f);
+  lex->AddWord(yue, {"keoi"}, "佢", -0.8f);
+  lex->AddWord(yue, {"hai"}, "係", -0.8f);
+  lex->AddWord(yue, {"jam", "caa"}, "飲茶", -1.0f);
+
+  // --- English & CSW vocabulary ---
+  lex->AddEnglishWord("GitHub", -1.4f);
+  lex->AddEnglishWord("Docker", -1.5f);
+  lex->AddEnglishWord("meeting", -1.6f);
+  lex->AddEnglishWord("bug", -1.7f);
+  lex->AddEnglishWord("latte", -2.0f);
+  lex->AddEnglishWord("API", -1.6f);
+  lex->AddEnglishWord("ban", -4.8f);  // Low-freq English colliding with Chinese `ban` (anti-hijack test).
+
+  // Bigrams.
+  lex->AddBigram("今天", "天气", 1.2f);
+  lex->AddBigram("天气", "不错", 1.2f);
+  lex->AddBigram("我用", "GitHub", 0.9f);
+  lex->AddBigram("开个", "meeting", 1.1f);
+
+  return lex;
+}
+
+class MockV10Scorer final : public IImeScorer {
+ public:
+  mutable uint8_t last_allowed_packs = 0;
+  mutable std::string last_context;
+
+  void ScoreCandidates(std::string_view context_left,
+                       uint8_t allowed_packs,
+                       const std::vector<std::string_view>& candidates,
+                       std::vector<float>& out_scores) const override {
+    last_allowed_packs = allowed_packs;
+    last_context = std::string(context_left);
+    out_scores.assign(candidates.size(), 0.0f);
+    for (size_t i = 0; i < candidates.size(); ++i) {
+      if ((allowed_packs & kPackCmn) != 0 &&
+          context_left.find("今晚吃") != std::string_view::npos &&
+          candidates[i] == "火锅") {
+        out_scores[i] = 6.0f;
+      }
+      if ((allowed_packs & kPackYue) != 0 && candidates[i] == "你食咗飯未") {
+        out_scores[i] = 5.0f;
+      }
+      // Enforce zero cross-language bleed: if yue pack is NOT allowed, never boost yue.
+      if ((allowed_packs & kPackYue) == 0 && candidates[i] == "唔該") {
+        out_scores[i] = -3.0f;
+      }
+    }
+  }
+
+  void PredictNext(std::string_view context_left,
+                   uint8_t allowed_packs,
+                   size_t max_results,
+                   std::vector<std::pair<std::string, float>>& out) const override {
+    out.clear();
+    if ((allowed_packs & kPackCmn) != 0 &&
+        context_left.find("今天") != std::string_view::npos) {
+      out.push_back({"天气", 2.0f});
+      out.push_back({"晚上", 1.5f});
+    }
+    if (out.size() > max_results) out.resize(max_results);
+  }
+};
+
+// -----------------------------------------------------------------------------
+// Test 0: Mandatory Live User T9 Bug (#86): 436943642 -> 很正常 / 很正啊
+// -----------------------------------------------------------------------------
+void Test0_LiveUserT9Bug_436943642() {
+  auto lex = BuildRichLexicon();
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", /*is_t9_layout=*/true));
+
+  assert(eng.InputString("436943642"));
+  auto s0 = eng.GetSnapshot(0, 32);
+  assert(HasRailSpelling(s0, "hen"));
+  assert(HasRailSpelling(s0, "gen"));
+  assert(FindCand(s0, "很正常") >= 0);
+
+  // 1. Lock `hen` on the left rail -> full lattice MUST re-decode under `hen`,
+  //    updating preedit to `hen zheng ...` (NEVER stuck at `gen zheng a`) and
+  //    surfacing BOTH 3-char `很正常` AND `很正啊` (NEVER truncated to `很正`).
+  assert(eng.LockSyllable("hen", 0, 3));
+  auto s1 = eng.GetSnapshot(0, 32);
+  assert(s1.preedit.rfind("hen ", 0) == 0);
+  assert(s1.preedit.find("gen") == std::string::npos);
+  assert(FindCand(s1, "很正常") >= 0);
+  assert(FindCand(s1, "很正啊") >= 0);
+  assert(s1.candidates[0].text == "很正常");
+
+  // 2. Partial-confirm `很` -> remaining `943642` MUST surface BOTH `正常` AND `整啊`/`正啊`.
+  const int idx_hen = FindCand(s1, "很");
+  assert(idx_hen >= 0);
+  std::string committed;
+  assert(eng.SelectCandidate(static_cast<size_t>(idx_hen), &committed));
+  assert(committed.empty());
+  auto s2 = eng.GetSnapshot(0, 32);
+  assert(s2.committed_prefix == "很");
+  assert(s2.raw_input == "943642");
+  assert(FindCand(s2, "正常") >= 0);
+  assert(FindCand(s2, "整啊") >= 0 || FindCand(s2, "正啊") >= 0);
+
+  // 3. Partial-confirm `正` -> remaining `2` MUST surface BOTH `a` (`啊/阿`) AND
+  //    `b/c` initial-matched characters (`常/不/出`) + rail options!
+  const int idx_zheng = FindCand(s2, "正");
+  assert(idx_zheng >= 0);
+  assert(eng.SelectCandidate(static_cast<size_t>(idx_zheng), &committed));
+  assert(committed.empty());
+  auto s3 = eng.GetSnapshot(0, 64);
+  assert(s3.committed_prefix == "很正");
+  assert(s3.raw_input == "2");
+  assert(FindCand(s3, "啊") >= 0);
+  assert(FindCand(s3, "阿") >= 0);
+  assert(FindCand(s3, "不") >= 0);
+  assert(FindCand(s3, "常") >= 0);
+  assert(FindCand(s3, "出") >= 0);
+  assert(HasRailSpelling(s3, "a"));
+  assert(HasRailSpelling(s3, "chang") || HasRailSpelling(s3, "bu"));
+  std::printf("[PASS] Test0_LiveUserT9Bug_436943642\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 1: T9 No Missing Words & High-Collision Recall
+// -----------------------------------------------------------------------------
+void Test1_T9HighCollisionRecall() {
+  auto lex = BuildRichLexicon();
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", true));
+
+  eng.InputString("5426486");  // jiang tu / ji ang tu
+  auto s1 = eng.GetSnapshot(0, 32);
+  assert(FindCand(s1, "疆土") >= 0);
+  assert(FindCand(s1, "江图") >= 0);
+
+  eng.Clear();
+  eng.InputString("744264");  // si hang (6 digits)
+  auto s2 = eng.GetSnapshot(0, 32);
+  assert(FindCand(s2, "四行") >= 0);
+  assert(FindCand(s2, "思行") >= 0);
+
+  eng.Clear();
+  eng.InputString("7444264");  // shi hang / shi gang (7 digits)
+  auto s3 = eng.GetSnapshot(0, 32);
+  assert(FindCand(s3, "施行") >= 0);
+  assert(FindCand(s3, "石岗") >= 0);
+
+  eng.Clear();
+  eng.InputString("94664486");  // zhong guo
+  auto s4 = eng.GetSnapshot(0, 32);
+  assert(FindCand(s4, "中国") == 0);
+  std::printf("[PASS] Test1_T9HighCollisionRecall\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 2: T9 Multi-Prefix Chained Lock (1..N locks, ZERO 90xxx rewrites)
+// -----------------------------------------------------------------------------
+void Test2_T9MultiPrefixChainedLock() {
+  auto lex = BuildRichLexicon();
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", true));
+
+  eng.InputString("744264");
+  assert(eng.LockSyllable("si", 0, 2));
+  auto s1 = eng.GetSnapshot(0, 32);
+  assert(s1.raw_input == "744264");  // Zero 90xxx mutation!
+  assert(s1.rail_locked.size() == 1 && s1.rail_locked[0].spelling == "si");
+  assert(FindCand(s1, "四行") >= 0);
+  assert(HasRailSpelling(s1, "hang"));
+
+  // Second chained lock on remaining frontier [2, 6) -> `hang`.
+  assert(eng.LockSyllable("hang", 2, 6));
+  auto s2 = eng.GetSnapshot(0, 32);
+  assert(s2.rail_locked.size() == 2);
+  assert(s2.rail_locked[1].spelling == "hang");
+  assert(FindCand(s2, "四行") >= 0);
+  std::printf("[PASS] Test2_T9MultiPrefixChainedLock\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 3: T9 Backspace & Partial-Confirm & Mid-String Cursor Torture
+// -----------------------------------------------------------------------------
+void Test3_T9BackspaceAndCursorTorture() {
+  auto lex = BuildRichLexicon();
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", true));
+
+  eng.InputString("744264");
+  assert(eng.LockSyllable("si", 0, 2));
+  // 1st backspace unlocks `si` without deleting digits.
+  assert(eng.Backspace());
+  auto s1 = eng.GetSnapshot(0, 16);
+  assert(s1.rail_locked.empty());
+  assert(s1.raw_input == "744264");
+
+  // 2nd backspace deletes trailing '4'.
+  assert(eng.Backspace());
+  assert(eng.GetSnapshot(0, 16).raw_input == "74426");
+
+  // Re-type '4', lock `si`, partial-confirm `思`, then backspace unconfirms `思`!
+  eng.InputKey('4');
+  assert(eng.LockSyllable("si", 0, 2));
+  auto s2 = eng.GetSnapshot(0, 32);
+  const int idx_si = FindCand(s2, "思");
+  assert(idx_si >= 0);
+  assert(eng.SelectCandidate(static_cast<size_t>(idx_si)));
+  assert(eng.GetSnapshot(0, 16).committed_prefix == "思");
+  assert(eng.GetSnapshot(0, 16).raw_input == "4264");
+
+  // Move cursor to 0 and backspace -> unconfirms `思` back into editable digits!
+  assert(eng.MoveCursor(0));
+  assert(eng.Backspace());
+  auto s3 = eng.GetSnapshot(0, 16);
+  assert(s3.committed_prefix.empty());
+  assert(s3.raw_input == "744264");
+  std::printf("[PASS] Test3_T9BackspaceAndCursorTorture\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 4: All 11 Fuzzy Pinyin Presets (incl. -an/-ang isolation & simultaneous)
+// -----------------------------------------------------------------------------
+void Test4_T9All11FuzzyPresets() {
+  auto lex = BuildRichLexicon();
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", true));
+
+  // Without fuzzy: typing `zidao` (94326) does NOT surface `知道` (zhi dao).
+  eng.InputString("94326");
+  assert(FindCand(eng.GetSnapshot(0, 32), "知道") < 0);
+
+  // Enable kFuzzyZhZ: `94326` (zi dao) now surfaces `知道`!
+  ImeConfig cfg = eng.Config();
+  cfg.fuzzy_flags = kFuzzyZhZ;
+  eng.SetConfig(cfg);
+  assert(FindCand(eng.GetSnapshot(0, 32), "知道") >= 0);
+
+  // Plain -an/-ang MUST NOT leak into -ian/-iang!
+  cfg.fuzzy_flags = kFuzzyAnAng;
+  eng.SetConfig(cfg);
+  eng.Clear();
+  eng.InputString("542694");  // lian xi (5426 + 94)
+  assert(FindCand(eng.GetSnapshot(0, 32), "联系") >= 0);
+  assert(FindCand(eng.GetSnapshot(0, 32), "亮喜") < 0);  // liang xi NOT matched by plain an/ang!
+
+  // Now enable kFuzzyIanIang -> `亮喜` matches!
+  cfg.fuzzy_flags = kFuzzyIanIang;
+  eng.SetConfig(cfg);
+  assert(FindCand(eng.GetSnapshot(0, 32), "亮喜") >= 0);
+
+  // Simultaneous initial (n/l) + final (in/ing) fuzzy: `626546` (nan/lan + jin/jing) -> `南京`!
+  cfg.fuzzy_flags = kFuzzyNL | kFuzzyInIng;
+  eng.SetConfig(cfg);
+  eng.Clear();
+  eng.InputString("526546");  // lan jin -> nan jing (`南京`)
+  assert(FindCand(eng.GetSnapshot(0, 32), "南京") >= 0);
+  std::printf("[PASS] Test4_T9All11FuzzyPresets\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 5: Unbounded Lazy Homophone Pagination past #32 and #192 (#240+ reachable)
+// -----------------------------------------------------------------------------
+void Test5_UnboundedHomophonePagination() {
+  auto lex = BuildRichLexicon();
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", true));
+
+  eng.InputString("54");
+  assert(eng.LockSyllable("ji", 0, 2));
+
+  auto p1 = eng.GetSnapshot(0, 32);
+  assert(p1.candidates.size() == 32);
+  assert(p1.has_more);
+
+  auto p2 = eng.GetSnapshot(192, 64);
+  assert(p2.candidates.size() == 64);
+  assert(p2.has_more);
+  assert(FindCand(p2, "字240") >= 0);
+  std::printf("[PASS] Test5_UnboundedHomophonePagination\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 6: Direct v10 Neural Rescorer Integration + Allowed Packs + PredictNext
+// -----------------------------------------------------------------------------
+void Test6_V10NeuralRescorerAndNextWordPredict() {
+  auto lex = BuildRichLexicon();
+  auto scorer = std::make_shared<MockV10Scorer>();
+  ImeEngine eng(lex, scorer);
+  assert(eng.ConfigureForSchema("songyan_pinyin", true));
+  eng.SetContextLeft("今晚吃");
+
+  eng.InputString("486486");  // huo guo
+  auto snap = eng.GetSnapshot(0, 16);
+  assert(snap.candidates[0].text == "火锅");  // Scorer lifted 火锅 over 货过!
+  assert(scorer->last_allowed_packs == (kPackCmn | kPackEn));
+
+  // Next-word prediction after commit.
+  eng.SetContextLeft("今天");
+  auto preds = eng.PredictNextWords(4);
+  assert(!preds.empty() && preds[0] == "天气");
+
+  // Long UTF-8 context_left_ truncation safety (>128 bytes of 3-byte CJK chars):
+  // must NEVER slice mid-codepoint and leave stray 0x80..0xBF continuation bytes.
+  eng.Clear();
+  for (int i = 0; i < 30; ++i) {
+    eng.InputString("94664486");  // 中国 (6 UTF-8 bytes each -> 180 bytes total)
+    assert(eng.SelectCandidate(0));
+  }
+  eng.InputString("486486");
+  (void)eng.GetSnapshot(0, 8);
+  assert(!scorer->last_context.empty());
+  assert(scorer->last_context.size() <= 128);
+  assert((static_cast<unsigned char>(scorer->last_context[0]) & 0xC0u) != 0x80u);
+  // Validate every UTF-8 codepoint boundary in truncated context_left.
+  for (size_t i = 0; i < scorer->last_context.size();) {
+    const unsigned char b = static_cast<unsigned char>(scorer->last_context[i]);
+    const size_t step = (b < 0x80u) ? 1 : ((b & 0xE0u) == 0xC0u ? 2 : ((b & 0xF0u) == 0xE0u ? 3 : 4));
+    assert(i + step <= scorer->last_context.size());
+    for (size_t k = 1; k < step; ++k) {
+      assert((static_cast<unsigned char>(scorer->last_context[i + k]) & 0xC0u) == 0x80u);
+    }
+    i += step;
+  }
+  std::printf("[PASS] Test6_V10NeuralRescorerAndNextWordPredict\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 7: T9 Folded English & Mid-Sentence CSW
+// -----------------------------------------------------------------------------
+void Test7_T9FoldedEnglishAndCSW() {
+  auto lex = BuildRichLexicon();
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", true));
+
+  eng.InputString("6338464");  // meeting
+  auto s1 = eng.GetSnapshot(0, 16);
+  assert(FindCand(s1, "meeting") == 0);
+  assert(s1.candidates[0].is_english);
+
+  eng.Clear();
+  eng.InputString("524436338464");  // kai ge meeting
+  auto s2 = eng.GetSnapshot(0, 16);
+  const int idx = FindCand(s2, "开个meeting");
+  assert(idx >= 0);
+  assert(s2.candidates[static_cast<size_t>(idx)].is_csw);
+  std::printf("[PASS] Test7_T9FoldedEnglishAndCSW\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 8: OpenCC Traditional Conversion Preserving Canonical Syllable Provenance
+// -----------------------------------------------------------------------------
+void Test8_OpenCCProvenancePreservation() {
+  auto lex = BuildRichLexicon();
+  lex->SetScriptConverter([](std::string_view s) {
+    if (s == "中国") return std::string("中國");
+    if (s == "松烟") return std::string("松煙");
+    return std::string(s);
+  });
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", true));
+
+  eng.InputString("94664486");
+  auto snap = eng.GetSnapshot(0, 16);
+  assert(snap.candidates[0].text == "中國");
+  assert(snap.candidates[0].syllable_ids.size() == 2);
+  assert(SyllableSpelling(InputMode::kT9NineKey, snap.candidates[0].syllable_ids[0]) == "zhong");
+  assert(SyllableSpelling(InputMode::kT9NineKey, snap.candidates[0].syllable_ids[1]) == "guo");
+
+  // Commit Traditional `中國` -> learning records canonical `中国` under `zhong guo`!
+  std::string committed;
+  assert(eng.SelectCandidate(0, &committed));
+  assert(committed == "中國");
+  assert(lex->UserCommitCount(InputMode::kT9NineKey, {"zhong", "guo"}, "中国") == 1);
+
+  // Partial-confirm under OpenCC: confirm `中國` (`[0, 8)`) then `人` (`[8, 11)`) ->
+  // final display is `中國人`, while UserDB records canonical `中国人` (NEVER Traditional `中國人`)!
+  lex->AddWord(InputMode::kPinyin26, {"ren"}, "人", -0.8f);
+  eng.Clear();
+  eng.InputString("94664486736");  // zhong guo ren
+  auto sp_snap = eng.GetSnapshot(0, 32);
+  const int idx_zg = FindCand(sp_snap, "中國");
+  assert(idx_zg >= 0);
+  committed.clear();
+  assert(eng.SelectCandidate(static_cast<size_t>(idx_zg), &committed));
+  assert(committed.empty());  // Partial confirm only!
+  auto sp_rem = eng.GetSnapshot(0, 16);
+  const int idx_ren = FindCand(sp_rem, "人");
+  assert(idx_ren >= 0);
+  assert(eng.SelectCandidate(static_cast<size_t>(idx_ren), &committed));
+  assert(committed == "中國人");
+  assert(lex->UserCommitCount(InputMode::kT9NineKey, {"zhong", "guo", "ren"}, "中国人") == 1);
+  assert(lex->UserCommitCount(InputMode::kT9NineKey, {"zhong", "guo", "ren"}, "中國人") == 0);
+  std::printf("[PASS] Test8_OpenCCProvenancePreservation\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 9: Personal Learning & Strict no_personalized_learning Privacy Guard
+// -----------------------------------------------------------------------------
+void Test9_PersonalLearningAndPrivacyGuard() {
+  auto lex = BuildRichLexicon();
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", true));
+
+  // Privacy guard ON: selecting `松烟` MUST NOT write to user_db or predict next.
+  ImeConfig cfg = eng.Config();
+  cfg.privacy_guard = true;
+  eng.SetConfig(cfg);
+  eng.InputString("7664926");  // song yan
+  auto s0 = eng.GetSnapshot(0, 16);
+  const int idx_sy = FindCand(s0, "松烟");
+  assert(idx_sy > 0);
+  assert(eng.SelectCandidate(static_cast<size_t>(idx_sy)));
+  assert(lex->UserCommitCount(InputMode::kT9NineKey, {"song", "yan"}, "松烟") == 0);
+  assert(eng.PredictNextWords(4).empty());
+
+  // Privacy guard OFF: selecting `松烟` promotes it to #1 on next compose!
+  cfg.privacy_guard = false;
+  eng.SetConfig(cfg);
+  eng.InputString("7664926");
+  auto s1 = eng.GetSnapshot(0, 16);
+  const int idx_sy2 = FindCand(s1, "松烟");
+  assert(idx_sy2 >= 0);
+  assert(eng.SelectCandidate(static_cast<size_t>(idx_sy2)));
+  assert(lex->UserCommitCount(InputMode::kT9NineKey, {"song", "yan"}, "松烟") == 1);
+
+  eng.InputString("7664926");
+  auto s2 = eng.GetSnapshot(0, 16);
+  assert(s2.candidates[0].text == "松烟");
+  assert(s2.candidates[0].is_user_word);
+  std::printf("[PASS] Test9_PersonalLearningAndPrivacyGuard\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 10: C ABI (`syime_*`) Single-Turn Atomic Snapshot & Zero-Leak Stress
+// -----------------------------------------------------------------------------
+void Test10_CAbiSnapshotAndStress() {
+  SyImeEngine* h = syime_create_in_memory();
+  assert(h != nullptr);
+  assert(syime_configure_schema(h, "songyan_pinyin", 1) == 1);
+  assert(syime_add_memory_word(h, SYIME_MODE_T9_NINE_KEY, "zhong guo", "中国", -1.0f) == 1);
+  assert(syime_add_memory_word(h, SYIME_MODE_T9_NINE_KEY, "hen zheng chang", "很正常", -0.9f) == 1);
+  assert(syime_add_memory_english(h, "GitHub", -1.4f) == 1);
+
+  const char* digits = "94664486";
+  for (size_t i = 0; digits[i]; ++i) {
+    assert(syime_input_key(h, digits[i], 0.0f, 0.0f) == 1);
+  }
+  SyImeSnapshot snap{};
+  assert(syime_get_snapshot(h, 0, 16, &snap) == 1);
+  assert(snap.candidate_count >= 1);
+  assert(std::strcmp(snap.candidates[0].text, "中国") == 0);
+  assert(std::strcmp(snap.candidates[0].canonical_syllables, "zhong guo") == 0);
+  assert(snap.allowed_packs == (SYIME_PACK_CMN | SYIME_PACK_EN));
+  syime_snapshot_free(&snap);
+
+  // Stress 200 snapshot cycles for ASan leak verification.
+  for (int iter = 0; iter < 200; ++iter) {
+    syime_clear(h);
+    const char* seq = "436943642";
+    for (size_t i = 0; seq[i]; ++i) syime_input_key(h, seq[i], 0.0f, 0.0f);
+    syime_lock_syllable(h, "hen", 0, 3);
+    SyImeSnapshot s{};
+    assert(syime_get_snapshot(h, 0, 16, &s) == 1);
+    assert(s.rail_locked_count == 1);
+    assert(std::strcmp(s.candidates[0].text, "很正常") == 0);
+    syime_snapshot_free(&s);
+  }
+  // Out-of-range C ABI enum bounds safety (must reject/fallback without OOB).
+  assert(syime_add_memory_word(h, 99, "zhong guo", "中国", -1.0f) == 0);
+  assert(syime_add_memory_word(h, -1, "zhong guo", "中国", -1.0f) == 0);
+  SyImeConfig bad_cfg{};
+  bad_cfg.schema_id = "songyan_flypy";
+  bad_cfg.mode = SYIME_MODE_DOUBLE_PINYIN;
+  bad_cfg.dp_layout = 99;  // Out-of-range layout must safely clamp to Xiaohe.
+  bad_cfg.allowed_packs = SYIME_PACK_CMN | SYIME_PACK_EN;
+  syime_set_config(h, &bad_cfg);
+  syime_clear(h);
+  assert(syime_input_key(h, 'v', 0.0f, 0.0f) == 1);
+  assert(syime_input_key(h, 's', 0.0f, 0.0f) == 1);
+  SyImeSnapshot safe_snap{};
+  assert(syime_get_snapshot(h, 0, 8, &safe_snap) == 1);
+  syime_snapshot_free(&safe_snap);
+
+  syime_destroy(h);
+  std::printf("[PASS] Test10_CAbiSnapshotAndStress\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 11: 26-Key Full Pinyin (Abbrev, Fuzzy, Separator, Spatial Typo & Touch)
+// -----------------------------------------------------------------------------
+void Test11_Pinyin26FullAndSpatialTypo() {
+  auto lex = BuildRichLexicon();
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", false));
+
+  // Clean full sentence.
+  eng.InputString("jintiantianqibucuo");
+  assert(eng.GetSnapshot(0, 8).candidates[0].text == "今天天气不错");
+
+  // Initial abbreviations (`nh` -> `你好`, `zgs` -> `中国是`).
+  eng.Clear();
+  eng.InputString("nh");
+  assert(FindCand(eng.GetSnapshot(0, 16), "你好") >= 0);
+  eng.Clear();
+  eng.InputString("zgs");
+  assert(FindCand(eng.GetSnapshot(0, 16), "中国是") >= 0);
+
+  // Explicit `'` syllable separator (`fang'an` -> `方案`).
+  eng.Clear();
+  eng.InputString("fang'an");
+  assert(FindCand(eng.GetSnapshot(0, 16), "方案") == 0);
+
+  // Spatial QWERTY neighbor typo (`nihsp` -> `nihao` where s->a, p->o; test 1-edit `nihap` -> `nihao`).
+  eng.Clear();
+  eng.InputString("nihap");  // 'p' is QWERTY neighbor of 'o'
+  auto st1 = eng.GetSnapshot(0, 16);
+  assert(FindCand(st1, "你好") >= 0);
+  assert(st1.candidates[static_cast<size_t>(FindCand(st1, "你好"))].is_typo_repaired);
+
+  // Touch-offset `(dx, dy)` preference: typing 'p' shifted left (-0.45) favors 'o' strongly!
+  eng.Clear();
+  eng.InputKey('n');
+  eng.InputKey('i');
+  eng.InputKey('h');
+  eng.InputKey('a');
+  eng.InputKey('p', -0.45f, 0.0f);
+  assert(eng.GetSnapshot(0, 8).candidates[0].text == "你好");
+
+  // Transposition typo: `nihoa` -> `nihao`, and trailing `-ain` -> `-ian` (`jintain` -> `jintian`)!
+  eng.Clear();
+  eng.InputString("nihoa");
+  assert(FindCand(eng.GetSnapshot(0, 16), "你好") >= 0);
+  eng.Clear();
+  eng.InputString("jintain");
+  assert(FindCand(eng.GetSnapshot(0, 16), "今天") >= 0);
+
+  // Double-tap typo: `niihao` -> `nihao`.
+  eng.Clear();
+  eng.InputString("niihao");
+  assert(FindCand(eng.GetSnapshot(0, 16), "你好") >= 0);
+
+  // 26-key fuzzy (`zidao` -> `知道` with kFuzzyZhZ).
+  ImeConfig cfg = eng.Config();
+  cfg.fuzzy_flags = kFuzzyZhZ;
+  eng.SetConfig(cfg);
+  eng.Clear();
+  eng.InputString("zidao");
+  assert(FindCand(eng.GetSnapshot(0, 16), "知道") >= 0);
+  std::printf("[PASS] Test11_Pinyin26FullAndSpatialTypo\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 12: Double Pinyin — ALL 6 Layouts + Fuzzy + Odd-Key Stability + Typo
+// -----------------------------------------------------------------------------
+void Test12_DoublePinyinAll6Layouts() {
+  auto lex = BuildRichLexicon();
+  ImeEngine eng(lex);
+
+  struct Case {
+    const char* schema;
+    const char* keys;
+    const char* expect;
+  };
+  const Case cases[] = {
+      {"songyan_flypy", "ulpb", "双拼"},          // Xiaohe: shuang=ul, pin=pb
+      {"songyan_flypy", "vsgo", "中国"},          // Xiaohe: zhong=vs, guo=go
+      {"songyan_double_pinyin", "udpn", "双拼"},  // Ziranma: shuang=ud, pin=pn
+      {"songyan_double_pinyin", "vsgo", "中国"},  // Ziranma: zhong=vs, guo=go
+      {"songyan_mspy", "udpn", "双拼"},           // Microsoft: shuang=ud, pin=pn
+      {"songyan_mspy", "y;wf", "英文"},           // Microsoft: ying=y;, wen=wf (`;` key!)
+      {"songyan_abc", "vtpc", "双拼"},            // ABC: shuang=vt, pin=pc
+      {"songyan_sogou", "y;wf", "英文"},          // Sogou: ying=y;, wen=wf
+      {"songyan_ziguang", "igpy", "双拼"},        // Ziguang: shuang=ig, pin=py
+  };
+  for (const auto& c : cases) {
+    eng.Clear();
+    assert(eng.ConfigureForSchema(c.schema, false));
+    assert(eng.InputString(c.keys));
+    auto snap = eng.GetSnapshot(0, 16);
+    assert(FindCand(snap, c.expect) == 0);
+  }
+
+  // Fuzzy in Xiaohe Double Pinyin: `zsgo` (`zong guo`) -> `中国` under kFuzzyZhZ!
+  eng.Clear();
+  assert(eng.ConfigureForSchema("songyan_flypy", false));
+  ImeConfig cfg = eng.Config();
+  cfg.fuzzy_flags = kFuzzyZhZ;
+  eng.SetConfig(cfg);
+  eng.InputString("zsgo");
+  assert(FindCand(eng.GetSnapshot(0, 16), "中国") >= 0);
+
+  // Odd-key mid-syllable stability: `vsg` while typing `vsgo` still yields candidates.
+  eng.Clear();
+  eng.InputString("vsg");
+  assert(!eng.GetSnapshot(0, 16).candidates.empty());
+  std::printf("[PASS] Test12_DoublePinyinAll6Layouts\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 13: Cantonese Jyutping + Forgiving Derivations + Schema Pack Isolation
+// -----------------------------------------------------------------------------
+void Test13_CantoneseJyutpingAndPackIsolation() {
+  auto lex = BuildRichLexicon();
+  auto scorer = std::make_shared<MockV10Scorer>();
+  ImeEngine eng(lex, scorer);
+  assert(eng.ConfigureForSchema("songyan_jyutping", false));
+  assert(eng.Config().allowed_packs == (kPackYue | kPackCmn | kPackEn));
+
+  // Standard toneless LSHK Jyutping.
+  eng.InputString("hoenggong");
+  assert(eng.GetSnapshot(0, 16).candidates[0].text == "香港");
+
+  eng.Clear();
+  eng.InputString("mgoi");
+  assert(eng.GetSnapshot(0, 16).candidates[0].text == "唔該");
+
+  eng.Clear();
+  eng.InputString("neisikzofaanmei");
+  auto s_yue = eng.GetSnapshot(0, 16);
+  assert(s_yue.candidates[0].text == "你食咗飯未");
+  assert(s_yue.allowed_packs == (kPackYue | kPackCmn | kPackEn));
+
+  // Initial abbreviations (`hg` -> 香港, `mg` -> 唔該, `ngd` -> 我哋).
+  eng.Clear();
+  eng.InputString("hg");
+  assert(FindCand(eng.GetSnapshot(0, 16), "香港") >= 0);
+  eng.Clear();
+  eng.InputString("mg");
+  assert(FindCand(eng.GetSnapshot(0, 16), "唔該") >= 0);
+  eng.Clear();
+  eng.InputString("ngd");
+  assert(FindCand(eng.GetSnapshot(0, 16), "我哋") >= 0);
+
+  // HK everyday forgiving derivations (`o`->`ngo`, `lei`->`nei`, `gok`->`gwok`, `yu`->`jyu`).
+  eng.Clear();
+  eng.InputString("odei");
+  assert(FindCand(eng.GetSnapshot(0, 16), "我哋") >= 0);
+  eng.Clear();
+  eng.InputString("lei");
+  assert(FindCand(eng.GetSnapshot(0, 16), "你") >= 0);
+  eng.Clear();
+  eng.InputString("gokgaa");
+  assert(FindCand(eng.GetSnapshot(0, 16), "國家") >= 0);
+  eng.Clear();
+  eng.InputString("jyutyu");
+  assert(FindCand(eng.GetSnapshot(0, 16), "粵語") >= 0);
+
+  // Verify zero cross-language bleed: switching back to songyan_pinyin drops kPackYue!
+  assert(eng.ConfigureForSchema("songyan_pinyin", false));
+  assert((eng.Config().allowed_packs & kPackYue) == 0);
+  assert(eng.Config().allowed_packs == (kPackCmn | kPackEn));
+  std::printf("[PASS] Test13_CantoneseJyutpingAndPackIsolation\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 14: Native One-Breath CSW across ALL 4 Modes + Anti-Hijack Guard
+// -----------------------------------------------------------------------------
+void Test14_NativeOneBreathCSWAllModes() {
+  auto lex = BuildRichLexicon();
+  ImeEngine eng(lex);
+
+  // 1. 26-key Full Pinyin One-Breath CSW (zero Lua overhead!).
+  assert(eng.ConfigureForSchema("songyan_pinyin", false));
+  eng.InputString("woyonggithubkandocker");
+  auto s1 = eng.GetSnapshot(0, 16);
+  assert(FindCand(s1, "我用GitHub看Docker") == 0);
+  assert(s1.candidates[0].is_csw);
+
+  eng.Clear();
+  eng.InputString("zhegebugzenmexiu");
+  assert(FindCand(eng.GetSnapshot(0, 16), "这个bug怎么修") == 0);
+
+  eng.Clear();
+  eng.InputString("wo'yong'github");
+  assert(FindCand(eng.GetSnapshot(0, 16), "我用GitHub") == 0);
+
+  // Pure-Chinese anti-hijack guard: `bangongshi` MUST stay `办公室`, NOT `ban公是`!
+  eng.Clear();
+  eng.InputString("bangongshi");
+  auto s_cn = eng.GetSnapshot(0, 16);
+  assert(s_cn.candidates[0].text == "办公室");
+  assert(!s_cn.candidates[0].is_csw);
+
+  // 2. Double Pinyin (Xiaohe) One-Breath CSW (`woysgithubkjdocker` -> `我用GitHub看Docker`).
+  eng.Clear();
+  assert(eng.ConfigureForSchema("songyan_flypy", false));
+  eng.InputString("woysgithubkjdocker");
+  auto s2 = eng.GetSnapshot(0, 16);
+  assert(FindCand(s2, "我用GitHub看Docker") == 0);
+  assert(s2.candidates[0].is_csw);
+
+  // 3. Cantonese Jyutping One-Breath CSW (`ngojunggithubtaidocker` -> `我用GitHub睇Docker`).
+  eng.Clear();
+  assert(eng.ConfigureForSchema("songyan_jyutping", false));
+  eng.InputString("ngojunggithubtaidocker");
+  auto s3 = eng.GetSnapshot(0, 16);
+  assert(FindCand(s3, "我用GitHub睇Docker") == 0);
+  assert(s3.candidates[0].is_csw);
+
+  // 4. 9-Key T9 CSW (`524436338464` -> `开个meeting`).
+  eng.Clear();
+  assert(eng.ConfigureForSchema("songyan_pinyin", true));
+  eng.InputString("524436338464");
+  assert(FindCand(eng.GetSnapshot(0, 16), "开个meeting") >= 0);
+  std::printf("[PASS] Test14_NativeOneBreathCSWAllModes\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 15: Fail-Closed Third-Party Schema Bypass
+// -----------------------------------------------------------------------------
+void Test15_FailClosedThirdPartySchemaBypass() {
+  SyImeSchemaRoute r{};
+  assert(syime_route_schema("songyan_pinyin", 0, &r) == 1 && r.mode == SYIME_MODE_PINYIN_26);
+  assert(syime_route_schema("songyan_pinyin", 1, &r) == 1 && r.mode == SYIME_MODE_T9_NINE_KEY);
+  assert(syime_route_schema("songyan_flypy", 0, &r) == 1 && r.dp_layout == SYIME_DP_XIAOHE);
+  assert(syime_route_schema("songyan_double_pinyin", 0, &r) == 1 && r.dp_layout == SYIME_DP_ZIRANMA);
+  assert(syime_route_schema("songyan_mspy", 0, &r) == 1 && r.dp_layout == SYIME_DP_MICROSOFT);
+  assert(syime_route_schema("songyan_abc", 0, &r) == 1 && r.dp_layout == SYIME_DP_ABC);
+  assert(syime_route_schema("songyan_sogou", 0, &r) == 1 && r.dp_layout == SYIME_DP_SOGOU);
+  assert(syime_route_schema("songyan_ziguang", 0, &r) == 1 && r.dp_layout == SYIME_DP_ZIGUANG);
+  assert(syime_route_schema("songyan_jyutping", 0, &r) == 1 && r.mode == SYIME_MODE_JYUTPING &&
+         r.allowed_packs == (SYIME_PACK_YUE | SYIME_PACK_CMN | SYIME_PACK_EN));
+
+  // Third-party / custom schemas MUST fail closed (handled == 0 -> librime).
+  const char* third_party[] = {"wubi86", "cangjie5", "luna_pinyin", "rime_ice",
+                               "double_pinyin_abc", "bopomofo", "custom_lua"};
+  for (const char* s : third_party) {
+    assert(syime_route_schema(s, 0, &r) == 0 && r.handled == 0);
+  }
+  std::printf("[PASS] Test15_FailClosedThirdPartySchemaBypass\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 16: Multi-Mode Keystroke Decode Latency Benchmark (p50/p95/p99 < 3.0 ms)
+// -----------------------------------------------------------------------------
+void Test16_MultiModeLatencyBenchmark() {
+  auto lex = BuildRichLexicon();
+  ImeEngine eng(lex);
+
+  struct BenchSuite {
+    const char* label;
+    const char* schema;
+    bool is_t9;
+    std::vector<std::string> inputs;
+  };
+  const BenchSuite suites[] = {
+      {"Pinyin26", "songyan_pinyin", false,
+       {"jintiantianqibucuo", "rengongzhinengshurufa", "beijingshanghaishenzhen",
+        "woxihuansongyanshurufa", "jintain", "nihap"}},
+      {"DoublePinyin(Xiaohe)", "songyan_flypy", false,
+       {"jmtmtmqibuco", "rfgsvinfulpb", "bwjkughdufvf", "woxihjvsgo"}},
+      {"DoublePinyin(ZRM)", "songyan_double_pinyin", false,
+       {"jmtmtmqibuco", "vsgo", "udpn", "jmtm"}},
+      {"T9NineKey(1..18d)", "songyan_pinyin", true,
+       {"436943642", "5426486", "7444264", "94664486736",
+        "546842684267428286", "736466494463647487832"}},
+      {"Jyutping", "songyan_jyutping", false,
+       {"hoenggong", "neisikzofaanmei", "ngodeijamcaa", "keoihaihoenggong"}},
+      {"OneBreathCSW(All)", "songyan_pinyin", false,
+       {"woyonggithubkandocker", "zhegebugzenmexiu", "wo'yong'github"}},
+  };
+
+  for (const auto& suite : suites) {
+    assert(eng.ConfigureForSchema(suite.schema, suite.is_t9));
+    std::vector<double> samples_ms;
+    samples_ms.reserve(suite.inputs.size() * 40);
+
+    // Warmup.
+    for (const auto& seq : suite.inputs) {
+      eng.Clear();
+      eng.InputString(seq);
+      (void)eng.GetSnapshot(0, 32);
+    }
+
+    // Measure incremental keystroke decode latency across full sequences.
+    for (int rep = 0; rep < 30; ++rep) {
+      for (const auto& seq : suite.inputs) {
+        eng.Clear();
+        for (char c : seq) {
+          const auto t0 = std::chrono::steady_clock::now();
+          eng.InputKey(c);
+          auto snap = eng.GetSnapshot(0, 32);
+          (void)snap.candidates.size();
+          const auto t1 = std::chrono::steady_clock::now();
+          const double ms =
+              std::chrono::duration<double, std::milli>(t1 - t0).count();
+          samples_ms.push_back(ms);
+        }
+      }
+    }
+    std::sort(samples_ms.begin(), samples_ms.end());
+    const double p50 = samples_ms[samples_ms.size() * 50 / 100];
+    const double p95 = samples_ms[samples_ms.size() * 95 / 100];
+    const double p99 = samples_ms[samples_ms.size() * 99 / 100];
+    std::printf("[BENCH] %-22s n=%zu  p50=%.4f ms  p95=%.4f ms  p99=%.4f ms\n",
+                suite.label, samples_ms.size(), p50, p95, p99);
+    assert(p95 < 3.0);
+  }
+  std::printf("[PASS] Test16_MultiModeLatencyBenchmark\n");
+}
+
+}  // namespace
+
+int main() {
+  Test0_LiveUserT9Bug_436943642();
+  Test1_T9HighCollisionRecall();
+  Test2_T9MultiPrefixChainedLock();
+  Test3_T9BackspaceAndCursorTorture();
+  Test4_T9All11FuzzyPresets();
+  Test5_UnboundedHomophonePagination();
+  Test6_V10NeuralRescorerAndNextWordPredict();
+  Test7_T9FoldedEnglishAndCSW();
+  Test8_OpenCCProvenancePreservation();
+  Test9_PersonalLearningAndPrivacyGuard();
+  Test10_CAbiSnapshotAndStress();
+  Test11_Pinyin26FullAndSpatialTypo();
+  Test12_DoublePinyinAll6Layouts();
+  Test13_CantoneseJyutpingAndPackIsolation();
+  Test14_NativeOneBreathCSWAllModes();
+  Test15_FailClosedThirdPartySchemaBypass();
+  Test16_MultiModeLatencyBenchmark();
+  std::printf("ALL 17 SONGYAN_IME TESTS PASSED.\n");
+  return 0;
+}

@@ -221,15 +221,25 @@ struct NeuralModelSettingsView: View {
         }
     }
 
-    /// Validates and stores a `.sylm` file without enabling it or triggering a Rime redeploy.
+    /// Validates and stores a `.sylm`, `.sybase`, or `.sypack` file without triggering a Rime redeploy.
     private func storeModelFile(from source: URL, displayName: String) throws {
-        guard SongyanLMRuntime.validateModelFile(at: source) else {
+        guard let info = SongyanLMRuntime.inspectModelFile(at: source),
+            info.kind == .legacyV9 || info.kind == .v10Base || info.kind == .v10Pack
+        else {
             throw NSError(
                 domain: "SongyanLM", code: 1,
                 userInfo: [NSLocalizedDescriptionKey: String(localized: "所选文件不是可用的语言模型（.sylm）。")])
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let storedName = "songyan-lm-\(UUID().uuidString.prefix(8)).sylm"
+        let ext = SongyanLMRuntime.fileExtension(for: info.kind)
+        let storedName: String
+        if info.kind == .v10Pack, let rawPack = info.packName {
+            let safePack = rawPack.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
+            let prefix = safePack.isEmpty ? "pack" : "pack-\(safePack)"
+            storedName = "songyan-\(prefix)-\(UUID().uuidString.prefix(8)).\(ext)"
+        } else {
+            storedName = "songyan-lm-\(UUID().uuidString.prefix(8)).\(ext)"
+        }
         let dest = directory.appendingPathComponent(storedName)
         if FileManager.default.fileExists(atPath: dest.path) {
             try FileManager.default.removeItem(at: dest)
@@ -239,11 +249,19 @@ struct NeuralModelSettingsView: View {
         let size = (attrs[.size] as? Int64) ?? 0
 
         var next = settings
-        for old in next.models where old.displayName == displayName && old.name != next.activeModel {
-            try? FileManager.default.removeItem(at: directory.appendingPathComponent(old.name))
+        if info.kind == .v10Pack {
+            for old in next.packs where old.displayName == displayName {
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent(old.name))
+            }
+            next.packs.removeAll { $0.displayName == displayName }
+            next.packs.append(SongyanLMRuntime.StoredModel(name: storedName, displayName: displayName, size: size))
+        } else {
+            for old in next.models where old.displayName == displayName && old.name != next.activeModel {
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent(old.name))
+            }
+            next.models.removeAll { $0.displayName == displayName && $0.name != next.activeModel }
+            next.models.append(SongyanLMRuntime.StoredModel(name: storedName, displayName: displayName, size: size))
         }
-        next.models.removeAll { $0.displayName == displayName && $0.name != next.activeModel }
-        next.models.append(SongyanLMRuntime.StoredModel(name: storedName, displayName: displayName, size: size))
         try SongyanLMRuntime.saveSettings(next, in: directory)
         settings = next
         errorMessage = nil

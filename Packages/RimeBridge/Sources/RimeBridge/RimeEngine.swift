@@ -109,11 +109,16 @@ public final class RimeEngine: @unchecked Sendable {
         let mtime: TimeInterval
     }
     nonisolated(unsafe) private static var loadedNeuralModel: LoadedModelSignature?
+    nonisolated(unsafe) private static var mountedLanguagePacks: [String: LoadedModelSignature] = [:]
 
     // Internal (not private) only so the RimeEngine+*.swift extensions can reach it;
-    // like all engine state, touch it only on `queue`.
+    // like all engine state, touch it only on `queue`. `atomicSessionID` mirrors it
+    // so main-thread generation hints never block behind slow engine work.
     var engine: OpaquePointer?
-    var session: UInt = 0
+    private let atomicSessionID = OSAllocatedUnfairLock<UInt>(initialState: 0)
+    var session: UInt = 0 {
+        didSet { atomicSessionID.withLock { $0 = session } }
+    }
     // Written only on `queue`; the lock lets the main thread read it per key without
     // waiting behind a slow engine op. Main's own ops are synchronous, so it never
     // observes a value older than its last completed op.
@@ -428,6 +433,7 @@ public final class RimeEngine: @unchecked Sendable {
             rb_lm_unload_model()
             rb_lm_unload_grammar()
             Self.loadedNeuralModel = nil
+            Self.mountedLanguagePacks.removeAll()
             rb_engine_destroy(engine)
             self.engine = nil
         }
@@ -863,6 +869,7 @@ public final class RimeEngine: @unchecked Sendable {
             }
             let loaded = url.path.withCString { rb_lm_load_model($0) != 0 }
             Self.loadedNeuralModel = loaded ? signature : nil
+            Self.mountedLanguagePacks.removeAll()
             return loaded
         }
     }
@@ -871,6 +878,7 @@ public final class RimeEngine: @unchecked Sendable {
         queue.sync {
             let wasLoaded = Self.loadedNeuralModel != nil || rb_lm_is_loaded() != 0
             Self.loadedNeuralModel = nil
+            Self.mountedLanguagePacks.removeAll()
             rb_lm_unload_model()
             if wasLoaded { malloc_zone_pressure_relief(nil, 0) }
         }
@@ -934,6 +942,98 @@ public final class RimeEngine: @unchecked Sendable {
         }
     }
 
+    /// Inspects a SongyanLM model file header (`SYLM`, `SYBS`, `SYPK`, or `SYAS`) without loading
+    /// weights into memory.
+    public static func inspectModelFile(at url: URL) -> SongyanLMRuntime.ModelHeaderInfo? {
+        SongyanLMRuntime.inspectModelFile(at: url)
+    }
+
+    /// Mounts a SongyanOmni v10 modular language pack (`.sypack`) onto the active v10 session.
+    /// Returns `false` if no v10 base model is loaded or the architecture hash does not match.
+    @discardableResult
+    public func mountLanguagePack(at url: URL) -> Bool {
+        queue.sync {
+            mountLanguagePackOnQueue(at: url, packName: SongyanLMRuntime.inspectModelFile(at: url)?.packName)
+        }
+    }
+
+    /// Unmounts a previously mounted v10 modular language pack by name (e.g. `"yue"`).
+    @discardableResult
+    public func unmountLanguagePack(named packName: String) -> Bool {
+        queue.sync {
+            unmountLanguagePackOnQueue(named: packName)
+        }
+    }
+
+    /// Discovers hash-compatible `.sypack` files for `baseURL` in `directories`, unmounts stale
+    /// packs, and mounts new/updated ones onto the active v10 session. No-op for legacy `.sylm`.
+    @discardableResult
+    public func syncCompatibleLanguagePacks(
+        forBaseModelAt baseURL: URL, in directories: [URL]
+    ) -> [String] {
+        let discovered = SongyanLMRuntime.discoverCompatibleLanguagePacks(
+            forBaseModelAt: baseURL, in: directories)
+        return queue.sync {
+            let desiredNames = Set(discovered.map(\.packName))
+            for staleName in Array(Self.mountedLanguagePacks.keys) where !desiredNames.contains(staleName) {
+                _ = unmountLanguagePackOnQueue(named: staleName)
+            }
+            var active: [String] = []
+            for pack in discovered {
+                if mountLanguagePackOnQueue(at: pack.url, packName: pack.packName) {
+                    active.append(pack.packName)
+                }
+            }
+            return active
+        }
+    }
+
+    private func mountLanguagePackOnQueue(at url: URL, packName: String?) -> Bool {
+        let signature = Self.modelSignature(for: url)
+        if let packName, let signature, Self.mountedLanguagePacks[packName] == signature {
+            return true
+        }
+        let mounted = url.path.withCString { rb_lm_mount_pack($0) != 0 }
+        if mounted, let packName, let signature {
+            Self.mountedLanguagePacks[packName] = signature
+        }
+        return mounted
+    }
+
+    private func unmountLanguagePackOnQueue(named packName: String) -> Bool {
+        guard !packName.isEmpty else { return false }
+        let unmounted = packName.withCString { rb_lm_unmount_pack($0) != 0 }
+        Self.mountedLanguagePacks.removeValue(forKey: packName)
+        if unmounted { malloc_zone_pressure_relief(nil, 0) }
+        return unmounted
+    }
+
+    /// Sets the explicit list of allowed v10 language packs (e.g. `["cmn", "en", "yue"]`).
+    /// Pass `nil` or an empty array to clear the host override and restore automatic schema-aware
+    /// routing.
+    @discardableResult
+    public func setAllowedLanguagePacks(_ packNames: [String]?) -> Bool {
+        queue.sync {
+            let filtered = (packNames ?? []).filter { !$0.isEmpty }
+            if filtered.isEmpty {
+                return rb_lm_set_allowed_packs(nil, 0) != 0
+            }
+            var owned: [UnsafeMutablePointer<CChar>] = []
+            owned.reserveCapacity(filtered.count)
+            defer {
+                for ptr in owned { free(ptr) }
+            }
+            for name in filtered {
+                guard let dup = name.withCString({ strdup($0) }) else { return false }
+                owned.append(dup)
+            }
+            let constPtrs: [UnsafePointer<CChar>?] = owned.map { UnsafePointer($0) }
+            return constPtrs.withUnsafeBufferPointer { buf in
+                rb_lm_set_allowed_packs(buf.baseAddress, buf.count) != 0
+            }
+        }
+    }
+
     /// Sets a Rime context property on the active session (serialised on the engine queue).
     public func setProperty(_ property: String, value: String) {
         queue.sync {
@@ -966,6 +1066,216 @@ public final class RimeEngine: @unchecked Sendable {
             }
             return snapshotOnQueue()
         }
+    }
+
+    // MARK: - SongyanIME (native C++20 two-stage decoder middleware)
+
+    /// True when the linked RimeKit binary exports the `rb_ime_*` native middleware symbols.
+    public static var supportsNativeImeMiddleware: Bool { true }
+
+    /// Lock-free atomic read of the active session's native IME generation. Safe to call on the
+    /// main thread without waiting for `queue`.
+    public func nativeImeCurrentGeneration() -> UInt64 {
+        let sid = atomicSessionID.withLock { $0 }
+        guard sid != 0 else { return 0 }
+        return rb_ime_current_generation(sid)
+    }
+
+    /// Lock-free atomic generation bump callable directly on the main thread on keydown to abort
+    /// any in-flight Stage 2 neural rescoring immediately.
+    @discardableResult
+    public func bumpNativeImeGenerationHint() -> UInt64 {
+        let sid = atomicSessionID.withLock { $0 }
+        guard sid != 0 else { return 0 }
+        return rb_ime_bump_generation_hint(sid)
+    }
+
+    /// Binds (or rebinds) the native `songyan_ime` middleware to the live Rime session.
+    /// Returns `false` (fail closed to librime) on non-Songyan schemas.
+    @discardableResult
+    public func bindNativeImeSession(isT9Layout: Bool) -> Bool {
+        queue.sync {
+            guard engine != nil, session != 0, !snapshotRecoveryRequired else { return false }
+            return rb_ime_bind_session(session, isT9Layout ? 1 : 0) != 0
+        }
+    }
+
+    public func isNativeImeActive() -> Bool {
+        queue.sync {
+            guard engine != nil, session != 0 else { return false }
+            return rb_ime_is_active(session) != 0
+        }
+    }
+
+    @discardableResult
+    public func nativeImeProcessKey(_ asciiByte: UInt8, dx: Float = 0, dy: Float = 0) -> Bool {
+        queue.sync {
+            guard engine != nil, session != 0, !snapshotRecoveryRequired else { return false }
+            return rb_ime_process_key(session, CChar(bitPattern: asciiByte), dx, dy) != 0
+        }
+    }
+
+    @discardableResult
+    public func nativeImeBackspace() -> Bool {
+        queue.sync {
+            guard engine != nil, session != 0, !snapshotRecoveryRequired else { return false }
+            return rb_ime_backspace(session) != 0
+        }
+    }
+
+    public func nativeImeClear() {
+        queue.sync {
+            guard engine != nil, session != 0 else { return }
+            rb_ime_clear(session)
+        }
+    }
+
+    @discardableResult
+    public func nativeImeLockSyllable(_ spelling: String, spanStart: Int, spanEnd: Int) -> Bool {
+        queue.sync {
+            guard engine != nil, session != 0, !snapshotRecoveryRequired,
+                spanStart >= 0, spanEnd >= spanStart, spanEnd <= Int(UInt16.max)
+            else { return false }
+            return spelling.withCString { cStr in
+                rb_ime_lock_syllable(session, cStr, UInt16(spanStart), UInt16(spanEnd)) != 0
+            }
+        }
+    }
+
+    @discardableResult
+    public func nativeImeUnlockLast() -> Bool {
+        queue.sync {
+            guard engine != nil, session != 0, !snapshotRecoveryRequired else { return false }
+            return rb_ime_unlock_last(session) != 0
+        }
+    }
+
+    @discardableResult
+    public func nativeImeSelectCandidate(at index: Int) -> Bool {
+        queue.sync {
+            guard engine != nil, session != 0, !snapshotRecoveryRequired, index >= 0 else { return false }
+            return rb_ime_select_candidate(session, index) != 0
+        }
+    }
+
+    public func nativeImeSetPrivacy(_ enabled: Bool) {
+        queue.sync {
+            guard engine != nil, session != 0 else { return }
+            rb_ime_set_privacy(session, enabled ? 1 : 0)
+        }
+    }
+
+    public func nativeImeSetContextLeft(_ contextLeft: String) {
+        queue.sync {
+            guard engine != nil, session != 0 else { return }
+            let suffix = String(contextLeft.suffix(96))
+            suffix.withCString { rb_ime_set_context_left(session, $0) }
+        }
+    }
+
+    /// Stage 1: Fast lattice + lexicon + UserDB + CSW snapshot (zero neural LM wait).
+    public func nativeImeSnapshotFast(offset: Int = 0, limit: Int = 24) -> NativeImeSnapshot? {
+        queue.sync {
+            guard engine != nil, session != 0, !snapshotRecoveryRequired else { return nil }
+            var raw = rb_ime_snapshot()
+            guard rb_ime_get_snapshot_fast(session, max(0, offset), max(1, limit), &raw) != 0 else { return nil }
+            defer { rb_ime_snapshot_free(&raw) }
+            return Self.convertNativeImeSnapshot(raw)
+        }
+    }
+
+    /// Stage 2: Generation-guarded neural LM rescore. Returns `nil` immediately if
+    /// `expectedGeneration` has been superseded by a newer keystroke.
+    public func nativeImeRescoreIfCurrent(
+        expectedGeneration: UInt64,
+        offset: Int = 0,
+        limit: Int = 24
+    ) -> NativeImeSnapshot? {
+        queue.sync {
+            guard engine != nil, session != 0, !snapshotRecoveryRequired else { return nil }
+            var raw = rb_ime_snapshot()
+            guard
+                rb_ime_rescore_if_current(session, expectedGeneration, max(0, offset), max(1, limit), &raw) != 0
+            else { return nil }
+            defer { rb_ime_snapshot_free(&raw) }
+            return Self.convertNativeImeSnapshot(raw)
+        }
+    }
+
+    public func nativeImePredictNext(maxResults: Int = 8) -> [String] {
+        queue.sync {
+            guard engine != nil, session != 0, maxResults > 0 else { return [] }
+            let capacity = 2048
+            var buffer = [CChar](repeating: 0, count: capacity)
+            let count = buffer.withUnsafeMutableBufferPointer { buf -> Int32 in
+                guard let base = buf.baseAddress else { return 0 }
+                return rb_ime_predict_next(session, maxResults, base, capacity)
+            }
+            guard count > 0 else { return [] }
+            let raw = buffer.withUnsafeBufferPointer { buf -> String in
+                guard let base = buf.baseAddress else { return "" }
+                return String(cString: base)
+            }
+            return raw.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+        }
+    }
+
+    private static func convertNativeImeSnapshot(_ raw: rb_ime_snapshot) -> NativeImeSnapshot {
+        var candidates: [NativeImeCandidate] = []
+        if let ptr = raw.candidates, raw.candidate_count > 0 {
+            candidates.reserveCapacity(raw.candidate_count)
+            for i in 0..<raw.candidate_count {
+                let c = ptr[i]
+                candidates.append(
+                    NativeImeCandidate(
+                        text: c.text.map { String(cString: $0) } ?? "",
+                        canonicalSyllables: c.canonical_syllables.map { String(cString: $0) } ?? "",
+                        spanStart: Int(c.span_start),
+                        spanEnd: Int(c.span_end),
+                        score: c.score,
+                        isSentence: c.is_sentence != 0,
+                        isEnglish: c.is_english != 0,
+                        isCodeSwitched: c.is_csw != 0,
+                        isUserWord: c.is_user_word != 0,
+                        isTypoRepaired: c.is_typo_repaired != 0
+                    ))
+            }
+        }
+
+        func convertRail(_ ptr: UnsafeMutablePointer<rb_ime_rail_item>?, count: Int) -> [NativeImeRailItem] {
+            guard let ptr, count > 0 else { return [] }
+            var items: [NativeImeRailItem] = []
+            items.reserveCapacity(count)
+            for i in 0..<count {
+                let item = ptr[i]
+                items.append(
+                    NativeImeRailItem(
+                        spelling: item.spelling.map { String(cString: $0) } ?? "",
+                        syllableID: item.syllable_id,
+                        spanStart: Int(item.span_start),
+                        spanEnd: Int(item.span_end),
+                        isExact: item.is_exact != 0,
+                        isFuzzy: item.is_fuzzy != 0
+                    ))
+            }
+            return items
+        }
+
+        return NativeImeSnapshot(
+            generation: raw.generation,
+            lmRescored: raw.lm_rescored != 0,
+            preedit: raw.preedit.map { String(cString: $0) } ?? "",
+            committedPrefix: raw.committed_prefix.map { String(cString: $0) } ?? "",
+            rawInput: raw.raw_input.map { String(cString: $0) } ?? "",
+            commitText: raw.commit_text.map { String(cString: $0) } ?? "",
+            cursorPos: raw.cursor_pos,
+            allowedPacksMask: raw.allowed_packs,
+            hasMore: raw.has_more != 0,
+            totalLoaded: raw.total_loaded,
+            candidates: candidates,
+            railLocked: convertRail(raw.rail_locked, count: raw.rail_locked_count),
+            railOptions: convertRail(raw.rail_options, count: raw.rail_options_count)
+        )
     }
 
     // MARK: - Private helpers (must run on `queue`)

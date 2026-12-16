@@ -14,9 +14,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -163,6 +165,18 @@ struct GlobalLmState {
   sylm_model_t* model = nullptr;
   sylm_session_t* session = nullptr;
   SygrModel* grammar = nullptr;
+  // Dynamically mounted v10 .sypack handles owned by the engine thread, keyed by pack name.
+  std::unordered_map<std::string, syv10_pack_t*> mounted_packs;
+  // Host-level allowed-pack override (via sylm_rime_set_allowed_packs or songyan_lm.allowed_packs).
+  bool host_allowed_packs_active = false;
+  std::vector<std::string> host_allowed_packs;
+  // Most recently active schema's pack routing hints.
+  std::string active_schema_id;
+  bool active_schema_has_explicit_packs = false;
+  std::vector<std::string> active_schema_allowed_packs;
+  // Cached pack list already applied to the v10 session so steady-state typing does not reset KV.
+  bool applied_allowed_packs_valid = false;
+  std::vector<std::string> applied_allowed_packs;
 #ifdef RB_WITH_GRAMMAR
   std::unique_ptr<rime::OctagramComponent> octagram_factory;
 #endif
@@ -227,6 +241,105 @@ bool ParseBoolProperty(const std::string& val, bool default_val) {
   return default_val;
 }
 
+bool ContainsAsciiToken(const std::string& haystack, const char* token) {
+  const size_t tlen = std::strlen(token);
+  if (tlen == 0 || haystack.size() < tlen) return false;
+  size_t pos = 0;
+  while ((pos = haystack.find(token, pos)) != std::string::npos) {
+    const bool left_ok =
+        (pos == 0) || !std::isalnum(static_cast<unsigned char>(haystack[pos - 1]));
+    const bool right_ok =
+        (pos + tlen == haystack.size()) ||
+        !std::isalnum(static_cast<unsigned char>(haystack[pos + tlen]));
+    if (left_ok && right_ok) return true;
+    pos += 1;
+  }
+  return false;
+}
+
+std::vector<std::string> ParsePackNamesCsv(const std::string& raw) {
+  std::vector<std::string> out;
+  size_t i = 0;
+  while (i < raw.size()) {
+    while (i < raw.size() && (raw[i] == ',' || raw[i] == ';' ||
+                              std::isspace(static_cast<unsigned char>(raw[i])))) {
+      ++i;
+    }
+    const size_t start = i;
+    while (i < raw.size() && raw[i] != ',' && raw[i] != ';' &&
+           !std::isspace(static_cast<unsigned char>(raw[i]))) {
+      ++i;
+    }
+    if (i > start) {
+      std::string item = raw.substr(start, i - start);
+      if (std::find(out.begin(), out.end(), item) == out.end()) {
+        out.push_back(std::move(item));
+      }
+    }
+  }
+  return out;
+}
+
+// Default schema-aware v10 MoE pack mask: keeps Cantonese ("yue") and Japanese ("ja") packs
+// strictly isolated to matching schemas so mounting them causes zero bleed on Mandarin/English.
+std::vector<std::string> DefaultAllowedPacksForSchema(const std::string& schema_id) {
+  std::string lower;
+  lower.reserve(schema_id.size());
+  for (unsigned char c : schema_id) {
+    lower.push_back(static_cast<char>(std::tolower(c)));
+  }
+  if (lower.find("jyut") != std::string::npos || lower.find("canto") != std::string::npos ||
+      ContainsAsciiToken(lower, "yue")) {
+    return {"cmn", "en", "yue"};
+  }
+  if (lower.find("kagiroi") != std::string::npos || lower.find("japan") != std::string::npos ||
+      lower.find("romaji") != std::string::npos || lower.find("kana") != std::string::npos ||
+      ContainsAsciiToken(lower, "ja")) {
+    return {"cmn", "en", "ja"};
+  }
+  return {"cmn", "en"};
+}
+
+// Synchronizes v10 allowed_packs only on actual transitions so steady-state typing never
+// invalidates the KV-cache. Returns 0 on legacy v9 .sylm sessions (strict no-op).
+int SyncV10AllowedPacks(GlobalLmState& st, bool* did_reset_kv = nullptr) {
+  if (did_reset_kv) *did_reset_kv = false;
+  if (!st.session) return 0;
+  syv10_session_t* v10 = syv10_session_from_sylm_session(st.session);
+  if (!v10) return 0;
+
+  std::vector<std::string> target;
+  if (st.host_allowed_packs_active) {
+    target = st.host_allowed_packs;
+  } else if (st.active_schema_has_explicit_packs) {
+    target = st.active_schema_allowed_packs;
+  } else {
+    target = DefaultAllowedPacksForSchema(st.active_schema_id);
+  }
+
+  if (st.applied_allowed_packs_valid && st.applied_allowed_packs == target) {
+    return 0;
+  }
+
+  std::vector<const char*> ptrs;
+  ptrs.reserve(target.size());
+  for (const auto& name : target) {
+    ptrs.push_back(name.c_str());
+  }
+  const syv10_status_t status = syv10_session_set_allowed_packs(
+      v10, ptrs.empty() ? nullptr : ptrs.data(), ptrs.size());
+  if (status != SYV10_OK) {
+    return static_cast<int>(status);
+  }
+  st.applied_allowed_packs = std::move(target);
+  st.applied_allowed_packs_valid = true;
+  if (did_reset_kv) *did_reset_kv = true;
+  if (!st.context_utf8.empty()) {
+    sylm_session_set_context(st.session, st.context_utf8.data(), st.context_utf8.size());
+  }
+  return 0;
+}
+
 // Standard Rime property channel so any desktop/mobile Rime frontend can pass exact
 // text-before-cursor and privacy/prediction flags via `RimeSetProperty` without linking
 // against songyan_lm_rime.h.
@@ -286,6 +399,17 @@ void ApplyContextProperty(rime::Context* ctx, const std::string& prop,
       return;
     }
     songyan_lm::RecordTouchSample(st.touch_trace, sample);
+  } else if (prop == "songyan_lm.allowed_packs") {
+    const std::string val = ctx->get_property(prop);
+    if (val.empty() || val == "auto" || val == "default") {
+      sylm_rime_set_allowed_packs(nullptr, 0);
+    } else {
+      const auto packs = ParsePackNamesCsv(val);
+      std::vector<const char*> ptrs;
+      ptrs.reserve(packs.size());
+      for (const auto& p : packs) ptrs.push_back(p.c_str());
+      sylm_rime_set_allowed_packs(ptrs.empty() ? nullptr : ptrs.data(), ptrs.size());
+    }
   } else if (prop == "songyan_lm.tier3_trigger") {
     const std::string val = ctx->get_property(prop);
     if (val.empty() || !ParseBoolProperty(val, true)) {
@@ -319,6 +443,9 @@ void SyncInitialProperties(rime::Context* ctx) {
   }
   if (props.count("songyan_lm.tier3_trigger")) {
     ApplyContextProperty(ctx, "songyan_lm.tier3_trigger");
+  }
+  if (props.count("songyan_lm.allowed_packs")) {
+    ApplyContextProperty(ctx, "songyan_lm.allowed_packs");
   }
   if (props.count("songyan_lm.context")) ApplyContextProperty(ctx, "songyan_lm.context");
 }
@@ -444,6 +571,39 @@ void MaybeAutoLoadFromSchema(const rime::Ticket& ticket) {
   }
 }
 
+void MaybeAutoMountPacksFromSchema(const rime::Ticket& ticket) {
+  auto& st = state();
+  if (!st.session || !syv10_session_from_sylm_session(st.session) ||
+      !ticket.schema || !ticket.schema->config()) {
+    return;
+  }
+  auto list = ticket.schema->config()->GetList("songyan_lm/packs");
+  if (!list) return;
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  auto& deployer = rime::Service::instance().deployer();
+  for (size_t i = 0; i < list->size(); ++i) {
+    std::string pack_spec;
+    if (!list->GetValueAt(i) || !list->GetValueAt(i)->GetString(&pack_spec) || pack_spec.empty()) {
+      continue;
+    }
+    fs::path p(pack_spec);
+    if (p.is_absolute() && fs::is_regular_file(p, ec)) {
+      sylm_rime_mount_pack(p.string().c_str());
+      continue;
+    }
+    fs::path user_candidate = deployer.user_data_dir / p;
+    if (fs::is_regular_file(user_candidate, ec)) {
+      sylm_rime_mount_pack(user_candidate.string().c_str());
+      continue;
+    }
+    fs::path shared_candidate = deployer.shared_data_dir / p;
+    if (fs::is_regular_file(shared_candidate, ec)) {
+      sylm_rime_mount_pack(shared_candidate.string().c_str());
+    }
+  }
+}
+
 class RerankedTranslation : public rime::Translation {
  public:
   RerankedTranslation(std::vector<rime::an<rime::Candidate>> head,
@@ -537,10 +697,37 @@ class SongyanLmFilter : public rime::Filter {
           !sygr_model.empty() ||
           (grammar_language.size() > 5 &&
            grammar_language.compare(grammar_language.size() - 5, 5, ".sygr") == 0);
+      if (auto allowed_list = cfg->GetList("songyan_lm/allowed_packs")) {
+        schema_has_explicit_packs_ = true;
+        for (size_t i = 0; i < allowed_list->size(); ++i) {
+          std::string pack_name;
+          if (allowed_list->GetValueAt(i) &&
+              allowed_list->GetValueAt(i)->GetString(&pack_name) && !pack_name.empty()) {
+            if (std::find(schema_allowed_packs_.begin(), schema_allowed_packs_.end(), pack_name) ==
+                schema_allowed_packs_.end()) {
+              schema_allowed_packs_.push_back(std::move(pack_name));
+            }
+          }
+        }
+      } else {
+        std::string allowed_csv;
+        if (cfg->GetString("songyan_lm/allowed_packs", &allowed_csv) && !allowed_csv.empty()) {
+          schema_has_explicit_packs_ = true;
+          schema_allowed_packs_ = ParsePackNamesCsv(allowed_csv);
+        }
+      }
     }
     if (ticket.schema) {
       schema_id_ = ticket.schema->schema_id();
       layout_ = songyan_lm::LayoutForSchema(schema_id_);
+    }
+    {
+      auto& st = state();
+      st.active_schema_id = schema_id_;
+      st.active_schema_has_explicit_packs = schema_has_explicit_packs_;
+      st.active_schema_allowed_packs = schema_allowed_packs_;
+      MaybeAutoMountPacksFromSchema(ticket);
+      SyncV10AllowedPacks(st);
     }
     if (engine_ && engine_->context()) {
       auto* ctx = engine_->context();
@@ -583,6 +770,16 @@ class SongyanLmFilter : public rime::Filter {
       return translation;
     }
     const bool has_session = (st.session != nullptr);
+    if (has_session) {
+      if (st.active_schema_id != schema_id_ ||
+          st.active_schema_has_explicit_packs != schema_has_explicit_packs_ ||
+          st.active_schema_allowed_packs != schema_allowed_packs_) {
+        st.active_schema_id = schema_id_;
+        st.active_schema_has_explicit_packs = schema_has_explicit_packs_;
+        st.active_schema_allowed_packs = schema_allowed_packs_;
+      }
+      SyncV10AllowedPacks(st);
+    }
     if (!has_session && (!typo_repair_enabled_ || layout_ == Layout::kOther)) {
       return translation;
     }
@@ -2568,6 +2765,8 @@ class SongyanLmFilter : public rime::Filter {
   float tier3_typo_margin_ = 3.0f;
   float sygr_skip_margin_ = 10.0f;
   bool schema_uses_sygr_ = false;
+  bool schema_has_explicit_packs_ = false;
+  std::vector<std::string> schema_allowed_packs_;
   bool initial_allow_built_ = false;
   bool initial_allow_has_grammar_ = false;
   std::unordered_set<std::string> initial_chars_[26];
@@ -2930,6 +3129,8 @@ SYLM_API int sylm_rime_load_model(const char* sylm_path) {
   }
   state().model = m;
   state().session = s;
+  state().applied_allowed_packs_valid = false;
+  SyncV10AllowedPacks(state());
   return 0;
 }
 
@@ -2939,10 +3140,23 @@ SYLM_API void sylm_rime_unload_model(void) {
   st.context_utf8.clear();
   st.last_commit_record = nullptr;
   ClearSessionPersonalization(st);
+  st.applied_allowed_packs.clear();
+  st.applied_allowed_packs_valid = false;
   if (st.session) {
+    if (syv10_session_t* v10 = syv10_session_from_sylm_session(st.session)) {
+      for (const auto& kv : st.mounted_packs) {
+        syv10_session_unmount_pack(v10, kv.first.c_str());
+      }
+    }
     sylm_session_free(st.session);
     st.session = nullptr;
   }
+  for (auto& kv : st.mounted_packs) {
+    if (kv.second) {
+      syv10_pack_free(kv.second);
+    }
+  }
+  st.mounted_packs.clear();
   if (st.model) {
     sylm_model_free(st.model);
     st.model = nullptr;
@@ -2951,6 +3165,10 @@ SYLM_API void sylm_rime_unload_model(void) {
 
 SYLM_API int sylm_rime_is_loaded(void) {
   return (state().model != nullptr && state().session != nullptr) ? 1 : 0;
+}
+
+SYLM_API sylm_session_t* sylm_rime_current_session(void) {
+  return state().session;
 }
 
 SYLM_API void sylm_rime_set_enabled(int enabled) {
@@ -3121,6 +3339,107 @@ SYLM_API void sylm_rime_unload_grammar(void) {
     sygr_model_free(st.grammar);
     st.grammar = nullptr;
   }
+}
+
+SYLM_API int sylm_rime_mount_pack(const char* sypack_path) {
+  if (!sypack_path || sypack_path[0] == '\0') return SYV10_ERR_INVALID_ARG;
+  auto& st = state();
+  if (!st.model || !st.session) return SYV10_ERR_NOT_LOADED;
+  const syv10_base_t* base = syv10_base_from_sylm_model(st.model);
+  syv10_session_t* v10 = syv10_session_from_sylm_session(st.session);
+  if (!base || !v10) return SYV10_ERR_NOT_LOADED;
+
+  syv10_pack_t* pack = nullptr;
+  syv10_status_t rc = syv10_pack_load_mmap(sypack_path, SYV10_LOAD_DEFAULT, &pack);
+  if (rc != SYV10_OK || !pack) return static_cast<int>(rc == SYV10_OK ? SYV10_ERR_FORMAT : rc);
+
+  const char* pack_name_c = syv10_pack_get_name(pack);
+  if (!pack_name_c || pack_name_c[0] == '\0') {
+    syv10_pack_free(pack);
+    return SYV10_ERR_FORMAT;
+  }
+  std::string pack_name(pack_name_c);
+
+  // Validate base_arch_hash BEFORE replacing any already-mounted pack with the same name so a
+  // mismatched pack fails closed without disturbing active state.
+  syv10_base_info_t base_info{};
+  const uint8_t* pack_hash = syv10_pack_get_base_arch_hash(pack);
+  if (syv10_base_get_info(base, &base_info) != SYV10_OK || !pack_hash ||
+      std::memcmp(base_info.arch_hash, pack_hash, sizeof(base_info.arch_hash)) != 0) {
+    syv10_pack_free(pack);
+    return SYV10_ERR_ARCH_MISMATCH;
+  }
+
+  auto existing = st.mounted_packs.find(pack_name);
+  if (existing != st.mounted_packs.end()) {
+    syv10_session_unmount_pack(v10, pack_name.c_str());
+    if (existing->second) {
+      syv10_pack_free(existing->second);
+    }
+    st.mounted_packs.erase(existing);
+  }
+
+  rc = syv10_session_mount_pack(v10, pack);
+  if (rc != SYV10_OK) {
+    syv10_pack_free(pack);
+    return static_cast<int>(rc);
+  }
+  st.mounted_packs.emplace(std::move(pack_name), pack);
+
+  bool did_reset_kv = false;
+  SyncV10AllowedPacks(st, &did_reset_kv);
+  if (!did_reset_kv && !st.context_utf8.empty()) {
+    sylm_session_set_context(st.session, st.context_utf8.data(), st.context_utf8.size());
+  }
+  return SYV10_OK;
+}
+
+SYLM_API int sylm_rime_unmount_pack(const char* pack_name) {
+  if (!pack_name || pack_name[0] == '\0') return SYV10_ERR_INVALID_ARG;
+  auto& st = state();
+  if (!st.session) return SYV10_ERR_NOT_LOADED;
+  syv10_session_t* v10 = syv10_session_from_sylm_session(st.session);
+  if (!v10) return SYV10_ERR_NOT_LOADED;
+
+  auto it = st.mounted_packs.find(pack_name);
+  if (it == st.mounted_packs.end()) return SYV10_ERR_PACK_NOT_FOUND;
+
+  const syv10_status_t rc = syv10_session_unmount_pack(v10, pack_name);
+  if (it->second) {
+    syv10_pack_free(it->second);
+  }
+  st.mounted_packs.erase(it);
+  if (!st.context_utf8.empty()) {
+    sylm_session_set_context(st.session, st.context_utf8.data(), st.context_utf8.size());
+  }
+  return static_cast<int>(rc);
+}
+
+SYLM_API int sylm_rime_set_allowed_packs(const char* const* pack_names, size_t count) {
+  auto& st = state();
+  if (!pack_names || count == 0) {
+    st.host_allowed_packs_active = false;
+    st.host_allowed_packs.clear();
+  } else {
+    std::vector<std::string> next;
+    next.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+      if (pack_names[i] && pack_names[i][0] != '\0') {
+        std::string name(pack_names[i]);
+        if (std::find(next.begin(), next.end(), name) == next.end()) {
+          next.push_back(std::move(name));
+        }
+      }
+    }
+    st.host_allowed_packs = std::move(next);
+    st.host_allowed_packs_active = !st.host_allowed_packs.empty();
+  }
+  return SyncV10AllowedPacks(st);
+}
+
+SYLM_API int sylm_rime_inspect_file(const char* path, syv10_base_info_t* out_info) {
+  if (!path || path[0] == '\0' || !out_info) return SYV10_ERR_INVALID_ARG;
+  return static_cast<int>(syv10_inspect_file_mmap(path, out_info));
 }
 
 }  // extern "C"

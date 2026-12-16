@@ -4,6 +4,7 @@ import Foundation
 import KeyboardCore
 import LayoutKit
 import OSLog
+import RimeBridge
 import UIKit
 
 extension KeyboardController {
@@ -350,6 +351,60 @@ extension KeyboardController {
             hasAmbiguityPicker: hasAmbiguitySlot && ambiguityPicker.showsPicker,
             hasCompositionFallback: !isEnglishMode && keyboardCompositionFallback != nil,
             isReadingFiltering: session.compactSpellingLayout && !isEnglishMode && readingFilter.isFiltering)
+    }
+
+    /// Populates the 9-key disambiguation rail directly from a native `songyan_ime` snapshot
+    /// (`railLocked` / `railOptions`) with zero debounce or candidate-reading scan when native
+    /// middleware is active. Returns `false` when inactive so the existing librime path stays intact.
+    @discardableResult
+    public func applyNativeImeRailIfActive(
+        _ nativeSnapshot: NativeImeSnapshot,
+        nativeMiddlewareActive: Bool
+    ) -> Bool {
+        guard nativeMiddlewareActive else { return false }
+        ambiguityDebounceTask?.cancel()
+        ambiguityReadID = nil
+        guard !layoutSwitchInFlight else { return true }
+        guard ambiguityEligible, nativeSnapshot.isComposing else {
+            ambiguityPicker.clear()
+            ambiguityReportSource = nil
+            return true
+        }
+        let rawInput = nativeSnapshot.rawInput
+        let rawByteCount = rawInput.utf8.count
+        let segmentStart = nativeSnapshot.railLocked.last?.spanEnd ?? 0
+        let clampedStart = min(max(0, segmentStart), rawByteCount)
+        var fullOptions: [String] = []
+        var leadingOptions: [AmbiguitySpellingsReport.LeadingOption] = []
+        var allSpellings: [String] = []
+        var seen: Set<String> = []
+        for item in nativeSnapshot.railOptions where !item.spelling.isEmpty {
+            guard seen.insert(item.spelling).inserted else { continue }
+            allSpellings.append(item.spelling)
+            let itemEnd = min(max(clampedStart, item.spanEnd), rawByteCount)
+            if itemEnd >= rawByteCount {
+                fullOptions.append(item.spelling)
+            } else if itemEnd > clampedStart {
+                leadingOptions.append(
+                    AmbiguitySpellingsReport.LeadingOption(spelling: item.spelling, spanEnd: itemEnd))
+            }
+        }
+        if fullOptions.isEmpty && leadingOptions.isEmpty {
+            ambiguityPicker.clear()
+            ambiguityReportSource = nil
+            return true
+        }
+        let report = AmbiguitySpellingsReport(
+            revisionInput: rawInput,
+            segment: clampedStart..<rawByteCount,
+            options: fullOptions,
+            allSpellings: allSpellings,
+            lockMode: .directToken,
+            isComplete: true,
+            leadingOptions: leadingOptions
+        )
+        ambiguityPicker.update(report: report, revision: session.compositionRevision, isEligible: true)
+        return true
     }
 
     /// Extracts a substring from the whole raw input by UTF-8 byte range (raw input is ASCII code).

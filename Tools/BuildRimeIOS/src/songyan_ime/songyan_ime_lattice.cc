@@ -1,0 +1,939 @@
+// Original Songyan implementation; GPL-3.0-only (see repository LICENSE).
+// Unified SyllableLattice builder across 26-key Full Pinyin, 6 Double Pinyin
+// layouts, 9-key T9, and Cantonese Jyutping.
+#include "songyan_ime_lattice.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <unordered_map>
+
+namespace songyan::ime {
+
+namespace {
+
+constexpr float kPenaltyFuzzy = 0.45f;
+constexpr float kPenaltyAbbrev = 1.35f;
+constexpr float kPenaltyPrefix = 1.85f;
+constexpr float kPenaltyJyutpingForgive = 0.40f;
+constexpr float kPenaltyTypoSubBase = 1.25f;
+constexpr float kPenaltyTypoSwap = 1.55f;
+constexpr float kPenaltyTypoDoubleTap = 1.30f;
+
+// -----------------------------------------------------------------------------
+// Static Process-Lifetime Automatons (zero heap churn on keystrokes).
+// -----------------------------------------------------------------------------
+
+class T9DigitAutomaton {
+ public:
+  struct Node {
+    std::array<int32_t, 8> child{{-1, -1, -1, -1, -1, -1, -1, -1}};
+    std::vector<uint16_t> exact_ids;
+    std::vector<uint16_t> abbrev_ids;
+    std::vector<uint16_t> prefix_ids;
+  };
+
+  static const T9DigitAutomaton& Instance() {
+    static const T9DigitAutomaton* kInst = new T9DigitAutomaton();
+    return *kInst;
+  }
+
+  const Node* Walk(std::string_view digits) const {
+    int32_t cur = 0;
+    for (char ch : digits) {
+      if (ch < '2' || ch > '9') return nullptr;
+      const int32_t nxt = nodes_[static_cast<size_t>(cur)].child[static_cast<size_t>(ch - '2')];
+      if (nxt < 0) return nullptr;
+      cur = nxt;
+    }
+    return &nodes_[static_cast<size_t>(cur)];
+  }
+
+ private:
+  T9DigitAutomaton() {
+    nodes_.emplace_back();
+    for (uint16_t id = 0; id < kMandarinSyllableCount; ++id) {
+      const auto& spec = kMandarinSyllables[id];
+      const std::string_view d(spec.digits);
+      int32_t cur = 0;
+      for (size_t i = 0; i < d.size(); ++i) {
+        const size_t idx = static_cast<size_t>(d[i] - '2');
+        if (nodes_[static_cast<size_t>(cur)].child[idx] < 0) {
+          const int32_t nid = static_cast<int32_t>(nodes_.size());
+          nodes_[static_cast<size_t>(cur)].child[idx] = nid;
+          nodes_.emplace_back();
+        }
+        cur = nodes_[static_cast<size_t>(cur)].child[idx];
+        const size_t depth = i + 1;
+        if (depth == d.size()) {
+          nodes_[static_cast<size_t>(cur)].exact_ids.push_back(id);
+        } else {
+          nodes_[static_cast<size_t>(cur)].prefix_ids.push_back(id);
+          // Every syllable's 1st letter (including zh/ch/sh) is a valid 1-key abbrev,
+          // plus 2-key digraph initials (zh/ch/sh) at depth == 2.
+          if (depth == 1 || (spec.initial_len == 2 && depth == 2)) {
+            nodes_[static_cast<size_t>(cur)].abbrev_ids.push_back(id);
+          }
+        }
+      }
+    }
+    auto by_rank = [](uint16_t a, uint16_t b) {
+      return kMandarinSyllables[a].common_rank < kMandarinSyllables[b].common_rank;
+    };
+    for (auto& node : nodes_) {
+      std::sort(node.exact_ids.begin(), node.exact_ids.end(), by_rank);
+      std::sort(node.abbrev_ids.begin(), node.abbrev_ids.end(), by_rank);
+      std::sort(node.prefix_ids.begin(), node.prefix_ids.end(), by_rank);
+    }
+  }
+
+  std::vector<Node> nodes_;
+};
+
+class AlphaSyllableTrie {
+ public:
+  struct Node {
+    std::array<int32_t, 26> child{};
+    std::vector<uint16_t> exact_ids;
+    std::vector<uint16_t> forgiving_ids;  // Jyutping forgiving derivations.
+    std::vector<uint16_t> abbrev_ids;
+    std::vector<uint16_t> prefix_ids;
+
+    Node() { child.fill(-1); }
+  };
+
+  static const AlphaSyllableTrie& Mandarin() {
+    static const AlphaSyllableTrie* kInst = new AlphaSyllableTrie(false);
+    return *kInst;
+  }
+
+  static const AlphaSyllableTrie& Jyutping() {
+    static const AlphaSyllableTrie* kInst = new AlphaSyllableTrie(true);
+    return *kInst;
+  }
+
+  const Node* Walk(std::string_view letters) const {
+    int32_t cur = 0;
+    for (char ch : letters) {
+      if (ch < 'a' || ch > 'z') return nullptr;
+      const int32_t nxt = nodes_[static_cast<size_t>(cur)].child[static_cast<size_t>(ch - 'a')];
+      if (nxt < 0) return nullptr;
+      cur = nxt;
+    }
+    return &nodes_[static_cast<size_t>(cur)];
+  }
+
+ private:
+  int32_t EnsurePath(std::string_view s) {
+    int32_t cur = 0;
+    for (char ch : s) {
+      if (ch < 'a' || ch > 'z') return -1;
+      const size_t idx = static_cast<size_t>(ch - 'a');
+      if (nodes_[static_cast<size_t>(cur)].child[idx] < 0) {
+        const int32_t nid = static_cast<int32_t>(nodes_.size());
+        nodes_[static_cast<size_t>(cur)].child[idx] = nid;
+        nodes_.emplace_back();
+      }
+      cur = nodes_[static_cast<size_t>(cur)].child[idx];
+    }
+    return cur;
+  }
+
+  static void PushUnique(std::vector<uint16_t>& vec, uint16_t id) {
+    for (uint16_t x : vec) {
+      if (x == id) return;
+    }
+    vec.push_back(id);
+  }
+
+  explicit AlphaSyllableTrie(bool jyutping) {
+    nodes_.emplace_back();
+    if (!jyutping) {
+      for (uint16_t id = 0; id < kMandarinSyllableCount; ++id) {
+        const auto& spec = kMandarinSyllables[id];
+        const std::string_view s(spec.spelling);
+        int32_t cur = 0;
+        for (size_t i = 0; i < s.size(); ++i) {
+          const size_t idx = static_cast<size_t>(s[i] - 'a');
+          if (nodes_[static_cast<size_t>(cur)].child[idx] < 0) {
+            const int32_t nid = static_cast<int32_t>(nodes_.size());
+            nodes_[static_cast<size_t>(cur)].child[idx] = nid;
+            nodes_.emplace_back();
+          }
+          cur = nodes_[static_cast<size_t>(cur)].child[idx];
+          const size_t depth = i + 1;
+          if (depth == s.size()) {
+            PushUnique(nodes_[static_cast<size_t>(cur)].exact_ids, id);
+          } else {
+            PushUnique(nodes_[static_cast<size_t>(cur)].prefix_ids, id);
+            if (depth == 1 || (spec.initial_len == 2 && depth == 2)) {
+              PushUnique(nodes_[static_cast<size_t>(cur)].abbrev_ids, id);
+            }
+          }
+        }
+        // Standard ü/v user variants matching songyan_algebra.yaml.
+        if (s == "lve") {
+          const int32_t n = EnsurePath("lue");
+          if (n >= 0) PushUnique(nodes_[static_cast<size_t>(n)].exact_ids, id);
+        } else if (s == "nve") {
+          const int32_t n = EnsurePath("nue");
+          if (n >= 0) PushUnique(nodes_[static_cast<size_t>(n)].exact_ids, id);
+        } else if (s.size() >= 2 &&
+                   (s[0] == 'j' || s[0] == 'q' || s[0] == 'x' || s[0] == 'y') &&
+                   s[1] == 'u') {
+          std::string alt(s);
+          alt[1] = 'v';
+          const int32_t n = EnsurePath(alt);
+          if (n >= 0) PushUnique(nodes_[static_cast<size_t>(n)].exact_ids, id);
+        }
+      }
+      auto by_rank = [](uint16_t a, uint16_t b) {
+        return kMandarinSyllables[a].common_rank < kMandarinSyllables[b].common_rank;
+      };
+      for (auto& node : nodes_) {
+        std::sort(node.exact_ids.begin(), node.exact_ids.end(), by_rank);
+        std::sort(node.abbrev_ids.begin(), node.abbrev_ids.end(), by_rank);
+        std::sort(node.prefix_ids.begin(), node.prefix_ids.end(), by_rank);
+      }
+    } else {
+      for (uint16_t id = 0; id < kJyutpingSyllableCount; ++id) {
+        const std::string_view s(kJyutpingSyllables[id].spelling);
+        int32_t cur = 0;
+        const bool is_digraph_init =
+            (s.size() > 2 && ((s[0] == 'g' && s[1] == 'w') ||
+                              (s[0] == 'k' && s[1] == 'w') ||
+                              (s[0] == 'n' && s[1] == 'g')));
+        for (size_t i = 0; i < s.size(); ++i) {
+          const size_t idx = static_cast<size_t>(s[i] - 'a');
+          if (nodes_[static_cast<size_t>(cur)].child[idx] < 0) {
+            const int32_t nid = static_cast<int32_t>(nodes_.size());
+            nodes_[static_cast<size_t>(cur)].child[idx] = nid;
+            nodes_.emplace_back();
+          }
+          cur = nodes_[static_cast<size_t>(cur)].child[idx];
+          const size_t depth = i + 1;
+          if (depth == s.size()) {
+            PushUnique(nodes_[static_cast<size_t>(cur)].exact_ids, id);
+          } else {
+            PushUnique(nodes_[static_cast<size_t>(cur)].prefix_ids, id);
+            if (depth == 1 || (is_digraph_init && depth == 2)) {
+              PushUnique(nodes_[static_cast<size_t>(cur)].abbrev_ids, id);
+            }
+          }
+        }
+
+        // HK everyday forgiving derivations from songyan_jyutping.schema.yaml.
+        auto is_vowel = [](char c) {
+          return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u';
+        };
+        if (s.size() >= 3 && s[0] == 'n' && s[1] == 'g' && is_vowel(s[2])) {
+          const int32_t n = EnsurePath(s.substr(2));
+          if (n >= 0) PushUnique(nodes_[static_cast<size_t>(n)].forgiving_ids, id);
+        }
+        if (s.size() >= 2 && s[0] == 'n' && is_vowel(s[1])) {
+          std::string alt("l");
+          alt.append(s.substr(1));
+          const int32_t n = EnsurePath(alt);
+          if (n >= 0) PushUnique(nodes_[static_cast<size_t>(n)].forgiving_ids, id);
+        }
+        if (s.size() >= 3 && (s[0] == 'g' || s[0] == 'k') && s[1] == 'w' && s[2] == 'o') {
+          std::string alt(1, s[0]);
+          alt.append(s.substr(2));
+          const int32_t n = EnsurePath(alt);
+          if (n >= 0) PushUnique(nodes_[static_cast<size_t>(n)].forgiving_ids, id);
+        }
+        if (s.size() >= 3 && s.substr(0, 3) == "jyu") {
+          std::string alt("yu");
+          alt.append(s.substr(3));
+          const int32_t n = EnsurePath(alt);
+          if (n >= 0) PushUnique(nodes_[static_cast<size_t>(n)].forgiving_ids, id);
+        }
+      }
+      auto by_rank = [](uint16_t a, uint16_t b) {
+        return kJyutpingSyllables[a].common_rank < kJyutpingSyllables[b].common_rank;
+      };
+      for (auto& node : nodes_) {
+        std::sort(node.exact_ids.begin(), node.exact_ids.end(), by_rank);
+        std::sort(node.forgiving_ids.begin(), node.forgiving_ids.end(), by_rank);
+        std::sort(node.abbrev_ids.begin(), node.abbrev_ids.end(), by_rank);
+        std::sort(node.prefix_ids.begin(), node.prefix_ids.end(), by_rank);
+      }
+    }
+  }
+
+  std::vector<Node> nodes_;
+};
+
+class DoublePinyinAutomaton {
+ public:
+  static constexpr size_t kLayoutCount = 6;
+  static constexpr size_t kAlphaSize = 27;  // 'a'..'z' (0..25), ';' (26).
+
+  static const DoublePinyinAutomaton& Instance() {
+    static const DoublePinyinAutomaton* kInst = new DoublePinyinAutomaton();
+    return *kInst;
+  }
+
+  static int KeyIndex(char ch, DoublePinyinLayout layout) {
+    if (ch >= 'a' && ch <= 'z') return ch - 'a';
+    if (ch == ';' &&
+        (layout == DoublePinyinLayout::kMicrosoft || layout == DoublePinyinLayout::kSogou)) {
+      return 26;
+    }
+    return -1;
+  }
+
+  const std::vector<uint16_t>& LookupPair(DoublePinyinLayout layout, char k0, char k1) const {
+    static const std::vector<uint16_t> kEmpty;
+    const size_t li = static_cast<size_t>(layout);
+    if (li >= kLayoutCount) return kEmpty;
+    const int i0 = KeyIndex(k0, layout);
+    const int i1 = KeyIndex(k1, layout);
+    if (i0 < 0 || i1 < 0) return kEmpty;
+    const auto& tbl = tables_[li];
+    return tbl.pairs[static_cast<size_t>(i0) * kAlphaSize + static_cast<size_t>(i1)];
+  }
+
+  const std::vector<uint16_t>& LookupInitPrefix(DoublePinyinLayout layout, char k0) const {
+    static const std::vector<uint16_t> kEmpty;
+    const size_t li = static_cast<size_t>(layout);
+    if (li >= kLayoutCount) return kEmpty;
+    const int i0 = KeyIndex(k0, layout);
+    if (i0 < 0) return kEmpty;
+    return tables_[li].init_prefixes[static_cast<size_t>(i0)];
+  }
+
+ private:
+  struct LayoutTable {
+    std::array<std::vector<uint16_t>, kAlphaSize * kAlphaSize> pairs;
+    std::array<std::vector<uint16_t>, kAlphaSize> init_prefixes;
+  };
+
+  DoublePinyinAutomaton() {
+    auto push_unique = [](std::vector<uint16_t>& v, uint16_t id) {
+      for (uint16_t x : v) {
+        if (x == id) return;
+      }
+      v.push_back(id);
+    };
+    for (size_t li = 0; li < kLayoutCount; ++li) {
+      const auto layout = static_cast<DoublePinyinLayout>(li);
+      auto& tbl = tables_[li];
+      for (uint16_t id = 0; id < kMandarinSyllableCount; ++id) {
+        std::string alt;
+        const std::string code =
+            EncodeDoublePinyin(kMandarinSyllables[id].spelling, layout, &alt);
+        auto add_code = [&](const std::string& c) {
+          if (c.size() != 2) return;
+          const int i0 = KeyIndex(c[0], layout);
+          const int i1 = KeyIndex(c[1], layout);
+          if (i0 < 0 || i1 < 0) return;
+          push_unique(tbl.pairs[static_cast<size_t>(i0) * kAlphaSize + static_cast<size_t>(i1)], id);
+          push_unique(tbl.init_prefixes[static_cast<size_t>(i0)], id);
+        };
+        add_code(code);
+        add_code(alt);
+      }
+      auto by_rank = [](uint16_t a, uint16_t b) {
+        return kMandarinSyllables[a].common_rank < kMandarinSyllables[b].common_rank;
+      };
+      for (auto& v : tbl.pairs) std::sort(v.begin(), v.end(), by_rank);
+      for (auto& v : tbl.init_prefixes) std::sort(v.begin(), v.end(), by_rank);
+    }
+  }
+
+  std::array<LayoutTable, kLayoutCount> tables_;
+};
+
+// Emits an edge if it does not duplicate an equal-or-cheaper edge with the same
+// (start, end, syllable_id).
+void AddLatticeEdge(std::vector<LatticeEdge>& bucket, const LatticeEdge& edge) {
+  for (auto& existing : bucket) {
+    if (existing.end == edge.end && existing.syllable_id == edge.syllable_id) {
+      if (edge.penalty < existing.penalty ||
+          (edge.is_exact && !existing.is_exact)) {
+        existing = edge;
+      }
+      return;
+    }
+  }
+  bucket.push_back(edge);
+}
+
+bool LookupTouch(const std::vector<TouchOffset>& trace, size_t pos, char ch,
+                 float& dx, float& dy) {
+  for (auto it = trace.rbegin(); it != trace.rend(); ++it) {
+    if (it->pos == pos && it->key == ch) {
+      dx = it->dx;
+      dy = it->dy;
+      return true;
+    }
+  }
+  return false;
+}
+
+void RecomputeReachability(SyllableLattice& lat, std::string_view raw_input) {
+  const size_t n = lat.length;
+  lat.can_reach_end.assign(n + 1, false);
+  lat.can_reach_end[n] = true;
+  for (size_t i = n; i-- > 0;) {
+    if (raw_input[i] == '\'') {
+      lat.can_reach_end[i] = lat.can_reach_end[i + 1];
+      continue;
+    }
+    for (const auto& e : lat.edges[i]) {
+      size_t next_pos = e.end;
+      while (next_pos < n && raw_input[next_pos] == '\'') ++next_pos;
+      if (lat.can_reach_end[next_pos]) {
+        lat.can_reach_end[i] = true;
+        break;
+      }
+    }
+  }
+}
+
+// Helper for fuzzy-swapping Double Pinyin keys when an intermediate fuzzy
+// syllable does not exist canonically (e.g. f/h -> `ho` wanting `fo`).
+std::vector<std::pair<char, char>> FuzzyDoublePinyinKeyVariants(
+    char k0, char k1, DoublePinyinLayout layout, uint32_t fuzzy_flags) {
+  std::vector<std::pair<char, char>> out;
+  out.push_back({k0, k1});
+  if (fuzzy_flags == kFuzzyNone) return out;
+
+  std::vector<std::pair<char, char>> init_pairs;
+  if (layout == DoublePinyinLayout::kAbc) {
+    if (fuzzy_flags & kFuzzyZhZ) init_pairs.push_back({'a', 'z'});
+    if (fuzzy_flags & kFuzzyChC) init_pairs.push_back({'e', 'c'});
+    if (fuzzy_flags & kFuzzyShS) init_pairs.push_back({'v', 's'});
+  } else if (layout == DoublePinyinLayout::kZiguang) {
+    if (fuzzy_flags & kFuzzyZhZ) init_pairs.push_back({'u', 'z'});
+    if (fuzzy_flags & kFuzzyChC) init_pairs.push_back({'a', 'c'});
+    if (fuzzy_flags & kFuzzyShS) init_pairs.push_back({'i', 's'});
+  } else {
+    if (fuzzy_flags & kFuzzyZhZ) init_pairs.push_back({'v', 'z'});
+    if (fuzzy_flags & kFuzzyChC) init_pairs.push_back({'i', 'c'});
+    if (fuzzy_flags & kFuzzyShS) init_pairs.push_back({'u', 's'});
+  }
+  if (fuzzy_flags & kFuzzyNL) init_pairs.push_back({'n', 'l'});
+  if (fuzzy_flags & kFuzzyRL) init_pairs.push_back({'r', 'l'});
+  if (fuzzy_flags & kFuzzyFH) init_pairs.push_back({'f', 'h'});
+
+  std::vector<char> k0_alts = {k0};
+  for (const auto& p : init_pairs) {
+    if (k0 == p.first) k0_alts.push_back(p.second);
+    else if (k0 == p.second) k0_alts.push_back(p.first);
+  }
+  for (char a : k0_alts) {
+    if (a == k0) continue;
+    out.push_back({a, k1});
+  }
+  return out;
+}
+
+}  // namespace
+
+bool IsModeInputKey(char ch, InputMode mode, DoublePinyinLayout dp_layout) {
+  if (ch == '\'') return true;
+  if (mode == InputMode::kT9NineKey) return IsT9Digit(ch);
+  if (ch >= 'a' && ch <= 'z') return true;
+  if (ch >= 'A' && ch <= 'Z') return true;
+  if (mode == InputMode::kDoublePinyin && ch == ';' &&
+      (dp_layout == DoublePinyinLayout::kMicrosoft || dp_layout == DoublePinyinLayout::kSogou)) {
+    return true;
+  }
+  return false;
+}
+
+SyllableLattice BuildSyllableLattice(
+    std::string_view raw_input,
+    const FrontendOptions& opts,
+    const std::vector<PrefixLock>& locks,
+    const std::vector<TouchOffset>& touch_trace) {
+  SyllableLattice lat;
+  lat.mode = opts.mode;
+  lat.length = raw_input.size();
+  lat.edges.resize(lat.length);
+  lat.separator_after.assign(lat.length, false);
+  for (size_t i = 0; i < lat.length; ++i) {
+    if (raw_input[i] == '\'') lat.separator_after[i] = true;
+  }
+  if (lat.length == 0) {
+    lat.can_reach_end = {true};
+    return lat;
+  }
+
+  // Lowercase copy for uniform matching (keep original case intact in raw_input).
+  std::string lower(raw_input.size(), '\0');
+  for (size_t i = 0; i < raw_input.size(); ++i) {
+    char c = raw_input[i];
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    lower[i] = c;
+  }
+
+  // Track positions locked by prefix locks.
+  std::vector<int> lock_at_pos(lat.length, -1);
+  for (size_t li = 0; li < locks.size(); ++li) {
+    const auto& lk = locks[li];
+    if (lk.start >= lat.length || lk.end > lat.length || lk.start >= lk.end) continue;
+    for (size_t p = lk.start; p < lk.end; ++p) {
+      lock_at_pos[p] = static_cast<int>(li);
+    }
+    LatticeEdge e;
+    e.start = lk.start;
+    e.end = lk.end;
+    e.syllable_id = lk.syllable_id;
+    e.is_exact = true;
+    e.penalty = 0.0f;
+    AddLatticeEdge(lat.edges[lk.start], e);
+  }
+
+  auto span_touches_lock = [&](size_t s, size_t e) {
+    for (size_t p = s; p < e; ++p) {
+      if (lock_at_pos[p] >= 0) return true;
+    }
+    return false;
+  };
+  auto span_has_sep = [&](size_t s, size_t e) {
+    for (size_t p = s; p < e; ++p) {
+      if (lower[p] == '\'') return true;
+    }
+    return false;
+  };
+
+  std::vector<FuzzySyllableMatch> fuzzy_buf;
+  fuzzy_buf.reserve(8);
+
+  const size_t n = lat.length;
+
+  // ---------------------------------------------------------------------------
+  // Mode 1: 9-Key T9
+  // ---------------------------------------------------------------------------
+  if (opts.mode == InputMode::kT9NineKey) {
+    const auto& trie = T9DigitAutomaton::Instance();
+    for (size_t i = 0; i < n; ++i) {
+      if (lock_at_pos[i] >= 0 || lower[i] == '\'') continue;
+      const size_t max_len = std::min(kMaxSyllableKeys, n - i);
+      for (size_t len = 1; len <= max_len; ++len) {
+        if (span_touches_lock(i, i + len) || span_has_sep(i, i + len)) break;
+        const auto* node = trie.Walk(std::string_view(lower.data() + i, len));
+        if (!node) break;
+
+        for (uint16_t id : node->exact_ids) {
+          ExpandMandarinFuzzy(id, opts.fuzzy_flags, fuzzy_buf);
+          for (const auto& fm : fuzzy_buf) {
+            LatticeEdge e;
+            e.start = static_cast<uint16_t>(i);
+            e.end = static_cast<uint16_t>(i + len);
+            e.syllable_id = fm.syllable_id;
+            e.is_exact = !fm.is_fuzzy;
+            e.is_fuzzy = fm.is_fuzzy;
+            e.penalty = fm.is_fuzzy ? kPenaltyFuzzy : 0.0f;
+            AddLatticeEdge(lat.edges[i], e);
+          }
+        }
+        // Trailing prefix completion at the end of input (or before a separator).
+        const bool at_seg_end = (i + len == n) || (lower[i + len] == '\'');
+        if (at_seg_end && node->exact_ids.empty()) {
+          const size_t cap = std::min<size_t>(node->prefix_ids.size(), 10);
+          for (size_t k = 0; k < cap; ++k) {
+            LatticeEdge e;
+            e.start = static_cast<uint16_t>(i);
+            e.end = static_cast<uint16_t>(i + len);
+            e.syllable_id = node->prefix_ids[k];
+            e.is_prefix = true;
+            e.penalty = kPenaltyPrefix;
+            AddLatticeEdge(lat.edges[i], e);
+          }
+        }
+        // Single-digit initial abbreviation: ALWAYS active at trailing key (e.g.
+        // 436943642 -> hen zheng chang) so exact 1-letter `a/e/o` never shadows
+        // b/c/d/f/m/n initial abbreviations; bounded non-trailing for <= 12 digits.
+        if (opts.enable_abbrev && len == 1 && !node->abbrev_ids.empty() &&
+            (at_seg_end || n <= 12)) {
+          const size_t cap = std::min<size_t>(node->abbrev_ids.size(), at_seg_end ? 64 : 10);
+          for (size_t k = 0; k < cap; ++k) {
+            LatticeEdge e;
+            e.start = static_cast<uint16_t>(i);
+            e.end = static_cast<uint16_t>(i + 1);
+            e.syllable_id = node->abbrev_ids[k];
+            e.is_abbrev = true;
+            e.penalty = kPenaltyAbbrev + 0.005f * static_cast<float>(k);
+            AddLatticeEdge(lat.edges[i], e);
+          }
+        }
+      }
+    }
+    RecomputeReachability(lat, lower);
+    return lat;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Mode 2: Double Pinyin (All 6 Layouts)
+  // ---------------------------------------------------------------------------
+  if (opts.mode == InputMode::kDoublePinyin) {
+    const auto& dp = DoublePinyinAutomaton::Instance();
+    for (size_t i = 0; i < n; ++i) {
+      if (lock_at_pos[i] >= 0 || lower[i] == '\'') continue;
+      // Exact 2-key double-pinyin code.
+      if (i + 2 <= n && !span_touches_lock(i, i + 2) && !span_has_sep(i, i + 2)) {
+        const auto& base_ids = dp.LookupPair(opts.dp_layout, lower[i], lower[i + 1]);
+        for (uint16_t id : base_ids) {
+          ExpandMandarinFuzzy(id, opts.fuzzy_flags, fuzzy_buf);
+          for (const auto& fm : fuzzy_buf) {
+            LatticeEdge e;
+            e.start = static_cast<uint16_t>(i);
+            e.end = static_cast<uint16_t>(i + 2);
+            e.syllable_id = fm.syllable_id;
+            e.is_exact = !fm.is_fuzzy;
+            e.is_fuzzy = fm.is_fuzzy;
+            e.penalty = fm.is_fuzzy ? kPenaltyFuzzy : 0.0f;
+            AddLatticeEdge(lat.edges[i], e);
+          }
+        }
+        // Handle fuzzy initial pairs where base pair has no canonical syllable (e.g. ho->fo).
+        if (opts.fuzzy_flags != kFuzzyNone && base_ids.empty()) {
+          const auto alts = FuzzyDoublePinyinKeyVariants(
+              lower[i], lower[i + 1], opts.dp_layout, opts.fuzzy_flags);
+          for (size_t ai = 1; ai < alts.size(); ++ai) {
+            const auto& alt_ids = dp.LookupPair(opts.dp_layout, alts[ai].first, alts[ai].second);
+            for (uint16_t id : alt_ids) {
+              LatticeEdge e;
+              e.start = static_cast<uint16_t>(i);
+              e.end = static_cast<uint16_t>(i + 2);
+              e.syllable_id = id;
+              e.is_fuzzy = true;
+              e.penalty = kPenaltyFuzzy;
+              AddLatticeEdge(lat.edges[i], e);
+            }
+          }
+        }
+      }
+      // Trailing odd key (mid-syllable completion at segment end).
+      const bool at_seg_end = (i + 1 == n) || (lower[i + 1] == '\'');
+      if (at_seg_end) {
+        const auto& pref_ids = dp.LookupInitPrefix(opts.dp_layout, lower[i]);
+        const size_t cap = std::min<size_t>(pref_ids.size(), 10);
+        for (size_t k = 0; k < cap; ++k) {
+          LatticeEdge e;
+          e.start = static_cast<uint16_t>(i);
+          e.end = static_cast<uint16_t>(i + 1);
+          e.syllable_id = pref_ids[k];
+          e.is_prefix = true;
+          e.penalty = kPenaltyPrefix + 0.01f * static_cast<float>(k);
+          AddLatticeEdge(lat.edges[i], e);
+        }
+      }
+    }
+    RecomputeReachability(lat, lower);
+
+    // Localized 1-edit QWERTY typo recovery for broken Double Pinyin pairs.
+    if (opts.enable_typo && !lat.can_reach_end[0] && n >= 2 && (n % 2) == 0) {
+      for (size_t i = 0; i + 2 <= n; i += 2) {
+        if (!lat.edges[i].empty() || span_touches_lock(i, i + 2) || span_has_sep(i, i + 2)) {
+          continue;
+        }
+        // Try QWERTY neighbor substitution on either key of the broken pair.
+        for (int off = 0; off < 2; ++off) {
+          const size_t p = i + static_cast<size_t>(off);
+          float dx = 0.0f, dy = 0.0f;
+          LookupTouch(touch_trace, p, lower[p], dx, dy);
+          for (const auto& nb : GetQwertyNeighbors(lower[p])) {
+            const char k0 = (off == 0) ? nb.key : lower[i];
+            const char k1 = (off == 1) ? nb.key : lower[i + 1];
+            const auto& ids = dp.LookupPair(opts.dp_layout, k0, k1);
+            if (ids.empty()) continue;
+            const float tc = TouchAdjustedNeighborCost(lower[p], nb.key, nb.dist, dx, dy);
+            for (uint16_t id : ids) {
+              LatticeEdge e;
+              e.start = static_cast<uint16_t>(i);
+              e.end = static_cast<uint16_t>(i + 2);
+              e.syllable_id = id;
+              e.is_typo = true;
+              e.penalty = kPenaltyTypoSubBase + 0.55f * tc;
+              AddLatticeEdge(lat.edges[i], e);
+              lat.used_typo_edges = true;
+            }
+          }
+        }
+        // Try internal swap of the 2 keys.
+        if (lower[i] != lower[i + 1]) {
+          const auto& ids = dp.LookupPair(opts.dp_layout, lower[i + 1], lower[i]);
+          for (uint16_t id : ids) {
+            LatticeEdge e;
+            e.start = static_cast<uint16_t>(i);
+            e.end = static_cast<uint16_t>(i + 2);
+            e.syllable_id = id;
+            e.is_typo = true;
+            e.penalty = kPenaltyTypoSwap;
+            AddLatticeEdge(lat.edges[i], e);
+            lat.used_typo_edges = true;
+          }
+        }
+      }
+      RecomputeReachability(lat, lower);
+    }
+    return lat;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Mode 3 & Mode 4: 26-Key Full Pinyin & Cantonese Jyutping
+  // ---------------------------------------------------------------------------
+  const bool is_jp = (opts.mode == InputMode::kJyutping);
+  const auto& trie = is_jp ? AlphaSyllableTrie::Jyutping() : AlphaSyllableTrie::Mandarin();
+
+  // Pass 1: Strict exact + fuzzy (Mandarin) / forgiving (Jyutping) + abbrev + trailing prefix.
+  for (size_t i = 0; i < n; ++i) {
+    if (lock_at_pos[i] >= 0 || lower[i] == '\'') continue;
+    const size_t max_len = std::min(kMaxSyllableKeys, n - i);
+    for (size_t len = 1; len <= max_len; ++len) {
+      if (span_touches_lock(i, i + len) || span_has_sep(i, i + len)) break;
+      const auto* node = trie.Walk(std::string_view(lower.data() + i, len));
+      if (!node) break;
+
+      for (uint16_t id : node->exact_ids) {
+        if (!is_jp) {
+          ExpandMandarinFuzzy(id, opts.fuzzy_flags, fuzzy_buf);
+          for (const auto& fm : fuzzy_buf) {
+            LatticeEdge e;
+            e.start = static_cast<uint16_t>(i);
+            e.end = static_cast<uint16_t>(i + len);
+            e.syllable_id = fm.syllable_id;
+            e.is_exact = !fm.is_fuzzy;
+            e.is_fuzzy = fm.is_fuzzy;
+            e.penalty = fm.is_fuzzy ? kPenaltyFuzzy : 0.0f;
+            AddLatticeEdge(lat.edges[i], e);
+          }
+        } else {
+          LatticeEdge e;
+          e.start = static_cast<uint16_t>(i);
+          e.end = static_cast<uint16_t>(i + len);
+          e.syllable_id = id;
+          e.is_exact = true;
+          e.penalty = 0.0f;
+          AddLatticeEdge(lat.edges[i], e);
+        }
+      }
+
+      if (is_jp && opts.enable_jyutping_forgiving) {
+        for (uint16_t id : node->forgiving_ids) {
+          LatticeEdge e;
+          e.start = static_cast<uint16_t>(i);
+          e.end = static_cast<uint16_t>(i + len);
+          e.syllable_id = id;
+          e.is_fuzzy = true;
+          e.penalty = kPenaltyJyutpingForgive;
+          AddLatticeEdge(lat.edges[i], e);
+        }
+      }
+
+      if (opts.enable_abbrev && (len == 1 || len == 2) && !node->abbrev_ids.empty()) {
+        // Keep enough high-frequency syllables for short initial abbreviations
+        // (e.g. Jyutping `hg` -> `hoeng gong` where `hoeng` is #13 under `h`).
+        const size_t cap =
+            std::min<size_t>(node->abbrev_ids.size(), n <= 4 ? 32 : (n <= 6 ? 24 : 12));
+        for (size_t k = 0; k < cap; ++k) {
+          LatticeEdge e;
+          e.start = static_cast<uint16_t>(i);
+          e.end = static_cast<uint16_t>(i + len);
+          e.syllable_id = node->abbrev_ids[k];
+          e.is_abbrev = true;
+          e.penalty = kPenaltyAbbrev + 0.01f * static_cast<float>(k);
+          AddLatticeEdge(lat.edges[i], e);
+        }
+      }
+
+      const bool at_seg_end = (i + len == n) || (lower[i + len] == '\'');
+      if (at_seg_end && node->exact_ids.empty() && !node->prefix_ids.empty()) {
+        const size_t cap = std::min<size_t>(node->prefix_ids.size(), 10);
+        for (size_t k = 0; k < cap; ++k) {
+          LatticeEdge e;
+          e.start = static_cast<uint16_t>(i);
+          e.end = static_cast<uint16_t>(i + len);
+          e.syllable_id = node->prefix_ids[k];
+          e.is_prefix = true;
+          e.penalty = kPenaltyPrefix + 0.01f * static_cast<float>(k);
+          AddLatticeEdge(lat.edges[i], e);
+        }
+      }
+    }
+  }
+
+  // Check if a clean (exact/fuzzy only, no abbrev/prefix) parse covers the input.
+  std::vector<bool> strict_reach(n + 1, false);
+  strict_reach[n] = true;
+  for (size_t i = n; i-- > 0;) {
+    if (lower[i] == '\'') {
+      strict_reach[i] = strict_reach[i + 1];
+      continue;
+    }
+    for (const auto& e : lat.edges[i]) {
+      if (!e.is_exact && !e.is_fuzzy) continue;
+      size_t nxt = e.end;
+      while (nxt < n && lower[nxt] == '\'') ++nxt;
+      if (strict_reach[nxt]) {
+        strict_reach[i] = true;
+        break;
+      }
+    }
+  }
+
+  // Detect trailing `[bpmdtnl]ain` -> `[bpmdtnl]ian` transposition (e.g. `jintain` -> `jintian`).
+  if (!is_jp && opts.enable_typo && n >= 5) {
+    if (lower[n - 3] == 'a' && lower[n - 2] == 'i' && lower[n - 1] == 'n') {
+      const char c = lower[n - 4];
+      if (c == 'b' || c == 'p' || c == 'm' || c == 'd' || c == 't' || c == 'n' || c == 'l') {
+        const std::string fixed = std::string{c} + "ian";
+        const uint16_t sid = LookupMandarinId(fixed);
+        if (sid != kInvalidSyllableId && !span_touches_lock(n - 4, n)) {
+          LatticeEdge e;
+          e.start = static_cast<uint16_t>(n - 4);
+          e.end = static_cast<uint16_t>(n);
+          e.syllable_id = sid;
+          e.is_typo = true;
+          e.penalty = 0.65f;  // Strong targeted transposition fix.
+          AddLatticeEdge(lat.edges[n - 4], e);
+          lat.used_typo_edges = true;
+        }
+      }
+    }
+  }
+
+  // Pass 2: Spatial QWERTY typo edges ONLY when strict exact/fuzzy parse fails!
+  if (opts.enable_typo && !strict_reach[0] && n >= 3 && n <= 48) {
+    std::string buf;
+    buf.reserve(kMaxSyllableKeys + 1);
+    for (size_t i = 0; i < n; ++i) {
+      if (lock_at_pos[i] >= 0 || lower[i] == '\'') continue;
+      const size_t max_len = std::min(kMaxSyllableKeys + 1, n - i);
+      for (size_t len = 2; len <= max_len; ++len) {
+        if (span_touches_lock(i, i + len) || span_has_sep(i, i + len)) break;
+        const std::string_view slice(lower.data() + i, len);
+
+        // 2a. Double-tap accidental repeat deletion (`niihao` -> `nihao`, `haao` -> `hao`).
+        if (len >= 3 && len <= kMaxSyllableKeys + 1) {
+          for (size_t k = 0; k + 1 < len; ++k) {
+            if (slice[k] != slice[k + 1]) continue;
+            buf.assign(slice.substr(0, k));
+            buf.append(slice.substr(k + 1));
+            const auto* node = trie.Walk(buf);
+            if (!node || node->exact_ids.empty()) continue;
+            for (uint16_t id : node->exact_ids) {
+              LatticeEdge e;
+              e.start = static_cast<uint16_t>(i);
+              e.end = static_cast<uint16_t>(i + len);
+              e.syllable_id = id;
+              e.is_typo = true;
+              e.penalty = kPenaltyTypoDoubleTap;
+              AddLatticeEdge(lat.edges[i], e);
+              lat.used_typo_edges = true;
+            }
+          }
+        }
+
+        if (len > kMaxSyllableKeys) continue;
+
+        // 2b. Adjacent-key transposition (`nihoa` -> `hao`, `nhiao` -> `ni`+`hao`).
+        for (size_t k = 0; k + 1 < len; ++k) {
+          if (slice[k] == slice[k + 1]) continue;
+          buf.assign(slice);
+          std::swap(buf[k], buf[k + 1]);
+          const auto* node = trie.Walk(buf);
+          if (!node || node->exact_ids.empty()) continue;
+          for (uint16_t id : node->exact_ids) {
+            LatticeEdge e;
+            e.start = static_cast<uint16_t>(i);
+            e.end = static_cast<uint16_t>(i + len);
+            e.syllable_id = id;
+            e.is_typo = true;
+            e.penalty = kPenaltyTypoSwap;
+            AddLatticeEdge(lat.edges[i], e);
+            lat.used_typo_edges = true;
+          }
+        }
+
+        // 2c. Single-character QWERTY neighbor substitution (touch-offset weighted!).
+        for (size_t k = 0; k < len; ++k) {
+          const size_t pos = i + k;
+          float dx = 0.0f, dy = 0.0f;
+          LookupTouch(touch_trace, pos, lower[pos], dx, dy);
+          for (const auto& nb : GetQwertyNeighbors(slice[k])) {
+            buf.assign(slice);
+            buf[k] = nb.key;
+            const auto* node = trie.Walk(buf);
+            if (!node || node->exact_ids.empty()) continue;
+            const float tc = TouchAdjustedNeighborCost(slice[k], nb.key, nb.dist, dx, dy);
+            for (uint16_t id : node->exact_ids) {
+              LatticeEdge e;
+              e.start = static_cast<uint16_t>(i);
+              e.end = static_cast<uint16_t>(i + len);
+              e.syllable_id = id;
+              e.is_typo = true;
+              e.penalty = kPenaltyTypoSubBase + 0.55f * tc;
+              AddLatticeEdge(lat.edges[i], e);
+              lat.used_typo_edges = true;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  RecomputeReachability(lat, lower);
+  return lat;
+}
+
+std::vector<RailOption> ComputeRailOptions(
+    const SyllableLattice& lattice,
+    size_t boundary_pos,
+    size_t max_options) {
+  std::vector<RailOption> out;
+  if (boundary_pos >= lattice.length) return out;
+  const auto& bucket = lattice.edges[boundary_pos];
+  out.reserve(bucket.size());
+
+  const bool single_trailing_key = (boundary_pos + 1 == lattice.length);
+  for (const auto& e : bucket) {
+    if (e.is_typo) continue;
+    if (e.is_abbrev && !single_trailing_key) continue;
+    // Prefer edges that can reach the end of input, or all edges when none reach end.
+    const bool reaches = (e.end <= lattice.length) && lattice.can_reach_end[e.end];
+    if (!reaches && lattice.can_reach_end[boundary_pos]) continue;
+    RailOption opt;
+    opt.syllable_id = e.syllable_id;
+    opt.spelling = std::string(SyllableSpelling(lattice.mode, e.syllable_id));
+    opt.span_start = e.start;
+    opt.span_end = e.end;
+    opt.is_exact = e.is_exact;
+    opt.is_fuzzy = e.is_fuzzy;
+    opt.common_rank = SyllableCommonRank(lattice.mode, e.syllable_id);
+    out.push_back(std::move(opt));
+  }
+
+  std::sort(out.begin(), out.end(), [](const RailOption& a, const RailOption& b) {
+    if (a.is_exact != b.is_exact) return a.is_exact > b.is_exact;
+    if (a.is_fuzzy != b.is_fuzzy) return a.is_fuzzy < b.is_fuzzy;
+    if (a.common_rank != b.common_rank) return a.common_rank < b.common_rank;
+    return a.spelling < b.spelling;
+  });
+
+  // Deduplicate by syllable_id preserving highest-priority entry.
+  std::vector<RailOption> dedup;
+  dedup.reserve(std::min(out.size(), max_options));
+  for (auto& opt : out) {
+    bool seen = false;
+    for (const auto& prev : dedup) {
+      if (prev.syllable_id == opt.syllable_id) {
+        seen = true;
+        break;
+      }
+    }
+    if (!seen) {
+      dedup.push_back(std::move(opt));
+      if (dedup.size() >= max_options) break;
+    }
+  }
+  return dedup;
+}
+
+}  // namespace songyan::ime

@@ -486,7 +486,29 @@ void rb_join_maintenance(rb_engine* engine);
 /* Deployment state observed so far (thread-safe; RB_DEPLOY_*). */
 int rb_last_deploy_state(const rb_engine* engine);
 
-/* ---- SongyanLM (.sylm) & Songyan Grammar (.sygr) ------------------------- */
+/* ---- SongyanLM (.sylm / .sybase / .sypack) & Songyan Grammar (.sygr) ----- */
+
+typedef struct rb_lm_file_info {
+  char format_magic[4];
+  uint32_t format_version;
+  char tier[16];
+  uint32_t capabilities;
+  uint64_t file_bytes;
+  uint64_t est_active_ram_bytes;
+  uint32_t vocab_size;
+  uint32_t d_model;
+  uint32_t n_layers;
+  uint32_t n_heads;
+  uint32_t n_kv_heads;
+  uint32_t head_dim;
+  uint32_t shared_ffn_dim;
+  uint32_t pack_ffn_dim;
+  uint32_t max_seq_len;
+  uint32_t mhc_streams;
+  uint32_t qat_bits;
+  uint32_t num_embedded_packs;
+  uint8_t arch_hash[32];
+} rb_lm_file_info_t;
 
 /* All rb_lm_* calls must be serialized on the engine queue. */
 int rb_lm_load_model(const char* sylm_path);
@@ -499,6 +521,94 @@ int rb_lm_set_context(const char* utf8_before_cursor, size_t byte_len);
 void rb_lm_trim_memory(void);
 int rb_lm_load_grammar(const char* sygr_path);
 void rb_lm_unload_grammar(void);
+int rb_lm_mount_pack(const char* sypack_path);
+int rb_lm_unmount_pack(const char* pack_name);
+int rb_lm_set_allowed_packs(const char* const* pack_names, size_t count);
+int rb_lm_inspect_file(const char* path, rb_lm_file_info_t* out_info);
+
+/* ---- SongyanIME (native C++20 two-stage decoder middleware) -------------- */
+
+typedef struct rb_ime_candidate {
+  const char* text;
+  const char* canonical_syllables;
+  uint16_t span_start;
+  uint16_t span_end;
+  float score;
+  uint8_t is_sentence;
+  uint8_t is_english;
+  uint8_t is_csw;
+  uint8_t is_user_word;
+  uint8_t is_typo_repaired;
+} rb_ime_candidate;
+
+typedef struct rb_ime_rail_item {
+  const char* spelling;
+  uint16_t syllable_id;
+  uint16_t span_start;
+  uint16_t span_end;
+  uint8_t is_exact;
+  uint8_t is_fuzzy;
+} rb_ime_rail_item;
+
+typedef struct rb_ime_snapshot {
+  uint64_t generation;
+  uint8_t lm_rescored;
+  const char* preedit;
+  const char* committed_prefix;
+  const char* raw_input;
+  const char* commit_text;
+  size_t cursor_pos;
+  uint8_t allowed_packs;
+  uint8_t has_more;
+  size_t total_loaded;
+
+  rb_ime_candidate* candidates;
+  size_t candidate_count;
+
+  rb_ime_rail_item* rail_locked;
+  size_t rail_locked_count;
+
+  rb_ime_rail_item* rail_options;
+  size_t rail_options_count;
+
+  void* internal_arena;
+} rb_ime_snapshot;
+
+/* Binds (or rebinds) a per-session native songyan_ime instance to a live Rime session.
+ * Returns RB_TRUE when the active schema is a Songyan recipe handled natively, or RB_FALSE
+ * (fail closed to librime) for third-party schemas or when built without RB_WITH_SONGYAN_IME. */
+int rb_ime_bind_session(uintptr_t session_id, int is_t9_layout);
+int rb_ime_is_active(uintptr_t session_id);
+
+/* Thread-safe atomic generation helpers callable from the key-input / main thread to cancel
+ * in-flight Stage 2 neural rescoring immediately on rapid typing bursts. */
+uint64_t rb_ime_current_generation(uintptr_t session_id);
+uint64_t rb_ime_bump_generation_hint(uintptr_t session_id);
+
+/* Engine-queue input & state transitions. */
+int rb_ime_process_key(uintptr_t session_id, char ch, float dx, float dy);
+int rb_ime_backspace(uintptr_t session_id);
+void rb_ime_clear(uintptr_t session_id);
+int rb_ime_lock_syllable(uintptr_t session_id, const char* spelling,
+                         uint16_t span_start, uint16_t span_end);
+int rb_ime_unlock_last(uintptr_t session_id);
+int rb_ime_select_candidate(uintptr_t session_id, size_t candidate_index);
+void rb_ime_set_privacy(uintptr_t session_id, int enabled);
+void rb_ime_set_context_left(uintptr_t session_id, const char* context_left);
+
+/* Stage 1: Fast lattice + lexicon + UserDB + CSW snapshot (zero neural LM wait). */
+int rb_ime_get_snapshot_fast(uintptr_t session_id, size_t offset, size_t limit,
+                             rb_ime_snapshot* out_snapshot);
+
+/* Stage 2: Generation-guarded v10 LM rescore. Returns RB_TRUE and fills out_snapshot
+ * (lm_rescored=1) ONLY if expected_generation is still current; otherwise returns RB_FALSE. */
+int rb_ime_rescore_if_current(uintptr_t session_id, uint64_t expected_generation,
+                              size_t offset, size_t limit,
+                              rb_ime_snapshot* out_snapshot);
+
+void rb_ime_snapshot_free(rb_ime_snapshot* snapshot);
+int rb_ime_predict_next(uintptr_t session_id, size_t max_results,
+                        char* out_newline_utf8, size_t out_buf_bytes);
 
 #ifdef __cplusplus
 }

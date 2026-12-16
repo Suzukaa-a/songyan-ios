@@ -43,6 +43,10 @@ void rb_require_predict(void);
 #else
 #define RB_SONGYAN_LM_MODULE
 #endif
+#ifdef RB_WITH_SONGYAN_IME
+#include <pthread.h>
+#include "songyan_ime_bridge.h"
+#endif
 
 struct rb_engine {
   RimeApi* api;
@@ -64,6 +68,92 @@ static int rb_setup_done;
  * RimeSetup() call; keep a static copy so rb_engine_destroy() never leaves
  * glog dereferencing freed heap memory across engine restarts. */
 static char rb_setup_app_name[128];
+
+#ifdef RB_WITH_SONGYAN_IME
+#define RB_IME_MAX_SLOTS 8
+
+typedef struct rb_ime_slot {
+  uintptr_t session_id;
+  SyImeEngine* ime;
+  int active;
+} rb_ime_slot;
+
+/* Protects slot table + SyImeEngine* lifetime against concurrent main-thread generation reads/bumps.
+ * Never held during decoding, scoring, or snapshot generation. */
+static pthread_mutex_t rb_ime_slot_mutex = PTHREAD_MUTEX_INITIALIZER;
+static rb_ime_slot rb_ime_slots[RB_IME_MAX_SLOTS];
+
+static rb_ime_slot* rb_ime_find_slot_locked(uintptr_t session_id) {
+  if (!session_id) return NULL;
+  for (int i = 0; i < RB_IME_MAX_SLOTS; ++i) {
+    if (rb_ime_slots[i].session_id == session_id && rb_ime_slots[i].ime != NULL) {
+      return &rb_ime_slots[i];
+    }
+  }
+  return NULL;
+}
+
+static void rb_ime_destroy_session_slot(uintptr_t session_id) {
+  if (!session_id) return;
+  pthread_mutex_lock(&rb_ime_slot_mutex);
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (slot) {
+    SyImeEngine* doomed = slot->ime;
+    slot->session_id = 0;
+    slot->ime = NULL;
+    slot->active = 0;
+    syime_destroy(doomed);
+  }
+  pthread_mutex_unlock(&rb_ime_slot_mutex);
+}
+
+static void rb_ime_destroy_all_slots(void) {
+  pthread_mutex_lock(&rb_ime_slot_mutex);
+  for (int i = 0; i < RB_IME_MAX_SLOTS; ++i) {
+    if (rb_ime_slots[i].ime != NULL) {
+      syime_destroy(rb_ime_slots[i].ime);
+      rb_ime_slots[i].ime = NULL;
+    }
+    rb_ime_slots[i].session_id = 0;
+    rb_ime_slots[i].active = 0;
+  }
+  pthread_mutex_unlock(&rb_ime_slot_mutex);
+}
+
+static void rb_ime_sync_all_lm_sessions(void* sylm_sess) {
+  for (int i = 0; i < RB_IME_MAX_SLOTS; ++i) {
+    if (rb_ime_slots[i].ime != NULL) {
+      syime_attach_sylm_session(rb_ime_slots[i].ime, sylm_sess);
+    }
+  }
+}
+
+static void rb_ime_sync_all_context_left(const char* utf8, size_t byte_len) {
+  char stack_buf[512];
+  const char* nul_text = "";
+  char* heap_buf = NULL;
+  if (utf8 && byte_len > 0) {
+    if (byte_len < sizeof(stack_buf)) {
+      memcpy(stack_buf, utf8, byte_len);
+      stack_buf[byte_len] = '\0';
+      nul_text = stack_buf;
+    } else {
+      heap_buf = (char*)malloc(byte_len + 1);
+      if (heap_buf) {
+        memcpy(heap_buf, utf8, byte_len);
+        heap_buf[byte_len] = '\0';
+        nul_text = heap_buf;
+      }
+    }
+  }
+  for (int i = 0; i < RB_IME_MAX_SLOTS; ++i) {
+    if (rb_ime_slots[i].ime != NULL && rb_ime_slots[i].active) {
+      syime_set_context_left(rb_ime_slots[i].ime, nul_text);
+    }
+  }
+  free(heap_buf);
+}
+#endif
 
 /* Keep librime's commit allocation until snapshot_free: no fallible bridge
  * allocation is allowed after get_commit consumes the pending text. */
@@ -270,6 +360,9 @@ rb_engine* rb_engine_create_prebuilt(const char* shared_data_dir,
 
 void rb_engine_destroy(rb_engine* engine) {
   if (!engine) return;
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_destroy_all_slots();
+#endif
   rb_spelling_reset();
   if (engine == rb_owner && engine->api) {
     engine->api->join_maintenance_thread();
@@ -309,6 +402,9 @@ uintptr_t rb_session_create(rb_engine* engine) {
 
 void rb_session_destroy(rb_engine* engine, uintptr_t session_id) {
   if (!engine || !engine->api || !session_id) return;
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_destroy_session_slot(session_id);
+#endif
   engine->api->destroy_session(session_id);
 }
 
@@ -555,6 +651,9 @@ void rb_snapshot_free(rb_snapshot* snapshot) {
 int rb_sync_user_data(rb_engine* engine) {
   if (!engine || !engine->api) return RB_FALSE;
   if (engine->prebuilt_dir) return RB_FALSE;
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_destroy_all_slots();
+#endif
   engine->deploy_state = RB_DEPLOY_NONE;
   return engine->api->sync_user_data() ? RB_TRUE : RB_FALSE;
 }
@@ -579,7 +678,14 @@ int rb_last_deploy_state(const rb_engine* engine) {
 
 int rb_lm_load_model(const char* sylm_path) {
 #ifdef RB_WITH_SONGYAN_LM
-  return sylm_rime_load_model(sylm_path) == 0 ? RB_TRUE : RB_FALSE;
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_sync_all_lm_sessions(NULL);
+#endif
+  int ok = sylm_rime_load_model(sylm_path) == 0 ? RB_TRUE : RB_FALSE;
+#ifdef RB_WITH_SONGYAN_IME
+  if (ok) rb_ime_sync_all_lm_sessions(sylm_rime_current_session());
+#endif
+  return ok;
 #else
   (void)sylm_path;
   return RB_FALSE;
@@ -588,6 +694,9 @@ int rb_lm_load_model(const char* sylm_path) {
 
 void rb_lm_unload_model(void) {
 #ifdef RB_WITH_SONGYAN_LM
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_sync_all_lm_sessions(NULL);
+#endif
   sylm_rime_unload_model();
 #endif
 }
@@ -625,6 +734,9 @@ void rb_lm_set_pending_keys(int pending_keys) {
 }
 
 int rb_lm_set_context(const char* utf8_before_cursor, size_t byte_len) {
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_sync_all_context_left(utf8_before_cursor, byte_len);
+#endif
 #ifdef RB_WITH_SONGYAN_LM
   return sylm_rime_set_context(utf8_before_cursor, byte_len) == 0 ? RB_TRUE : RB_FALSE;
 #else
@@ -652,5 +764,407 @@ int rb_lm_load_grammar(const char* sygr_path) {
 void rb_lm_unload_grammar(void) {
 #ifdef RB_WITH_SONGYAN_LM
   sylm_rime_unload_grammar();
+#endif
+}
+
+int rb_lm_mount_pack(const char* sypack_path) {
+#ifdef RB_WITH_SONGYAN_LM
+  return sylm_rime_mount_pack(sypack_path) == 0 ? RB_TRUE : RB_FALSE;
+#else
+  (void)sypack_path;
+  return RB_FALSE;
+#endif
+}
+
+int rb_lm_unmount_pack(const char* pack_name) {
+#ifdef RB_WITH_SONGYAN_LM
+  return sylm_rime_unmount_pack(pack_name) == 0 ? RB_TRUE : RB_FALSE;
+#else
+  (void)pack_name;
+  return RB_FALSE;
+#endif
+}
+
+int rb_lm_set_allowed_packs(const char* const* pack_names, size_t count) {
+#ifdef RB_WITH_SONGYAN_LM
+  return sylm_rime_set_allowed_packs(pack_names, count) == 0 ? RB_TRUE : RB_FALSE;
+#else
+  (void)pack_names;
+  (void)count;
+  return RB_FALSE;
+#endif
+}
+
+int rb_lm_inspect_file(const char* path, rb_lm_file_info_t* out_info) {
+#ifdef RB_WITH_SONGYAN_LM
+  if (!path || !out_info) return RB_FALSE;
+  syv10_base_info_t info;
+  memset(&info, 0, sizeof(info));
+  if (sylm_rime_inspect_file(path, &info) != 0) return RB_FALSE;
+  memcpy(out_info->format_magic, info.format_magic, sizeof(out_info->format_magic));
+  out_info->format_version = info.format_version;
+  memcpy(out_info->tier, info.tier, sizeof(out_info->tier));
+  out_info->capabilities = info.capabilities;
+  out_info->file_bytes = info.file_bytes;
+  out_info->est_active_ram_bytes = info.est_active_ram_bytes;
+  out_info->vocab_size = info.vocab_size;
+  out_info->d_model = info.d_model;
+  out_info->n_layers = info.n_layers;
+  out_info->n_heads = info.n_heads;
+  out_info->n_kv_heads = info.n_kv_heads;
+  out_info->head_dim = info.head_dim;
+  out_info->shared_ffn_dim = info.shared_ffn_dim;
+  out_info->pack_ffn_dim = info.pack_ffn_dim;
+  out_info->max_seq_len = info.max_seq_len;
+  out_info->mhc_streams = info.mhc_streams;
+  out_info->qat_bits = info.qat_bits;
+  out_info->num_embedded_packs = info.num_embedded_packs;
+  memcpy(out_info->arch_hash, info.arch_hash, sizeof(out_info->arch_hash));
+  return RB_TRUE;
+#else
+  (void)path;
+  (void)out_info;
+  return RB_FALSE;
+#endif
+}
+
+/* ---- SongyanIME (native C++20 two-stage decoder middleware) -------------- */
+
+#ifdef RB_WITH_SONGYAN_IME
+typedef struct rb_ime_snapshot_box {
+  SyImeSnapshot raw;
+  rb_ime_candidate* candidates;
+  rb_ime_rail_item* rail_locked;
+  rb_ime_rail_item* rail_options;
+} rb_ime_snapshot_box;
+
+static int rb_ime_pack_snapshot(const SyImeSnapshot* raw, rb_ime_snapshot* out) {
+  memset(out, 0, sizeof(*out));
+  rb_ime_snapshot_box* box = (rb_ime_snapshot_box*)calloc(1, sizeof(rb_ime_snapshot_box));
+  if (!box) {
+    SyImeSnapshot tmp = *raw;
+    syime_snapshot_free(&tmp);
+    return RB_FALSE;
+  }
+  box->raw = *raw;
+
+  if (raw->candidate_count > 0 && raw->candidates != NULL) {
+    box->candidates = (rb_ime_candidate*)calloc(raw->candidate_count, sizeof(rb_ime_candidate));
+    if (!box->candidates) goto oom;
+    for (size_t i = 0; i < raw->candidate_count; ++i) {
+      box->candidates[i].text = raw->candidates[i].text;
+      box->candidates[i].canonical_syllables = raw->candidates[i].canonical_syllables;
+      box->candidates[i].span_start = raw->candidates[i].span_start;
+      box->candidates[i].span_end = raw->candidates[i].span_end;
+      box->candidates[i].score = raw->candidates[i].score;
+      box->candidates[i].is_sentence = raw->candidates[i].is_sentence;
+      box->candidates[i].is_english = raw->candidates[i].is_english;
+      box->candidates[i].is_csw = raw->candidates[i].is_csw;
+      box->candidates[i].is_user_word = raw->candidates[i].is_user_word;
+      box->candidates[i].is_typo_repaired = raw->candidates[i].is_typo_repaired;
+    }
+  }
+  if (raw->rail_locked_count > 0 && raw->rail_locked != NULL) {
+    box->rail_locked = (rb_ime_rail_item*)calloc(raw->rail_locked_count, sizeof(rb_ime_rail_item));
+    if (!box->rail_locked) goto oom;
+    for (size_t i = 0; i < raw->rail_locked_count; ++i) {
+      box->rail_locked[i].spelling = raw->rail_locked[i].spelling;
+      box->rail_locked[i].syllable_id = raw->rail_locked[i].syllable_id;
+      box->rail_locked[i].span_start = raw->rail_locked[i].span_start;
+      box->rail_locked[i].span_end = raw->rail_locked[i].span_end;
+      box->rail_locked[i].is_exact = raw->rail_locked[i].is_exact;
+      box->rail_locked[i].is_fuzzy = raw->rail_locked[i].is_fuzzy;
+    }
+  }
+  if (raw->rail_options_count > 0 && raw->rail_options != NULL) {
+    box->rail_options = (rb_ime_rail_item*)calloc(raw->rail_options_count, sizeof(rb_ime_rail_item));
+    if (!box->rail_options) goto oom;
+    for (size_t i = 0; i < raw->rail_options_count; ++i) {
+      box->rail_options[i].spelling = raw->rail_options[i].spelling;
+      box->rail_options[i].syllable_id = raw->rail_options[i].syllable_id;
+      box->rail_options[i].span_start = raw->rail_options[i].span_start;
+      box->rail_options[i].span_end = raw->rail_options[i].span_end;
+      box->rail_options[i].is_exact = raw->rail_options[i].is_exact;
+      box->rail_options[i].is_fuzzy = raw->rail_options[i].is_fuzzy;
+    }
+  }
+
+  out->generation = raw->generation;
+  out->lm_rescored = raw->lm_rescored;
+  out->preedit = raw->preedit;
+  out->committed_prefix = raw->committed_prefix;
+  out->raw_input = raw->raw_input;
+  out->commit_text = raw->commit_text;
+  out->cursor_pos = raw->cursor_pos;
+  out->allowed_packs = raw->allowed_packs;
+  out->has_more = raw->has_more;
+  out->total_loaded = raw->total_loaded;
+  out->candidates = box->candidates;
+  out->candidate_count = box->candidates ? raw->candidate_count : 0;
+  out->rail_locked = box->rail_locked;
+  out->rail_locked_count = box->rail_locked ? raw->rail_locked_count : 0;
+  out->rail_options = box->rail_options;
+  out->rail_options_count = box->rail_options ? raw->rail_options_count : 0;
+  out->internal_arena = box;
+  return RB_TRUE;
+
+oom:
+  syime_snapshot_free(&box->raw);
+  free(box->candidates);
+  free(box->rail_locked);
+  free(box->rail_options);
+  free(box);
+  return RB_FALSE;
+}
+#endif
+
+int rb_ime_bind_session(uintptr_t session_id, int is_t9_layout) {
+#ifdef RB_WITH_SONGYAN_IME
+  if (!session_id) return RB_FALSE;
+  SyImeEngine* ime = NULL;
+  pthread_mutex_lock(&rb_ime_slot_mutex);
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (!slot) {
+    for (int i = 0; i < RB_IME_MAX_SLOTS; ++i) {
+      if (rb_ime_slots[i].ime == NULL) {
+        slot = &rb_ime_slots[i];
+        slot->ime = syime_create_in_memory();
+        if (slot->ime != NULL) {
+          slot->session_id = session_id;
+          slot->active = 0;
+        }
+        break;
+      }
+    }
+  }
+  if (slot && slot->ime) {
+    ime = slot->ime;
+  }
+  pthread_mutex_unlock(&rb_ime_slot_mutex);
+  if (!ime) return RB_FALSE;
+
+  int bound = syime_bind_rime_session(ime, session_id, is_t9_layout ? 1 : 0) != 0 ? RB_TRUE : RB_FALSE;
+#ifdef RB_WITH_SONGYAN_LM
+  syime_attach_sylm_session(ime, bound ? sylm_rime_current_session() : NULL);
+#endif
+  pthread_mutex_lock(&rb_ime_slot_mutex);
+  rb_ime_slot* updated = rb_ime_find_slot_locked(session_id);
+  if (updated) updated->active = bound;
+  pthread_mutex_unlock(&rb_ime_slot_mutex);
+  return bound;
+#else
+  (void)session_id;
+  (void)is_t9_layout;
+  return RB_FALSE;
+#endif
+}
+
+int rb_ime_is_active(uintptr_t session_id) {
+#ifdef RB_WITH_SONGYAN_IME
+  int active = RB_FALSE;
+  pthread_mutex_lock(&rb_ime_slot_mutex);
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (slot && slot->active) active = RB_TRUE;
+  pthread_mutex_unlock(&rb_ime_slot_mutex);
+  return active;
+#else
+  (void)session_id;
+  return RB_FALSE;
+#endif
+}
+
+uint64_t rb_ime_current_generation(uintptr_t session_id) {
+#ifdef RB_WITH_SONGYAN_IME
+  uint64_t gen = 0;
+  pthread_mutex_lock(&rb_ime_slot_mutex);
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (slot && slot->ime) gen = syime_current_generation(slot->ime);
+  pthread_mutex_unlock(&rb_ime_slot_mutex);
+  return gen;
+#else
+  (void)session_id;
+  return 0;
+#endif
+}
+
+uint64_t rb_ime_bump_generation_hint(uintptr_t session_id) {
+#ifdef RB_WITH_SONGYAN_IME
+  uint64_t gen = 0;
+  pthread_mutex_lock(&rb_ime_slot_mutex);
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (slot && slot->ime) gen = syime_bump_generation_hint(slot->ime);
+  pthread_mutex_unlock(&rb_ime_slot_mutex);
+  return gen;
+#else
+  (void)session_id;
+  return 0;
+#endif
+}
+
+int rb_ime_process_key(uintptr_t session_id, char ch, float dx, float dy) {
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (!slot || !slot->active) return RB_FALSE;
+  return syime_input_key(slot->ime, ch, dx, dy) != 0 ? RB_TRUE : RB_FALSE;
+#else
+  (void)session_id;
+  (void)ch;
+  (void)dx;
+  (void)dy;
+  return RB_FALSE;
+#endif
+}
+
+int rb_ime_backspace(uintptr_t session_id) {
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (!slot || !slot->active) return RB_FALSE;
+  return syime_backspace(slot->ime) != 0 ? RB_TRUE : RB_FALSE;
+#else
+  (void)session_id;
+  return RB_FALSE;
+#endif
+}
+
+void rb_ime_clear(uintptr_t session_id) {
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (slot && slot->active) syime_clear(slot->ime);
+#else
+  (void)session_id;
+#endif
+}
+
+int rb_ime_lock_syllable(uintptr_t session_id, const char* spelling,
+                         uint16_t span_start, uint16_t span_end) {
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (!slot || !slot->active) return RB_FALSE;
+  return syime_lock_syllable(slot->ime, spelling, span_start, span_end) != 0 ? RB_TRUE : RB_FALSE;
+#else
+  (void)session_id;
+  (void)spelling;
+  (void)span_start;
+  (void)span_end;
+  return RB_FALSE;
+#endif
+}
+
+int rb_ime_unlock_last(uintptr_t session_id) {
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (!slot || !slot->active) return RB_FALSE;
+  return syime_unlock_last(slot->ime) != 0 ? RB_TRUE : RB_FALSE;
+#else
+  (void)session_id;
+  return RB_FALSE;
+#endif
+}
+
+int rb_ime_select_candidate(uintptr_t session_id, size_t candidate_index) {
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (!slot || !slot->active) return RB_FALSE;
+  return syime_select_candidate(slot->ime, candidate_index) != 0 ? RB_TRUE : RB_FALSE;
+#else
+  (void)session_id;
+  (void)candidate_index;
+  return RB_FALSE;
+#endif
+}
+
+void rb_ime_set_privacy(uintptr_t session_id, int enabled) {
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (slot && slot->ime) syime_set_privacy(slot->ime, enabled ? 1 : 0);
+#else
+  (void)session_id;
+  (void)enabled;
+#endif
+}
+
+void rb_ime_set_context_left(uintptr_t session_id, const char* context_left) {
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (slot && slot->ime) syime_set_context_left(slot->ime, context_left ? context_left : "");
+#else
+  (void)session_id;
+  (void)context_left;
+#endif
+}
+
+int rb_ime_get_snapshot_fast(uintptr_t session_id, size_t offset, size_t limit,
+                             rb_ime_snapshot* out_snapshot) {
+#ifdef RB_WITH_SONGYAN_IME
+  if (!out_snapshot) return RB_FALSE;
+  memset(out_snapshot, 0, sizeof(*out_snapshot));
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (!slot || !slot->active) return RB_FALSE;
+  SyImeSnapshot raw;
+  memset(&raw, 0, sizeof(raw));
+  if (!syime_get_snapshot_fast(slot->ime, offset, limit, &raw)) return RB_FALSE;
+  return rb_ime_pack_snapshot(&raw, out_snapshot);
+#else
+  (void)session_id;
+  (void)offset;
+  (void)limit;
+  if (out_snapshot) memset(out_snapshot, 0, sizeof(*out_snapshot));
+  return RB_FALSE;
+#endif
+}
+
+int rb_ime_rescore_if_current(uintptr_t session_id, uint64_t expected_generation,
+                              size_t offset, size_t limit,
+                              rb_ime_snapshot* out_snapshot) {
+#ifdef RB_WITH_SONGYAN_IME
+  if (!out_snapshot) return RB_FALSE;
+  memset(out_snapshot, 0, sizeof(*out_snapshot));
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (!slot || !slot->active) return RB_FALSE;
+  SyImeSnapshot raw;
+  memset(&raw, 0, sizeof(raw));
+  if (!syime_rescore_if_current(slot->ime, expected_generation, offset, limit, &raw)) {
+    return RB_FALSE;
+  }
+  return rb_ime_pack_snapshot(&raw, out_snapshot);
+#else
+  (void)session_id;
+  (void)expected_generation;
+  (void)offset;
+  (void)limit;
+  if (out_snapshot) memset(out_snapshot, 0, sizeof(*out_snapshot));
+  return RB_FALSE;
+#endif
+}
+
+void rb_ime_snapshot_free(rb_ime_snapshot* snapshot) {
+#ifdef RB_WITH_SONGYAN_IME
+  if (!snapshot) return;
+  rb_ime_snapshot_box* box = (rb_ime_snapshot_box*)snapshot->internal_arena;
+  if (box) {
+    syime_snapshot_free(&box->raw);
+    free(box->candidates);
+    free(box->rail_locked);
+    free(box->rail_options);
+    free(box);
+  }
+  memset(snapshot, 0, sizeof(*snapshot));
+#else
+  if (snapshot) memset(snapshot, 0, sizeof(*snapshot));
+#endif
+}
+
+int rb_ime_predict_next(uintptr_t session_id, size_t max_results,
+                        char* out_newline_utf8, size_t out_buf_bytes) {
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (!slot || !slot->active) return 0;
+  return (int)syime_predict_next(slot->ime, max_results, out_newline_utf8, out_buf_bytes);
+#else
+  (void)session_id;
+  (void)max_results;
+  (void)out_newline_utf8;
+  (void)out_buf_bytes;
+  return 0;
 #endif
 }
