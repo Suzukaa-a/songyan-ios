@@ -578,6 +578,7 @@ typedef struct rb_ime_snapshot {
  * Returns RB_TRUE when the active schema is a Songyan recipe handled natively, or RB_FALSE
  * (fail closed to librime) for third-party schemas or when built without RB_WITH_SONGYAN_IME. */
 int rb_ime_bind_session(uintptr_t session_id, int is_t9_layout);
+int rb_ime_refresh_options(uintptr_t session_id);
 int rb_ime_is_active(uintptr_t session_id);
 
 /* Thread-safe atomic generation helpers callable from the key-input / main thread to cancel
@@ -589,10 +590,12 @@ uint64_t rb_ime_bump_generation_hint(uintptr_t session_id);
 int rb_ime_process_key(uintptr_t session_id, char ch, float dx, float dy);
 int rb_ime_backspace(uintptr_t session_id);
 void rb_ime_clear(uintptr_t session_id);
+int rb_ime_move_cursor(uintptr_t session_id, size_t pos);
 int rb_ime_lock_syllable(uintptr_t session_id, const char* spelling,
                          uint16_t span_start, uint16_t span_end);
 int rb_ime_unlock_last(uintptr_t session_id);
 int rb_ime_select_candidate(uintptr_t session_id, size_t candidate_index);
+int rb_ime_delete_candidate(uintptr_t session_id, size_t candidate_index);
 void rb_ime_set_privacy(uintptr_t session_id, int enabled);
 void rb_ime_set_context_left(uintptr_t session_id, const char* context_left);
 

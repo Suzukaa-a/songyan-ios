@@ -55,6 +55,7 @@ struct SyllableLattice {
   size_t length = 0;
   std::vector<std::vector<LatticeEdge>> edges;  // Indexed by start offset [0..length).
   std::vector<bool> can_reach_end;              // Backward reachability [0..length].
+  std::vector<bool> strict_can_reach_end;       // Reachability without mid-word abbrev/typo.
   std::vector<bool> separator_after;            // True if raw_input[pos] is '\''.
   bool used_typo_edges = false;
 };
@@ -78,11 +79,13 @@ SyllableLattice BuildSyllableLattice(
     const std::vector<TouchOffset>& touch_trace);
 
 // Computes ranked left-rail syllable options at `boundary_pos` (used by 9-key
-// T9 left rail and 26-key syllable disambiguation rail).
+// T9 left rail and 26-key syllable disambiguation rail). When `top1_syllable_id`
+// is valid, that syllable is pinned to slot #0 so the rail agrees with candidate #0.
 std::vector<RailOption> ComputeRailOptions(
     const SyllableLattice& lattice,
     size_t boundary_pos,
-    size_t max_options = 24);
+    size_t max_options = 24,
+    uint16_t top1_syllable_id = kInvalidSyllableId);
 
 // Checks whether a 26-key / Jyutping / Double Pinyin raw key is accepted by mode.
 bool IsModeInputKey(char ch, InputMode mode, DoublePinyinLayout dp_layout);

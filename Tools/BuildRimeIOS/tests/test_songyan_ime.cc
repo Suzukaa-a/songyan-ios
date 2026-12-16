@@ -284,7 +284,7 @@ void Test1_T9HighCollisionRecall() {
   ImeEngine eng(lex);
   assert(eng.ConfigureForSchema("songyan_pinyin", true));
 
-  eng.InputString("5426486");  // jiang tu / ji ang tu
+  eng.InputString("5426488");  // jiang tu / ji ang tu
   auto s1 = eng.GetSnapshot(0, 32);
   assert(FindCand(s1, "疆土") >= 0);
   assert(FindCand(s1, "江图") >= 0);
@@ -343,18 +343,26 @@ void Test3_T9BackspaceAndCursorTorture() {
 
   eng.InputString("744264");
   assert(eng.LockSyllable("si", 0, 2));
-  // 1st backspace unlocks `si` without deleting digits.
+  // 1st backspace deletes trailing '4' while KEEPING `si` [0..2] locked (never unlocks
+  // an earlier prefix lock while trailing mistyped digits remain after it!).
   assert(eng.Backspace());
   auto s1 = eng.GetSnapshot(0, 16);
-  assert(s1.rail_locked.empty());
-  assert(s1.raw_input == "744264");
+  assert(s1.rail_locked.size() == 1 && s1.rail_locked[0].spelling == "si");
+  assert(s1.raw_input == "74426");
 
-  // 2nd backspace deletes trailing '4'.
-  assert(eng.Backspace());
-  assert(eng.GetSnapshot(0, 16).raw_input == "74426");
+  // Backspacing down to cursor_pos == lock.end (2) then pops the lock without deleting '4'.
+  assert(eng.Backspace());  // 7442
+  assert(eng.Backspace());  // 744
+  assert(eng.Backspace());  // 74 (cursor_pos == 2 == lock.end)
+  assert(eng.GetSnapshot(0, 16).rail_locked.size() == 1);
+  assert(eng.Backspace());  // pops lock `si`
+  auto s_unlock = eng.GetSnapshot(0, 16);
+  assert(s_unlock.rail_locked.empty());
+  assert(s_unlock.raw_input == "74");
 
-  // Re-type '4', lock `si`, partial-confirm `思`, then backspace unconfirms `思`!
-  eng.InputKey('4');
+  // Re-type remaining digits, lock `si`, partial-confirm `思`, then backspace all remaining
+  // digits -> MUST unconfirm `思` back into editable `74` (ZERO zombie 0-candidate state!).
+  eng.InputString("4264");
   assert(eng.LockSyllable("si", 0, 2));
   auto s2 = eng.GetSnapshot(0, 32);
   const int idx_si = FindCand(s2, "思");
@@ -363,7 +371,23 @@ void Test3_T9BackspaceAndCursorTorture() {
   assert(eng.GetSnapshot(0, 16).committed_prefix == "思");
   assert(eng.GetSnapshot(0, 16).raw_input == "4264");
 
-  // Move cursor to 0 and backspace -> unconfirms `思` back into editable digits!
+  // Delete all 4 trailing digits -> on the 4th backspace, `思` immediately unconfirms!
+  assert(eng.Backspace());  // 426
+  assert(eng.Backspace());  // 42
+  assert(eng.Backspace());  // 4
+  assert(eng.Backspace());  // raw_input emptied -> unconfirms `思` back to `74`
+  auto s_unconf = eng.GetSnapshot(0, 16);
+  assert(s_unconf.committed_prefix.empty());
+  assert(s_unconf.raw_input == "74");
+  assert(!s_unconf.candidates.empty());
+
+  // Also test MoveCursor(0) + Backspace after partial-confirm -> unconfirms `思`!
+  eng.InputString("4264");
+  assert(eng.LockSyllable("si", 0, 2));
+  auto s2b = eng.GetSnapshot(0, 32);
+  const int idx_si2 = FindCand(s2b, "思");
+  assert(idx_si2 >= 0);
+  assert(eng.SelectCandidate(static_cast<size_t>(idx_si2)));
   assert(eng.MoveCursor(0));
   assert(eng.Backspace());
   auto s3 = eng.GetSnapshot(0, 16);

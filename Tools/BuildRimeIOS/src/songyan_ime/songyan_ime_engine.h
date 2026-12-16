@@ -54,6 +54,8 @@ struct ImeConfig {
   bool enable_abbrev = true;
   bool enable_csw = true;
   bool enable_jyutping_forgiving = true;
+  bool enable_date_triggers = false;
+  bool enable_emoji = false;
   bool privacy_guard = false;  // IME_FLAG_NO_PERSONALIZED_LEARNING / password field.
   float lm_weight = 0.55f;
 };
@@ -70,6 +72,8 @@ struct ImeCandidate {
   std::string text;                      // OpenCC-converted display/commit text.
   std::string canonical_text;            // Pre-OpenCC canonical text for learning/LM.
   std::vector<uint16_t> syllable_ids;    // Exact canonical syllable provenance.
+  std::string display_syllables;         // Full segmented tokens (includes English spans in CSW).
+  uint16_t frontier_syllable_id = kInvalidSyllableId;  // Winning syllable at LockFrontier().
   uint16_t span_start = 0;               // Byte offset in active raw_input.
   uint16_t span_end = 0;                 // Exclusive byte offset in active raw_input.
   float score = 0.0f;
@@ -78,6 +82,7 @@ struct ImeCandidate {
   bool is_csw = false;
   bool is_user_word = false;
   bool is_typo_repaired = false;
+  bool is_special = false;               // Date/time/emoji/custom-phrase non-sentence trigger.
 };
 
 struct ImeSnapshot {
@@ -103,6 +108,8 @@ class ImeEngine {
 
   // Configuration & schema routing.
   void SetConfig(const ImeConfig& config);
+  // Updates runtime options (OpenCC/emoji/csw/typo/privacy/date) WITHOUT clearing composition.
+  void UpdateOptionsPreservingComposition(const ImeConfig& config);
   const ImeConfig& Config() const { return config_; }
   // Routes by schema_id; returns false (fail closed to librime) for non-Songyan schemas.
   bool ConfigureForSchema(std::string_view schema_id, bool is_t9_layout = false);
@@ -127,6 +134,8 @@ class ImeEngine {
   // Candidate selection (partial confirm or full commit with user learning).
   // Returns true if selection succeeded; fills `out_committed` when composition completes.
   bool SelectCandidate(size_t candidate_index, std::string* out_committed = nullptr);
+  // Deletes/forgets a user-learned candidate (returns true if removed from UserDB).
+  bool DeleteCandidate(size_t candidate_index);
 
   // Two-stage Keystroke Response vs Neural Rescoring Separation:
   //   - CurrentGeneration() / BumpGenerationHint() are lock-free atomics callable

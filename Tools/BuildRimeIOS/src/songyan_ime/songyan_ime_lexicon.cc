@@ -8,6 +8,7 @@
 
 #ifdef SONGYAN_IME_WITH_RIME
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <unordered_set>
 
@@ -268,6 +269,22 @@ void InMemoryImeLexicon::RecordCommit(InputMode mode,
   vec.push_back({std::string(text), 1u, tick_});
 }
 
+bool InMemoryImeLexicon::ForgetUserWord(InputMode mode,
+                                        std::string_view text,
+                                        const std::vector<uint16_t>& canonical_syllables) {
+  if (text.empty() || canonical_syllables.empty()) return false;
+  const std::string key =
+      PackKey(IsJyutpingMode(mode), canonical_syllables.data(), canonical_syllables.size());
+  auto it = user_db_.find(key);
+  if (it == user_db_.end()) return false;
+  auto& vec = it->second;
+  const size_t before = vec.size();
+  vec.erase(std::remove_if(vec.begin(), vec.end(),
+                           [text](const UserRecord& r) { return r.text == text; }),
+            vec.end());
+  return vec.size() < before;
+}
+
 std::string InMemoryImeLexicon::ConvertScript(std::string_view text) const {
   if (script_converter_) return script_converter_(text);
   return std::string(text);
@@ -427,8 +444,10 @@ class RimeTableLexicon final : public IImeLexicon {
       }
     }
 
-    // 4. Attach OpenCC SimpleConverter matching active Context script option.
+    // 4. Attach OpenCC SimpleConverter + emoji map + optional custom_phrase.txt.
     InitOpencc(schema->config(), context);
+    InitEmojiMap(schema->config(), context);
+    LoadCustomPhrases(schema->config());
     valid_ = true;
   }
 
@@ -519,28 +538,48 @@ class RimeTableLexicon final : public IImeLexicon {
     const rime::SyllableId rid = our_to_rime_[syllable_id];
     if (rid < 0) return;
 
-    std::unordered_set<std::string> seen;
-    size_t idx = 0;
-    for (const auto& table : dict_->tables()) {
-      if (!table || !table->IsOpen()) continue;
-      rime::TableAccessor acc = table->QueryWords(rid);
-      while (!acc.exhausted()) {
-        if (const auto* e = acc.entry()) {
-          std::string txt = table->GetEntryText(*e);
-          if (!txt.empty() && CountUtf8CodepointsLocal(txt) == 1 && seen.insert(txt).second) {
-            if (idx >= offset && out.size() < limit) {
-              out.push_back(
-                  {std::move(txt), static_cast<float>(e->weight) - base_norm_, false, 0});
-            } else if (out.size() >= limit) {
-              has_more = true;
-              return;
+    // Cache merged, frequency-sorted single characters per syllable across all tables
+    // so Page 1 always surfaces high-frequency modern characters (never unsorted archaic variants).
+    auto cit = single_char_cache_.find(syllable_id);
+    if (cit == single_char_cache_.end()) {
+      std::vector<LexiconEntry> merged;
+      std::unordered_map<std::string, size_t> index_by_text;
+      for (const auto& table : dict_->tables()) {
+        if (!table || !table->IsOpen()) continue;
+        rime::TableAccessor acc = table->QueryWords(rid);
+        while (!acc.exhausted()) {
+          if (const auto* e = acc.entry()) {
+            std::string txt = table->GetEntryText(*e);
+            if (!txt.empty() && CountUtf8CodepointsLocal(txt) == 1) {
+              // Mildly demote CJK Extension B+ (4-byte UTF-8) below common BMP characters
+              // when weights tie or are near-zero.
+              const bool is_rare_plane = (txt.size() >= 4);
+              const float lp =
+                  static_cast<float>(e->weight) - base_norm_ - (is_rare_plane ? 6.0f : 0.0f);
+              auto it = index_by_text.find(txt);
+              if (it == index_by_text.end()) {
+                index_by_text.emplace(txt, merged.size());
+                merged.push_back({std::move(txt), lp, false, 0});
+              } else if (lp > merged[it->second].log_prob) {
+                merged[it->second].log_prob = lp;
+              }
             }
-            ++idx;
           }
+          acc.Next();
         }
-        acc.Next();
       }
+      std::sort(merged.begin(), merged.end(), [](const LexiconEntry& a, const LexiconEntry& b) {
+        return a.log_prob > b.log_prob;
+      });
+      cit = single_char_cache_.emplace(syllable_id, std::move(merged)).first;
     }
+
+    const auto& cached = cit->second;
+    if (offset >= cached.size()) return;
+    const size_t end = std::min(cached.size(), offset + limit);
+    out.assign(cached.begin() + static_cast<std::ptrdiff_t>(offset),
+               cached.begin() + static_cast<std::ptrdiff_t>(end));
+    has_more = (end < cached.size());
   }
 
   void LookupUserWords(InputMode mode,
@@ -686,6 +725,60 @@ class RimeTableLexicon final : public IImeLexicon {
     user_lookup_cache_.clear();
   }
 
+  bool ForgetUserWord(InputMode mode,
+                      std::string_view text,
+                      const std::vector<uint16_t>& canonical_syllables) override {
+    if (!valid_ || !user_dict_ || !user_dict_->loaded() || text.empty() ||
+        canonical_syllables.empty()) {
+      return false;
+    }
+    if (IsJyutpingMode(mode) != IsJyutpingMode(mode_)) return false;
+    rime::DictEntry entry;
+    entry.text.assign(text);
+    entry.code.reserve(canonical_syllables.size());
+    for (uint16_t sid : canonical_syllables) {
+      if (sid >= our_to_rime_.size() || our_to_rime_[sid] < 0) return false;
+      entry.code.push_back(our_to_rime_[sid]);
+      entry.custom_code.append(SyllableSpelling(mode, sid));
+      entry.custom_code.push_back(' ');
+    }
+    const bool ok = user_dict_->UpdateEntry(entry, /*commits=*/-1);
+    user_lookup_cache_.clear();
+    return ok;
+  }
+
+  void LookupEmoji(std::string_view text,
+                   size_t max_results,
+                   std::vector<std::string>& out) const override {
+    out.clear();
+    if (!emoji_enabled_ || emoji_map_.empty() || text.empty() || max_results == 0) return;
+    auto it = emoji_map_.find(std::string(text));
+    if (it == emoji_map_.end()) return;
+    const size_t n = std::min(max_results, it->second.size());
+    out.assign(it->second.begin(), it->second.begin() + static_cast<std::ptrdiff_t>(n));
+  }
+
+  void LookupCustomPhrases(std::string_view raw_code,
+                           size_t max_results,
+                           std::vector<LexiconEntry>& out) const override {
+    out.clear();
+    if (custom_phrases_.empty() || raw_code.empty() || max_results == 0) return;
+    auto it = custom_phrases_.find(std::string(raw_code));
+    if (it == custom_phrases_.end()) return;
+    const size_t n = std::min(max_results, it->second.size());
+    out.assign(it->second.begin(), it->second.begin() + static_cast<std::ptrdiff_t>(n));
+  }
+
+  void RefreshSessionOptions(uintptr_t rime_session_id) override {
+    auto session = rime::Service::instance().GetSession(rime_session_id);
+    if (!session || !session->schema()) return;
+    opencc_.reset();
+    InitOpencc(session->schema()->config(), session->context());
+    InitEmojiMap(session->schema()->config(), session->context());
+  }
+
+  bool HasEnglishDict() const { return en_dict_ && en_dict_->loaded(); }
+
   std::string ConvertScript(std::string_view text) const override {
     if (!opencc_ || text.empty()) return std::string(text);
     try {
@@ -732,10 +825,95 @@ class RimeTableLexicon final : public IImeLexicon {
     }
   }
 
+  void InitEmojiMap(rime::Config* config, rime::Context* context) {
+    emoji_enabled_ = context ? context->get_option("emoji") : false;
+    if (!emoji_enabled_ || !emoji_map_.empty()) return;
+    std::string cfg_name = "songyan_emoji.json";
+    if (config) config->GetString("emoji/opencc_config", &cfg_name);
+    // Load the paired TSV (`songyan_emoji.txt`) directly so multi-emoji mappings expand cleanly.
+    std::string txt_name = cfg_name;
+    const size_t dot = txt_name.rfind(".json");
+    if (dot != std::string::npos) txt_name.replace(dot, 5, ".txt");
+    const std::string resolved = ResolveOpenccConfigPath(txt_name);
+    if (resolved.empty()) return;
+    std::ifstream in(resolved);
+    if (!in.is_open()) return;
+    std::string line;
+    while (std::getline(in, line)) {
+      if (line.empty() || line[0] == '#') continue;
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      const size_t tab = line.find('\t');
+      if (tab == std::string::npos || tab == 0) continue;
+      std::string key = line.substr(0, tab);
+      std::string vals = line.substr(tab + 1);
+      auto& vec = emoji_map_[std::move(key)];
+      size_t p = 0;
+      while (p < vals.size()) {
+        while (p < vals.size() && vals[p] == ' ') ++p;
+        const size_t s = p;
+        while (p < vals.size() && vals[p] != ' ') ++p;
+        if (p > s) {
+          std::string tok = vals.substr(s, p - s);
+          if (tok != key) vec.push_back(std::move(tok));
+        }
+      }
+    }
+  }
+
+  void LoadCustomPhrases(rime::Config* config) {
+    std::string filename = "custom_phrase.txt";
+    if (config) {
+      std::string user_dict;
+      if (config->GetString("custom_phrase/user_dict", &user_dict) && !user_dict.empty()) {
+        filename = user_dict;
+        if (filename.find('.') == std::string::npos) filename.append(".txt");
+      }
+    }
+    auto& deployer = rime::Service::instance().deployer();
+    namespace fs = std::filesystem;
+    std::vector<fs::path> candidates = {
+        fs::path(deployer.user_data_dir) / filename,
+        fs::path(deployer.shared_data_dir) / filename,
+    };
+    for (const auto& path : candidates) {
+      if (!fs::exists(path)) continue;
+      std::ifstream in(path);
+      if (!in.is_open()) continue;
+      std::string line;
+      while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t t1 = line.find('\t');
+        if (t1 == std::string::npos || t1 == 0) continue;
+        const size_t t2 = line.find('\t', t1 + 1);
+        std::string text = line.substr(0, t1);
+        std::string code = (t2 == std::string::npos) ? line.substr(t1 + 1)
+                                                     : line.substr(t1 + 1, t2 - t1 - 1);
+        float weight = 0.0f;
+        if (t2 != std::string::npos) {
+          try {
+            weight = std::log1p(std::max(0.0f, std::stof(line.substr(t2 + 1))));
+          } catch (...) {
+            weight = 0.0f;
+          }
+        }
+        if (code.empty() || text.empty()) continue;
+        auto& vec = custom_phrases_[std::move(code)];
+        vec.push_back({std::move(text), -1.0f + 0.1f * weight, true, 1});
+      }
+      break;
+    }
+  }
+
   void EnsureEnT9Index() const {
     if (en_t9_built_ || !en_dict_ || !en_dict_->primary_table()) return;
     en_t9_built_ = true;
     auto* tbl = en_dict_->primary_table().get();
+    // Bounded, fast (<2 ms) T9 English index restricted to high-frequency everyday words
+    // (`len >= 3`, high table weight) so archaic/rare English never hijacks Chinese T9 phrases
+    // and first-keystroke latency stays flat.
+    const float min_keep_lp = -6.8f;
+    en_t9_index_.reserve(4096);
     size_t empty_run = 0;
     for (rime::SyllableId rid = 0; rid < 120000; ++rid) {
       std::string syl = tbl->GetSyllableById(rid);
@@ -744,26 +922,28 @@ class RimeTableLexicon final : public IImeLexicon {
         continue;
       }
       empty_run = 0;
-      if (syl.size() < 2 || syl.size() > 18) continue;
+      if (syl.size() < 3 || syl.size() > 14) continue;
+      rime::TableAccessor acc = tbl->QueryWords(rid);
+      if (acc.exhausted()) continue;
+      const auto* e = acc.entry();
+      if (!e) continue;
+      const float lp = static_cast<float>(e->weight) - en_base_norm_;
+      if (lp < min_keep_lp) continue;
       const std::string digits = LettersToT9Digits(syl);
       if (digits.size() != syl.size()) continue;
-      rime::TableAccessor acc = tbl->QueryWords(rid);
-      int taken = 0;
-      while (!acc.exhausted() && taken < 2) {
-        if (const auto* e = acc.entry()) {
-          std::string txt = tbl->GetEntryText(*e);
-          if (!txt.empty()) {
-            const float lp = static_cast<float>(e->weight) - en_base_norm_;
-            auto& vec = en_t9_index_[digits];
-            vec.push_back({std::move(txt), syl, lp});
-            std::sort(vec.begin(), vec.end(), [](const EnT9Item& a, const EnT9Item& b) {
-              return a.log_prob > b.log_prob;
-            });
-            if (vec.size() > 4) vec.resize(4);
-            ++taken;
-          }
+      std::string txt = tbl->GetEntryText(*e);
+      if (txt.empty()) continue;
+      auto& vec = en_t9_index_[digits];
+      if (vec.size() < 2) {
+        vec.push_back({std::move(txt), std::move(syl), lp});
+        if (vec.size() == 2 && vec[1].log_prob > vec[0].log_prob) {
+          std::swap(vec[0], vec[1]);
         }
-        acc.Next();
+      } else if (lp > vec[1].log_prob) {
+        vec[1] = {std::move(txt), std::move(syl), lp};
+        if (vec[1].log_prob > vec[0].log_prob) {
+          std::swap(vec[0], vec[1]);
+        }
       }
     }
   }
@@ -774,16 +954,79 @@ class RimeTableLexicon final : public IImeLexicon {
   std::unique_ptr<rime::Dictionary> en_dict_;
   std::unique_ptr<rime::UserDictionary> user_dict_;
   std::unique_ptr<opencc::SimpleConverter> opencc_;
+  bool emoji_enabled_ = false;
+  std::unordered_map<std::string, std::vector<std::string>> emoji_map_;
+  std::unordered_map<std::string, std::vector<LexiconEntry>> custom_phrases_;
   std::vector<rime::SyllableId> our_to_rime_;
   float base_norm_ = 16.0f;
   float en_base_norm_ = 14.0f;
   mutable bool en_t9_built_ = false;
   mutable std::unordered_map<std::string, std::vector<EnT9Item>> en_t9_index_;
+  mutable std::unordered_map<uint16_t, std::vector<LexiconEntry>> single_char_cache_;
   mutable std::unordered_map<std::string, std::vector<LexiconEntry>> user_lookup_cache_;
   bool valid_ = false;
 };
 
+void PopulateSessionOptions(rime::Config* config,
+                            rime::Context* ctx,
+                            InputMode mode,
+                            bool has_en_dict,
+                            RimeSessionBindingInfo* out_info) {
+  if (!out_info) return;
+  bool csw_on = has_en_dict;
+  if (config) {
+    std::string en_tag;
+    if (config->GetString("songyan_en/tag", &en_tag)) {
+      if (en_tag.empty() || en_tag == "disabled" || en_tag == "none") {
+        csw_on = false;
+      }
+    }
+    bool explicit_csw = true;
+    if (config->GetBool("songyan_csw/enabled", &explicit_csw) && !explicit_csw) {
+      csw_on = false;
+    }
+  }
+  out_info->enable_csw = csw_on;
+
+  bool typo_on = true;
+  if (config) {
+    bool explicit_typo = true;
+    if (config->GetBool("songyan_typo/enabled", &explicit_typo)) {
+      typo_on = explicit_typo;
+    }
+  }
+  out_info->enable_typo = typo_on;
+
+  bool date_on = (mode == InputMode::kPinyin26 || mode == InputMode::kDoublePinyin);
+  if (config && date_on) {
+    bool cfg_date = true;
+    if (config->GetBool("songyan_date/enabled", &cfg_date)) {
+      date_on = cfg_date;
+    }
+  }
+  out_info->enable_date_triggers = date_on;
+
+  if (ctx) {
+    out_info->enable_emoji = ctx->get_option("emoji");
+    // Strictly decoupled from `songyan_lm.enabled` so disabling the neural LM in
+    // settings never silently disables normal UserDictionary learning.
+    out_info->privacy_guard = (ctx->get_property("no_personalized_learning") == "1");
+    out_info->context_left = ctx->get_property("songyan_lm.context");
+  }
+}
+
 }  // namespace
+
+bool ReadRimeSessionOptions(uintptr_t rime_session_id,
+                            InputMode mode,
+                            RimeSessionBindingInfo* out_info) {
+  if (!out_info) return false;
+  auto session = rime::Service::instance().GetSession(rime_session_id);
+  if (!session || !session->schema()) return false;
+  PopulateSessionOptions(session->schema()->config(), session->context(), mode,
+                         out_info->enable_csw, out_info);
+  return true;
+}
 
 std::shared_ptr<IImeLexicon> CreateRimeTableLexiconForSession(
     uintptr_t rime_session_id,
@@ -825,12 +1068,7 @@ std::shared_ptr<IImeLexicon> CreateRimeTableLexiconForSession(
     out_info->allowed_packs =
         ExtractAllowedPacksFromConfig(schema->config(), route.allowed_packs);
     out_info->fuzzy_flags = ExtractFuzzyFlagsFromConfig(schema->config());
-    if (ctx) {
-      // Strictly decoupled from `songyan_lm.enabled` so disabling the neural LM in
-      // settings never silently disables normal UserDictionary learning.
-      out_info->privacy_guard = (ctx->get_property("no_personalized_learning") == "1");
-      out_info->context_left = ctx->get_property("songyan_lm.context");
-    }
+    PopulateSessionOptions(schema->config(), ctx, route.mode, lex->HasEnglishDict(), out_info);
   }
   return lex;
 }

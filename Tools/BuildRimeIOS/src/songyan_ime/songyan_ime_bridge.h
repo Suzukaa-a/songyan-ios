@@ -124,6 +124,10 @@ void syime_destroy(SyImeEngine* engine);
 int32_t syime_bind_rime_session(SyImeEngine* engine,
                                 uintptr_t rime_session_id,
                                 int32_t is_t9_layout);
+// Refreshes OpenCC script, emoji, csw, typo, date, and privacy options from a live
+// Rime session without clearing the active composing buffer.
+int32_t syime_refresh_rime_options(SyImeEngine* engine,
+                                   uintptr_t rime_session_id);
 int32_t syime_attach_v10_session(SyImeEngine* engine, void* syv10_session_ptr);
 int32_t syime_attach_sylm_session(SyImeEngine* engine, void* sylm_session_ptr);
 int32_t syime_predict_next(SyImeEngine* engine,
@@ -166,6 +170,7 @@ int32_t syime_unlock_last(SyImeEngine* engine);
 void syime_clear_locks(SyImeEngine* engine);
 
 int32_t syime_select_candidate(SyImeEngine* engine, size_t candidate_index);
+int32_t syime_delete_candidate(SyImeEngine* engine, size_t candidate_index);
 
 // Lock-free atomic generation helpers (safe to call from key-input thread to
 // cancel in-flight Stage 2 neural rescoring immediately on rapid typing bursts).

@@ -14,12 +14,21 @@ namespace songyan::ime {
 namespace {
 
 constexpr float kPenaltyFuzzy = 0.45f;
-constexpr float kPenaltyAbbrev = 1.35f;
-constexpr float kPenaltyPrefix = 1.85f;
+constexpr float kPenaltyAbbrev = 1.65f;
+constexpr float kPenaltyT9FallbackAbbrev = 2.25f;
+constexpr float kPenaltyPrefix = 0.85f;
 constexpr float kPenaltyJyutpingForgive = 0.40f;
 constexpr float kPenaltyTypoSubBase = 1.25f;
 constexpr float kPenaltyTypoSwap = 1.55f;
 constexpr float kPenaltyTypoDoubleTap = 1.30f;
+
+// Interjection / dialect-only Mandarin syllables that should not crowd the 9-key rail
+// or hijack normal multi-digit T9 parsing.
+bool IsMandarinRailJunk(std::string_view sp) {
+  return sp == "ng" || sp == "m" || sp == "n" || sp == "hm" || sp == "hng" ||
+         sp == "r" || sp == "lo" || sp == "fiao" || sp == "eng" || sp == "den" ||
+         sp == "dia" || sp == "chua" || sp == "nou" || sp == "kei" || sp == "tei";
+}
 
 // -----------------------------------------------------------------------------
 // Static Process-Lifetime Automatons (zero heap churn on keystrokes).
@@ -376,10 +385,13 @@ bool LookupTouch(const std::vector<TouchOffset>& trace, size_t pos, char ch,
 void RecomputeReachability(SyllableLattice& lat, std::string_view raw_input) {
   const size_t n = lat.length;
   lat.can_reach_end.assign(n + 1, false);
+  lat.strict_can_reach_end.assign(n + 1, false);
   lat.can_reach_end[n] = true;
+  lat.strict_can_reach_end[n] = true;
   for (size_t i = n; i-- > 0;) {
     if (raw_input[i] == '\'') {
       lat.can_reach_end[i] = lat.can_reach_end[i + 1];
+      lat.strict_can_reach_end[i] = lat.strict_can_reach_end[i + 1];
       continue;
     }
     for (const auto& e : lat.edges[i]) {
@@ -387,7 +399,17 @@ void RecomputeReachability(SyllableLattice& lat, std::string_view raw_input) {
       while (next_pos < n && raw_input[next_pos] == '\'') ++next_pos;
       if (lat.can_reach_end[next_pos]) {
         lat.can_reach_end[i] = true;
-        break;
+      }
+      // Trailing 1-key abbrev counts as strict reachability ONLY at the live end of input
+      // (`e.end == n`), NOT before an explicit `'` separator; likewise, penalized 1-digit
+      // `o`/`e` inside multi-digit T9 (penalty > 1.0f) does not count as strict reachability
+      // so `436'943642` keeps `436` strictly as `hen`/`gen` instead of `ge + o`.
+      const bool trailing_abbrev = e.is_abbrev && (e.end == n);
+      const bool weak_single_vowel =
+          (lat.mode == InputMode::kT9NineKey && (e.end - e.start) == 1 && e.penalty >= 1.0f);
+      if (!e.is_typo && !weak_single_vowel && (!e.is_abbrev || trailing_abbrev) &&
+          lat.strict_can_reach_end[next_pos]) {
+        lat.strict_can_reach_end[i] = true;
       }
     }
   }
@@ -460,6 +482,7 @@ SyllableLattice BuildSyllableLattice(
   }
   if (lat.length == 0) {
     lat.can_reach_end = {true};
+    lat.strict_can_reach_end = {true};
     return lat;
   }
 
@@ -520,6 +543,11 @@ SyllableLattice BuildSyllableLattice(
         if (!node) break;
 
         for (uint16_t id : node->exact_ids) {
+          const std::string_view sp(kMandarinSyllables[id].spelling);
+          if (IsMandarinRailJunk(sp)) continue;
+          // Demote 1-digit `o` inside multi-digit strings so it doesn't fragment `ni/mi/wo`.
+          const float single_vowel_pen =
+              (len == 1 && n > 1 && (sp == "o" || sp == "e")) ? 1.40f : 0.0f;
           ExpandMandarinFuzzy(id, opts.fuzzy_flags, fuzzy_buf);
           for (const auto& fm : fuzzy_buf) {
             LatticeEdge e;
@@ -528,35 +556,42 @@ SyllableLattice BuildSyllableLattice(
             e.syllable_id = fm.syllable_id;
             e.is_exact = !fm.is_fuzzy;
             e.is_fuzzy = fm.is_fuzzy;
-            e.penalty = fm.is_fuzzy ? kPenaltyFuzzy : 0.0f;
+            e.penalty = (fm.is_fuzzy ? kPenaltyFuzzy : 0.0f) + single_vowel_pen;
             AddLatticeEdge(lat.edges[i], e);
           }
         }
-        // Trailing prefix completion at the end of input (or before a separator).
-        const bool at_seg_end = (i + len == n) || (lower[i + len] == '\'');
-        if (at_seg_end && node->exact_ids.empty()) {
-          const size_t cap = std::min<size_t>(node->prefix_ids.size(), 10);
+        // Trailing prefix completion at the live end of input (e.g. `9674` -> `74` has
+        // exact `qi/ri/si` AND prefix `shi/shuo/shen/sheng` so `我是` wins!). Do NOT emit
+        // prefix completions before an explicit completed `'` separator unless no exact exists.
+        const bool at_live_end = (i + len == n);
+        const bool at_seg_end = at_live_end || (lower[i + len] == '\'');
+        if ((at_live_end || (at_seg_end && node->exact_ids.empty())) && len >= 2 &&
+            !node->prefix_ids.empty()) {
+          const size_t cap = std::min<size_t>(node->prefix_ids.size(), 12);
           for (size_t k = 0; k < cap; ++k) {
+            const uint16_t pid = node->prefix_ids[k];
+            if (IsMandarinRailJunk(kMandarinSyllables[pid].spelling)) continue;
             LatticeEdge e;
             e.start = static_cast<uint16_t>(i);
             e.end = static_cast<uint16_t>(i + len);
-            e.syllable_id = node->prefix_ids[k];
+            e.syllable_id = pid;
             e.is_prefix = true;
-            e.penalty = kPenaltyPrefix;
+            e.penalty = kPenaltyPrefix + 0.015f * static_cast<float>(k);
             AddLatticeEdge(lat.edges[i], e);
           }
         }
-        // Single-digit initial abbreviation: ALWAYS active at trailing key (e.g.
-        // 436943642 -> hen zheng chang) so exact 1-letter `a/e/o` never shadows
-        // b/c/d/f/m/n initial abbreviations; bounded non-trailing for <= 12 digits.
-        if (opts.enable_abbrev && len == 1 && !node->abbrev_ids.empty() &&
-            (at_seg_end || n <= 12)) {
-          const size_t cap = std::min<size_t>(node->abbrev_ids.size(), at_seg_end ? 64 : 10);
+        // Single-digit initial abbreviation at segment end ONLY (e.g. `436943642` ->
+        // trailing `2` completes `chang`, or single-key `4` -> `he/hao/hui`).
+        // NEVER expand mid-sentence single digits when an exact/prefix parse exists!
+        if (opts.enable_abbrev && len == 1 && at_seg_end && !node->abbrev_ids.empty()) {
+          const size_t cap = std::min<size_t>(node->abbrev_ids.size(), 64);
           for (size_t k = 0; k < cap; ++k) {
+            const uint16_t aid = node->abbrev_ids[k];
+            if (IsMandarinRailJunk(kMandarinSyllables[aid].spelling)) continue;
             LatticeEdge e;
             e.start = static_cast<uint16_t>(i);
             e.end = static_cast<uint16_t>(i + 1);
-            e.syllable_id = node->abbrev_ids[k];
+            e.syllable_id = aid;
             e.is_abbrev = true;
             e.penalty = kPenaltyAbbrev + 0.005f * static_cast<float>(k);
             AddLatticeEdge(lat.edges[i], e);
@@ -565,6 +600,31 @@ SyllableLattice BuildSyllableLattice(
       }
     }
     RecomputeReachability(lat, lower);
+
+    // Fallback: ONLY when strict exact/prefix/trailing-abbrev parsing fails to reach end
+    // (e.g. pure consonant T9 abbrev like `57` -> `老师/计算`), allow bounded 1-digit abbrev.
+    if (opts.enable_abbrev && !lat.strict_can_reach_end[0] && n <= 8) {
+      for (size_t i = 0; i < n; ++i) {
+        if (lock_at_pos[i] >= 0 || lower[i] == '\'') continue;
+        const bool at_seg_end = (i + 1 == n) || (lower[i + 1] == '\'');
+        if (at_seg_end) continue;
+        const auto* node = trie.Walk(std::string_view(lower.data() + i, 1));
+        if (!node || node->abbrev_ids.empty()) continue;
+        const size_t cap = std::min<size_t>(node->abbrev_ids.size(), 12);
+        for (size_t k = 0; k < cap; ++k) {
+          const uint16_t aid = node->abbrev_ids[k];
+          if (IsMandarinRailJunk(kMandarinSyllables[aid].spelling)) continue;
+          LatticeEdge e;
+          e.start = static_cast<uint16_t>(i);
+          e.end = static_cast<uint16_t>(i + 1);
+          e.syllable_id = aid;
+          e.is_abbrev = true;
+          e.penalty = kPenaltyT9FallbackAbbrev + 0.01f * static_cast<float>(k);
+          AddLatticeEdge(lat.edges[i], e);
+        }
+      }
+      RecomputeReachability(lat, lower);
+    }
     return lat;
   }
 
@@ -727,22 +787,6 @@ SyllableLattice BuildSyllableLattice(
         }
       }
 
-      if (opts.enable_abbrev && (len == 1 || len == 2) && !node->abbrev_ids.empty()) {
-        // Keep enough high-frequency syllables for short initial abbreviations
-        // (e.g. Jyutping `hg` -> `hoeng gong` where `hoeng` is #13 under `h`).
-        const size_t cap =
-            std::min<size_t>(node->abbrev_ids.size(), n <= 4 ? 32 : (n <= 6 ? 24 : 12));
-        for (size_t k = 0; k < cap; ++k) {
-          LatticeEdge e;
-          e.start = static_cast<uint16_t>(i);
-          e.end = static_cast<uint16_t>(i + len);
-          e.syllable_id = node->abbrev_ids[k];
-          e.is_abbrev = true;
-          e.penalty = kPenaltyAbbrev + 0.01f * static_cast<float>(k);
-          AddLatticeEdge(lat.edges[i], e);
-        }
-      }
-
       const bool at_seg_end = (i + len == n) || (lower[i + len] == '\'');
       if (at_seg_end && node->exact_ids.empty() && !node->prefix_ids.empty()) {
         const size_t cap = std::min<size_t>(node->prefix_ids.size(), 10);
@@ -774,6 +818,33 @@ SyllableLattice BuildSyllableLattice(
       if (strict_reach[nxt]) {
         strict_reach[i] = true;
         break;
+      }
+    }
+  }
+
+  // Emit 1-letter / digraph-initial abbreviations ONLY when strict exact/fuzzy parsing
+  // fails (e.g. `nh` -> `你好`, `zg` -> `中国`, `hg` -> `香港`, `zgs` -> `中国是`), or at a
+  // trailing unfinished consonant. This prevents valid words like `nide` -> `你的而` or
+  // `kaixin` -> `可爱新` from being polluted by mid-word single-letter splits.
+  if (opts.enable_abbrev && !strict_reach[0]) {
+    for (size_t i = 0; i < n; ++i) {
+      if (lock_at_pos[i] >= 0 || lower[i] == '\'') continue;
+      const size_t max_len = std::min<size_t>(2, n - i);
+      for (size_t len = 1; len <= max_len; ++len) {
+        if (span_touches_lock(i, i + len) || span_has_sep(i, i + len)) break;
+        const auto* node = trie.Walk(std::string_view(lower.data() + i, len));
+        if (!node || node->abbrev_ids.empty()) continue;
+        const size_t cap =
+            std::min<size_t>(node->abbrev_ids.size(), n <= 4 ? 32 : (n <= 6 ? 24 : 12));
+        for (size_t k = 0; k < cap; ++k) {
+          LatticeEdge e;
+          e.start = static_cast<uint16_t>(i);
+          e.end = static_cast<uint16_t>(i + len);
+          e.syllable_id = node->abbrev_ids[k];
+          e.is_abbrev = true;
+          e.penalty = kPenaltyAbbrev + 0.01f * static_cast<float>(k);
+          AddLatticeEdge(lat.edges[i], e);
+        }
       }
     }
   }
@@ -886,22 +957,52 @@ SyllableLattice BuildSyllableLattice(
 std::vector<RailOption> ComputeRailOptions(
     const SyllableLattice& lattice,
     size_t boundary_pos,
-    size_t max_options) {
+    size_t max_options,
+    uint16_t top1_syllable_id) {
   std::vector<RailOption> out;
   if (boundary_pos >= lattice.length) return out;
   const auto& bucket = lattice.edges[boundary_pos];
   out.reserve(bucket.size());
 
   const bool single_trailing_key = (boundary_pos + 1 == lattice.length);
+  const bool use_strict =
+      (boundary_pos < lattice.strict_can_reach_end.size()) &&
+      lattice.strict_can_reach_end[boundary_pos];
+
+  // Detect whether any multi-key exact syllable exists at this boundary so 1-digit `o`/`e`
+  // don't clutter 9-key rails for normal words like `64426` (`ni`/`mi`).
+  bool has_multi_exact = false;
+  for (const auto& e : bucket) {
+    if (e.is_exact && (e.end - e.start) >= 2) {
+      has_multi_exact = true;
+      break;
+    }
+  }
+
   for (const auto& e : bucket) {
     if (e.is_typo) continue;
     if (e.is_abbrev && !single_trailing_key) continue;
-    // Prefer edges that can reach the end of input, or all edges when none reach end.
-    const bool reaches = (e.end <= lattice.length) && lattice.can_reach_end[e.end];
-    if (!reaches && lattice.can_reach_end[boundary_pos]) continue;
+    const std::string_view sp = SyllableSpelling(lattice.mode, e.syllable_id);
+    if (!IsJyutpingMode(lattice.mode)) {
+      if (IsMandarinRailJunk(sp)) continue;
+      if (lattice.mode == InputMode::kT9NineKey && has_multi_exact &&
+          (e.end - e.start) == 1 && (sp == "o" || sp == "e")) {
+        continue;
+      }
+    }
+    // Prefer edges that strictly reach the end of input (without mid-word 1-digit abbrev);
+    // fall back to general reachability when no strict parse exists.
+    size_t next_pos = e.end;
+    while (next_pos < lattice.length && lattice.separator_after[next_pos]) ++next_pos;
+    if (use_strict) {
+      if (next_pos > lattice.length || !lattice.strict_can_reach_end[next_pos]) continue;
+    } else if (lattice.can_reach_end[boundary_pos]) {
+      if (next_pos > lattice.length || !lattice.can_reach_end[next_pos]) continue;
+    }
+
     RailOption opt;
     opt.syllable_id = e.syllable_id;
-    opt.spelling = std::string(SyllableSpelling(lattice.mode, e.syllable_id));
+    opt.spelling = std::string(sp);
     opt.span_start = e.start;
     opt.span_end = e.end;
     opt.is_exact = e.is_exact;
@@ -910,16 +1011,34 @@ std::vector<RailOption> ComputeRailOptions(
     out.push_back(std::move(opt));
   }
 
-  std::sort(out.begin(), out.end(), [](const RailOption& a, const RailOption& b) {
+  // Ranking priority:
+  //   1. Winning top-1 candidate's syllable at this boundary FIRST (rail agrees with #0).
+  //   2. Exact > Fuzzy > Prefix/Abbrev.
+  //   3. Longer covering span FIRST for exact/fuzzy matches (e.g. `zhong` 0..5 before `yi` 0..2,
+  //      `zheng` 3..8 before `yi` 3..5, `hen/gen` 0..3 before `ge/he` 0..2, `chi` 0..3 before `bi`).
+  //   4. Corpus frequency (`common_rank`).
+  std::sort(out.begin(), out.end(), [top1_syllable_id](const RailOption& a, const RailOption& b) {
+    const bool a_top = (top1_syllable_id != kInvalidSyllableId && a.syllable_id == top1_syllable_id);
+    const bool b_top = (top1_syllable_id != kInvalidSyllableId && b.syllable_id == top1_syllable_id);
+    if (a_top != b_top) return a_top > b_top;
     if (a.is_exact != b.is_exact) return a.is_exact > b.is_exact;
     if (a.is_fuzzy != b.is_fuzzy) return a.is_fuzzy < b.is_fuzzy;
+    const uint16_t a_span = static_cast<uint16_t>(a.span_end - a.span_start);
+    const uint16_t b_span = static_cast<uint16_t>(b.span_end - b.span_start);
+    if (a_span != b_span) return a_span > b_span;
     if (a.common_rank != b.common_rank) return a.common_rank < b.common_rank;
     return a.spelling < b.spelling;
   });
 
+  // Single trailing digit (e.g. bare `2` or `4`): show at most 6 clean top syllables.
+  const size_t effective_cap =
+      (single_trailing_key && lattice.mode == InputMode::kT9NineKey)
+          ? std::min<size_t>(max_options, 6)
+          : max_options;
+
   // Deduplicate by syllable_id preserving highest-priority entry.
   std::vector<RailOption> dedup;
-  dedup.reserve(std::min(out.size(), max_options));
+  dedup.reserve(std::min(out.size(), effective_cap));
   for (auto& opt : out) {
     bool seen = false;
     for (const auto& prev : dedup) {
@@ -930,7 +1049,7 @@ std::vector<RailOption> ComputeRailOptions(
     }
     if (!seen) {
       dedup.push_back(std::move(opt));
-      if (dedup.size() >= max_options) break;
+      if (dedup.size() >= effective_cap) break;
     }
   }
   return dedup;

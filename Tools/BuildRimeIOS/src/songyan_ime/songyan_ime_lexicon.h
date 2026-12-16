@@ -76,9 +76,40 @@ class IImeLexicon {
                             const std::vector<uint16_t>& canonical_syllables,
                             bool privacy_guard) = 0;
 
+  // Forgets/deletes a user-learned word (returns true if removed).
+  virtual bool ForgetUserWord(InputMode mode,
+                              std::string_view text,
+                              const std::vector<uint16_t>& canonical_syllables) {
+    (void)mode;
+    (void)text;
+    (void)canonical_syllables;
+    return false;
+  }
+
+  // Looks up emoji suggestions for a word when the schema's emoji option is active.
+  virtual void LookupEmoji(std::string_view text,
+                           size_t max_results,
+                           std::vector<std::string>& out) const {
+    (void)text;
+    (void)max_results;
+    out.clear();
+  }
+
+  // Looks up exact matches in `custom_phrase.txt` (if loaded).
+  virtual void LookupCustomPhrases(std::string_view raw_code,
+                                   size_t max_results,
+                                   std::vector<LexiconEntry>& out) const {
+    (void)raw_code;
+    (void)max_results;
+    out.clear();
+  }
+
   // Converts Simplified <-> Traditional / HK / TW display text via OpenCC.
   // Underlying canonical_syllables are NEVER overwritten by this conversion.
   virtual std::string ConvertScript(std::string_view text) const = 0;
+
+  // Refreshes live session options (OpenCC script & emoji toggles) without clearing state.
+  virtual void RefreshSessionOptions(uintptr_t rime_session_id) { (void)rime_session_id; }
 };
 
 // Fast in-memory lexicon for host unit tests, CI benchmarks, and standalone tools.
@@ -130,6 +161,10 @@ class InMemoryImeLexicon final : public IImeLexicon {
                     const std::vector<uint16_t>& canonical_syllables,
                     bool privacy_guard) override;
 
+  bool ForgetUserWord(InputMode mode,
+                      std::string_view text,
+                      const std::vector<uint16_t>& canonical_syllables) override;
+
   std::string ConvertScript(std::string_view text) const override;
 
  private:
@@ -166,9 +201,19 @@ struct RimeSessionBindingInfo {
   DoublePinyinLayout dp_layout = DoublePinyinLayout::kXiaohe;
   uint8_t allowed_packs = kPackCmn | kPackEn;
   uint32_t fuzzy_flags = kFuzzyNone;
+  bool enable_csw = true;
+  bool enable_typo = true;
+  bool enable_date_triggers = true;
+  bool enable_emoji = false;
   bool privacy_guard = false;
   std::string context_left;
 };
+
+// Reads live mutable options (privacy_guard, emoji, csw, typo, date_triggers, context_left)
+// from a live Rime session without rebinding or clearing composition.
+bool ReadRimeSessionOptions(uintptr_t rime_session_id,
+                            InputMode mode,
+                            RimeSessionBindingInfo* out_info);
 
 // Phase 1/2 zero-copy adapter over a live rime::Session (`rime::Service::instance()
 // .GetSession(rime_session_id)`): binds primary `rime::Dictionary` tables,

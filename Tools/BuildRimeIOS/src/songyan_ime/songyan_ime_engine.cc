@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <ctime>
 #include <limits>
 #include <unordered_set>
 
@@ -28,6 +30,8 @@ struct BeamNode {
   std::string canonical_text;
   std::string display_text;
   std::vector<uint16_t> syllable_ids;
+  std::vector<std::pair<uint16_t, uint16_t>> syl_pos_ids;  // (start_pos, syllable_id).
+  std::vector<std::string> display_tokens;  // CJK syllables + English tokens for preedit.
   std::string last_word;
   float score = -1e9f;
   bool has_cjk = false;
@@ -41,9 +45,160 @@ struct SylChain {
   uint16_t end = 0;
   uint8_t len = 0;
   std::array<uint16_t, kMaxPhraseSyllables> ids{};
+  std::array<uint16_t, kMaxPhraseSyllables> starts{};
   float penalty = 0.0f;
   bool has_typo = false;
 };
+
+std::string JoinTokens(const std::vector<std::string>& toks) {
+  std::string out;
+  for (size_t i = 0; i < toks.size(); ++i) {
+    if (i > 0) out.push_back(' ');
+    out.append(toks[i]);
+  }
+  return out;
+}
+
+std::string FormatRmbUpper(std::string_view num_str) {
+  static constexpr const char* kDigits[] = {"零", "壹", "贰", "叁", "肆",
+                                            "伍", "陆", "柒", "捌", "玖"};
+  static constexpr const char* kSmall[] = {"", "拾", "佰", "仟"};
+  static constexpr const char* kBig[] = {"", "万", "亿", "兆"};
+  size_t dot = num_str.find('.');
+  std::string_view int_part = (dot == std::string_view::npos) ? num_str : num_str.substr(0, dot);
+  std::string_view dec_part =
+      (dot == std::string_view::npos) ? std::string_view{} : num_str.substr(dot + 1);
+  if (int_part.empty() || dec_part.size() > 2) return {};
+  for (char c : int_part) {
+    if (c < '0' || c > '9') return {};
+  }
+  for (char c : dec_part) {
+    if (c < '0' || c > '9') return {};
+  }
+  while (int_part.size() > 1 && int_part.front() == '0') int_part.remove_prefix(1);
+  if (int_part.size() > 16) return {};
+  std::string int_zh;
+  if (int_part == "0") {
+    int_zh = "零";
+  } else {
+    std::vector<std::string_view> groups;
+    size_t pos = int_part.size();
+    while (pos > 0) {
+      size_t s = (pos >= 4) ? (pos - 4) : 0;
+      groups.push_back(int_part.substr(s, pos - s));
+      pos = s;
+    }
+    std::reverse(groups.begin(), groups.end());
+    bool need_zero = false;
+    for (size_t gi = 0; gi < groups.size(); ++gi) {
+      const size_t big_idx = groups.size() - gi - 1;
+      const auto grp = groups[gi];
+      bool has_nz = false;
+      std::string grp_out;
+      for (size_t i = 0; i < grp.size(); ++i) {
+        const int d = grp[i] - '0';
+        const size_t unit = grp.size() - i - 1;
+        if (d == 0) {
+          if (has_nz) need_zero = true;
+        } else {
+          if (need_zero) {
+            grp_out.append(kDigits[0]);
+            need_zero = false;
+          }
+          grp_out.append(kDigits[d]);
+          grp_out.append(kSmall[unit]);
+          has_nz = true;
+        }
+      }
+      if (has_nz) {
+        int_zh.append(grp_out);
+        int_zh.append(kBig[big_idx]);
+        need_zero = false;
+      } else if (!int_zh.empty()) {
+        need_zero = true;
+      }
+    }
+  }
+  if (dec_part.empty() || dec_part == "0" || dec_part == "00") {
+    return int_zh + "元整";
+  }
+  const int jiao = dec_part[0] - '0';
+  const int fen = (dec_part.size() >= 2) ? (dec_part[1] - '0') : 0;
+  std::string out = int_zh + "元";
+  if (jiao > 0) {
+    out.append(kDigits[jiao]);
+    out.append("角");
+  } else if (fen > 0) {
+    out.append("零");
+  }
+  if (fen > 0) {
+    out.append(kDigits[fen]);
+    out.append("分");
+  } else {
+    out.append("整");
+  }
+  return out;
+}
+
+void CollectDateTriggers(std::string_view raw, std::vector<std::string>& out) {
+  out.clear();
+  if (raw.empty() || raw.size() > 24) return;
+  auto fmt_time = [](const char* fmt) -> std::string {
+    std::time_t now = std::time(nullptr);
+    std::tm tm_buf{};
+#if defined(_WIN32)
+    localtime_s(&tm_buf, &now);
+#else
+    localtime_r(&now, &tm_buf);
+#endif
+    char buf[64];
+    const size_t n = std::strftime(buf, sizeof(buf), fmt, &tm_buf);
+    return std::string(buf, n);
+  };
+  if (raw == "rq" || raw == "date") {
+    out.push_back(fmt_time("%Y-%m-%d"));
+    out.push_back(fmt_time("%Y年%m月%d日"));
+    out.push_back(fmt_time("%Y/%m/%d"));
+    out.push_back(fmt_time("%Y%m%d"));
+    return;
+  }
+  if (raw == "sj" || raw == "time") {
+    out.push_back(fmt_time("%H:%M"));
+    out.push_back(fmt_time("%H:%M:%S"));
+    out.push_back(fmt_time("%H时%M分%S秒"));
+    return;
+  }
+  if (raw == "xq" || raw == "week") {
+    static constexpr const char* kWkZh[] = {"日", "一", "二", "三", "四", "五", "六"};
+    static constexpr const char* kWkEn[] = {"Sunday", "Monday", "Tuesday", "Wednesday",
+                                            "Thursday", "Friday", "Saturday"};
+    std::time_t now = std::time(nullptr);
+    std::tm tm_buf{};
+#if defined(_WIN32)
+    localtime_s(&tm_buf, &now);
+#else
+    localtime_r(&now, &tm_buf);
+#endif
+    const int w = (tm_buf.tm_wday >= 0 && tm_buf.tm_wday <= 6) ? tm_buf.tm_wday : 0;
+    out.push_back(std::string("星期") + kWkZh[w]);
+    out.push_back(std::string("周") + kWkZh[w]);
+    out.push_back(kWkEn[w]);
+    return;
+  }
+  if (raw == "dt" || raw == "datetime") {
+    out.push_back(fmt_time("%Y-%m-%d %H:%M:%S"));
+    out.push_back(fmt_time("%Y-%m-%dT%H:%M:%S"));
+    return;
+  }
+  if (raw == "ts" || raw == "timestamp") {
+    out.push_back(std::to_string(static_cast<long long>(std::time(nullptr))));
+    return;
+  }
+  if (raw.size() >= 4 && raw.substr(0, 3) == "rmb") {
+    std::string rmb = FormatRmbUpper(raw.substr(3));
+    if (!rmb.empty()) out.push_back(std::move(rmb));
+  }
+}
 
 std::string FormatSyllablesPreedit(InputMode mode, const std::vector<uint16_t>& ids) {
   std::string out;
@@ -71,6 +226,19 @@ ImeEngine::ImeEngine(std::shared_ptr<IImeLexicon> lexicon,
 void ImeEngine::SetConfig(const ImeConfig& config) {
   config_ = config;
   locks_.clear();
+  InvalidateDecode();
+}
+
+void ImeEngine::UpdateOptionsPreservingComposition(const ImeConfig& config) {
+  config_.allowed_packs = config.allowed_packs;
+  config_.fuzzy_flags = config.fuzzy_flags;
+  config_.enable_typo = config.enable_typo;
+  config_.enable_abbrev = config.enable_abbrev;
+  config_.enable_csw = config.enable_csw;
+  config_.enable_jyutping_forgiving = config.enable_jyutping_forgiving;
+  config_.enable_date_triggers = config.enable_date_triggers;
+  config_.enable_emoji = config.enable_emoji;
+  config_.privacy_guard = config.privacy_guard;
   InvalidateDecode();
 }
 
@@ -126,7 +294,12 @@ size_t ImeEngine::LockFrontier() const {
 }
 
 bool ImeEngine::InputKey(char ch, float dx, float dy) {
-  if (!IsModeInputKey(ch, config_.mode, config_.dp_layout)) return false;
+  const bool rmb_amount_char =
+      config_.enable_date_triggers &&
+      (config_.mode == InputMode::kPinyin26 || config_.mode == InputMode::kDoublePinyin) &&
+      raw_input_.size() >= 3 && raw_input_.compare(0, 3, "rmb") == 0 &&
+      ((ch >= '0' && ch <= '9') || ch == '.');
+  if (!rmb_amount_char && !IsModeInputKey(ch, config_.mode, config_.dp_layout)) return false;
   last_commit_text_.clear();
 
   const size_t pos = std::min(cursor_pos_, raw_input_.size());
@@ -161,8 +334,10 @@ bool ImeEngine::InputString(std::string_view keys) {
 bool ImeEngine::Backspace() {
   last_commit_text_.clear();
 
-  // 1. If cursor is at the end and there is an active prefix lock, pop latest lock first.
-  if (cursor_pos_ == raw_input_.size() && !locks_.empty()) {
+  // 1. Pop latest prefix lock ONLY when cursor is at or before that lock's end.
+  //    If the user typed more digits after locking (e.g. locked `hen` [0..3],
+  //    mistyped `7` at pos 9), Backspace MUST delete `7` first while keeping `hen`!
+  if (!locks_.empty() && cursor_pos_ <= locks_.back().end) {
     locks_.pop_back();
     InvalidateDecode();
     return true;
@@ -180,6 +355,15 @@ bool ImeEngine::Backspace() {
         std::remove_if(touch_trace_.begin(), touch_trace_.end(),
                        [del_pos](const TouchOffset& t) { return t.pos >= del_pos; }),
         touch_trace_.end());
+    // Never leave a zombie state with empty raw_input_ + non-empty confirmed_ (0 candidates).
+    if (raw_input_.empty() && !confirmed_.empty()) {
+      const ConfirmedSpan last = std::move(confirmed_.back());
+      confirmed_.pop_back();
+      raw_input_ = last.raw_keys;
+      cursor_pos_ = raw_input_.size();
+      locks_.clear();
+      touch_trace_.clear();
+    }
     InvalidateDecode();
     return true;
   }
@@ -336,12 +520,13 @@ void ImeEngine::DecodeViterbiAndCsw() {
       size_t pos;
       uint8_t depth;
       std::array<uint16_t, kMaxPhraseSyllables> ids;
+      std::array<uint16_t, kMaxPhraseSyllables> starts;
       float penalty;
       bool has_typo;
     };
     std::vector<Frame> queue;
     queue.reserve(128);
-    queue.push_back({start_pos, 0, {}, 0.0f, false});
+    queue.push_back({start_pos, 0, {}, {}, 0.0f, false});
 
     const size_t max_chains = (n <= 4) ? 1024 : kMaxChainsPerPos;
     for (size_t qhead = 0; qhead < queue.size() && chains.size() < max_chains; ++qhead) {
@@ -358,8 +543,13 @@ void ImeEngine::DecodeViterbiAndCsw() {
                       : ((cur.depth == 0) ? (n <= 4 ? 32 : 18)
                                           : (cur.depth == 1 ? 8 : (cur.depth == 2 ? 4 : 2)));
       size_t used = 0;
+      size_t typo_used = 0;
       for (const auto& e : edges) {
         if (used >= fanout_cap || chains.size() >= max_chains) break;
+        if (e.is_typo) {
+          if (cur.has_typo || typo_used >= 3) continue;
+          ++typo_used;
+        }
         const size_t nxt = skip_sep(e.end);
         // Only follow edges that can continue toward end (unless nothing reaches end).
         if (lattice_.can_reach_end[p] && !lattice_.can_reach_end[nxt] &&
@@ -369,7 +559,9 @@ void ImeEngine::DecodeViterbiAndCsw() {
         ++used;
         SylChain sc;
         sc.ids = cur.ids;
+        sc.starts = cur.starts;
         sc.ids[cur.depth] = e.syllable_id;
+        sc.starts[cur.depth] = static_cast<uint16_t>(p);
         sc.len = static_cast<uint8_t>(cur.depth + 1);
         sc.end = static_cast<uint16_t>(nxt);
         sc.penalty = cur.penalty + e.penalty;
@@ -378,10 +570,22 @@ void ImeEngine::DecodeViterbiAndCsw() {
 
         if (sc.len < kMaxPhraseSyllables && nxt < n &&
             !(config_.mode == InputMode::kT9NineKey && sc.len >= 4 && edges.size() > 6)) {
-          queue.push_back({nxt, sc.len, sc.ids, sc.penalty, sc.has_typo});
+          queue.push_back({nxt, sc.len, sc.ids, sc.starts, sc.penalty, sc.has_typo});
         }
       }
     }
+  };
+
+  // Precompute locked character positions so English/CSW spans NEVER overwrite prefix locks.
+  std::vector<bool> pos_locked(n, false);
+  for (const auto& lk : locks_) {
+    for (size_t p = lk.start; p < lk.end && p < n; ++p) pos_locked[p] = true;
+  }
+  auto span_touches_lock = [&](size_t s, size_t e) {
+    for (size_t p = s; p < e; ++p) {
+      if (pos_locked[p]) return true;
+    }
+    return false;
   };
 
   // Also collect prefix multi-syllable words starting at 0 for partial selection.
@@ -419,6 +623,10 @@ void ImeEngine::DecodeViterbiAndCsw() {
           nxt.display_text.append(lexicon_->ConvertScript(entry.text));
           nxt.syllable_ids.insert(nxt.syllable_ids.end(), ch.ids.begin(),
                                   ch.ids.begin() + ch.len);
+          for (size_t si = 0; si < ch.len; ++si) {
+            nxt.syl_pos_ids.push_back({ch.starts[si], ch.ids[si]});
+            nxt.display_tokens.emplace_back(SyllableSpelling(config_.mode, ch.ids[si]));
+          }
           nxt.last_word = entry.text;
           nxt.score = prev.score + entry.log_prob + cohesion + user_boost + bg - ch.penalty;
           nxt.has_cjk = true;
@@ -450,16 +658,25 @@ void ImeEngine::DecodeViterbiAndCsw() {
     // B. Native One-Breath CSW & English Span Transitions (ALL 4 modes, zero Lua!).
     if (config_.enable_csw) {
       const bool is_t9 = (config_.mode == InputMode::kT9NineKey);
+      const bool is_dp = (config_.mode == InputMode::kDoublePinyin);
+      const bool clean_dp_input =
+          is_dp && (n % 2 == 0) && !lattice_.strict_can_reach_end.empty() &&
+          lattice_.strict_can_reach_end[0];
       const size_t max_en = std::min(kMaxEnglishSpanLen, n - pos);
       for (size_t len = 2; len <= max_en; ++len) {
         if (raw_input_[pos + len - 1] == '\'') break;
+        if (span_touches_lock(pos, pos + len)) break;
         const std::string_view slice(raw_input_.data() + pos, len);
         if (!is_t9 && !IsAllAsciiAlpha(slice)) break;
 
-        // Avoid tiny 2-letter mid-sentence English hijack; allow >=3 mid-sentence,
-        // or >=2 for pure full-input English.
         const bool is_full_input = (pos == 0 && pos + len == n);
+        // On T9, never allow 2-digit English collisions (`43` -> `he/if/ID`) to hijack Chinese.
+        if (is_t9 && len < 3) continue;
+        // Avoid tiny 2-letter mid-sentence English hijack; allow >=3 mid-sentence,
+        // or >=2 for pure full-input English (26-key / DP / Jyutping).
         if (!is_full_input && len < 3) continue;
+        // On Double Pinyin, avoid hijacking valid DP key pairs (`woxlquiffj` -> `quiff`).
+        if (is_dp && !is_full_input && clean_dp_input && len < 6) continue;
 
         const bool exact_only = !is_full_input;
         lexicon_->LookupEnglish(slice, is_t9, exact_only, 3, en_hits);
@@ -471,19 +688,24 @@ void ImeEngine::DecodeViterbiAndCsw() {
 
         const size_t nxt_pos = skip_sep(pos + len);
         for (const auto& en : en_hits) {
+          float span_bonus = 0.0f;
           if (is_t9) {
-            const float floor_w = (len == 2) ? kFoldedEnMinWeight2 : kFoldedEnMinWeight3Plus;
+            const float floor_w = (len <= 3) ? -5.8f : -6.8f;
             if (en.log_prob < floor_w) continue;
+            // Strict T9 folded-English disambiguation penalty so random T9 collisions
+            // (`gamma`, `ogham`, `women`, `big`, `gun`, `Jim`, `than`) NEVER beat Chinese!
+            span_bonus = (len == 3) ? -6.20f : (len == 4 ? -5.20f : -4.60f);
+          } else {
+            span_bonus = (len >= 4 ? (0.45f * static_cast<float>(len - 2)) : 0.0f) +
+                         (collides_with_syl ? kCswShortPenalty : kCswBridgeBonus);
           }
-          const float span_bonus =
-              (len >= 4 ? (0.45f * static_cast<float>(len - 2)) : 0.0f) +
-              (collides_with_syl ? kCswShortPenalty : kCswBridgeBonus);
           const size_t beam_lim = std::min<size_t>(dp[pos].size(), 4);
           for (size_t bi = 0; bi < beam_lim; ++bi) {
             const auto& prev = dp[pos][bi];
             BeamNode nxt = prev;
             nxt.canonical_text.append(en.text);
             nxt.display_text.append(en.text);
+            nxt.display_tokens.push_back(en.lower.empty() ? en.text : en.lower);
             nxt.last_word = en.text;
             nxt.score = prev.score + en.log_prob + span_bonus;
             nxt.has_english = true;
@@ -499,6 +721,8 @@ void ImeEngine::DecodeViterbiAndCsw() {
   std::sort(dp[n].begin(), dp[n].end(),
             [](const BeamNode& a, const BeamNode& b) { return a.score > b.score; });
 
+  const size_t frontier = LockFrontier();
+  std::vector<ImeCandidate> full_span_cands;
   std::unordered_set<std::string> seen_text;
   for (const auto& node : dp[n]) {
     if (!seen_text.insert(node.display_text).second) continue;
@@ -506,6 +730,13 @@ void ImeEngine::DecodeViterbiAndCsw() {
     c.text = node.display_text;
     c.canonical_text = node.canonical_text;
     c.syllable_ids = node.syllable_ids;
+    c.display_syllables = JoinTokens(node.display_tokens);
+    for (const auto& sp : node.syl_pos_ids) {
+      if (sp.first == frontier) {
+        c.frontier_syllable_id = sp.second;
+        break;
+      }
+    }
     c.span_start = 0;
     c.span_end = static_cast<uint16_t>(n);
     c.score = node.score;
@@ -514,43 +745,206 @@ void ImeEngine::DecodeViterbiAndCsw() {
     c.is_csw = (node.has_english && node.has_cjk);
     c.is_user_word = node.has_user_word;
     c.is_typo_repaired = node.has_typo;
-    primary_candidates_.push_back(std::move(c));
+    full_span_cands.push_back(std::move(c));
   }
 
-  // Note: Stage 2 (v10 neural rescoring) is intentionally decoupled from Stage 1
-  // so GetSnapshotFast() never blocks on neural inference (<0.5 ms p95).
-  // Append top partial-prefix words (strictly after full-span candidates).
+  // Sort partial prefix words (longest span first, then highest score).
   std::sort(prefix_words.begin(), prefix_words.end(),
             [](const ImeCandidate& a, const ImeCandidate& b) {
               if (a.span_end != b.span_end) return a.span_end > b.span_end;
               return a.score > b.score;
             });
-  size_t prefix_added = 0;
-  for (auto& pc : prefix_words) {
-    if (prefix_added >= 8) break;
-    if (!seen_text.insert(pc.text).second) continue;
-    primary_candidates_.push_back(std::move(pc));
-    ++prefix_added;
-  }
 
-  // Register lazy unbounded single-character homophone sources at pos 0 (respecting locks_[0]).
-  // When only a single key remains (e.g. trailing `2` after confirming `很正`),
-  // include single-key initial-abbreviation syllables alongside exact 1-letter `a/e/o`.
+  // Register lazy unbounded single-character homophone sources at pos 0 (respecting locks_[0]),
+  // prioritizing the winning top-1 candidate's leading syllable FIRST!
   const size_t first_pos = skip_sep(0);
+  uint16_t leading_top1_syl = kInvalidSyllableId;
+  if (!full_span_cands.empty() && !full_span_cands[0].syllable_ids.empty()) {
+    leading_top1_syl = full_span_cands[0].syllable_ids[0];
+  }
   if (first_pos < n) {
     const bool single_key_left = (first_pos + 1 == n);
-    std::unordered_set<uint16_t> seen_syl;
+    std::vector<const LatticeEdge*> ordered_edges;
+    ordered_edges.reserve(lattice_.edges[first_pos].size());
     for (const auto& e : lattice_.edges[first_pos]) {
       if (e.is_typo) continue;
       if (e.is_abbrev && !single_key_left) continue;
-      if (!seen_syl.insert(e.syllable_id).second) continue;
+      ordered_edges.push_back(&e);
+    }
+    std::stable_sort(ordered_edges.begin(), ordered_edges.end(),
+                     [leading_top1_syl](const LatticeEdge* a, const LatticeEdge* b) {
+                       const bool a_top =
+                           (leading_top1_syl != kInvalidSyllableId &&
+                            a->syllable_id == leading_top1_syl);
+                       const bool b_top =
+                           (leading_top1_syl != kInvalidSyllableId &&
+                            b->syllable_id == leading_top1_syl);
+                       if (a_top != b_top) return a_top > b_top;
+                       if (a->is_exact != b->is_exact) return a->is_exact > b->is_exact;
+                       return (a->end - a->start) > (b->end - b->start);
+                     });
+    std::unordered_set<uint16_t> seen_syl;
+    for (const LatticeEdge* ep : ordered_edges) {
+      if (!seen_syl.insert(ep->syllable_id).second) continue;
       HomophoneSource src;
-      src.syllable_id = e.syllable_id;
-      src.span_start = e.start;
-      src.span_end = e.end;
+      src.syllable_id = ep->syllable_id;
+      src.span_start = ep->start;
+      src.span_end = ep->end;
       src.next_offset = 0;
       src.exhausted = false;
       homophone_sources_.push_back(src);
+    }
+  }
+
+  // Pull top 4 high-frequency single characters for Page-1 interleaving when composing
+  // multi-key input (so `你`/`很`/`我` are ALWAYS reachable on Page 1 at index <= 6!).
+  std::vector<ImeCandidate> page1_chars;
+  if (n >= 2 && !homophone_sources_.empty()) {
+    std::vector<LexiconEntry> char_buf;
+    // Merge top candidates from the first up to 2 leading homophone sources sorted by frequency.
+    const size_t src_lim = std::min<size_t>(homophone_sources_.size(), 2);
+    for (size_t si = 0; si < src_lim; ++si) {
+      auto& src = homophone_sources_[si];
+      bool more = false;
+      lexicon_->LookupSingleChars(config_.mode, src.syllable_id, 0, 6, char_buf, more);
+      for (const auto& entry : char_buf) {
+        std::string disp = lexicon_->ConvertScript(entry.text);
+        ImeCandidate hc;
+        hc.text = std::move(disp);
+        hc.canonical_text = entry.text;
+        hc.syllable_ids = {src.syllable_id};
+        hc.display_syllables = std::string(SyllableSpelling(config_.mode, src.syllable_id));
+        hc.span_start = src.span_start;
+        hc.span_end = src.span_end;
+        // Prefer the winning top-1 leading syllable's single characters first on Page 1.
+        hc.score = entry.log_prob + (si == 0 ? 1.5f : 0.0f);
+        page1_chars.push_back(std::move(hc));
+      }
+    }
+    std::sort(page1_chars.begin(), page1_chars.end(),
+              [](const ImeCandidate& a, const ImeCandidate& b) { return a.score > b.score; });
+  }
+
+  // Optional custom_phrase.txt exact matches (highest priority on exact code match).
+  std::unordered_set<std::string> emitted_text;
+  auto push_unique_cand = [&](ImeCandidate&& c) {
+    if (!emitted_text.insert(c.text).second) return false;
+    primary_candidates_.push_back(std::move(c));
+    return true;
+  };
+
+  if (confirmed_.empty()) {
+    std::vector<LexiconEntry> custom_hits;
+    lexicon_->LookupCustomPhrases(raw_input_, 4, custom_hits);
+    for (const auto& cp : custom_hits) {
+      ImeCandidate c;
+      c.text = lexicon_->ConvertScript(cp.text);
+      c.canonical_text = cp.text;
+      c.span_start = 0;
+      c.span_end = static_cast<uint16_t>(n);
+      c.score = cp.log_prob;
+      c.is_special = true;
+      push_unique_cand(std::move(c));
+    }
+  }
+
+  // Optional date/time/week/RMB quick triggers (100% parity with songyan_date.lua).
+  std::vector<std::string> date_hits;
+  if (config_.enable_date_triggers && confirmed_.empty()) {
+    CollectDateTriggers(raw_input_, date_hits);
+  }
+  const bool is_rmb_trigger = (!date_hits.empty() && raw_input_.size() >= 4 &&
+                               raw_input_.substr(0, 3) == "rmb");
+  if (is_rmb_trigger) {
+    for (const auto& dh : date_hits) {
+      ImeCandidate c;
+      c.text = dh;
+      c.canonical_text = dh;
+      c.span_start = 0;
+      c.span_end = static_cast<uint16_t>(n);
+      c.score = 1.0f;
+      c.is_special = true;
+      push_unique_cand(std::move(c));
+    }
+  }
+
+  // Page-1 interleaving:
+  //   1) Top 3 full-span candidates (or 4 when CSW/EN is present)
+  //   2) Date/time triggers (right after #0/#1) & Emoji suggestions (when enabled)
+  //   3) Top 2 multi-syllable prefix words (partial confirm)
+  //   4) Top 4 high-frequency single characters (`你`/`很`/`我` on Page 1!)
+  //   5) Remaining full-span candidates + remaining prefix words
+  const size_t head_full = std::min<size_t>(
+      full_span_cands.size(),
+      (!full_span_cands.empty() && (full_span_cands[0].is_csw || full_span_cands[0].is_english))
+          ? 4
+          : 3);
+  std::vector<std::string> emoji_buf;
+  for (size_t i = 0; i < head_full; ++i) {
+    const std::string canon = full_span_cands[i].canonical_text;
+    const uint16_t se = full_span_cands[i].span_end;
+    push_unique_cand(std::move(full_span_cands[i]));
+    if (i == 0 && !date_hits.empty() && !is_rmb_trigger) {
+      for (const auto& dh : date_hits) {
+        ImeCandidate dc;
+        dc.text = dh;
+        dc.canonical_text = dh;
+        dc.span_start = 0;
+        dc.span_end = static_cast<uint16_t>(n);
+        dc.score = -5.0f;
+        dc.is_special = true;
+        push_unique_cand(std::move(dc));
+      }
+    }
+    if (config_.enable_emoji && i < 2) {
+      lexicon_->LookupEmoji(canon, 2, emoji_buf);
+      for (const auto& em : emoji_buf) {
+        ImeCandidate ec;
+        ec.text = em;
+        ec.canonical_text = em;
+        ec.span_start = 0;
+        ec.span_end = se;
+        ec.score = -6.0f;
+        ec.is_special = true;
+        push_unique_cand(std::move(ec));
+      }
+    }
+  }
+
+  // If no full-span candidates existed (e.g. `rmb` or pure date trigger like `dt`), emit date hits.
+  if (head_full == 0 && !date_hits.empty() && !is_rmb_trigger) {
+    for (const auto& dh : date_hits) {
+      ImeCandidate dc;
+      dc.text = dh;
+      dc.canonical_text = dh;
+      dc.span_start = 0;
+      dc.span_end = static_cast<uint16_t>(n);
+      dc.score = -5.0f;
+      dc.is_special = true;
+      push_unique_cand(std::move(dc));
+    }
+  }
+
+  size_t prefix_emitted = 0;
+  for (size_t i = 0; i < prefix_words.size() && prefix_emitted < 2; ++i) {
+    // Only promote genuinely high-frequency multi-syllable prefix words ahead of
+    // Page-1 single characters (never low-frequency junk like `你噶`).
+    if (prefix_words[i].score < -7.5f) continue;
+    if (push_unique_cand(std::move(prefix_words[i]))) ++prefix_emitted;
+  }
+
+  size_t chars_emitted = 0;
+  for (auto& hc : page1_chars) {
+    if (chars_emitted >= 4) break;
+    if (push_unique_cand(std::move(hc))) ++chars_emitted;
+  }
+
+  for (size_t i = head_full; i < full_span_cands.size(); ++i) {
+    push_unique_cand(std::move(full_span_cands[i]));
+  }
+  for (size_t i = 0; i < prefix_words.size() && prefix_emitted < 8; ++i) {
+    if (!prefix_words[i].text.empty() && push_unique_cand(std::move(prefix_words[i]))) {
+      ++prefix_emitted;
     }
   }
 }
@@ -561,16 +955,18 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
     lm_rescored_ = true;
     return true;
   }
-  // Only rescore full-span candidates (not partial-prefix words appended after them).
-  size_t full_span_count = 0;
-  for (const auto& c : primary_candidates_) {
-    if (c.span_start == 0 && c.span_end == raw_input_.size()) {
-      ++full_span_count;
-    } else {
-      break;
+  // Rescore ONLY full-span non-special sentence candidates in place so Page-1
+  // interleaved single characters, prefix words, and date/emoji triggers keep
+  // their slots and are never scored against full sentences.
+  std::vector<size_t> full_indices;
+  full_indices.reserve(kRescoreTopK);
+  for (size_t i = 0; i < primary_candidates_.size() && full_indices.size() < kRescoreTopK; ++i) {
+    const auto& c = primary_candidates_[i];
+    if (!c.is_special && c.span_start == 0 && c.span_end == raw_input_.size()) {
+      full_indices.push_back(i);
     }
   }
-  const size_t count = std::min(full_span_count, kRescoreTopK);
+  const size_t count = full_indices.size();
   if (count <= 1) {
     lm_rescored_ = true;
     return true;
@@ -578,8 +974,8 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
 
   std::vector<std::string_view> texts;
   texts.reserve(count);
-  for (size_t i = 0; i < count; ++i) {
-    texts.emplace_back(primary_candidates_[i].canonical_text);
+  for (size_t idx : full_indices) {
+    texts.emplace_back(primary_candidates_[idx].canonical_text);
   }
   // Check generation immediately before calling v10 so burst keystrokes waste 0 ms.
   if (CurrentGeneration() != expected_generation) return false;
@@ -591,14 +987,20 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
   if (CurrentGeneration() != expected_generation) return false;
   if (lm_scores.size() != count) return false;
 
+  std::vector<ImeCandidate> rescored;
+  rescored.reserve(count);
   for (size_t i = 0; i < count; ++i) {
-    primary_candidates_[i].score += config_.lm_weight * lm_scores[i];
+    ImeCandidate c = std::move(primary_candidates_[full_indices[i]]);
+    c.score += config_.lm_weight * lm_scores[i];
+    rescored.push_back(std::move(c));
   }
-  std::stable_sort(primary_candidates_.begin(),
-                   primary_candidates_.begin() + static_cast<std::ptrdiff_t>(count),
+  std::stable_sort(rescored.begin(), rescored.end(),
                    [](const ImeCandidate& a, const ImeCandidate& b) {
                      return a.score > b.score;
                    });
+  for (size_t i = 0; i < count; ++i) {
+    primary_candidates_[full_indices[i]] = std::move(rescored[i]);
+  }
   lm_rescored_ = true;
   return true;
 }
@@ -649,16 +1051,21 @@ void ImeEngine::RefreshPreeditAndRail() {
   preedit_.clear();
   for (const auto& sp : confirmed_) preedit_.append(sp.text);
 
+  uint16_t top1_frontier_syl = kInvalidSyllableId;
   if (!raw_input_.empty()) {
-    if (!primary_candidates_.empty() &&
-        !primary_candidates_[0].syllable_ids.empty() &&
-        !primary_candidates_[0].is_csw &&
-        !primary_candidates_[0].is_english) {
-      if (!preedit_.empty()) preedit_.push_back(' ');
-      preedit_.append(FormatSyllablesPreedit(config_.mode, primary_candidates_[0].syllable_ids));
-    } else if (!primary_candidates_.empty() && primary_candidates_[0].is_csw) {
-      if (!preedit_.empty()) preedit_.push_back(' ');
-      preedit_.append(raw_input_);
+    if (!primary_candidates_.empty()) {
+      const auto& top = primary_candidates_[0];
+      top1_frontier_syl = top.frontier_syllable_id;
+      if (!top.display_syllables.empty() && !top.is_english) {
+        if (!preedit_.empty()) preedit_.push_back(' ');
+        preedit_.append(top.display_syllables);
+      } else if (!top.syllable_ids.empty() && !top.is_csw && !top.is_english) {
+        if (!preedit_.empty()) preedit_.push_back(' ');
+        preedit_.append(FormatSyllablesPreedit(config_.mode, top.syllable_ids));
+      } else {
+        if (!preedit_.empty()) preedit_.push_back(' ');
+        preedit_.append(raw_input_);
+      }
     } else {
       if (!preedit_.empty()) preedit_.push_back(' ');
       preedit_.append(raw_input_);
@@ -666,7 +1073,7 @@ void ImeEngine::RefreshPreeditAndRail() {
   }
 
   const size_t frontier = LockFrontier();
-  rail_options_ = ComputeRailOptions(lattice_, frontier, 24);
+  rail_options_ = ComputeRailOptions(lattice_, frontier, 24, top1_frontier_syl);
 }
 
 void ImeEngine::EnsureDecodedFast() {
@@ -828,6 +1235,24 @@ bool ImeEngine::SelectCandidate(size_t candidate_index, std::string* out_committ
   InvalidateDecode();
   if (out_committed) out_committed->clear();
   return true;
+}
+
+bool ImeEngine::DeleteCandidate(size_t candidate_index) {
+  EnsureDecodedFast();
+  EnsureHomophonesLoaded(candidate_index + 1);
+  const size_t total = primary_candidates_.size() + paged_homophones_.size();
+  if (candidate_index >= total || !lexicon_) return false;
+
+  const ImeCandidate& cand =
+      (candidate_index < primary_candidates_.size())
+          ? primary_candidates_[candidate_index]
+          : paged_homophones_[candidate_index - primary_candidates_.size()];
+  if (!cand.is_user_word || cand.canonical_text.empty() || cand.syllable_ids.empty()) {
+    return false;
+  }
+  const bool ok = lexicon_->ForgetUserWord(config_.mode, cand.canonical_text, cand.syllable_ids);
+  if (ok) InvalidateDecode();
+  return ok;
 }
 
 std::vector<std::string> ImeEngine::PredictNextWords(size_t max_results) const {

@@ -125,6 +125,10 @@ int32_t syime_bind_rime_session(SyImeEngine* engine,
   cfg.dp_layout = info.dp_layout;
   cfg.allowed_packs = info.allowed_packs;
   cfg.fuzzy_flags = info.fuzzy_flags;
+  cfg.enable_csw = info.enable_csw;
+  cfg.enable_typo = info.enable_typo;
+  cfg.enable_date_triggers = info.enable_date_triggers;
+  cfg.enable_emoji = info.enable_emoji;
   cfg.privacy_guard = info.privacy_guard;
   engine->engine->SetConfig(cfg);
   if (!info.context_left.empty()) {
@@ -135,6 +139,29 @@ int32_t syime_bind_rime_session(SyImeEngine* engine,
   (void)engine;
   (void)rime_session_id;
   (void)is_t9_layout;
+  return 0;
+#endif
+}
+
+int32_t syime_refresh_rime_options(SyImeEngine* engine,
+                                   uintptr_t rime_session_id) {
+#ifdef SONGYAN_IME_WITH_RIME
+  if (!engine || !engine->engine || !engine->lexicon) return 0;
+  engine->lexicon->RefreshSessionOptions(rime_session_id);
+  songyan::ime::ImeConfig cfg = engine->engine->Config();
+  songyan::ime::RimeSessionBindingInfo info;
+  info.enable_csw = cfg.enable_csw;
+  if (!songyan::ime::ReadRimeSessionOptions(rime_session_id, cfg.mode, &info)) return 0;
+  cfg.enable_csw = info.enable_csw;
+  cfg.enable_typo = info.enable_typo;
+  cfg.enable_date_triggers = info.enable_date_triggers;
+  cfg.enable_emoji = info.enable_emoji;
+  cfg.privacy_guard = info.privacy_guard;
+  engine->engine->UpdateOptionsPreservingComposition(cfg);
+  return 1;
+#else
+  (void)engine;
+  (void)rime_session_id;
   return 0;
 #endif
 }
@@ -313,6 +340,11 @@ int32_t syime_select_candidate(SyImeEngine* engine, size_t candidate_index) {
   return engine->engine->SelectCandidate(candidate_index) ? 1 : 0;
 }
 
+int32_t syime_delete_candidate(SyImeEngine* engine, size_t candidate_index) {
+  if (!engine || !engine->engine) return 0;
+  return engine->engine->DeleteCandidate(candidate_index) ? 1 : 0;
+}
+
 static int32_t PackSnapshot(songyan::ime::InputMode mode,
                             songyan::ime::ImeSnapshot&& snap,
                             SyImeSnapshot* out_snapshot) {
@@ -329,7 +361,11 @@ static int32_t PackSnapshot(songyan::ime::InputMode mode,
   arena->cands.reserve(snap.candidates.size());
   for (auto& c : snap.candidates) {
     arena->cand_texts.push_back(std::move(c.text));
-    arena->cand_syls.push_back(JoinSyllables(mode, c.syllable_ids));
+    if (!c.display_syllables.empty()) {
+      arena->cand_syls.push_back(std::move(c.display_syllables));
+    } else {
+      arena->cand_syls.push_back(JoinSyllables(mode, c.syllable_ids));
+    }
   }
   for (size_t i = 0; i < snap.candidates.size(); ++i) {
     const auto& src = snap.candidates[i];

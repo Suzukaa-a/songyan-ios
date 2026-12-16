@@ -959,6 +959,18 @@ int rb_ime_bind_session(uintptr_t session_id, int is_t9_layout) {
 #endif
 }
 
+int rb_ime_refresh_options(uintptr_t session_id) {
+#ifdef RB_WITH_SONGYAN_IME
+  if (!session_id) return RB_FALSE;
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (!slot || !slot->active || !slot->ime) return RB_FALSE;
+  return syime_refresh_rime_options(slot->ime, session_id) != 0 ? RB_TRUE : RB_FALSE;
+#else
+  (void)session_id;
+  return RB_FALSE;
+#endif
+}
+
 int rb_ime_is_active(uintptr_t session_id) {
 #ifdef RB_WITH_SONGYAN_IME
   int active = RB_FALSE;
@@ -1035,6 +1047,18 @@ void rb_ime_clear(uintptr_t session_id) {
 #endif
 }
 
+int rb_ime_move_cursor(uintptr_t session_id, size_t pos) {
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (!slot || !slot->active) return RB_FALSE;
+  return syime_move_cursor(slot->ime, pos) != 0 ? RB_TRUE : RB_FALSE;
+#else
+  (void)session_id;
+  (void)pos;
+  return RB_FALSE;
+#endif
+}
+
 int rb_ime_lock_syllable(uintptr_t session_id, const char* spelling,
                          uint16_t span_start, uint16_t span_end) {
 #ifdef RB_WITH_SONGYAN_IME
@@ -1066,6 +1090,18 @@ int rb_ime_select_candidate(uintptr_t session_id, size_t candidate_index) {
   rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
   if (!slot || !slot->active) return RB_FALSE;
   return syime_select_candidate(slot->ime, candidate_index) != 0 ? RB_TRUE : RB_FALSE;
+#else
+  (void)session_id;
+  (void)candidate_index;
+  return RB_FALSE;
+#endif
+}
+
+int rb_ime_delete_candidate(uintptr_t session_id, size_t candidate_index) {
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (!slot || !slot->active) return RB_FALSE;
+  return syime_delete_candidate(slot->ime, candidate_index) != 0 ? RB_TRUE : RB_FALSE;
 #else
   (void)session_id;
   (void)candidate_index;
