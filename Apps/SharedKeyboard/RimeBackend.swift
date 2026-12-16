@@ -201,8 +201,10 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     private var storedNativeImeIsT9 = false
     private var storedLastNativeSnapshot: NativeImeSnapshot?
     private var storedNativePredictions: [String] = []
+    private var storedNativeContextLeft = ""
     private var storedNativePrivacyGuard = false
     private var storedNativePredictionEnabled = true
+    private static let maxNativeContextCharacters = 64
     private let nativeImeScheduler = NativeImeTwoStageScheduler()
     private var storedOnNativeImeRescored: (@MainActor @Sendable (NativeImeSnapshot) -> Void)?
     private var storedInBatchRemaining = 0
@@ -1266,10 +1268,15 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     }
 
     public func setNeuralContext(_ textBeforeCursor: String) {
+        let next = locked { () -> String in
+            let value = storedNativePrivacyGuard ? "" : Self.trimNativeContext(textBeforeCursor)
+            storedNativeContextLeft = value
+            return value
+        }
         guard let engine = rime else { return }
         EngineOpQueue.enqueue {
-            engine.setNeuralContext(textBeforeCursor)
-            engine.nativeImeSetContextLeft(textBeforeCursor)
+            engine.setNeuralContext(next)
+            engine.nativeImeSetContextLeft(next)
         }
     }
 
@@ -1373,7 +1380,11 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         }
         let bound = engine.bindNativeImeSession(isT9Layout: isT9Layout)
         if bound {
-            engine.nativeImeSetPrivacy(locked { storedNativePrivacyGuard })
+            let (privacy, contextLeft) = locked {
+                (storedNativePrivacyGuard, storedNativePrivacyGuard ? "" : storedNativeContextLeft)
+            }
+            engine.nativeImeSetPrivacy(privacy)
+            engine.nativeImeSetContextLeft(contextLeft)
         }
         let initialGen = bound ? engine.nativeImeCurrentGeneration() : 0
         nativeImeScheduler.resetForNewSession(initialGeneration: initialGen)
@@ -1461,9 +1472,39 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     }
 
     public func setNativeImePrivacy(_ enabled: Bool) {
-        update { storedNativePrivacyGuard = enabled }
+        update {
+            storedNativePrivacyGuard = enabled
+            if enabled {
+                storedNativeContextLeft = ""
+                storedNativePredictions = []
+            }
+        }
         guard let engine = rime else { return }
-        EngineOpQueue.enqueue { engine.nativeImeSetPrivacy(enabled) }
+        EngineOpQueue.enqueue {
+            engine.nativeImeSetPrivacy(enabled)
+            if enabled {
+                engine.nativeImeSetContextLeft("")
+            }
+        }
+    }
+
+    private static func trimNativeContext(_ text: String) -> String {
+        guard text.count > maxNativeContextCharacters else { return text }
+        return String(text.suffix(maxNativeContextCharacters))
+    }
+
+    @discardableResult
+    private func recordNativeCommittedText(_ text: String) -> String {
+        locked {
+            guard !storedNativePrivacyGuard else {
+                storedNativeContextLeft = ""
+                return ""
+            }
+            guard !text.isEmpty else { return storedNativeContextLeft }
+            let updated = Self.trimNativeContext(storedNativeContextLeft + text)
+            storedNativeContextLeft = updated
+            return updated
+        }
     }
 
     private func currentNativeEngineSnapshot() -> EngineSnapshot {
@@ -1501,14 +1542,20 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     }
 
     private func finalizeNativeSnapshot(
-        _ native: NativeImeSnapshot, committedPrefix: String = "", committedSuffix: String = "",
+        _ native: NativeImeSnapshot,
+        committedPrefix: String = "",
+        committedSuffix: String = "",
+        overrideCommit: String? = nil,
+        allowPrediction: Bool = true,
         on engine: RimeEngine
     ) -> EngineSnapshot {
-        let totalCommit = committedPrefix + native.commitText + committedSuffix
+        let totalCommit = overrideCommit ?? (committedPrefix + native.commitText + committedSuffix)
+        let updatedContext = recordNativeCommittedText(totalCommit)
         var predictions: [String] = []
-        if !native.isComposing, !totalCommit.isEmpty, committedSuffix.isEmpty,
+        if !native.isComposing, !totalCommit.isEmpty, allowPrediction, committedSuffix.isEmpty,
             isNeuralModelActive, locked({ storedNativePredictionEnabled && !storedNativePrivacyGuard })
         {
+            engine.nativeImeSetContextLeft(updatedContext)
             predictions = engine.nativeImePredictNext(maxResults: 8)
         }
         update {
@@ -1530,8 +1577,10 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         if !composing, !preds.isEmpty {
             guard index >= 0, index < preds.count else { return nil }
             let chosen = preds[index]
+            let updatedContext = recordNativeCommittedText(chosen)
             var nextPreds: [String] = []
             if isNeuralModelActive, locked({ storedNativePredictionEnabled && !storedNativePrivacyGuard }) {
+                engine.nativeImeSetContextLeft(updatedContext)
                 nextPreds = engine.nativeImePredictNext(maxResults: 8)
             }
             update { storedNativePredictions = nextPreds }
@@ -1568,6 +1617,8 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             if isComposing, let snap = nativeImeSelectCandidate(at: 0, limit: 24) {
                 return finalizeNativeSnapshot(snap, on: engine)
             }
+            let updatedContext = recordNativeCommittedText(" ")
+            engine.nativeImeSetContextLeft(updatedContext)
             var idle = currentNativeEngineSnapshot()
             idle.committed = " "
             return idle
@@ -1580,6 +1631,8 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                 } else {
                     let raw = locked { storedLastNativeSnapshot?.rawInput ?? "" }
                     nativeImeClear()
+                    let updatedContext = recordNativeCommittedText(raw)
+                    engine.nativeImeSetContextLeft(updatedContext)
                     update {
                         storedLastNativeSnapshot = nil
                         storedNativePredictions = []
@@ -1589,6 +1642,8 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                     return committed
                 }
             }
+            let updatedContext = recordNativeCommittedText("\n")
+            engine.nativeImeSetContextLeft(updatedContext)
             var idle = currentNativeEngineSnapshot()
             idle.committed = "\n"
             return idle
@@ -1607,6 +1662,10 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             if isComposing, let snap = nativeImeSelectCandidate(at: 0, limit: 24) {
                 return finalizeNativeSnapshot(snap, committedSuffix: literal, on: engine)
             }
+            if !literal.isEmpty {
+                let updatedContext = recordNativeCommittedText(literal)
+                engine.nativeImeSetContextLeft(updatedContext)
+            }
             var idle = currentNativeEngineSnapshot()
             idle.committed = literal
             return idle
@@ -1617,6 +1676,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         var batch = EngineKeyBatch()
         var committed = ""
         var mutated = false
+        var endedWithLiteral = false
         for keyValue in keys {
             do {
                 let admitted = try gate.admit {
@@ -1629,18 +1689,22 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                     case "Esc":
                         engine.nativeImeClear()
                         mutated = true
+                        endedWithLiteral = false
                     case "\u{08}":
                         if engine.nativeImeBackspace() {
                             mutated = true
                         }
+                        endedWithLiteral = false
                     case " ":
                         if engine.nativeImeSelectCandidate(at: 0),
                             let s = engine.nativeImeSnapshotFast(offset: 0, limit: 1)
                         {
                             committed += s.commitText
                             mutated = true
+                            endedWithLiteral = false
                         } else {
                             committed += " "
+                            endedWithLiteral = true
                         }
                     case "\n":
                         if let s = engine.nativeImeSnapshotFast(offset: 0, limit: 1), s.isComposing {
@@ -1650,14 +1714,17 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                                 {
                                     committed += done.commitText
                                     mutated = true
+                                    endedWithLiteral = false
                                 }
                             } else {
                                 committed += s.rawInput
                                 engine.nativeImeClear()
                                 mutated = true
+                                endedWithLiteral = true
                             }
                         } else {
                             committed += "\n"
+                            endedWithLiteral = true
                         }
                     case "Left", "Right":
                         break
@@ -1666,6 +1733,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                             let (dx, dy) = PendingTouchOffsets.consumeNextOffset(for: keyValue)
                             if engine.nativeImeProcessKey(byte, dx: dx, dy: dy) {
                                 mutated = true
+                                endedWithLiteral = false
                                 return
                             }
                         }
@@ -1678,6 +1746,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                         }
                         if let literal = Self.literalForUnconsumed(keyValue) {
                             committed += literal
+                            endedWithLiteral = true
                         }
                     }
                 }
@@ -1694,10 +1763,20 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                 let fast = engine.nativeImeSnapshotFast(offset: 0, limit: 24)
             {
                 let published = publishNativeStage1(fast, limit: 24) ?? fast
-                batch.snapshot = finalizeNativeSnapshot(published, committedPrefix: committed, on: engine)
+                // `committed` already captured every commit inside the batch loop; override
+                // `published.commitText` so the engine's retained `last_commit_text_` is not emitted twice.
+                batch.snapshot = finalizeNativeSnapshot(
+                    published,
+                    overrideCommit: committed,
+                    allowPrediction: !endedWithLiteral,
+                    on: engine)
             } else {
+                let updatedContext = recordNativeCommittedText(committed)
+                if !committed.isEmpty {
+                    rime?.nativeImeSetContextLeft(updatedContext)
+                }
                 var snap = currentNativeEngineSnapshot()
-                snap.committed = committed + snap.committed
+                snap.committed = committed
                 batch.snapshot = snap
             }
         }
@@ -1705,8 +1784,13 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     }
 
     public func setNativeImeContextLeft(_ textBeforeCursor: String) {
+        let next = locked { () -> String in
+            let value = storedNativePrivacyGuard ? "" : Self.trimNativeContext(textBeforeCursor)
+            storedNativeContextLeft = value
+            return value
+        }
         guard let engine = rime else { return }
-        EngineOpQueue.enqueue { engine.nativeImeSetContextLeft(textBeforeCursor) }
+        EngineOpQueue.enqueue { engine.nativeImeSetContextLeft(next) }
     }
 
     /// Converts a `NativeImeSnapshot` into a `KeyboardCore.EngineSnapshot` for UI rendering.
