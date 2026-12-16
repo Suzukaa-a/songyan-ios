@@ -101,7 +101,7 @@ extension KeyboardController {
     /// eligibility off and drop the lock that a failed switch must keep.
     func refreshAmbiguityPicker() {
         guard !layoutSwitchInFlight else { return }
-        guard ambiguityEligible else {
+        guard ambiguityEligible, !isNativeImeActive else {
             ambiguityDebounceTask?.cancel()
             ambiguityReadID = nil
             ambiguityPicker.clear()

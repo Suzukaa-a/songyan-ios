@@ -48,4 +48,14 @@ public struct SpellingRailChoices: Equatable, Sendable {
         }
         return result
     }
+
+    /// Direct rail state from the native two-stage `songyan_ime` engine (supports chained
+    /// multi-syllable locks while keeping next-syllable options immediately tappable).
+    public static func native(lockedOptions: [String], options: [String]) -> Self {
+        var result = Self()
+        result.isFiltering = !lockedOptions.isEmpty
+        result.readingPrefix = lockedOptions
+        result.lockOptions = options
+        return result
+    }
 }

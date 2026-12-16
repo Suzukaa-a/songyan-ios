@@ -4,6 +4,7 @@ import Foundation
 import KeyboardCore
 import LayoutKit
 import OSLog
+import RimeBridge
 import UIKit
 
 /// Engine capability for on-demand Tier-3 reranking and post-backspace LM refresh triggered after a brief typing pause.
@@ -32,6 +33,9 @@ extension KeyboardController {
     }
 
     public func selectCandidate(_ index: Int) {
+        if let backend = session.engine as? RimeBackend, backend.isNativeImeMiddlewareActive {
+            _ = backend.bindUserActionToDisplayedNativeGeneration()
+        }
         cancelTier3Trigger()
         if snapshot.isPrediction { clearCommitUndo() }
         cancelPendingGlides(revertRimePreview: false)
@@ -51,6 +55,9 @@ extension KeyboardController {
 
     @discardableResult
     func selectCandidate(_ selection: PreparedCandidateSelection) -> Bool {
+        if let backend = session.engine as? RimeBackend, backend.isNativeImeMiddlewareActive {
+            _ = backend.bindUserActionToDisplayedNativeGeneration()
+        }
         cancelTier3Trigger()
         if snapshot.isPrediction { clearCommitUndo() }
         cancelPendingGlides(revertRimePreview: false)
@@ -65,6 +72,9 @@ extension KeyboardController {
     /// Real commit for cross-page accumulated candidates: page number + in-page index → engine absolute index.
     /// With an unpaged engine (pageSize == 0) it degrades to in-page selection on the current page, never guessing.
     public func selectCandidate(pageIndex: Int, pageLocalIndex: Int) {
+        if let backend = session.engine as? RimeBackend, backend.isNativeImeMiddlewareActive {
+            _ = backend.bindUserActionToDisplayedNativeGeneration()
+        }
         cancelTier3Trigger()
         if snapshot.isPrediction { clearCommitUndo() }
         cancelPendingGlides(revertRimePreview: false)
@@ -89,6 +99,9 @@ extension KeyboardController {
     }
 
     public func selectCandidateAbsolute(_ index: Int) {
+        if let backend = session.engine as? RimeBackend, backend.isNativeImeMiddlewareActive {
+            _ = backend.bindUserActionToDisplayedNativeGeneration()
+        }
         cancelTier3Trigger()
         if snapshot.isPrediction { clearCommitUndo() }
         cancelPendingGlides(revertRimePreview: false)
@@ -421,6 +434,16 @@ extension KeyboardController {
         if prevLayout != layout || previousSchema != selectedSchemaID {
             ambiguityPicker.clear()
         }
+        let nextNativeRail: NativeImeRailState
+        if isNativeImeActive, s.isComposing,
+            let nativeSnap = (session.engine as? RimeBackend)?.lastNativeImeSnapshot,
+            nativeSnap.isComposing
+        {
+            nextNativeRail = NativeImeRailState(locked: nativeSnap.railLocked, options: nativeSnap.railOptions)
+        } else {
+            nextNativeRail = NativeImeRailState()
+        }
+        if nativeImeRail != nextNativeRail { nativeImeRail = nextNativeRail }
         refreshAmbiguityPicker()
         // The first reading page of a new composition is requested here, in the
         // same turn as the snapshot, so `readingQueryPending` is already raised
@@ -448,6 +471,7 @@ extension KeyboardController {
         cancelTier3Trigger()
         let afterBackspace = lastActionWasBackspace
         guard !retired,
+            !isNativeImeActive,
             !liveGlideActive,
             let trigger = session.engine as? any Tier3OnDemandTriggering,
             trigger.isTier3OnDemandActive || (afterBackspace && trigger.isNeuralModelActive),
@@ -502,6 +526,29 @@ extension KeyboardController {
                 self.session.refresh()
             }
         }
+    }
+
+    func applyNativeImeRescoredSnapshot(_ rescored: NativeImeSnapshot, backend: RimeBackend) {
+        guard !retired, backend.isNativeImeMiddlewareActive,
+            session.pendingCodes.isEmpty,
+            snapshot.isComposing,
+            rescored.isComposing,
+            snapshot.rawInput == rescored.rawInput
+        else { return }
+        backend.acceptRescoredNativeSnapshot(rescored)
+        let nextRail = NativeImeRailState(locked: rescored.railLocked, options: rescored.railOptions)
+        if nativeImeRail != nextRail { nativeImeRail = nextRail }
+        session.refresh()
+    }
+
+    func applyNativeImeRailLock(_ lockedSnap: NativeImeSnapshot, backend: RimeBackend) {
+        guard !retired, backend.isNativeImeMiddlewareActive else { return }
+        let nextRail =
+            lockedSnap.isComposing
+            ? NativeImeRailState(locked: lockedSnap.railLocked, options: lockedSnap.railOptions)
+            : NativeImeRailState()
+        if nativeImeRail != nextRail { nativeImeRail = nextRail }
+        session.refresh()
     }
 
     public func dismissRecoverableError() {

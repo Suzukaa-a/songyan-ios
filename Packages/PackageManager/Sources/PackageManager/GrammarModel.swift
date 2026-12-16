@@ -281,6 +281,8 @@ public enum NeuralLanguageModelRecipe {
                 // librime defaults max_sentences to 1, which leaves SongyanLmFilter with a single
                 // full-sentence candidate and bypasses neural reranking on continuous typing.
                 lines.append("        translator/max_sentences: 5")
+                lines.append("        songyan_lm/tier3: true")
+                lines.append("        songyan_lm/tier3_on_demand: false")
                 lines.append("        songyan_lm/prediction: \(prediction ? "true" : "false")")
             } else {
                 if keepFilterSchemaIDs.contains(schema) {
@@ -289,6 +291,7 @@ public enum NeuralLanguageModelRecipe {
                     lines.append("        engine/filters/@after last: songyan_lm_filter")
                 }
                 lines.append("        songyan_lm/prediction: false")
+                lines.append("        songyan_lm/tier3: false")
             }
         }
         return try DeclarativeRecipe(

@@ -22,7 +22,7 @@ constexpr float kUserWordBoost = 1.65f;
 constexpr float kFoldedEnMinWeight2 = -9.5f;
 constexpr float kFoldedEnMinWeight3Plus = -12.3f;
 constexpr float kCswBridgeBonus = 0.35f;
-constexpr float kCswShortPenalty = -1.10f;
+constexpr float kCswShortPenalty = -2.50f;
 
 struct BeamNode {
   std::string canonical_text;

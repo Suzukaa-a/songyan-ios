@@ -4,6 +4,7 @@ import Foundation
 import KeyboardCore
 import LayoutKit
 import OSLog
+import RimeBridge
 import UIKit
 import os
 
@@ -49,9 +50,25 @@ public final class KeyboardController: ObservableObject {
     }
     var deferredRailSelection: DeferredRailSelection?
 
+    struct NativeImeRailState: Equatable {
+        var locked: [NativeImeRailItem] = []
+        var options: [NativeImeRailItem] = []
+    }
+    @Published var nativeImeRail = NativeImeRailState()
+
+    var isNativeImeActive: Bool {
+        (session.engine as? RimeBackend)?.isNativeImeMiddlewareActive == true
+            && !isEnglishMode && !snapshot.isAsciiMode
+    }
+
     /// Resolve the rail against the same capability and composition used to validate taps.
     public var spellingRailChoices: SpellingRailChoices {
-        SpellingRailChoices.resolve(
+        if isNativeImeActive, ambiguityEligible {
+            return SpellingRailChoices.native(
+                lockedOptions: nativeImeRail.locked.map(\.spelling),
+                options: nativeImeRail.options.map(\.spelling))
+        }
+        return SpellingRailChoices.resolve(
             eligible: ambiguityEligible, input: snapshot.rawInput,
             revision: session.compositionRevision, report: ambiguityPicker.report,
             reportRevision: ambiguityPicker.revision,
@@ -69,6 +86,25 @@ public final class KeyboardController: ObservableObject {
 
     private func selectRailChoice(_ choice: RailSelection) {
         guard ambiguityEligible else { return }
+        if isNativeImeActive, case .spelling(let value) = choice,
+            let backend = session.engine as? RimeBackend,
+            let item = nativeImeRail.options.first(where: { $0.spelling == value })
+        {
+            _ = backend.bindUserActionToDisplayedNativeGeneration()
+            session.settlePendingCodes()
+            let spelling = item.spelling
+            let spanStart = item.spanStart
+            let spanEnd = item.spanEnd
+            Task { @MainActor [weak self, weak backend] in
+                guard let self, let backend, !self.retired, self.session.engine === backend else { return }
+                let lockedSnap: NativeImeSnapshot? = try? await EngineOpQueue.async {
+                    backend.nativeImeLockSyllable(spelling, spanStart: spanStart, spanEnd: spanEnd)
+                }
+                guard !self.retired, self.session.engine === backend, let lockedSnap else { return }
+                self.applyNativeImeRailLock(lockedSnap, backend: backend)
+            }
+            return
+        }
         deferredRailSelection = DeferredRailSelection(
             choice: choice,
             revision: session.compositionRevision, definition: currentDefinitionIdentity,
@@ -123,7 +159,7 @@ public final class KeyboardController: ObservableObject {
         readingQueryPending && readingFilter.entries.isEmpty && canLoadReadings
     }
     var canLoadReadings: Bool {
-        !retired && snapshot.isComposing && !isEnglishMode && session.compactSpellingLayout
+        !retired && !isNativeImeActive && snapshot.isComposing && !isEnglishMode && session.compactSpellingLayout
             && readingFilter.hasMore && readingBackendSupported && !readingFilter.readFailed
     }
     /// Composition spelling disambiguation picker (independent of the reading filter). The engine
@@ -752,6 +788,10 @@ public final class KeyboardController: ObservableObject {
                     self.optionError = nil
                 }
             }
+            backend.onNativeImeRescored = { [weak self, weak backend] rescored in
+                guard let self, let backend, !self.retired, self.session.engine === backend else { return }
+                self.applyNativeImeRescoredSnapshot(rescored, backend: backend)
+            }
         }
         session.refresh()
         reloadOptions()
@@ -778,6 +818,8 @@ public final class KeyboardController: ObservableObject {
         ambiguityReadID = nil
         ambiguityReportSource = nil
         highlightedReadInFlight = nil
+        (session.engine as? RimeBackend)?.onNativeImeRescored = nil
+        nativeImeRail = NativeImeRailState()
         session.retire()
         onCommit = nil
         onDispatchCommit = nil
@@ -837,6 +879,16 @@ public final class KeyboardController: ObservableObject {
 
     private func dispatchHandle(_ action: KeyAction) {
         guard !retired else { return }
+        if let backend = session.engine as? RimeBackend, backend.isNativeImeMiddlewareActive {
+            switch action {
+            case .code:
+                backend.bumpNativeImeGenerationHint()
+            case .backspace, .space, .enter:
+                _ = backend.bindUserActionToDisplayedNativeGeneration()
+            case .literal, .letterVariant, .switchKeyboard, .cycleLayout:
+                break
+            }
+        }
         cancelTier3Trigger()
         clearCommitUndo()
         onWillHandleKey?()

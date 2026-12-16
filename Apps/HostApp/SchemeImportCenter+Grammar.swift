@@ -334,6 +334,18 @@ extension SchemeImportCenter {
             currentRecipePath: plan.recipePath,
             currentArguments: [], currentStages: [])
         guard await waitForSourceStep(install) else { return false }
+        await refresh()
+        if let viewed = try? await SourcePublishedKeyboardProvider(source: .package(active.id)).snapshot(),
+            viewed.activation?.packageID == active.id,
+            !viewed.roster.isEmpty
+        {
+            _ = try? await performReplaceKeyboards(
+                packageID: active.id,
+                requested: viewed.roster,
+                viewedActivation: viewed.activation,
+                viewedRoster: viewed.roster,
+                viewedSourceKey: viewed.sourceKey)
+        }
         if let item = beginWorkspaceRead(packageID: active.id) { await readInstalledWorkspace(item) }
         return error == nil
     }

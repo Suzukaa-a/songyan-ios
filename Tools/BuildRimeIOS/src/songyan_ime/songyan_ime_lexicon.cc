@@ -346,7 +346,8 @@ class RimeTableLexicon final : public IImeLexicon {
   RimeTableLexicon(rime::Schema* schema,
                    rime::Context* context,
                    InputMode mode,
-                   const void* sygr_model_ptr)
+                   const void* sygr_model_ptr,
+                   const std::string& fallback_source_schema_id = {})
       : mode_(mode), sygr_model_(sygr_model_ptr) {
     if (!schema) return;
 
@@ -356,10 +357,18 @@ class RimeTableLexicon final : public IImeLexicon {
       dict_.reset(dict_comp->Create(dict_ticket));
       if (dict_ && !dict_->Load()) dict_.reset();
 
-      // Secondary English dictionary (`songyan_en`).
+      // Secondary English dictionary (`songyan_en`). T9 companion schemas (`keyboard_<hash>_9`)
+      // may omit the `songyan_en:` block, so fall back to the source schema when available.
       rime::Ticket en_ticket(schema, "songyan_en");
       en_dict_.reset(dict_comp->Create(en_ticket));
       if (en_dict_ && !en_dict_->Load()) en_dict_.reset();
+      if (!en_dict_ && !fallback_source_schema_id.empty() &&
+          fallback_source_schema_id != schema->schema_id()) {
+        rime::Schema source_schema(fallback_source_schema_id);
+        rime::Ticket src_en_ticket(&source_schema, "songyan_en");
+        en_dict_.reset(dict_comp->Create(src_en_ticket));
+        if (en_dict_ && !en_dict_->Load()) en_dict_.reset();
+      }
     }
 
     if (!dict_ || !dict_->loaded() || !dict_->primary_table()) return;
@@ -617,7 +626,13 @@ class RimeTableLexicon final : public IImeLexicon {
           const std::string elow = ToLowerAscii(e->text);
           const bool exact = (elow == lower);
           if (!exact_only || exact) {
-            const float lp = static_cast<float>(e->weight) - en_base_norm_ - (exact ? 0.0f : 1.2f);
+            // `Dictionary::LookupWords` returns normalized negative log-probabilities
+            // (`log(freq / total)` ~ -6..-14), whereas `Table::QueryWords` returns positive
+            // `log(count)` calibrated against `en_base_norm_`. Align both onto the CJK
+            // log-prob scale without double-subtracting `en_base_norm_`.
+            const float raw_w = static_cast<float>(e->weight);
+            const float norm_lp = (raw_w <= 0.0f) ? (raw_w + 3.5f) : (raw_w - en_base_norm_);
+            const float lp = norm_lp - (exact ? 0.0f : 1.2f);
             out.push_back({e->text, elow, lp, exact});
           }
         }
@@ -781,15 +796,30 @@ std::shared_ptr<IImeLexicon> CreateRimeTableLexiconForSession(
 
   rime::Schema* schema = session->schema();
   rime::Context* ctx = session->context();
-  const SchemaRoute route = RouteSongyanSchema(schema->schema_id(), is_t9_layout);
+  std::string effective_schema_id = schema->schema_id();
+  SchemaRoute route = RouteSongyanSchema(effective_schema_id, is_t9_layout);
+  if (!route.handled && is_t9_layout && schema->config()) {
+    // Generated 9-key companion schemas (`keyboard_<hash>_9`) declare their canonical parent
+    // under `keyboard_adapter/source_schema`; route them natively when T9 layout is active.
+    std::string source_schema_id;
+    if (schema->config()->GetString("keyboard_adapter/source_schema", &source_schema_id) &&
+        !source_schema_id.empty()) {
+      const SchemaRoute src_route = RouteSongyanSchema(source_schema_id, /*is_t9_layout=*/true);
+      if (src_route.handled) {
+        effective_schema_id = source_schema_id;
+        route = src_route;
+      }
+    }
+  }
   if (!route.handled) return nullptr;  // Fail closed to librime for non-Songyan schemas.
 
-  auto lex = std::make_shared<RimeTableLexicon>(schema, ctx, route.mode, sygr_model_ptr);
+  auto lex =
+      std::make_shared<RimeTableLexicon>(schema, ctx, route.mode, sygr_model_ptr, effective_schema_id);
   if (!lex->IsValid()) return nullptr;
 
   if (out_info) {
     out_info->valid = true;
-    out_info->schema_id = schema->schema_id();
+    out_info->schema_id = effective_schema_id;
     out_info->mode = route.mode;
     out_info->dp_layout = route.dp_layout;
     out_info->allowed_packs =

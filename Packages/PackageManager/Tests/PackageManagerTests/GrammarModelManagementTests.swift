@@ -243,6 +243,8 @@ final class GrammarModelManagementTests: XCTestCase {
         let enabledYaml = try XCTUnwrap(String(data: enabledRecipe.source, encoding: .utf8))
         XCTAssertTrue(enabledYaml.contains("engine/filters/@after last: songyan_lm_filter"))
         XCTAssertTrue(enabledYaml.contains("translator/max_sentences: 5"))
+        XCTAssertTrue(enabledYaml.contains("songyan_lm/tier3: true"))
+        XCTAssertTrue(enabledYaml.contains("songyan_lm/tier3_on_demand: false"))
         XCTAssertFalse(enabledYaml.contains("songyan_lm_predictor"))
 
         let disabledRecipe = try NeuralLanguageModelRecipe.make(
@@ -251,6 +253,7 @@ final class GrammarModelManagementTests: XCTestCase {
         XCTAssertFalse(disabledYaml.contains("translator/max_sentences"))
         XCTAssertFalse(disabledYaml.contains("songyan_lm_filter"))
         XCTAssertTrue(disabledYaml.contains("songyan_lm/prediction: false"))
+        XCTAssertTrue(disabledYaml.contains("songyan_lm/tier3: false"))
 
         let keepFilterRecipe = try NeuralLanguageModelRecipe.make(
             schemaIDs: ["songyan_pinyin", "songyan_flypy", "songyan_mspy", "rime_ice"],

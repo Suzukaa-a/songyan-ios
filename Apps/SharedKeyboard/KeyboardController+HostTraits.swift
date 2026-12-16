@@ -45,7 +45,15 @@ extension KeyboardController {
         self.enablesReturnKeyAutomatically = enablesReturnKeyAutomatically
         hostDocumentIsEmpty = documentIsEmpty
         self.hostIsSecureTextEntry = isSecureTextEntry
-        if secureChanged, isSecureTextEntry { hostContextDidChange() }
+        if secureChanged {
+            (session.engine as? RimeBackend)?.setNativeImePrivacy(isSecureTextEntry)
+            if isSecureTextEntry {
+                (session.engine as? RimeBackend)?.setNativeImeContextLeft("")
+                hostContextDidChange()
+            }
+        } else if contextChanged, !isSecureTextEntry, let beforeCursor {
+            (session.engine as? RimeBackend)?.setNativeImeContextLeft(beforeCursor)
+        }
         if kindChanged { reconcileHostInput() }
         if kindChanged || capitalizationChanged || contextChanged { reconcileAutomaticShift() }
         // The return key reads `isReturnKeyEnabled` while rendering; repaint the panel

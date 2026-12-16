@@ -2,6 +2,10 @@ import Foundation
 import KeyboardCore
 import RimeBridge
 
+#if DEBUG
+    import OSLog
+#endif
+
 /// RimeBridge adapter: narrows the standalone `RimeBridge.RimeEngine` to the `KeyboardCore.EngineBackend`
 /// protocol this app consumes.
 ///
@@ -51,6 +55,10 @@ final class PendingTouchOffsets: @unchecked Sendable {
         shared.consumeNextPropertyImpl(for: keyValue)
     }
 
+    static func consumeNextOffset(for keyValue: String) -> (dx: Float, dy: Float) {
+        shared.consumeNextOffsetImpl(for: keyValue)
+    }
+
     private func setRecordingEnabledImpl(_ enabled: Bool) {
         lock.lock()
         defer { lock.unlock() }
@@ -93,6 +101,25 @@ final class PendingTouchOffsets: @unchecked Sendable {
             }
         }
         return nil
+    }
+
+    private func consumeNextOffsetImpl(for keyValue: String) -> (dx: Float, dy: Float) {
+        guard keyValue.count == 1, let ch = keyValue.first, ch >= "a", ch <= "z" else { return (0, 0) }
+        let cutoff = ProcessInfo.processInfo.systemUptime - 0.5
+        lock.lock()
+        defer { lock.unlock() }
+        while let first = entries.first, first.uptime < cutoff {
+            entries.removeFirst()
+        }
+        var scanned = 0
+        while !entries.isEmpty && scanned < 4 {
+            let head = entries.removeFirst()
+            scanned += 1
+            if head.letter == ch {
+                return (Float(head.dxPct) / 100.0, Float(head.dyPct) / 100.0)
+            }
+        }
+        return (0, 0)
     }
 }
 
@@ -169,8 +196,13 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     private var storedNeuralModelLoaded = false
     private var storedTier3OnDemandActive = false
     private var storedNeuralEnabled = true
-    private var storedUseNativeImeMiddleware = false
+    private var storedUseNativeImeMiddleware = true
     private var storedNativeImeBound = false
+    private var storedNativeImeIsT9 = false
+    private var storedLastNativeSnapshot: NativeImeSnapshot?
+    private var storedNativePredictions: [String] = []
+    private var storedNativePrivacyGuard = false
+    private var storedNativePredictionEnabled = true
     private let nativeImeScheduler = NativeImeTwoStageScheduler()
     private var storedOnNativeImeRescored: (@MainActor @Sendable (NativeImeSnapshot) -> Void)?
     private var storedInBatchRemaining = 0
@@ -318,6 +350,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         enabledSchemas = schemas
         engineVersion = engine.engineVersion
         lastState = state
+        _ = bindNativeImeMiddleware(isT9Layout: Self.isT9SchemaID(state.schemaID))
         hostLocked {
             hostSessionSuspended = false
             pendingHostRestoreState = nil
@@ -373,11 +406,22 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                 // Back on the UI actor: no key/schema action can interleave this
                 // cached restore with the snapshot publication. No disk access here.
                 restoreCachedOptions(on: engine)
-                lastState = try Self.verifiedState(from: engine)
-                if state != nil { inputUnavailableReason = nil }
+                let refreshed = try Self.verifiedState(from: engine)
+                lastState = refreshed
+                let schemaForBind = refreshed.schemaID
+                if state != nil {
+                    EngineOpQueue.enqueue { [weak self] in
+                        _ = self?.bindNativeImeMiddleware(isT9Layout: Self.isT9SchemaID(schemaForBind))
+                    }
+                    inputUnavailableReason = nil
+                }
                 return true
             }
-            if state != nil {
+            if let state {
+                let schemaForBind = state.schemaID
+                EngineOpQueue.enqueue { [weak self] in
+                    _ = self?.bindNativeImeMiddleware(isT9Layout: Self.isT9SchemaID(schemaForBind))
+                }
                 inputUnavailableReason = nil
                 lastErrorText = nil
                 return true
@@ -456,6 +500,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         // The controller exposes this message while keeping the real active schema.
         restoreCachedOptions(on: engine)
         lastState = try Self.verifiedState(from: engine)
+        _ = bindNativeImeMiddleware(isT9Layout: Self.isT9SchemaID(schemaID))
     }
 
     private func applyChoice(_ descriptor: EngineOptionDescriptor, on engine: RimeEngine) {
@@ -548,6 +593,11 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         }
         // librime's option notification refreshes the context without synthetic keys.
         lastState = try Self.verifiedState(from: engine)
+        if isNativeImeMiddlewareActive,
+            ["zht", "zh_tw", "zh_hk", "simplification"].contains(name)
+        {
+            _ = bindNativeImeMiddleware(isT9Layout: locked { storedNativeImeIsT9 })
+        }
         guard let optionPreferences else {
             throw EngineBackendError.operationFailed(String(localized: "选项已生效，但未设置存储目录，无法保存"))
         }
@@ -571,6 +621,9 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     public func processKey(_ keyValue: String) throws -> EngineSnapshot {
         try requireAvailableInput()
         guard let engine = rime else { throw EngineBackendError.engineNotStarted }
+        if shouldRouteToNativeIme() {
+            return processNativeSingleKey(keyValue, on: engine)
+        }
         guard let key = Self.rimeKey(for: keyValue) else {
             return currentSnapshot()
         }
@@ -631,6 +684,9 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     }
 
     public func processKeys(_ keys: [String], gate: any EngineKeyGate) -> EngineKeyBatch {
+        if shouldRouteToNativeIme() {
+            return processNativeKeysBatch(keys, gate: gate)
+        }
         var batch = EngineKeyBatch()
         var committed = ""
         var committedBeforeLastKey = ""
@@ -737,6 +793,9 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     public func selectCandidate(_ index: Int) throws -> EngineSnapshot {
         try requireAvailableInput()
         guard let engine = rime else { throw EngineBackendError.engineNotStarted }
+        if shouldRouteToNativeIme(), let nativeSnap = selectNativeCandidate(at: index, on: engine) {
+            return nativeSnap
+        }
         guard let state = engine.selectCandidate(index) else {
             lastErrorText = String(localized: "选择候选字词失败（索引 \(index) 返回空）")
             throw EngineBackendError.operationFailed(String(localized: "选择候选字词失败（索引 \(index)）"))
@@ -755,6 +814,9 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     public func selectCandidateAbsolute(_ index: Int) throws -> EngineSnapshot {
         try requireAvailableInput()
         guard let engine = rime else { throw EngineBackendError.engineNotStarted }
+        if shouldRouteToNativeIme(), let nativeSnap = selectNativeCandidate(at: index, on: engine) {
+            return nativeSnap
+        }
         guard let state = engine.selectCandidateAbsolute(index) else {
             lastErrorText = String(localized: "绝对索引选择候选字词失败（索引 \(index) 返回空）")
             throw EngineBackendError.operationFailed(String(localized: "绝对索引选择候选字词失败（索引 \(index)）"))
@@ -781,6 +843,12 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         guard fromIndex >= 0, count > 0 else {
             throw EngineBackendError.operationFailed(
                 String(localized: "候选读取请求参数无效 fromIndex=\(fromIndex) count=\(count)"))
+        }
+        if shouldRouteToNativeIme(), locked({ storedLastNativeSnapshot?.isComposing == true }) {
+            guard let page = engine.nativeImeSnapshotFast(offset: fromIndex, limit: count) else { return [] }
+            return page.candidates.enumerated().map {
+                Candidate(index: $0.offset, text: $0.element.text, comment: "")
+            }
         }
         return try engine.readCandidatePage(fromIndex: fromIndex, count: count)
             .enumerated().map {
@@ -865,6 +933,9 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     }
 
     public func currentSnapshot() -> EngineSnapshot {
+        if shouldRouteToNativeIme() {
+            return currentNativeEngineSnapshot()
+        }
         // commitText is a one-shot description: only the action snapshot that produced it (processKey/selectCandidate)
         // passes it up; any later state query must not carry that commit again (it would commit twice).
         let state = lastState
@@ -880,6 +951,10 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     public func dismissPrediction() throws -> EngineSnapshot {
         try requireAvailableInput()
         guard let engine = rime else { throw EngineBackendError.engineNotStarted }
+        if shouldRouteToNativeIme() {
+            update { storedNativePredictions = [] }
+            return currentNativeEngineSnapshot()
+        }
         try dismissPredictionOnEngine(engine)
         var snapshot = currentSnapshot()
         snapshot.committed = ""
@@ -910,6 +985,13 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     public func clearComposition() {
         PendingTouchOffsets.clear()
         guard let engine = rime else { return }
+        if isNativeImeMiddlewareActive {
+            nativeImeClear()
+            update {
+                storedLastNativeSnapshot = nil
+                storedNativePredictions = []
+            }
+        }
         if !engine.requiresSnapshotRecovery && Self.isPrediction(lastState) {
             // Suggestions that will not close are not worth blocking input over: fall back to the
             // native clear below and only record why.
@@ -939,6 +1021,16 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     public func cancelComposition() throws -> EngineSnapshot {
         guard hostInputIsReady else { throw EngineBackendError.notReady }
         guard let engine = rime else { throw EngineBackendError.engineNotStarted }
+        if shouldRouteToNativeIme() {
+            try requireAvailableInput()
+            nativeImeClear()
+            update {
+                storedLastNativeSnapshot = nil
+                storedNativePredictions = []
+            }
+            lastErrorText = nil
+            return currentNativeEngineSnapshot()
+        }
         // Cancellation is the explicit recovery path; the unread-snapshot gate
         // must block ordinary input, not the action that drains its pending commit.
         if !engine.requiresSnapshotRecovery {
@@ -998,6 +1090,10 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             storedTier3OnDemandActive = false
             storedNeuralEnabled = true
             storedNativeImeBound = false
+            storedNativeImeIsT9 = false
+            storedLastNativeSnapshot = nil
+            storedNativePredictions = []
+            storedNativePrivacyGuard = false
             storedOnNativeImeRescored = nil
             storedInBatchRemaining = 0
             storedTrailingPendingKeys = 0
@@ -1052,6 +1148,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         let dir = RimePaths.neuralModelsDirectory()
         let settings = SongyanLMRuntime.loadSettings(in: dir)
         engine.setNeuralPredictionEnabled(settings.predictionEnabled)
+        update { storedNativePredictionEnabled = settings.predictionEnabled }
 
         let runningSchema = engine.currentSchemaID ?? activeSchema
         let sourceSchema = runningSchema.isEmpty ? "" : sourceSchemaID(runningSchema)
@@ -1060,23 +1157,26 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
 
         var loaded = false
         var loadedURL: URL?
-        if let declaredModel {
-            let trimmed = declaredModel.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty {
-                engine.unloadNeuralModel()
-            } else if let resolved = resolveNeuralModelURL(named: trimmed, in: dir, settings: settings) {
-                loaded = engine.loadNeuralModel(at: resolved)
-                if loaded { loadedURL = resolved }
-            } else {
-                engine.unloadNeuralModel()
-            }
-        } else if let active = settings.activeModel,
+        // Prefer the user's explicit selection in `settings.activeModel` (which covers both
+        // managed tiers and manually imported `.sybase`/`.sylm` models even when the tier is `.off`),
+        // falling back to a schema-declared `songyan_lm/model` when no active model is stored.
+        if let active = settings.activeModel,
             settings.models.contains(where: { $0.name == active })
         {
             let file = dir.appendingPathComponent(active)
             if FileManager.default.fileExists(atPath: file.path) {
                 loaded = engine.loadNeuralModel(at: file)
                 if loaded { loadedURL = file }
+            } else {
+                engine.unloadNeuralModel()
+            }
+        } else if let declaredModel {
+            let trimmed = declaredModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                engine.unloadNeuralModel()
+            } else if let resolved = resolveNeuralModelURL(named: trimmed, in: dir, settings: settings) {
+                loaded = engine.loadNeuralModel(at: resolved)
+                if loaded { loadedURL = resolved }
             } else {
                 engine.unloadNeuralModel()
             }
@@ -1100,6 +1200,12 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             storedNeuralModelLoaded = loaded
             storedTier3OnDemandActive = loaded && tier3 && onDemand
         }
+        #if DEBUG
+            let loadedName = loadedURL?.lastPathComponent ?? "none"
+            Logger.keyboardLifecycle.info(
+                "neuralModel.sync loaded=\(loaded ? 1 : 0, privacy: .public) tier3=\(tier3 ? 1 : 0, privacy: .public) onDemand=\(onDemand ? 1 : 0, privacy: .public) model=\(loadedName, privacy: .public) schema=\(runningSchema, privacy: .public)"
+            )
+        #endif
     }
 
     private func schemaString(engine: RimeEngine, running: String, source: String, key: String) -> String? {
@@ -1161,7 +1267,10 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
 
     public func setNeuralContext(_ textBeforeCursor: String) {
         guard let engine = rime else { return }
-        EngineOpQueue.enqueue { engine.setNeuralContext(textBeforeCursor) }
+        EngineOpQueue.enqueue {
+            engine.setNeuralContext(textBeforeCursor)
+            engine.nativeImeSetContextLeft(textBeforeCursor)
+        }
     }
 
     public func trimNeuralMemory() {
@@ -1178,13 +1287,17 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     // MARK: - SongyanIME native two-stage middleware
 
     /// Feature gate for routing Songyan schemas through the native C++20 two-stage middleware.
-    /// Defaults to `false` (fail-closed to librime on non-Songyan schemas or pre-rebuild RimeKit).
+    /// Enabled by default (fail-closed to librime on non-Songyan schemas or pre-rebuild RimeKit).
     public var useNativeImeMiddleware: Bool {
         get { locked { storedUseNativeImeMiddleware } }
         set {
             let disabled = locked { () -> Bool in
                 storedUseNativeImeMiddleware = newValue
-                if !newValue { storedNativeImeBound = false }
+                if !newValue {
+                    storedNativeImeBound = false
+                    storedLastNativeSnapshot = nil
+                    storedNativePredictions = []
+                }
                 return !newValue
             }
             if disabled { nativeImeScheduler.resetForNewSession() }
@@ -1195,6 +1308,32 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     /// the current session is bound to a native Songyan schema.
     public var isNativeImeMiddlewareActive: Bool {
         RimeEngine.supportsNativeImeMiddleware && locked { storedUseNativeImeMiddleware && storedNativeImeBound }
+    }
+
+    /// Latest Stage 1 or Stage 2 native snapshot while composing (carries T9 rail items).
+    public var lastNativeImeSnapshot: NativeImeSnapshot? {
+        locked { storedLastNativeSnapshot }
+    }
+
+    private static func isT9SchemaID(_ schemaID: String) -> Bool {
+        schemaID.hasPrefix("keyboard_") && schemaID.hasSuffix("_9")
+    }
+
+    private func shouldRouteToNativeIme() -> Bool {
+        isNativeImeMiddlewareActive && !lastState.isAsciiMode
+    }
+
+    /// Adopts a validated Stage 2 rescored snapshot as the cached native state for `currentSnapshot()`.
+    @discardableResult
+    public func acceptRescoredNativeSnapshot(_ rescored: NativeImeSnapshot) -> EngineSnapshot {
+        update {
+            storedLastNativeSnapshot = rescored.isComposing ? rescored : nil
+        }
+        var snap = Self.engineSnapshot(from: rescored, schemaID: activeSchema)
+        snap.isAsciiMode = lastState.isAsciiMode
+        snap.isAsciiPunct = lastState.isAsciiPunct
+        snap.committed = ""
+        return snap
     }
 
     /// Main-actor callback invoked when a coalesced Stage 2 neural rescore finishes while still
@@ -1223,14 +1362,33 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     @discardableResult
     public func bindNativeImeMiddleware(isT9Layout: Bool) -> Bool {
         guard useNativeImeMiddleware, RimeEngine.supportsNativeImeMiddleware, let engine = rime else {
-            update { storedNativeImeBound = false }
+            update {
+                storedNativeImeBound = false
+                storedNativeImeIsT9 = false
+                storedLastNativeSnapshot = nil
+                storedNativePredictions = []
+            }
             nativeImeScheduler.resetForNewSession()
             return false
         }
         let bound = engine.bindNativeImeSession(isT9Layout: isT9Layout)
+        if bound {
+            engine.nativeImeSetPrivacy(locked { storedNativePrivacyGuard })
+        }
         let initialGen = bound ? engine.nativeImeCurrentGeneration() : 0
         nativeImeScheduler.resetForNewSession(initialGeneration: initialGen)
-        update { storedNativeImeBound = bound }
+        update {
+            storedNativeImeBound = bound
+            storedNativeImeIsT9 = bound && isT9Layout
+            storedLastNativeSnapshot = nil
+            storedNativePredictions = []
+        }
+        #if DEBUG
+            let schema = engine.currentSchemaID ?? activeSchema
+            Logger.keyboardLifecycle.info(
+                "nativeIme.bind bound=\(bound ? 1 : 0, privacy: .public) t9=\(isT9Layout ? 1 : 0, privacy: .public) schema=\(schema, privacy: .public)"
+            )
+        #endif
         return bound
     }
 
@@ -1266,17 +1424,27 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     ) -> NativeImeSnapshot? {
         guard isNativeImeMiddlewareActive, let engine = rime else { return nil }
         guard engine.nativeImeLockSyllable(spelling, spanStart: spanStart, spanEnd: spanEnd),
-            let snap = engine.nativeImeSnapshotFast(offset: 0, limit: limit)
+            let snap = engine.nativeImeSnapshotFast(offset: 0, limit: limit),
+            let published = publishNativeStage1(snap, limit: limit)
         else { return nil }
-        return publishNativeStage1(snap, limit: limit)
+        update {
+            storedLastNativeSnapshot = published.isComposing ? published : nil
+            storedNativePredictions = []
+        }
+        return published
     }
 
     public func nativeImeUnlockLast(limit: Int = 24) -> NativeImeSnapshot? {
         guard isNativeImeMiddlewareActive, let engine = rime else { return nil }
         guard engine.nativeImeUnlockLast(),
-            let snap = engine.nativeImeSnapshotFast(offset: 0, limit: limit)
+            let snap = engine.nativeImeSnapshotFast(offset: 0, limit: limit),
+            let published = publishNativeStage1(snap, limit: limit)
         else { return nil }
-        return publishNativeStage1(snap, limit: limit)
+        update {
+            storedLastNativeSnapshot = published.isComposing ? published : nil
+            storedNativePredictions = []
+        }
+        return published
     }
 
     public func nativeImeSelectCandidate(
@@ -1293,8 +1461,247 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     }
 
     public func setNativeImePrivacy(_ enabled: Bool) {
+        update { storedNativePrivacyGuard = enabled }
         guard let engine = rime else { return }
         EngineOpQueue.enqueue { engine.nativeImeSetPrivacy(enabled) }
+    }
+
+    private func currentNativeEngineSnapshot() -> EngineSnapshot {
+        let (native, preds) = locked { (storedLastNativeSnapshot, storedNativePredictions) }
+        if let native, native.isComposing {
+            var snap = Self.engineSnapshot(from: native, schemaID: activeSchema)
+            snap.isAsciiMode = lastState.isAsciiMode
+            snap.isAsciiPunct = lastState.isAsciiPunct
+            snap.committed = ""
+            return snap
+        }
+        if !preds.isEmpty {
+            return makeNativePredictionSnapshot(preds, committed: "")
+        }
+        var empty = EngineSnapshot(
+            committed: "", candidates: [], preedit: "", rawInput: "",
+            isComposing: false, highlightedIndex: -1, pageIndex: 0, pageSize: 0, isLastPage: true)
+        empty.schemaID = activeSchema
+        empty.isAsciiMode = lastState.isAsciiMode
+        empty.isAsciiPunct = lastState.isAsciiPunct
+        return empty
+    }
+
+    private func makeNativePredictionSnapshot(_ predictions: [String], committed: String) -> EngineSnapshot {
+        let cands = predictions.enumerated().map { Candidate(index: $0.offset, text: $0.element, comment: "") }
+        var snap = EngineSnapshot(
+            committed: committed, candidates: cands, preedit: "", rawInput: "",
+            isComposing: false, highlightedIndex: cands.isEmpty ? -1 : 0,
+            pageIndex: 0, pageSize: cands.count, isLastPage: true)
+        snap.schemaID = activeSchema
+        snap.isAsciiMode = lastState.isAsciiMode
+        snap.isAsciiPunct = lastState.isAsciiPunct
+        snap.isPrediction = !cands.isEmpty
+        return snap
+    }
+
+    private func finalizeNativeSnapshot(
+        _ native: NativeImeSnapshot, committedPrefix: String = "", committedSuffix: String = "",
+        on engine: RimeEngine
+    ) -> EngineSnapshot {
+        let totalCommit = committedPrefix + native.commitText + committedSuffix
+        var predictions: [String] = []
+        if !native.isComposing, !totalCommit.isEmpty, committedSuffix.isEmpty,
+            isNeuralModelActive, locked({ storedNativePredictionEnabled && !storedNativePrivacyGuard })
+        {
+            predictions = engine.nativeImePredictNext(maxResults: 8)
+        }
+        update {
+            storedLastNativeSnapshot = native.isComposing ? native : nil
+            storedNativePredictions = predictions
+        }
+        if !native.isComposing, !predictions.isEmpty {
+            return makeNativePredictionSnapshot(predictions, committed: totalCommit)
+        }
+        var snap = Self.engineSnapshot(from: native, schemaID: activeSchema)
+        snap.committed = totalCommit
+        snap.isAsciiMode = lastState.isAsciiMode
+        snap.isAsciiPunct = lastState.isAsciiPunct
+        return snap
+    }
+
+    private func selectNativeCandidate(at index: Int, on engine: RimeEngine) -> EngineSnapshot? {
+        let (composing, preds) = locked { (storedLastNativeSnapshot?.isComposing == true, storedNativePredictions) }
+        if !composing, !preds.isEmpty {
+            guard index >= 0, index < preds.count else { return nil }
+            let chosen = preds[index]
+            var nextPreds: [String] = []
+            if isNeuralModelActive, locked({ storedNativePredictionEnabled && !storedNativePrivacyGuard }) {
+                nextPreds = engine.nativeImePredictNext(maxResults: 8)
+            }
+            update { storedNativePredictions = nextPreds }
+            if !nextPreds.isEmpty {
+                return makeNativePredictionSnapshot(nextPreds, committed: chosen)
+            }
+            var snap = currentNativeEngineSnapshot()
+            snap.committed = chosen
+            return snap
+        }
+        guard composing, let snap = nativeImeSelectCandidate(at: index, limit: 24) else { return nil }
+        return finalizeNativeSnapshot(snap, on: engine)
+    }
+
+    private func processNativeSingleKey(_ keyValue: String, on engine: RimeEngine) -> EngineSnapshot {
+        if keyValue != "Esc" {
+            update { storedNativePredictions = [] }
+        }
+        let isComposing = locked { storedLastNativeSnapshot?.isComposing == true }
+        switch keyValue {
+        case "Esc":
+            nativeImeClear()
+            update {
+                storedLastNativeSnapshot = nil
+                storedNativePredictions = []
+            }
+            return currentNativeEngineSnapshot()
+        case "\u{08}":
+            guard isComposing, let snap = nativeImeBackspace(limit: 24) else {
+                return currentNativeEngineSnapshot()
+            }
+            return finalizeNativeSnapshot(snap, on: engine)
+        case " ":
+            if isComposing, let snap = nativeImeSelectCandidate(at: 0, limit: 24) {
+                return finalizeNativeSnapshot(snap, on: engine)
+            }
+            var idle = currentNativeEngineSnapshot()
+            idle.committed = " "
+            return idle
+        case "\n":
+            if isComposing {
+                if locked({ storedNativeImeIsT9 }) {
+                    if let snap = nativeImeSelectCandidate(at: 0, limit: 24) {
+                        return finalizeNativeSnapshot(snap, on: engine)
+                    }
+                } else {
+                    let raw = locked { storedLastNativeSnapshot?.rawInput ?? "" }
+                    nativeImeClear()
+                    update {
+                        storedLastNativeSnapshot = nil
+                        storedNativePredictions = []
+                    }
+                    var committed = currentNativeEngineSnapshot()
+                    committed.committed = raw
+                    return committed
+                }
+            }
+            var idle = currentNativeEngineSnapshot()
+            idle.committed = "\n"
+            return idle
+        case "Left", "Right":
+            return currentNativeEngineSnapshot()
+        default:
+            if keyValue.utf8.count == 1, let byte = keyValue.utf8.first {
+                let (dx, dy) = PendingTouchOffsets.consumeNextOffset(for: keyValue)
+                if let snap = processNativeImeKey(byte, dx: dx, dy: dy, limit: 24) {
+                    return finalizeNativeSnapshot(snap, on: engine)
+                }
+            }
+            // Key not accepted by native speller (e.g. punctuation or digit in 26-key):
+            // confirm top candidate if composing, then append the literal character.
+            let literal = Self.literalForUnconsumed(keyValue) ?? ""
+            if isComposing, let snap = nativeImeSelectCandidate(at: 0, limit: 24) {
+                return finalizeNativeSnapshot(snap, committedSuffix: literal, on: engine)
+            }
+            var idle = currentNativeEngineSnapshot()
+            idle.committed = literal
+            return idle
+        }
+    }
+
+    private func processNativeKeysBatch(_ keys: [String], gate: any EngineKeyGate) -> EngineKeyBatch {
+        var batch = EngineKeyBatch()
+        var committed = ""
+        var mutated = false
+        for keyValue in keys {
+            do {
+                let admitted = try gate.admit {
+                    try requireAvailableInput()
+                    guard let engine = rime else { throw EngineBackendError.engineNotStarted }
+                    if keyValue != "Esc" {
+                        update { storedNativePredictions = [] }
+                    }
+                    switch keyValue {
+                    case "Esc":
+                        engine.nativeImeClear()
+                        mutated = true
+                    case "\u{08}":
+                        if engine.nativeImeBackspace() {
+                            mutated = true
+                        }
+                    case " ":
+                        if engine.nativeImeSelectCandidate(at: 0),
+                            let s = engine.nativeImeSnapshotFast(offset: 0, limit: 1)
+                        {
+                            committed += s.commitText
+                            mutated = true
+                        } else {
+                            committed += " "
+                        }
+                    case "\n":
+                        if let s = engine.nativeImeSnapshotFast(offset: 0, limit: 1), s.isComposing {
+                            if locked({ storedNativeImeIsT9 }) {
+                                if engine.nativeImeSelectCandidate(at: 0),
+                                    let done = engine.nativeImeSnapshotFast(offset: 0, limit: 1)
+                                {
+                                    committed += done.commitText
+                                    mutated = true
+                                }
+                            } else {
+                                committed += s.rawInput
+                                engine.nativeImeClear()
+                                mutated = true
+                            }
+                        } else {
+                            committed += "\n"
+                        }
+                    case "Left", "Right":
+                        break
+                    default:
+                        if keyValue.utf8.count == 1, let byte = keyValue.utf8.first {
+                            let (dx, dy) = PendingTouchOffsets.consumeNextOffset(for: keyValue)
+                            if engine.nativeImeProcessKey(byte, dx: dx, dy: dy) {
+                                mutated = true
+                                return
+                            }
+                        }
+                        if let cur = engine.nativeImeSnapshotFast(offset: 0, limit: 1), cur.isComposing,
+                            engine.nativeImeSelectCandidate(at: 0),
+                            let done = engine.nativeImeSnapshotFast(offset: 0, limit: 1)
+                        {
+                            committed += done.commitText
+                            mutated = true
+                        }
+                        if let literal = Self.literalForUnconsumed(keyValue) {
+                            committed += literal
+                        }
+                    }
+                }
+                guard admitted else { break }
+                batch.processed += 1
+            } catch {
+                batch.error = error
+                break
+            }
+        }
+        guard batch.processed > 0 else { return batch }
+        gate.settle {
+            if batch.error == nil, mutated, let engine = rime,
+                let fast = engine.nativeImeSnapshotFast(offset: 0, limit: 24)
+            {
+                let published = publishNativeStage1(fast, limit: 24) ?? fast
+                batch.snapshot = finalizeNativeSnapshot(published, committedPrefix: committed, on: engine)
+            } else {
+                var snap = currentNativeEngineSnapshot()
+                snap.committed = committed + snap.committed
+                batch.snapshot = snap
+            }
+        }
+        return batch
     }
 
     public func setNativeImeContextLeft(_ textBeforeCursor: String) {

@@ -159,6 +159,8 @@ void PrepareRealRimeWorkspace(const fs::path& shared_dir, const fs::path& user_d
                 "了\tliao\t300\n"
                 "开\tkai\t2000000\n"
                 "用\tyong\t2100000\n"
+                "也\tye\t3900000\n"
+                "吗\tma\t3100000\n"
                 "看\tkan\t2200000\n"
                 "人\tren\t3000000\n"
                 "中\tzhong\t2800000\n"
@@ -398,6 +400,13 @@ int main(int argc, char** argv) {
   FeedKeys(eng, "kaigemeetingliaoapi");
   assert(syime_get_snapshot(eng, 0, 16, &scsw) == 1);
   assert(FindSnapCand(scsw, "开个meeting聊API") == 0);
+  assert(scsw.candidates[0].is_csw == 1);
+  syime_snapshot_free(&scsw);
+
+  syime_clear(eng);
+  FeedKeys(eng, "niyeyongclaudema");
+  assert(syime_get_snapshot(eng, 0, 16, &scsw) == 1);
+  assert(FindSnapCand(scsw, "你也用Claude吗") == 0);
   assert(scsw.candidates[0].is_csw == 1);
   syime_snapshot_free(&scsw);
 

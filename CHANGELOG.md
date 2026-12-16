@@ -19,6 +19,7 @@
 
 ### 改进
 
+- 松烟拼音启用更快的两段式输入与候选中英混输（26 键与 9 键均支持连打中英混输与 9 键左侧读音锁定），按键响应更跟手。
 - 「松烟拼音设置」新增「模型管理」分区，显示已下载模型占用空间，支持一键「清除已下载模型」（保留手动导入的模型）与直达「手动管理模型」；切换或关闭智能模型档位时会自动清理不再使用的下载模型，并在「语言模型」中支持查看、导入与删除语言包。
 - 「键盘外观」新增应用内「编辑当前外观」与「编辑外观」页面，可直接调整浅色/深色配色、纯色/渐变/图片背景、按键圆角/描边/阴影、内缩间距与字号字重并实时预览；同时移除「在网页上编辑外观」入口，保留外观文件与剪贴板 JSON 导入导出。
 - 滑行输入末尾冲出字母区（如划到换行、空格或屏幕边缘抬手）时不再丢失整笔输入或被末尾轨迹拖偏，同时减少短划起步时误闪长词。
@@ -55,6 +56,7 @@
 
 ### 修复
 
+- 修复在「语言模型」中手动选用已导入的模型后，键盘未及时切到新模型并启用完整重排的问题。
 - 修复 9 键键盘「符」键上角标 `0` 只能长按输入、上下滑动手势不响应的问题。
 - 修复「粘贴外观 JSON」粘贴后「导入」按钮保持不可用及导入内置外观 JSON 报错的问题，并支持自动识别带代码块包裹的 JSON；同时修复「快捷内容」搜索结果被键盘遮挡、键盘低高度下角标与双拼提示拥挤以及小鹤双拼 `l` 键 `iang/uang` 被省略截断的问题。
 - 修复 9 键选定拼音或连打时偶发吞候选、少字的问题。
@@ -95,6 +97,7 @@
 
 ### Improved
 
+- Enabled faster two-stage composing and inline mixed-English input for Songyan Pinyin across 26-key and 9-key layouts, including left-rail syllable locking on 9-key.
 - Added a "Model management" section in Songyan Pinyin settings showing downloaded model storage with one-tap "Clear downloaded models" (preserving manually imported models) and a direct "Manage models manually" entry; switching or turning off model tiers now automatically reclaims unused downloaded models, and Language model now supports viewing, importing, and deleting language packs.
 - Added an in-app "Edit appearance" screen in Keyboard appearance with live native keyboard preview for light/dark colors, solid/gradient/photo backgrounds, key corner radius/border/shadow, insets, and text size/weight, replacing the "Edit appearance on the web" link while keeping JSON file and clipboard import/export.
 - Glide typing no longer drops or skews the stroke when your finger overshoots past the letter keys onto Return, Space, or the screen edge, and short initial drags are less likely to flash unrelated long words.
@@ -131,6 +134,7 @@
 
 ### Fixed
 
+- Fixed manually selecting an imported model in Language model not immediately activating the model and full candidate reranking in the keyboard.
 - Fixed the 9-key symbol key's corner `0` only responding to long-press and ignoring vertical flick gestures.
 - Fixed the Import button staying disabled after pasting in "Paste appearance JSON" and importing built-in appearance JSON failing (with automatic unwrapping of fenced JSON snippets); also fixed Quick content search results being squeezed by the mini keypad, cramped keycap labels and hints at 60% height, and `iang/uang` truncating on the Xiaohe `l` key.
 - Fixed 9-key layouts occasionally swallowing candidates or dropping characters after selecting a syllable or during continuous typing.
