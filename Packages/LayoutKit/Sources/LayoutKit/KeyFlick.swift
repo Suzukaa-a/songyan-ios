@@ -98,10 +98,38 @@ public enum KeyFlick {
         return targetIndex(optionLabels: options.map(label), hint: hint).map { options[$0] }
     }
 
-    /// Whether a key takes part: plain character keys only, and only when a direction is set.
+    /// Whether a key takes part: plain character keys, plus a page-switch key (such as 9-key `符`)
+    /// whose drawn corner hint maps to a literal option, only when a direction is set.
     /// Merged keys flick as well as swiping sideways; the nine-key digits flick their digit.
-    public static func isEligible(actionType: LayoutAction.Kind, setting: Setting) -> Bool {
-        setting != .off && (actionType == .code || actionType == .literal)
+    public static func isEligible(
+        actionType: LayoutAction.Kind,
+        setting: Setting,
+        hasLiteralHintOption: Bool = false
+    ) -> Bool {
+        guard setting != .off else { return false }
+        if actionType == .code || actionType == .literal { return true }
+        return actionType == .pageSwitch && hasLiteralHintOption
+    }
+
+    public enum ExitTracking: Equatable, Sendable {
+        /// Keep tracking upward past the key edge so a flick can arm past the threshold.
+        case trackUpward
+        /// Keep tracking downward past the key edge so a downward flick can arm past the threshold.
+        case trackDownward
+        /// Character key slide-off onto a neighbour key.
+        case slideOffCharacter
+        /// Non-character key without a vertical flick cancels on exit.
+        case cancel
+    }
+
+    /// How a key handles the finger leaving its tracking bounds before a hold completes.
+    /// Flick-capable keys keep tracking vertical exits even when their primary action is not a
+    /// character key (such as 9-key `符` flicking `0`), so short keys do not cancel before
+    /// reaching the flick threshold.
+    public static func exitTracking(hasFlick: Bool, typesCharacter: Bool, rise: Double) -> ExitTracking {
+        if hasFlick, rise > 0 { return .trackUpward }
+        if hasFlick, rise < 0 { return .trackDownward }
+        return typesCharacter ? .slideOffCharacter : .cancel
     }
 
     /// How far a flick has progressed, 0...1, along the configured direction; 1 while armed.

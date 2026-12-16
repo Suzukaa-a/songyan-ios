@@ -511,16 +511,23 @@ extension KeyboardPanelView {
             }()
             let digitFlick = t9SwipeDigit(for: key)
             let flickSetting = KeyboardKeyFeelPreferences.flick
+            let typedHintOptions = flickTypedOptions(options, controlOptions: controlOptions)
+            let hasLiteralHintOption =
+                key.action.type == .pageSwitch
+                && !typedHintOptions.isEmpty
+                && typedHintOptions.contains { $0.title == (key.secondaryLabel ?? options.first?.title) }
             // The idle 9-key first key cycles its symbols on tap and has no flick of its own.
             let flickEligible =
                 !isT9FirstKey
-                && KeyFlick.isEligible(actionType: key.action.type, setting: flickSetting)
+                && KeyFlick.isEligible(
+                    actionType: key.action.type,
+                    setting: flickSetting,
+                    hasLiteralHintOption: hasLiteralHintOption)
             // The bundled merged pad has no long-press menu; its pairs flick their marks only.
             let pairFlicks = pairMarks.map {
                 KeyCap(id: "\(id)-flick-\($0)", title: $0, action: keyAction(LayoutAction(.literal, value: $0)))
             }
-            let flickOptions =
-                flickEligible ? flickTypedOptions(options, controlOptions: controlOptions) + pairFlicks : []
+            let flickOptions = flickEligible ? typedHintOptions + pairFlicks : []
             AlternateCharacterKey(
                 cap: cap, alternates: options,
                 longPressDelay: keyLongPressDelay,

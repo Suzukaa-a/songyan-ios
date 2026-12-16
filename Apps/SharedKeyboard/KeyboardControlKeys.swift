@@ -76,16 +76,21 @@ struct ControlRow<ModeKey: View>: View {
                 policy.pageSwitchAccessibilityLabel(
                     for: policy.pageTarget, isBundledPhonePad: policy.isBundledPhonePad))
         case .symbolPage:
-            // Long press types 0 on the 9-key letter page, which has no other key for it.
-            let longPressHint =
+            // Long press or vertical flick types 0 on the 9-key letter page, which has no other key for it.
+            let symbolAlternates: [KeyCap] =
                 policy.isBundledPhonePad && policy.page == .letters
+                ? [KeyCap(id: "control-symbol-page-0", title: "0", action: .literal("0"))] : []
+            let longPressHint =
+                !symbolAlternates.isEmpty
                 ? String(localized: "长按输入 0") : ""
             AlternateCharacterKey(
                 cap: KeyCap(
                     id: "control-symbol-page", title: policy.symbolPageTitle,
                     action: .cycleLayout),
-                alternates: policy.isBundledPhonePad && policy.page == .letters
-                    ? [KeyCap(id: "control-symbol-page-0", title: "0", action: .literal("0"))] : []
+                alternates: symbolAlternates,
+                flickConfigured: symbolAlternates.isEmpty ? nil : KeyboardKeyFeelPreferences.flick.direction,
+                flickOptions: symbolAlternates.isEmpty ? nil : symbolAlternates,
+                flickEligible: symbolAlternates.isEmpty ? nil : true
             ) { cap in
                 if case .literal = cap.action { onKey(cap.action) } else { onPage(.symbols) }
             }

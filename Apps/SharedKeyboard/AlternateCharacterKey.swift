@@ -986,29 +986,26 @@ struct AlternateCharacterKey: UIViewRepresentable {
             if popup != nil {
                 updateSelection(at: lastLocation)
             } else if !isOnKey(touch) {
-                // Leaving before a hold completes ends this key's press. A character key
-                // keeps tracking so the key under the finger at lift can type (a fast
-                // tap that rolls onto the neighbour is not silently eaten); any other
-                // key cancels.
-                guard typesCharacter else {
-                    cancelPress()
-                    return false
-                }
-                // Rising out of a flick key may still become its swipe-up, never the key above;
-                // a rise that never qualifies (rolling up and sideways) types the key itself.
-                if hasFlick, lastLocation.y < touchOrigin.y {
+                // Leaving before a hold completes ends this key's press. Flick-capable keys keep
+                // tracking vertical exits even when their primary action is not a character key
+                // (e.g. 9-key `符` flicking `0`), so short keys never cancel before the threshold.
+                let rise = Double(touchOrigin.y - lastLocation.y)
+                switch KeyFlick.exitTracking(hasFlick: hasFlick, typesCharacter: typesCharacter, rise: rise) {
+                case .trackUpward:
                     holdTimer?.invalidate()
                     holdTimer = nil
                     exitedUpward = true
                     return true
-                }
-                // Sinking out of a flick key may still become its swipe-down; if it does not, the
-                // key under the finger at lift types, as for any slide off.
-                if hasFlick, lastLocation.y > touchOrigin.y {
+                case .trackDownward:
                     holdTimer?.invalidate()
                     holdTimer = nil
                     exitedDownward = true
                     return true
+                case .cancel:
+                    cancelPress()
+                    return false
+                case .slideOffCharacter:
+                    break
                 }
                 // Leaving a two-letter key sideways is the start of its swipe, not a roll onto the neighbour.
                 if letterTracker != nil,
@@ -1103,8 +1100,10 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 case .nothing: selected = nil
                 }
             } else if exitedDownward {
-                // Same as `slidOff`: lifting over space, Return or another non-character key types nothing.
-                let point = touch?.location(in: window)
+                // Same as `slidOff` for character keys: lifting over space, Return or another
+                // non-character key types nothing. Non-character flick keys (such as 9-key `符`)
+                // never slide-recover into a neighbour letter on an aborted drag.
+                let point = typesCharacter ? touch?.location(in: window) : nil
                 let target = point.flatMap { characterKey(at: $0) }
                 cancelPress()
                 if let target, let cap = target.cap {
@@ -1117,7 +1116,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 return
             } else {
                 selected =
-                    !didHold && (exitedUpward || exitedSideways || touch.map(isOnKey) == true)
+                    !didHold && ((typesCharacter && (exitedUpward || exitedSideways)) || touch.map(isOnKey) == true)
                         && isHighlighted ? cap : nil
             }
             // Record the touch-down point (matching rollover and Android) so lift drift toward the

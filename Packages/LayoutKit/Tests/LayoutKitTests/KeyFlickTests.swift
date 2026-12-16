@@ -89,6 +89,40 @@ final class KeyFlickTests: XCTestCase {
         XCTAssertFalse(eligible(.code, setting: .off))
         XCTAssertFalse(eligible(.space))
         XCTAssertFalse(eligible(.backspace))
+        XCTAssertFalse(eligible(.pageSwitch))
+    }
+
+    func testNineKeySymbolKeyWithLiteralZeroHintFlicksWhenEnabled() {
+        XCTAssertTrue(
+            KeyFlick.isEligible(actionType: .pageSwitch, setting: .up, hasLiteralHintOption: true))
+        XCTAssertTrue(
+            KeyFlick.isEligible(actionType: .pageSwitch, setting: .down, hasLiteralHintOption: true))
+        XCTAssertFalse(
+            KeyFlick.isEligible(actionType: .pageSwitch, setting: .off, hasLiteralHintOption: true))
+        XCTAssertFalse(
+            KeyFlick.isEligible(actionType: .pageSwitch, setting: .up, hasLiteralHintOption: false))
+        XCTAssertFalse(
+            KeyFlick.isEligible(actionType: .space, setting: .up, hasLiteralHintOption: true))
+        XCTAssertFalse(
+            KeyFlick.isEligible(actionType: .backspace, setting: .up, hasLiteralHintOption: true))
+
+        XCTAssertEqual(KeyFlick.target(options: ["0"], label: { $0 }, hint: "0", digit: nil), "0")
+        XCTAssertNil(KeyFlick.target(options: [], label: { $0 }, hint: nil, digit: nil))
+    }
+
+    func testNonCharacterFlickKeyKeepsTrackingVerticalExitBeforeThreshold() {
+        // Short 9-key bottom-row `符` exits trackingBounds upward before reaching 24 pt:
+        // it must keep tracking so the flick can arm and emit "0", rather than cancelling.
+        XCTAssertEqual(
+            KeyFlick.exitTracking(hasFlick: true, typesCharacter: false, rise: 10), .trackUpward)
+        XCTAssertEqual(
+            KeyFlick.exitTracking(hasFlick: true, typesCharacter: false, rise: -10), .trackDownward)
+        XCTAssertEqual(
+            KeyFlick.exitTracking(hasFlick: false, typesCharacter: false, rise: 10), .cancel)
+        XCTAssertEqual(
+            KeyFlick.exitTracking(hasFlick: true, typesCharacter: false, rise: 0), .cancel)
+        XCTAssertEqual(
+            KeyFlick.exitTracking(hasFlick: false, typesCharacter: true, rise: 10), .slideOffCharacter)
     }
 
     func testMergedPairsBorrowOneLettersMarks() {
