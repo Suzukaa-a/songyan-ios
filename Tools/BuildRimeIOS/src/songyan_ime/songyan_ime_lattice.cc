@@ -919,22 +919,26 @@ SyllableLattice BuildSyllableLattice(
         if (len > kMaxSyllableKeys) continue;
 
         // Skip blind swap/substitution typo rewrites over an already-exact syllable (`ye`,
-        // `ma`, `ni`) when no non-zero touch offset suggests a slip. Prevents CSW sentences
-        // (where English spans make strict_reach[0]==false) from mutating valid Chinese
-        // syllables (`niyeyongclaudema` -> `ye` staying `ye`, not `he`).
+        // `ma`, `ni`) unless a genuine near-edge touch slip (hypot >= 0.38) occurred.
+        // Real touchscreens always have 0.01..0.25 center-tap jitter; gating on >= 0.38
+        // plus an exact-overwrite penalty prevents CSW sentences (`niyeyongclaudema`) from
+        // mutating valid Chinese syllables (`ye` -> `he`, `ma` -> `na`).
         const auto* exact_slice_node = trie.Walk(slice);
-        if (exact_slice_node && !exact_slice_node->exact_ids.empty()) {
-          bool has_touch_offset = false;
+        const bool is_exact_slice =
+            (exact_slice_node != nullptr && !exact_slice_node->exact_ids.empty());
+        if (is_exact_slice) {
+          bool has_edge_slip = false;
           for (size_t k = 0; k < len; ++k) {
             float dx = 0.0f, dy = 0.0f;
             if (LookupTouch(touch_trace, i + k, lower[i + k], dx, dy) &&
-                (dx != 0.0f || dy != 0.0f)) {
-              has_touch_offset = true;
+                (dx * dx + dy * dy) >= (0.38f * 0.38f)) {
+              has_edge_slip = true;
               break;
             }
           }
-          if (!has_touch_offset) continue;
+          if (!has_edge_slip) continue;
         }
+        const float exact_overwrite_pen = is_exact_slice ? 1.25f : 0.0f;
 
         // 2b. Adjacent-key transposition (`nihoa` -> `hao`, `nhiao` -> `ni`+`hao`).
         for (size_t k = 0; k + 1 < len; ++k) {
@@ -949,7 +953,7 @@ SyllableLattice BuildSyllableLattice(
             e.end = static_cast<uint16_t>(i + len);
             e.syllable_id = id;
             e.is_typo = true;
-            e.penalty = kPenaltyTypoSwap;
+            e.penalty = kPenaltyTypoSwap + exact_overwrite_pen;
             AddLatticeEdge(lat.edges[i], e);
             lat.used_typo_edges = true;
           }
@@ -972,7 +976,7 @@ SyllableLattice BuildSyllableLattice(
               e.end = static_cast<uint16_t>(i + len);
               e.syllable_id = id;
               e.is_typo = true;
-              e.penalty = kPenaltyTypoSubBase + 0.55f * tc;
+              e.penalty = kPenaltyTypoSubBase + 0.55f * tc + exact_overwrite_pen;
               AddLatticeEdge(lat.edges[i], e);
               lat.used_typo_edges = true;
             }

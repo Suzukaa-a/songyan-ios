@@ -469,18 +469,24 @@ int main() {
       syime_snapshot_free(&s2);
     }
     syime_snapshot_free(&s);
-    // Also verify with off-center touch offsets so slight human tap drift never flips `ye` -> `he`.
-    syime_clear(eng);
-    const std::string_view csw_seq = "niyeyongclaudema";
-    for (size_t idx = 0; idx < csw_seq.size(); ++idx) {
-      const float dx = (csw_seq[idx] == 'y') ? -0.15f : 0.05f;
-      const float dy = (csw_seq[idx] == 'y') ? 0.10f : -0.05f;
-      syime_input_key(eng, csw_seq[idx], dx, dy);
+    // Also verify with realistic touchscreen center-tap jitter (0.06..0.22 on every letter)
+    // so normal human taps never mutate exact `ye`/`ma` into `he`/`na` in CSW sentences.
+    for (int trial = 0; trial < 2; ++trial) {
+      syime_clear(eng);
+      const std::string_view csw_seq = "niyeyongclaudema";
+      for (size_t idx = 0; idx < csw_seq.size(); ++idx) {
+        const float dx = (trial == 0) ? 0.06f : ((csw_seq[idx] == 'y') ? -0.22f : 0.08f);
+        const float dy = (trial == 0) ? 0.12f : ((csw_seq[idx] == 'y') ? 0.18f : -0.10f);
+        syime_input_key(eng, csw_seq[idx], dx, dy);
+      }
+      SyImeSnapshot st1{}, st2{};
+      assert(syime_get_snapshot_fast(eng, 0, 12, &st1) == 1);
+      assert(FindCand(st1, "你也用Claude吗") == 0);
+      assert(syime_get_snapshot(eng, 0, 12, &st2) == 1);
+      assert(FindCand(st2, "你也用Claude吗") == 0);
+      syime_snapshot_free(&st1);
+      syime_snapshot_free(&st2);
     }
-    SyImeSnapshot st{};
-    assert(syime_get_snapshot(eng, 0, 12, &st) == 1);
-    assert(FindCand(st, "你也用Claude吗") == 0);
-    syime_snapshot_free(&st);
   }
   {
     auto s = TypeAndFastSnap(eng, "wobajavadaimapushdaogithub");
