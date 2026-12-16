@@ -19,6 +19,7 @@
 
 ### 改进
 
+- 「松烟拼音设置」新增「模型管理」分区，显示已下载模型占用空间，支持一键「清除已下载模型」（保留手动导入的模型）与直达「手动管理模型」；切换或关闭智能模型档位时会自动清理不再使用的下载模型，并在「语言模型」中支持查看、导入与删除语言包。
 - 「键盘外观」新增应用内「编辑当前外观」与「编辑外观」页面，可直接调整浅色/深色配色、纯色/渐变/图片背景、按键圆角/描边/阴影、内缩间距与字号字重并实时预览；同时移除「在网页上编辑外观」入口，保留外观文件与剪贴板 JSON 导入导出。
 - 滑行输入末尾冲出字母区（如划到换行、空格或屏幕边缘抬手）时不再丢失整笔输入或被末尾轨迹拖偏，同时减少短划起步时误闪长词。
 - 松烟拼音纠错新增全拼末位 `-ian`/`-ain` 换位（如 `jintain` →「今天」）与自然码、微软双拼支持，并按手指按下与轻滑落点记录按键偏移；英文模式拼错单词时，候选栏会补充相近拼写建议供轻点替换。
@@ -94,6 +95,7 @@
 
 ### Improved
 
+- Added a "Model management" section in Songyan Pinyin settings showing downloaded model storage with one-tap "Clear downloaded models" (preserving manually imported models) and a direct "Manage models manually" entry; switching or turning off model tiers now automatically reclaims unused downloaded models, and Language model now supports viewing, importing, and deleting language packs.
 - Added an in-app "Edit appearance" screen in Keyboard appearance with live native keyboard preview for light/dark colors, solid/gradient/photo backgrounds, key corner radius/border/shadow, insets, and text size/weight, replacing the "Edit appearance on the web" link while keeping JSON file and clipboard import/export.
 - Glide typing no longer drops or skews the stroke when your finger overshoots past the letter keys onto Return, Space, or the screen edge, and short initial drags are less likely to flash unrelated long words.
 - Expanded Songyan Pinyin typo correction with trailing `-ian`/`-ain` transposition repair (such as `jintain` → "今天"), Ziranma and Microsoft Shuangpin support, and touch-down / slide-recovery key-offset tracking; in English mode, mistyped words now surface close spelling suggestions to tap and replace.

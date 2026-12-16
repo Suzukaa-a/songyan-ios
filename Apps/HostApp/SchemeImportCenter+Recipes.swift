@@ -692,6 +692,7 @@ struct ManagedPatchPlan<Change: Sendable>: Sendable {
     let recipe: DeclarativeRecipe
     var additionalRecipes: [DeclarativeRecipe] = []
     var resources: [String: RecipeFileResource] = [:]
+    var removedResourcePaths: Set<String> = []
     var extraFiles: [String: Data] = [:]
     let change: Change
 }
@@ -764,6 +765,12 @@ extension SchemeImportCenter {
                 }
                 files.merge(planned.extraFiles) { _, new in new }
                 var resources = sources.fileResources
+                var existingResources = snapshot.fileResources
+                if !planned.removedResourcePaths.isEmpty {
+                    let removedLower = Set(planned.removedResourcePaths.map { $0.lowercased() })
+                    resources = resources.filter { !removedLower.contains($0.key.lowercased()) }
+                    existingResources = existingResources.filter { !removedLower.contains($0.key.lowercased()) }
+                }
                 resources.merge(planned.resources) { _, new in new }
                 var declarative = try DeclarativeRecipePlan(
                     recipe: recipe, packageReference: packageID,
@@ -771,7 +778,7 @@ extension SchemeImportCenter {
                     existingFiles: snapshot.files, sourceRevision: active.installation.revision,
                     expectedGeneration: active.installation.generation,
                     packageFileResources: resources,
-                    existingFileResources: snapshot.fileResources,
+                    existingFileResources: existingResources,
                     userCustomBaseline: snapshot.userCustomFiles, sharedOpenCCDirectory: openCC)
                 for extraRecipe in planned.additionalRecipes {
                     declarative = try declarative.appending(

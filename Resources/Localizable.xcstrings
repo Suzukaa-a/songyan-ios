@@ -3264,6 +3264,28 @@
         }
       }
     },
+    "下载的语言包文件无效，请重试。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロードした言語パックファイルが無効です。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载的语言包文件无效，请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下載的語言包檔案無效，請重試。"
+          }
+        }
+      }
+    },
     "下载的语言模型文件无效，请重试。": {
       "localizations": {
         "ja": {
@@ -4777,6 +4799,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "以下輸入方式來自你匯入的詞庫。"
+          }
+        }
+      }
+    },
+    "会删除自动下载的语法和语言模型，不影响你手动导入的模型。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動ダウンロードされた文法・言語モデルを削除します。手動で読み込んだモデルには影響しません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会删除自动下载的语法和语言模型，不影响你手动导入的模型。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "會刪除自動下載的語法和語言模型，不影響你手動匯入的模型。"
           }
         }
       }
@@ -7648,6 +7692,28 @@
         }
       }
     },
+    "删除语言包失败，请重试。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "言語パックの削除に失敗しました。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除语言包失败，请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刪除語言包失敗，請重試。"
+          }
+        }
+      }
+    },
     "删除输入方案": {
       "localizations": {
         "ja": {
@@ -9018,6 +9084,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "啟用 %@"
+          }
+        }
+      }
+    },
+    "启用兼容的语言模型后会自动使用已导入的语言包。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対応する言語モデルを有効にすると、読み込んだ言語パックが自動的に使われます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用兼容的语言模型后会自动使用已导入的语言包。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟用相容的語言模型後會自動使用已匯入的語言包。"
           }
         }
       }
@@ -10967,7 +11055,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "字體風格"
+            "value": "字型風格"
           }
         }
       }
@@ -11702,6 +11790,28 @@
         }
       }
     },
+    "导入与删除": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "読み込みと削除"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入与删除"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入與刪除"
+          }
+        }
+      }
+    },
     "导入与导出": {
       "localizations": {
         "ja": {
@@ -12072,6 +12182,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "匯入詞庫時啟用的輸入方式應為 %@，實際為 %@；請移除自訂配置中對輸入方式列表的修改後重試"
+          }
+        }
+      }
+    },
+    "导入语言模型或语言包": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "言語モデルまたは言語パックを読み込む"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入语言模型或语言包"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入語言模型或語言包"
           }
         }
       }
@@ -13210,6 +13342,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "已下載 %@"
+          }
+        }
+      }
+    },
+    "已下载模型": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロード済みモデル"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已下载模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已下載模型"
           }
         }
       }
@@ -14858,6 +15012,28 @@
         }
       }
     },
+    "已清除已下载模型。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロード済みモデルを削除しました。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已清除已下载模型。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已清除已下載模型。"
+          }
+        }
+      }
+    },
     "已移除 %@。": {
       "localizations": {
         "ja": {
@@ -15347,7 +15523,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "靠下對齊"
+            "value": "底部對齊"
           }
         }
       }
@@ -15958,7 +16134,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "目前外觀修改尚未儲存。"
+            "value": "當前外觀修改尚未儲存。"
           }
         }
       }
@@ -17581,6 +17757,28 @@
         }
       }
     },
+    "所选文件不是可用的语言模型或语言包。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択したファイルは有効な言語モデルまたは言語パックではありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选文件不是可用的语言模型或语言包。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所選檔案不是可用的語言模型或語言包。"
+          }
+        }
+      }
+    },
     "所选文件不是有效的联想词库（predict.db）。": {
       "localizations": {
         "ja": {
@@ -17753,6 +17951,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "所需資源：%@"
+          }
+        }
+      }
+    },
+    "手动管理模型": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルを手動管理"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手动管理模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手動管理模型"
           }
         }
       }
@@ -19032,7 +19252,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "按鍵字級"
+            "value": "按鍵字號"
           }
         }
       }
@@ -22614,6 +22834,28 @@
         }
       }
     },
+    "日语": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日本語"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日语"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日語"
+          }
+        }
+      }
+    },
     "旧版本": {
       "localizations": {
         "ja": {
@@ -22764,6 +23006,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "顯示規則"
+          }
+        }
+      }
+    },
+    "普通话": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "普通話"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "普通话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "普通話"
           }
         }
       }
@@ -23479,6 +23743,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "更新完成"
+          }
+        }
+      }
+    },
+    "更新当前档位模型": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在のレベルのモデルを更新"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新当前档位模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新當前檔位模型"
           }
         }
       }
@@ -25242,6 +25528,28 @@
         }
       }
     },
+    "松烟语言包": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙言語パック"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松烟语言包"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙語言包"
+          }
+        }
+      }
+    },
     "松烟语言模型": {
       "extractionState": "manual",
       "localizations": {
@@ -25915,6 +26223,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "模型檔案路徑無法識別，點一下重新選擇"
+          }
+        }
+      }
+    },
+    "模型管理": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデル管理"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型管理"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型管理"
           }
         }
       }
@@ -27412,6 +27742,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在新增鍵盤…"
+          }
+        }
+      }
+    },
+    "正在清除模型…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルを削除しています…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在清除模型…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在清除模型…"
           }
         }
       }
@@ -29016,7 +29368,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "新增漸層色"
+            "value": "新增漸變色"
           }
         }
       }
@@ -29307,6 +29659,72 @@
         }
       }
     },
+    "清除": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "消去"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除"
+          }
+        }
+      }
+    },
+    "清除已下载模型": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロード済みモデルを削除"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除已下载模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除已下載模型"
+          }
+        }
+      }
+    },
+    "清除已下载模型失败，请重试。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロード済みモデルの削除に失敗しました。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除已下载模型失败，请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除已下載模型失敗，請重試。"
+          }
+        }
+      }
+    },
     "渐变": {
       "localizations": {
         "ja": {
@@ -29318,7 +29736,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "漸層"
+            "value": "漸變"
           }
         }
       }
@@ -29334,7 +29752,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "漸層方向"
+            "value": "漸變方向"
           }
         }
       }
@@ -29350,7 +29768,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "漸層色 %lld"
+            "value": "漸變色 %lld"
           }
         }
       }
@@ -31105,6 +31523,28 @@
         }
       }
     },
+    "粤语": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "広東語"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粤语"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粵語"
+          }
+        }
+      }
+    },
     "粤语词库": {
       "localizations": {
         "ja": {
@@ -31774,7 +32214,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "編輯目前外觀"
+            "value": "編輯當前外觀"
           }
         }
       }
@@ -32312,7 +32752,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "背景類型"
+            "value": "背景型別"
           }
         }
       }
@@ -33193,6 +33633,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "英文符號"
+          }
+        }
+      }
+    },
+    "英语": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "英語"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "英语"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "英語"
           }
         }
       }
@@ -34232,6 +34694,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "語法模型：%@"
+          }
+        }
+      }
+    },
+    "语言包": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "言語パック"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语言包"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語言包"
+          }
+        }
+      }
+    },
+    "语言包已导入，启用兼容的语言模型后会自动生效。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "言語パックを読み込みました。対応する言語モデルを有効にすると自動的に反映されます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语言包已导入，启用兼容的语言模型后会自动生效。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語言包已匯入，啟用相容的語言模型後會自動生效。"
           }
         }
       }
@@ -39218,7 +39724,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "配色、背景、按鍵圓角與字級"
+            "value": "配色、背景、按鍵圓角與字號"
           }
         }
       }
@@ -41108,7 +41614,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "間距與字級"
+            "value": "間距與字號"
           }
         }
       }
@@ -41608,7 +42114,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "靠上對齊"
+            "value": "頂部對齊"
           }
         }
       }

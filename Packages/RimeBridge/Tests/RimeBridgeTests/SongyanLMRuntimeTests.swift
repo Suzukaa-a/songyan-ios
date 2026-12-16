@@ -361,4 +361,149 @@ final class SongyanLMRuntimeTests: XCTestCase {
         XCTAssertEqual(SongyanLMRuntime.defaultAllowedPacks(forSchemaID: "kagiroi"), ["cmn", "en", "ja"])
         XCTAssertEqual(SongyanLMRuntime.defaultAllowedPacks(forSchemaID: "ja_romaji"), ["cmn", "en", "ja"])
     }
+
+    func testStoreAndRemoveLanguagePackPersistsAndDeletesDiskFile() throws {
+        let modelDir = tempDir.appendingPathComponent("neural", isDirectory: true)
+        let stagingDir = tempDir.appendingPathComponent("staging", isDirectory: true)
+        try FileManager.default.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+
+        let packSource = stagingDir.appendingPathComponent("pack_yue.sypack")
+        try makeSypack(packName: "yue").write(to: packSource)
+        let stored = try SongyanLMRuntime.storePack(
+            from: packSource, canonicalFileName: "songyan_pack_yue.sypack", displayName: "pack_yue.sypack",
+            in: modelDir)
+        XCTAssertEqual(stored.name, "songyan_pack_yue.sypack")
+        XCTAssertEqual(stored.displayName, "pack_yue.sypack")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: modelDir.appendingPathComponent(stored.name).path))
+        XCTAssertEqual(SongyanLMRuntime.loadSettings(in: modelDir).packs, [stored])
+
+        // Rejects non-pack files.
+        let notAPack = stagingDir.appendingPathComponent("base.sybase")
+        try makeSybase().write(to: notAPack)
+        XCTAssertThrowsError(
+            try SongyanLMRuntime.storePack(from: notAPack, canonicalFileName: "bad.sypack", in: modelDir)
+        ) { error in
+            XCTAssertEqual(error as? SongyanLMRuntime.StoreError, .invalidPackFile)
+        }
+
+        // Removing the pack deletes both the settings entry and the disk file.
+        let afterRemove = try SongyanLMRuntime.removePack(named: stored.name, in: modelDir)
+        XCTAssertTrue(afterRemove.packs.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: modelDir.appendingPathComponent(stored.name).path))
+        XCTAssertTrue(SongyanLMRuntime.loadSettings(in: modelDir).packs.isEmpty)
+    }
+
+    func testPruneManagedModelsReclaimsTierSwitchV9ToV10AndOffWhilePreservingCustomModels() throws {
+        let modelDir = tempDir.appendingPathComponent("neural-gc", isDirectory: true)
+        let pkgResDir = tempDir.appendingPathComponent("pkg-resources", isDirectory: true)
+        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: pkgResDir, withIntermediateDirectories: true)
+
+        let lm18 = modelDir.appendingPathComponent("songyan_lm_18m_q4.sylm")
+        let lm30 = modelDir.appendingPathComponent("songyan_lm_30m_q4.sylm")
+        let v10Base = modelDir.appendingPathComponent("songyan_v10_s.sybase")
+        let customBase = modelDir.appendingPathComponent("user_custom.sybase")
+        let managedPack = modelDir.appendingPathComponent("songyan_v10_yue.sypack")
+        let customPack = modelDir.appendingPathComponent("user_custom_ja.sypack")
+        let fallbackGrammar = modelDir.appendingPathComponent("songyan_gram_12m.sygr")
+        let pkgGrammar = pkgResDir.appendingPathComponent("songyan_gram_12m.sygr")
+
+        try makeLegacySylm(totalSize: 256).write(to: lm18)
+        try makeLegacySylm(totalSize: 384).write(to: lm30)
+        try makeSybase(totalSize: 1024).write(to: v10Base)
+        try makeSybase(totalSize: 1024).write(to: customBase)
+        try makeSypack(packName: "yue", totalSize: 512).write(to: managedPack)
+        try makeSypack(packName: "ja", totalSize: 512).write(to: customPack)
+        try Data(repeating: 0x53, count: 200).write(to: fallbackGrammar)
+        try Data(repeating: 0x53, count: 300).write(to: pkgGrammar)
+
+        let initial = SongyanLMRuntime.Settings(
+            models: [
+                .init(name: "songyan_lm_18m_q4.sylm", displayName: "songyan_lm_18m_q4.sylm", size: 256),
+                .init(name: "songyan_lm_30m_q4.sylm", displayName: "songyan_lm_30m_q4.sylm", size: 384),
+                .init(name: "songyan_v10_s.sybase", displayName: "songyan_v10_s.sybase", size: 1024),
+                .init(name: "user_custom.sybase", displayName: "My Custom v10", size: 1024),
+            ],
+            packs: [
+                .init(name: "songyan_v10_yue.sypack", displayName: "songyan_v10_yue.sypack", size: 512),
+                .init(name: "user_custom_ja.sypack", displayName: "My Custom JA Pack", size: 512),
+            ],
+            activeModel: "songyan_lm_30m_q4.sylm",
+            predictionEnabled: true)
+        try SongyanLMRuntime.saveSettings(initial, in: modelDir)
+
+        let allManagedModels: Set<String> = [
+            "songyan_lm_18m_q4.sylm",
+            "songyan_lm_30m_q4.sylm",
+            "songyan_v10_s.sybase",
+        ]
+        let allManagedPacks: Set<String> = ["songyan_v10_yue.sypack"]
+        let allManagedGrammars: Set<String> = ["songyan_gram_12m.sygr"]
+        let allManaged = allManagedModels.union(allManagedPacks).union(allManagedGrammars)
+
+        // Managed storage accounts for managed files across both directories and excludes custom files.
+        XCTAssertEqual(
+            SongyanLMRuntime.managedStorageBytes(
+                in: modelDir, additionalDirectories: [pkgResDir], managedFileNames: allManaged),
+            256 + 384 + 1024 + 512 + 200 + 300)
+
+        // 1) Tier switch (`light` -> `balance`) reclaims superseded 18M while keeping 30M + grammar + custom files.
+        let tierSwitch = try SongyanLMRuntime.pruneManagedModels(
+            in: modelDir,
+            managedModelFileNames: allManagedModels,
+            keepingModelFileNames: ["songyan_lm_30m_q4.sylm", "songyan_v10_s.sybase"],
+            managedPackFileNames: allManagedPacks,
+            keepingPackFileNames: ["songyan_v10_yue.sypack"],
+            managedGrammarFileNames: allManagedGrammars,
+            keepingGrammarFileNames: ["songyan_gram_12m.sygr"])
+        XCTAssertEqual(tierSwitch.removedModelNames, ["songyan_lm_18m_q4.sylm"])
+        XCTAssertEqual(tierSwitch.freedBytes, 256)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: lm18.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: lm30.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: customBase.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: customPack.path))
+
+        // 2) v9 -> v10 upgrade replaces 30M `.sylm` with v10 `.sybase` + `.sypack` and reclaims old `.sylm`.
+        var v10Settings = SongyanLMRuntime.loadSettings(in: modelDir)
+        v10Settings.activeModel = "songyan_v10_s.sybase"
+        try SongyanLMRuntime.saveSettings(v10Settings, in: modelDir)
+        let v10Upgrade = try SongyanLMRuntime.pruneManagedModels(
+            in: modelDir,
+            managedModelFileNames: allManagedModels,
+            keepingModelFileNames: ["songyan_v10_s.sybase"],
+            managedPackFileNames: allManagedPacks,
+            keepingPackFileNames: ["songyan_v10_yue.sypack"],
+            managedGrammarFileNames: allManagedGrammars,
+            keepingGrammarFileNames: [])
+        XCTAssertEqual(v10Upgrade.removedModelNames, ["songyan_lm_30m_q4.sylm"])
+        XCTAssertEqual(v10Upgrade.removedGrammarNames, ["songyan_gram_12m.sygr"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: lm30.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fallbackGrammar.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: v10Base.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: managedPack.path))
+        XCTAssertEqual(v10Upgrade.settings.activeModel, "songyan_v10_s.sybase")
+
+        // 3) Switching to `.off` / clearing managed models removes all remaining managed files
+        //    while keeping user-imported custom base model and custom language pack completely intact.
+        let cleared = try SongyanLMRuntime.pruneManagedModels(
+            in: modelDir,
+            managedModelFileNames: allManagedModels,
+            keepingModelFileNames: [],
+            managedPackFileNames: allManagedPacks,
+            keepingPackFileNames: [],
+            managedGrammarFileNames: allManagedGrammars,
+            keepingGrammarFileNames: [])
+        XCTAssertEqual(cleared.removedModelNames, ["songyan_v10_s.sybase"])
+        XCTAssertEqual(cleared.removedPackNames, ["songyan_v10_yue.sypack"])
+        XCTAssertNil(cleared.settings.activeModel)
+        XCTAssertEqual(cleared.settings.models.map(\.name), ["user_custom.sybase"])
+        XCTAssertEqual(cleared.settings.packs.map(\.name), ["user_custom_ja.sypack"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: v10Base.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: managedPack.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: customBase.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: customPack.path))
+        XCTAssertEqual(
+            SongyanLMRuntime.managedStorageBytes(in: modelDir, managedFileNames: allManaged),
+            0)
+    }
 }

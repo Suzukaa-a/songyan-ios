@@ -12,6 +12,7 @@ struct SongyanPinyinSettingsView: View {
     @StateObject private var center: SongyanPinyinSettingsCenter
     @Environment(\.dismiss) private var dismiss
     @State private var showingUnsavedAlert = false
+    @State private var showingClearModelsConfirm = false
 
     init(packageID: String) {
         self.packageID = packageID
@@ -50,6 +51,7 @@ struct SongyanPinyinSettingsView: View {
                 }
             } else {
                 performanceTierSection
+                modelManagementSection
                 Section {
                     NavigationLink {
                         DictionaryImportView()
@@ -103,7 +105,24 @@ struct SongyanPinyinSettingsView: View {
         .task {
             await center.load()
         }
+        .onAppear {
+            if center.available {
+                Task { await center.refreshManagedModelStorage() }
+            }
+        }
         .onDisappear { center.stopOngoingTasks() }
+        .confirmationDialog(
+            String(localized: "清除已下载模型"),
+            isPresented: $showingClearModelsConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "清除"), role: .destructive) {
+                Task { await center.clearManagedModels() }
+            }
+            Button(String(localized: "取消"), role: .cancel) {}
+        } message: {
+            Text(String(localized: "会删除自动下载的语法和语言模型，不影响你手动导入的模型。"))
+        }
         .alert(
             String(localized: "需要下载模型"),
             isPresented: Binding(
@@ -172,6 +191,15 @@ struct SongyanPinyinSettingsView: View {
                 ProgressView(String(localized: "正在检查本地模型…"))
             } else if center.applyingTier {
                 ProgressView(String(localized: "正在切换档位…"))
+            } else if center.clearingModels {
+                ProgressView(String(localized: "正在清除模型…"))
+            }
+
+            if center.upgradeAvailable, !center.tierBusy, !center.saving {
+                Button(String(localized: "更新当前档位模型")) {
+                    center.requestUpgradeCurrentTier()
+                }
+                .accessibilityIdentifier("songyan-pinyin.upgrade-tier-models")
             }
 
             Toggle(
@@ -188,6 +216,31 @@ struct SongyanPinyinSettingsView: View {
             if center.displayedPerformanceTier == .off {
                 Text(String(localized: "开启「轻量」或「均衡」后可使用上屏联想预测。"))
             }
+        }
+    }
+
+    private var modelManagementSection: some View {
+        Section {
+            LabeledContent(
+                String(localized: "已下载模型"),
+                value: center.managedModelsBytes > 0
+                    ? ByteCountFormatter.string(fromByteCount: center.managedModelsBytes, countStyle: .file)
+                    : String(localized: "无"))
+
+            Button(String(localized: "清除已下载模型"), role: .destructive) {
+                showingClearModelsConfirm = true
+            }
+            .disabled(center.managedModelsBytes <= 0 || center.tierBusy || center.saving)
+            .accessibilityIdentifier("songyan-pinyin.clear-managed-models")
+
+            NavigationLink {
+                NeuralModelSettingsView()
+            } label: {
+                LabeledContent(String(localized: "手动管理模型"), value: String(localized: "导入与删除"))
+            }
+            .accessibilityIdentifier("songyan-pinyin.manual-models")
+        } header: {
+            Text(String(localized: "模型管理"))
         }
     }
 

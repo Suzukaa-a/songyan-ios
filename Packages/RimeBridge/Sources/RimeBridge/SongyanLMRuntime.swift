@@ -302,6 +302,32 @@ public enum SongyanLMRuntime {
         return true
     }
 
+    public struct PruneResult: Sendable, Equatable {
+        public let removedModelNames: [String]
+        public let removedPackNames: [String]
+        public let removedGrammarNames: [String]
+        public let freedBytes: Int64
+        public let settings: Settings
+
+        public init(
+            removedModelNames: [String] = [],
+            removedPackNames: [String] = [],
+            removedGrammarNames: [String] = [],
+            freedBytes: Int64 = 0,
+            settings: Settings = Settings()
+        ) {
+            self.removedModelNames = removedModelNames
+            self.removedPackNames = removedPackNames
+            self.removedGrammarNames = removedGrammarNames
+            self.freedBytes = freedBytes
+            self.settings = settings
+        }
+    }
+
+    public enum StoreError: Error, Equatable {
+        case invalidPackFile
+    }
+
     public static func loadSettings(in directory: URL) -> Settings {
         let file = directory.appendingPathComponent("settings.json")
         guard let data = try? Data(contentsOf: file),
@@ -314,6 +340,205 @@ public enum SongyanLMRuntime {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let data = try JSONEncoder().encode(settings)
         try data.write(to: directory.appendingPathComponent("settings.json"), options: .atomic)
+    }
+
+    /// Validates and stores a `.sypack` modular language pack into `directory` and updates `settings.packs`.
+    /// Replaces any prior entry sharing `canonicalFileName` or `displayName` (case-insensitively).
+    @discardableResult
+    public static func storePack(
+        from source: URL,
+        canonicalFileName: String,
+        displayName: String? = nil,
+        in directory: URL
+    ) throws -> StoredModel {
+        guard validatePackFile(at: source) else {
+            throw StoreError.invalidPackFile
+        }
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let dest = directory.appendingPathComponent(canonicalFileName)
+        if fm.fileExists(atPath: dest.path) {
+            try fm.removeItem(at: dest)
+        }
+        try fm.copyItem(at: source, to: dest)
+        let attrs = try fm.attributesOfItem(atPath: dest.path)
+        let size = (attrs[.size] as? Int64) ?? 0
+        let resolvedDisplayName = displayName ?? canonicalFileName
+
+        var settings = loadSettings(in: directory)
+        let canonicalLower = canonicalFileName.lowercased()
+        let displayLower = resolvedDisplayName.lowercased()
+        for old in settings.packs
+        where (old.name.lowercased() == canonicalLower || old.displayName.lowercased() == displayLower)
+            && old.name != canonicalFileName
+        {
+            try? fm.removeItem(at: directory.appendingPathComponent(old.name))
+        }
+        settings.packs.removeAll {
+            $0.name.lowercased() == canonicalLower || $0.displayName.lowercased() == displayLower
+        }
+        let stored = StoredModel(name: canonicalFileName, displayName: resolvedDisplayName, size: size)
+        settings.packs.append(stored)
+        try saveSettings(settings, in: directory)
+        return stored
+    }
+
+    /// Removes a stored language pack by its stored file name from `settings.packs` and deletes it from disk.
+    @discardableResult
+    public static func removePack(named name: String, in directory: URL) throws -> Settings {
+        var settings = loadSettings(in: directory)
+        settings.packs.removeAll { $0.name == name }
+        let fileURL = directory.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            try? FileManager.default.removeItem(at: fileURL)
+        }
+        try saveSettings(settings, in: directory)
+        return settings
+    }
+
+    /// Reclaims superseded or unused managed model files from `directory` and `settings.json` while
+    /// strictly preserving unrelated user-imported custom models and packs.
+    @discardableResult
+    public static func pruneManagedModels(
+        in directory: URL,
+        managedModelFileNames: Set<String>,
+        keepingModelFileNames: Set<String>,
+        managedPackFileNames: Set<String> = [],
+        keepingPackFileNames: Set<String> = [],
+        managedGrammarFileNames: Set<String> = [],
+        keepingGrammarFileNames: Set<String> = []
+    ) throws -> PruneResult {
+        let fm = FileManager.default
+        let managedModelsLower = Set(managedModelFileNames.map { $0.lowercased() })
+        let keepModelsLower = Set(keepingModelFileNames.map { $0.lowercased() })
+        let managedPacksLower = Set(managedPackFileNames.map { $0.lowercased() })
+        let keepPacksLower = Set(keepingPackFileNames.map { $0.lowercased() })
+        let managedGrammarsLower = Set(managedGrammarFileNames.map { $0.lowercased() })
+        let keepGrammarsLower = Set(keepingGrammarFileNames.map { $0.lowercased() })
+
+        var settings = loadSettings(in: directory)
+        let originalSettings = settings
+        var removedModels: [String] = []
+        var removedPacks: [String] = []
+        var removedGrammars: [String] = []
+        var removedPaths = Set<String>()
+        var freedBytes: Int64 = 0
+
+        func removeDiskFile(_ url: URL) {
+            let key = url.standardizedFileURL.path
+            guard removedPaths.insert(key).inserted else { return }
+            guard fm.fileExists(atPath: url.path) else { return }
+            if let size = (try? fm.attributesOfItem(atPath: url.path))?[.size] as? Int64 {
+                freedBytes += size
+            }
+            try? fm.removeItem(at: url)
+        }
+
+        settings.models.removeAll { entry in
+            let nameLower = entry.name.lowercased()
+            let displayLower = entry.displayName.lowercased()
+            let isManaged = managedModelsLower.contains(nameLower) || managedModelsLower.contains(displayLower)
+            guard isManaged else { return false }
+            let shouldKeep = keepModelsLower.contains(nameLower) || keepModelsLower.contains(displayLower)
+            guard !shouldKeep else { return false }
+            if settings.activeModel == entry.name {
+                settings.activeModel = nil
+            }
+            removedModels.append(entry.name)
+            removeDiskFile(directory.appendingPathComponent(entry.name))
+            return true
+        }
+
+        settings.packs.removeAll { entry in
+            let nameLower = entry.name.lowercased()
+            let displayLower = entry.displayName.lowercased()
+            let isManaged = managedPacksLower.contains(nameLower) || managedPacksLower.contains(displayLower)
+            guard isManaged else { return false }
+            let shouldKeep = keepPacksLower.contains(nameLower) || keepPacksLower.contains(displayLower)
+            guard !shouldKeep else { return false }
+            removedPacks.append(entry.name)
+            removeDiskFile(directory.appendingPathComponent(entry.name))
+            return true
+        }
+
+        // Also sweep any untracked/orphaned managed files directly in `directory` (e.g. fallback `.sygr`
+        // or leftover `.sylm` files whose settings entry was already cleared).
+        if let entries = try? fm.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
+        {
+            for url in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+                let name = url.lastPathComponent
+                let lower = name.lowercased()
+                if managedModelsLower.contains(lower), !keepModelsLower.contains(lower) {
+                    if settings.activeModel?.lowercased() == lower {
+                        settings.activeModel = nil
+                    }
+                    if !removedModels.contains(name) {
+                        removedModels.append(name)
+                    }
+                    removeDiskFile(url)
+                } else if managedPacksLower.contains(lower), !keepPacksLower.contains(lower) {
+                    if !removedPacks.contains(name) {
+                        removedPacks.append(name)
+                    }
+                    removeDiskFile(url)
+                } else if managedGrammarsLower.contains(lower), !keepGrammarsLower.contains(lower) {
+                    removedGrammars.append(name)
+                    removeDiskFile(url)
+                }
+            }
+        }
+
+        if settings != originalSettings {
+            try saveSettings(settings, in: directory)
+        }
+        return PruneResult(
+            removedModelNames: removedModels,
+            removedPackNames: removedPacks,
+            removedGrammarNames: removedGrammars,
+            freedBytes: freedBytes,
+            settings: settings)
+    }
+
+    /// Computes total on-disk bytes occupied by managed model/pack/grammar files across `directory`
+    /// and any `additionalDirectories` (such as an active scheme package's resource directory).
+    public static func managedStorageBytes(
+        in directory: URL,
+        additionalDirectories: [URL] = [],
+        managedFileNames: Set<String>
+    ) -> Int64 {
+        let fm = FileManager.default
+        let managedLower = Set(managedFileNames.map { $0.lowercased() })
+        guard !managedLower.isEmpty else { return 0 }
+        var seenPaths = Set<String>()
+        var total: Int64 = 0
+
+        func addIfPresent(_ url: URL) {
+            let key = url.standardizedFileURL.path
+            guard seenPaths.insert(key).inserted else { return }
+            guard let attrs = try? fm.attributesOfItem(atPath: url.path),
+                let size = attrs[.size] as? Int64
+            else { return }
+            total += size
+        }
+
+        let settings = loadSettings(in: directory)
+        for entry in settings.models + settings.packs {
+            if managedLower.contains(entry.name.lowercased()) || managedLower.contains(entry.displayName.lowercased()) {
+                addIfPresent(directory.appendingPathComponent(entry.name))
+            }
+        }
+
+        for dir in [directory] + additionalDirectories {
+            guard
+                let entries = try? fm.contentsOfDirectory(
+                    at: dir, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
+            else { continue }
+            for url in entries where managedLower.contains(url.lastPathComponent.lowercased()) {
+                addIfPresent(url)
+            }
+        }
+        return total
     }
 
     // MARK: - Private header parsers

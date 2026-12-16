@@ -32,8 +32,11 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
     @Published private(set) var checkingTierFiles = false
     @Published private(set) var downloadingTier: SongyanPinyinSettings.PerformanceTier?
     @Published private(set) var applyingTier = false
+    @Published private(set) var clearingModels = false
     @Published private(set) var downloadProgress: Double?
     @Published private(set) var downloadStatusText: String?
+    @Published private(set) var managedModelsBytes: Int64 = 0
+    @Published private(set) var upgradeAvailable = false
     @Published private(set) var userOwned: Set<SongyanPinyinSettings.FeatureGroup> = []
     @Published private(set) var cantoneseLexiconSupported = false
     @Published private(set) var notice: String?
@@ -47,7 +50,7 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
     }
 
     var tierBusy: Bool {
-        checkingTierFiles || downloadingTier != nil || applyingTier
+        checkingTierFiles || downloadingTier != nil || applyingTier || clearingModels
     }
 
     var hasUnsavedChanges: Bool {
@@ -98,7 +101,118 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         displayedPerformanceTier = saved.performanceTier
         userOwned = snapshot.userOwned
         cantoneseLexiconSupported = snapshot.cantoneseLexiconSupported
+        await refreshManagedModelStorage()
         await migrateRetiredFuzzyIfNeeded(item.active)
+    }
+
+    /// Re-reads downloaded managed model footprint and checks whether the active tier has a
+    /// pending managed upgrade (for example, from legacy v9 `.sylm` to v10 `.sybase` + `.sypack`).
+    func refreshManagedModelStorage() async {
+        let currentPackageID = packageID
+        let currentTier = saved.performanceTier
+        let store = SchemeImportCenter.shared.manager(currentPackageID)
+        let active = try? await store.activeInstallation()
+        let neuralDir = RimePaths.neuralModelsDirectory()
+        let result = await Task.detached(priority: .utility) { () -> (Int64, Bool) in
+            let extraDirs = active.map { [$0.resourceURL] } ?? []
+            let bytes = SongyanLMRuntime.managedStorageBytes(
+                in: neuralDir,
+                additionalDirectories: extraDirs,
+                managedFileNames: SongyanPinyinSettings.PerformanceTier.allKnownManagedFileNames)
+            let lmSettings = SongyanLMRuntime.loadSettings(in: neuralDir)
+            let packNames = lmSettings.packs.flatMap { [$0.name, $0.displayName] }
+            let pending = currentTier.hasManagedUpgradePending(
+                activeModelName: lmSettings.activeModel,
+                installedPackNames: packNames)
+            return (bytes, pending)
+        }.value
+        managedModelsBytes = result.0
+        upgradeAvailable = result.1
+    }
+
+    /// Checks and downloads updated managed model files for the currently selected non-`.off` tier.
+    func requestUpgradeCurrentTier() {
+        guard available, !saving, !tierBusy, saved.performanceTier != .off else { return }
+        let targetTier = saved.performanceTier
+        failure = nil
+        notice = nil
+        checkingTierFiles = true
+        tierTask?.cancel()
+        let currentPackageID = packageID
+        tierTask = Task { [weak self] in
+            guard let self else { return }
+            let inspection = await Self.inspectLocalModels(for: targetTier, packageID: currentPackageID)
+            guard !Task.isCancelled else {
+                self.checkingTierFiles = false
+                return
+            }
+            self.checkingTierFiles = false
+            if inspection.missingFiles.isEmpty {
+                await self.applyPerformanceTier(
+                    targetTier, stagedGrammarResource: inspection.localGrammarResourceToInstall)
+            } else {
+                self.pendingDownload = PendingTierDownload(
+                    tier: targetTier,
+                    missingFiles: inspection.missingFiles,
+                    localGrammarResourceToInstall: inspection.localGrammarResourceToInstall)
+            }
+        }
+    }
+
+    /// Removes all automatically downloaded managed models (neural models, language packs, and
+    /// managed grammar files) without touching unrelated user-imported custom models.
+    func clearManagedModels() async {
+        guard available, !saving, !tierBusy else { return }
+        clearingModels = true
+        failure = nil
+        notice = nil
+        defer { clearingModels = false }
+
+        if saved.performanceTier != .off {
+            await applyPerformanceTier(.off, stagedGrammarResource: nil)
+            if failure == nil {
+                notice = String(localized: "已清除已下载模型。")
+            }
+            return
+        }
+
+        let neuralDir = RimePaths.neuralModelsDirectory()
+        let store = SchemeImportCenter.shared.manager(packageID)
+        let active = try? await store.activeInstallation()
+        let hasInstalledManagedGrammar = await Task.detached(priority: .userInitiated) { () -> Bool in
+            guard let resourceURL = active?.resourceURL else { return false }
+            return SongyanPinyinSettings.PerformanceTier.knownManagedGrammarFileNames.contains { name in
+                FileManager.default.fileExists(atPath: resourceURL.appendingPathComponent(name).path)
+            }
+        }.value
+
+        if hasInstalledManagedGrammar {
+            let imports = SchemeImportCenter.shared
+            do {
+                let outcome = try await imports.applySongyanPinyinSettings(
+                    packageID: packageID,
+                    settings: saved.normalized(),
+                    removedResourcePaths: SongyanPinyinSettings.PerformanceTier.knownManagedGrammarFileNames)
+                if outcome.installed != nil {
+                    await imports.refresh()
+                }
+            } catch {
+                HostLog.append("songyan pinyin clear managed grammar failed: \(error.localizedDescription)")
+                failure = String(localized: "清除已下载模型失败，请重试。")
+                return
+            }
+        }
+
+        do {
+            _ = try await Task.detached(priority: .userInitiated) {
+                try Self.pruneSupersededManagedModels(for: .off, in: neuralDir)
+            }.value
+            await refreshManagedModelStorage()
+            notice = String(localized: "已清除已下载模型。")
+        } catch {
+            HostLog.append("songyan pinyin clear managed models failed: \(error.localizedDescription)")
+            failure = String(localized: "清除已下载模型失败，请重试。")
+        }
     }
 
     /// Rewrites settings that still carry a non-empty `fuzzy_algebra.__patch` from the retired
@@ -347,6 +461,18 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                     try await Task.detached(priority: .userInitiated) {
                         try Self.storeNeuralModel(from: tempFile, canonicalFileName: file.fileName)
                     }.value
+                case .languagePack:
+                    let valid = await Task.detached(priority: .userInitiated) {
+                        SongyanLMRuntime.validatePackFile(at: tempFile)
+                    }.value
+                    guard valid else {
+                        throw TierTransferError.invalidModel(
+                            String(localized: "下载的语言包文件无效，请重试。"))
+                    }
+                    try await Task.detached(priority: .userInitiated) {
+                        _ = try SongyanLMRuntime.storePack(
+                            from: tempFile, canonicalFileName: file.fileName, in: RimePaths.neuralModelsDirectory())
+                    }.value
                 }
                 completedApprox += file.approxBytes
                 downloadProgress = min(Double(completedApprox) / Double(totalApprox), 1)
@@ -397,6 +523,8 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
             return
         }
 
+        let removedGrammarPaths = SongyanPinyinSettings.PerformanceTier.knownManagedGrammarFileNames
+            .subtracting(tier.requiredFileNames(for: .grammar))
         let imports = SchemeImportCenter.shared
         do {
             // Wire `songyan_lm_predictor` whenever a neural tier is active so toggling post-commit
@@ -405,6 +533,7 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                 packageID: packageID,
                 settings: targetSettings,
                 grammarFileResource: stagedGrammarResource,
+                removedResourcePaths: removedGrammarPaths,
                 syncNeuralWiring: true,
                 predictionEnabled: tier != .off)
             if outcome.installed != nil {
@@ -424,6 +553,10 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                     notice = String(localized: "已切换到「\(Self.tierTitle(tier))」，切换到松烟拼音后生效。")
                 }
             }
+            // Reclaim superseded managed files only after deployment succeeds so rollback stays intact.
+            await Task.detached(priority: .utility) {
+                _ = try? Self.pruneSupersededManagedModels(for: tier, in: neuralDir)
+            }.value
             saved = targetSettings
             draft.performanceTier = tier
             displayedPerformanceTier = tier
@@ -432,6 +565,7 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                     packageID: packageID, schemaIDs: item.schemas.map(\.id))
                 userOwned = refreshed.userOwned
             }
+            await refreshManagedModelStorage()
         } catch {
             // Roll back neural model settings if package deployment failed.
             await Task.detached(priority: .utility) {
@@ -519,13 +653,20 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
     }
 
     static func friendlyModelName(for fileName: String) -> String {
-        switch fileName.lowercased() {
+        let lower = fileName.lowercased()
+        switch lower {
         case SongyanPinyinSettings.PerformanceTier.grammar12mFileName:
             return String(localized: "松烟语法模型")
         case SongyanPinyinSettings.PerformanceTier.lm18mFileName,
             SongyanPinyinSettings.PerformanceTier.lm30mFileName:
             return String(localized: "松烟语言模型")
         default:
+            if lower.hasSuffix(".sypack") {
+                return String(localized: "松烟语言包")
+            }
+            if lower.hasSuffix(".sybase") || lower.hasSuffix(".sylm") {
+                return String(localized: "松烟语言模型")
+            }
             return fileName
         }
     }
@@ -588,6 +729,11 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                         continue
                     }
                     missing.append(file)
+                case .languagePack:
+                    if Self.findStoredLanguagePack(fileName: file.fileName, in: neuralDir) != nil {
+                        continue
+                    }
+                    missing.append(file)
                 }
             }
             return LocalModelInspection(
@@ -612,6 +758,39 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
             return direct
         }
         return nil
+    }
+
+    private nonisolated static func findStoredLanguagePack(fileName: String, in dir: URL) -> URL? {
+        let lower = fileName.lowercased()
+        let settings = SongyanLMRuntime.loadSettings(in: dir)
+        if let existing = settings.packs.first(where: {
+            $0.displayName.lowercased() == lower || $0.name.lowercased() == lower
+        }) {
+            let candidate = dir.appendingPathComponent(existing.name)
+            if SongyanLMRuntime.validatePackFile(at: candidate) {
+                return candidate
+            }
+        }
+        let direct = dir.appendingPathComponent(fileName)
+        if SongyanLMRuntime.validatePackFile(at: direct) {
+            return direct
+        }
+        return nil
+    }
+
+    @discardableResult
+    private nonisolated static func pruneSupersededManagedModels(
+        for tier: SongyanPinyinSettings.PerformanceTier,
+        in dir: URL
+    ) throws -> SongyanLMRuntime.PruneResult {
+        try SongyanLMRuntime.pruneManagedModels(
+            in: dir,
+            managedModelFileNames: SongyanPinyinSettings.PerformanceTier.knownManagedNeuralFileNames,
+            keepingModelFileNames: tier.requiredFileNames(for: .languageModel),
+            managedPackFileNames: SongyanPinyinSettings.PerformanceTier.knownManagedPackFileNames,
+            keepingPackFileNames: tier.requiredFileNames(for: .languagePack),
+            managedGrammarFileNames: SongyanPinyinSettings.PerformanceTier.knownManagedGrammarFileNames,
+            keepingGrammarFileNames: tier.requiredFileNames(for: .grammar))
     }
 
     private nonisolated static func storeNeuralModel(from source: URL, canonicalFileName: String) throws {
@@ -888,6 +1067,7 @@ extension SchemeImportCenter {
         packageID: String,
         settings: SongyanPinyinSettings,
         grammarFileResource: RecipeFileResource? = nil,
+        removedResourcePaths: Set<String> = [],
         syncNeuralWiring: Bool = false,
         predictionEnabled: Bool = true
     ) async throws -> ManagedPatchResult {
@@ -947,6 +1127,7 @@ extension SchemeImportCenter {
                     recipe: recipe,
                     additionalRecipes: additionalRecipes,
                     resources: resources,
+                    removedResourcePaths: removedResourcePaths,
                     extraFiles: [SongyanPinyinScheme.settingsFileName: settingsData],
                     change: settings)
             },

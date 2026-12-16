@@ -20,17 +20,22 @@ final class SongyanPinyinSettingsTests: XCTestCase {
         ]
     }
 
-    func testDetectionGateMatchesOnlySongyanPinyinAndFourCanonicalSchemas() {
+    func testDetectionGateMatchesOnlySongyanPinyinAndCanonicalSchemas() {
         XCTAssertEqual(
             SongyanPinyinScheme.allSchemaIDs,
-            ["songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy"])
+            ["songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy", "songyan_jyutping"])
+        XCTAssertTrue(SongyanPinyinScheme.isKnownSchema("songyan_jyutping"))
         XCTAssertTrue(SongyanPinyinScheme.isSongyanPinyin(schemaIDs: ["songyan_pinyin"]))
         XCTAssertTrue(
             SongyanPinyinScheme.isSongyanPinyin(
-                schemaIDs: ["songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy"]))
+                schemaIDs: [
+                    "songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy", "songyan_jyutping",
+                ]))
         XCTAssertEqual(
-            SongyanPinyinScheme.targetSchemaIDs(in: ["songyan_pinyin", "songyan_flypy", "songyan_t9"]),
-            ["songyan_pinyin", "songyan_flypy"])
+            SongyanPinyinScheme.targetSchemaIDs(in: [
+                "songyan_pinyin", "songyan_flypy", "songyan_jyutping", "songyan_t9",
+            ]),
+            ["songyan_pinyin", "songyan_flypy", "songyan_jyutping"])
 
         // Built-in basic pinyin and third-party schemes must never activate dedicated UI or settings.
         XCTAssertFalse(SongyanPinyinScheme.isSongyanPinyin(schemaIDs: ["songyan_quanpin"]))
@@ -333,9 +338,11 @@ final class SongyanPinyinSettingsTests: XCTestCase {
 
         let prepared = try RecipePackageManager(rootURL: storeDir).prepareSchemeImport(directory: packageDir)
 
-        // Option B: default.yaml enables ONLY songyan_pinyin while all 4 schemas remain discoverable.
+        // Option B: default.yaml enables ONLY songyan_pinyin while all 4 bundled schemas remain discoverable.
         XCTAssertEqual(prepared.offeredSchemaIDs, ["songyan_pinyin"])
-        XCTAssertEqual(Set(prepared.schemaIDs), Set(SongyanPinyinScheme.allSchemaIDs))
+        XCTAssertEqual(
+            Set(prepared.schemaIDs),
+            Set(["songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy"]))
         XCTAssertTrue(SongyanPinyinScheme.isSongyanPinyin(schemaIDs: prepared.offeredSchemaIDs))
         XCTAssertTrue(SongyanPinyinScheme.isSongyanPinyin(sourceFiles: prepared.sourceFiles))
         XCTAssertEqual(
@@ -480,5 +487,66 @@ final class SongyanPinyinSettingsTests: XCTestCase {
         XCTAssertEqual(
             again.preparedBytes(for: "songyan_pinyin.custom.yaml"),
             wired.preparedBytes(for: "songyan_pinyin.custom.yaml"))
+    }
+
+    func testManagedModelInventoryAndUpgradePendingDetection() {
+        typealias Tier = SongyanPinyinSettings.PerformanceTier
+
+        let packSpec = Tier.RequiredModelFile(
+            fileName: "songyan_v10_yue.sypack",
+            kind: .languagePack,
+            url: Tier.modelBaseURL.appendingPathComponent("songyan_v10_yue.sypack"),
+            approxBytes: 12_000_000)
+        XCTAssertEqual(packSpec.kind, .languagePack)
+
+        XCTAssertTrue(Tier.isManagedNeuralFileName("songyan_lm_18m_q4.sylm"))
+        XCTAssertTrue(Tier.isManagedNeuralFileName("SONGYAN_LM_30M_Q4.SYLM"))
+        XCTAssertTrue(Tier.isManagedNeuralFileName("songyan_lm_50m_q4.sylm"))
+        XCTAssertTrue(Tier.isManagedGrammarFileName("songyan_gram_12m.sygr"))
+        XCTAssertTrue(Tier.isManagedFileName("songyan_lm_18m_q4.sylm"))
+        XCTAssertFalse(Tier.isManagedFileName("user_custom_model.sybase"))
+        XCTAssertFalse(Tier.isManagedFileName("custom_pack_yue.sypack"))
+
+        XCTAssertEqual(
+            Tier.light.supersededManagedNeuralFileNames,
+            Set(["songyan_lm_30m_q4.sylm", "songyan_lm_50m_q4.sylm"]))
+        XCTAssertEqual(
+            Tier.balance.supersededManagedNeuralFileNames,
+            Set(["songyan_lm_18m_q4.sylm", "songyan_lm_50m_q4.sylm"]))
+        XCTAssertEqual(
+            Tier.off.supersededManagedNeuralFileNames,
+            Tier.knownManagedNeuralFileNames)
+
+        // `.off` never reports a pending upgrade.
+        XCTAssertFalse(Tier.off.hasManagedUpgradePending(activeModelName: "songyan_lm_18m_q4.sylm"))
+        // Matching active file on `.light` has no pending upgrade.
+        XCTAssertFalse(Tier.light.hasManagedUpgradePending(activeModelName: "songyan_lm_18m_q4.sylm"))
+        // Legacy v9 `.sylm` while target spec is v10 `.sybase` triggers upgrade detection.
+        XCTAssertTrue(
+            Tier.hasManagedUpgradePending(
+                activeModelName: "songyan_lm_18m_q4.sylm",
+                targetModelFileName: "songyan_v10_s.sybase",
+                requiredPackFileNames: [],
+                installedPackNames: []))
+        // Missing required `.sypack` triggers upgrade detection even when base model matches.
+        XCTAssertTrue(
+            Tier.hasManagedUpgradePending(
+                activeModelName: "songyan_v10_s.sybase",
+                targetModelFileName: "songyan_v10_s.sybase",
+                requiredPackFileNames: ["songyan_v10_yue.sypack"],
+                installedPackNames: []))
+        XCTAssertFalse(
+            Tier.hasManagedUpgradePending(
+                activeModelName: "songyan_v10_s.sybase",
+                targetModelFileName: "songyan_v10_s.sybase",
+                requiredPackFileNames: ["songyan_v10_yue.sypack"],
+                installedPackNames: ["songyan_v10_yue.sypack"]))
+        // Custom user-imported model is never treated as a stale managed file.
+        XCTAssertFalse(
+            Tier.hasManagedUpgradePending(
+                activeModelName: "my_custom_v10.sybase",
+                targetModelFileName: "songyan_v10_s.sybase",
+                requiredPackFileNames: [],
+                installedPackNames: []))
     }
 }
