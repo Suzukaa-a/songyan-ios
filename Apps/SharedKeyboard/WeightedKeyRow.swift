@@ -580,26 +580,7 @@ final class KeyboardGlideAnchor: UIView, UIGestureRecognizerDelegate {
         guard text.count == 1, let first = text.first else { return [] }
         let transport = first.lowercased().first ?? first
         if isCode, first >= "2" && first <= "9" {
-            let t9: String
-            switch first {
-            case "2": t9 = "abc"
-            case "3": t9 = "def"
-            case "4": t9 = "ghi"
-            case "5": t9 = "jkl"
-            case "6": t9 = "mno"
-            case "7": t9 = "pqrs"
-            case "8": t9 = "tuv"
-            case "9": t9 = "wxyz"
-            default: t9 = ""
-            }
-            // Prefer explicit ASCII letters shown on the key if custom-grouped, else standard T9.
-            let combined = (cap.subtitle ?? "") + cap.title
-            var seen: Set<Character> = []
-            let explicit = combined.lowercased().filter { c in
-                c >= "a" && c <= "z" && seen.insert(c).inserted
-            }
-            let letters = explicit.count >= 2 ? Array(explicit) : Array(t9)
-            return letters.map { ($0, transport) }
+            return []
         }
         if GlideGeometry.keyIndex(first) >= 0 {
             var seen: Set<Character> = []

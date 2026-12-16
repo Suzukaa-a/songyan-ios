@@ -131,6 +131,13 @@ public enum SongyanGlideProfile: String, CaseIterable, Sendable {
     where C.Element == String {
         availableSchemaIDs.contains(packagePrimarySchemaID)
     }
+
+    /// 9-key folds 3–4 letters onto each digit key, so a single glide trajectory cannot distinguish
+    /// same-key repeats (e.g. `sha` 742 vs `shi a` 7442) and cannot target exact T9 digit lengths.
+    /// Switching 9-key to its 26-key English page remains eligible.
+    public static func supportsLayout(_ layout: KeyboardLayoutKind, isEnglishMode: Bool) -> Bool {
+        isEnglishMode || layout != .phone9
+    }
 }
 
 /// Exact Mandarin syllable -> key-sequence encoder matching `songyan_algebra.yaml` for
@@ -303,7 +310,6 @@ public enum GlideGeometry {
             var distinctPositions = 0
             var lastX: Float?
             var lastY: Float?
-            let maxLetters = min(limit * 2, 10)
             for (k, d) in hits {
                 let samePos: Bool
                 if let lx = lastX, let ly = lastY {
@@ -317,7 +323,6 @@ public enum GlideGeometry {
                     lastX = k.x
                     lastY = k.y
                 }
-                if result.count >= maxLetters { break }
                 result.append((k.ch, d))
             }
             return result

@@ -274,6 +274,31 @@ final class GlideAndEnglishMemoryTests: XCTestCase {
         XCTAssertEqual(polls, 4, "the decoder stops at the first poll after cancellation")
     }
 
+    func testPhone9DisablesChineseGlideWhileKeepingEnglishAndOtherLayoutsEligible() {
+        XCTAssertFalse(SongyanGlideProfile.supportsLayout(.phone9, isEnglishMode: false))
+        XCTAssertTrue(SongyanGlideProfile.supportsLayout(.phone9, isEnglishMode: true))
+        for layout: KeyboardLayoutKind in [.qwerty26, .merged18, .merged14] {
+            XCTAssertTrue(SongyanGlideProfile.supportsLayout(layout, isEnglishMode: false))
+            XCTAssertTrue(SongyanGlideProfile.supportsLayout(layout, isEnglishMode: true))
+        }
+    }
+
+    func testNearbyKeysKeepsEveryLetterOnMergedPhysicalKeysWithinLimit() {
+        let groups: [(String, Float, Float)] = [
+            ("abc", 0, 0), ("def", 100, 0), ("ghi", 200, 0), ("jkl", 0, 100), ("mno", 100, 100),
+        ]
+        var centers: [GlideKeyCenter] = []
+        for (letters, x, y) in groups {
+            for ch in letters {
+                centers.append(GlideKeyCenter(ch: ch, x: x, y: y, width: 100, height: 100))
+            }
+        }
+        let keyMap = GlideGeometry.KeyMap(centers)
+        let nearby = keyMap.nearbyKeys(x: 100, y: 0, maxDistKeys: 1.5, limit: 4)
+        let letters = Set(nearby.map(\.0))
+        XCTAssertEqual(letters, Set("abcdefghimno"), "all 4 nearby physical keys keep all 3 letters")
+    }
+
     // MARK: English memory
 
     func testEachWordKeepsItsMostFrequentFollowersWithinCapacity() {

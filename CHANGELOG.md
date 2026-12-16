@@ -19,6 +19,7 @@
 
 ### 改进
 
+- 「键盘外观」新增应用内「编辑当前外观」与「编辑外观」页面，可直接调整浅色/深色配色、纯色/渐变/图片背景、按键圆角/描边/阴影、内缩间距与字号字重并实时预览；同时移除「在网页上编辑外观」入口，保留外观文件与剪贴板 JSON 导入导出。
 - 滑行输入末尾冲出字母区（如划到换行、空格或屏幕边缘抬手）时不再丢失整笔输入或被末尾轨迹拖偏，同时减少短划起步时误闪长词。
 - 松烟拼音纠错新增全拼末位 `-ian`/`-ain` 换位（如 `jintain` →「今天」）与自然码、微软双拼支持，并按手指按下与轻滑落点记录按键偏移；英文模式拼错单词时，候选栏会补充相近拼写建议供轻点替换。
 - 使用松烟拼音时，即使未开启语言模型，在 26 键打字误触相邻按键（如把「比如」`bi ru` 按成 `bi eu`）也能结合按键落点自动纠错，不影响正常拼写与中英混输。
@@ -30,7 +31,7 @@
 - 错键纠正现与语言模型整句重排衔接，改善 `t` 与 `y` 等邻键误触后的候选表现；退格后也会继续启用语言模型重排。
 - 优化键盘冷启动弹出速度与锁屏/后台内存占用：提升首帧资源读取优先级、移除主线程脚本扫描与重复读盘，并延迟按需加载滑行词典、在锁屏或后台时主动回收临时缓存。
 - 松烟拼音打字更快，长句时尤其明显；邻近按键打错时的纠正更准确，选中纠正后的词不再把打错的拼音记进用户词库。
-- 滑行输入不再限制 26 键，14 键、18 键、9 键与自定义字母布局均可使用，支持边滑边出候选并放宽轨迹容差，改为单次提交减少快速连滑时的候选卡顿。
+- 滑行输入不再限制 26 键，14 键、18 键与自定义字母布局均可使用（9 键中文不支持，切出的 26 键英文页仍支持），支持边滑边出候选并放宽轨迹容差，改为单次提交减少快速连滑时的候选卡顿。
 - 在键盘的「键盘设置」里点按「调整键盘高度」，现在可直接在键盘本体顶部上下拖动实时缩放高度。
 - 滑行输入不再自动上屏，改为连续拼写并支持按退格键逐笔撤销。
 - 「输入选项」的键盘高度改为 80%–125% 连续调节，支持实时拖动预览。
@@ -92,6 +93,7 @@
 
 ### Improved
 
+- Added an in-app "Edit appearance" screen in Keyboard appearance with live native keyboard preview for light/dark colors, solid/gradient/photo backgrounds, key corner radius/border/shadow, insets, and text size/weight, replacing the "Edit appearance on the web" link while keeping JSON file and clipboard import/export.
 - Glide typing no longer drops or skews the stroke when your finger overshoots past the letter keys onto Return, Space, or the screen edge, and short initial drags are less likely to flash unrelated long words.
 - Expanded Songyan Pinyin typo correction with trailing `-ian`/`-ain` transposition repair (such as `jintain` → "今天"), Ziranma and Microsoft Shuangpin support, and touch-down / slide-recovery key-offset tracking; in English mode, mistyped words now surface close spelling suggestions to tap and replace.
 - With Songyan Pinyin, neighboring-key typos on 26-key layouts (such as typing `bi eu` for `bi ru`) are now corrected using touch position even when the language model is off, without affecting normal spelling or mixed English input.
@@ -103,7 +105,7 @@
 - Unified broken-keystroke typo repair with language-model sentence scoring (including `t`/`y` slips) and kept language-model reranking active after Backspace.
 - Faster keyboard cold-start popup and lower suspended memory on lock/background: elevated first-frame resource reads, moved script loading off the main thread, eliminated duplicate startup reads, deferred glide lexicons until actual glide strokes, and trimmed transient caches on background/lock.
 - Typing with Songyan Pinyin is faster, especially in long sentences; corrections for neighboring-key typos are more accurate, and picking a corrected word no longer saves the mistyped spelling to your user dictionary.
-- Glide typing is no longer limited to 26-key layouts (now works on 14-, 18-, 9-key, and custom letter layouts), shows live candidates while sliding with more forgiving path tolerance, and feeds strokes atomically to avoid candidate stutter with the on-device language model.
+- Glide typing is no longer limited to 26-key layouts (now works on 14-, 18-key, custom letter layouts, and the 26-key English page of 9-key; 9-key Chinese stays tap-only), shows live candidates while sliding with more forgiving path tolerance, and feeds strokes atomically to avoid candidate stutter with the on-device language model.
 - Tapping "Adjust keyboard height" in Keyboard Settings now lets you drag directly on the real keyboard to resize it live in place.
 - Glide typing no longer auto-commits; consecutive strokes stay in composition and Backspace undoes one stroke at a time.
 - Replaced the 3 fixed keyboard height presets in Input options with a continuous 80%–125% control and a live draggable preview.

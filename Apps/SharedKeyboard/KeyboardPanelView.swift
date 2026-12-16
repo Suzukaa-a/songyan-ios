@@ -1043,7 +1043,7 @@ public struct KeyboardPanelView: View {
             KeyboardGlideTyping(
                 isActive: {
                     controller.canGlideType(
-                        isLettersPage: page == .letters,
+                        isLettersPage: page == .letters && !usesStandardT9,
                         enabled: KeyboardGlideTypingPreferences.isEnabled)
                 },
                 isIdle: { !showsCoveringPanel },

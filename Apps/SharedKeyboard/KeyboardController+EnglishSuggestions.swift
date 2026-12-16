@@ -432,14 +432,16 @@ extension KeyboardController {
     }
 
     /// True when glide typing is turned on, inside a normal text field, under Songyan Pinyin,
-    /// and on any letter surface (26-key, 14-key, 18-key, 9-key, or custom letter layouts).
+    /// and on an eligible letter surface (26-key, 18-key, 14-key, custom letter layouts, or the
+    /// 26-key English page of 9-key; excludes the 9-key Chinese keypad).
     public func canGlideType(isLettersPage: Bool, enabled: Bool) -> Bool {
         guard !retired, inputUnavailableReason == nil,
             enabled,
             !hostIsSecureTextEntry,
             hostFieldMarks == .sentence,
             isLettersPage,
-            isSongyanPinyinPackage
+            isSongyanPinyinPackage,
+            SongyanGlideProfile.supportsLayout(layout, isEnglishMode: isEnglishMode)
         else { return false }
         let profile = SongyanGlideProfile.from(schemaID: selectedSchemaID)
         return isEnglishMode || profile != nil

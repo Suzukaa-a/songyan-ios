@@ -163,7 +163,7 @@ struct InputOptionsView: View {
                     ) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("滑行输入")
-                            Text("在键盘上连滑字母打字。开启后会关闭「横滑移动光标」。")
+                            Text("在键盘上连滑字母打字（不支持 9 键）。开启后会关闭「横滑移动光标」。")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
