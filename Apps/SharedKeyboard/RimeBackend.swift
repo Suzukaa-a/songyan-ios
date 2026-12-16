@@ -196,7 +196,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     private var storedNeuralModelLoaded = false
     private var storedTier3OnDemandActive = false
     private var storedNeuralEnabled = true
-    private var storedUseNativeImeMiddleware = true
+    private var storedUseNativeImeMiddleware = false
     private var storedNativeImeBound = false
     private var storedNativeImeIsT9 = false
     private var storedLastNativeSnapshot: NativeImeSnapshot?
@@ -1294,7 +1294,8 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     // MARK: - SongyanIME native two-stage middleware
 
     /// Feature gate for routing Songyan schemas through the native C++20 two-stage middleware.
-    /// Enabled by default (fail-closed to librime on non-Songyan schemas or pre-rebuild RimeKit).
+    /// Opt-in / experimental (off by default until real-lexicon 9-key, backspace, and Rime parity
+    /// gaps are resolved; always fails closed to librime when off or on non-Songyan schemas).
     public var useNativeImeMiddleware: Bool {
         get { locked { storedUseNativeImeMiddleware } }
         set {
