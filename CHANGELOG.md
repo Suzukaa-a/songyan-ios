@@ -56,6 +56,7 @@
 
 ### 修复
 
+- 修复快速连续打字时候选栏频繁闪动的问题，并提升中英混输（含常见英文缩写与轻微拼错）及 26 键、9 键错键纠错的准确度。
 - 修复在「语言模型」中手动选用已导入的模型后，键盘未及时切到新模型并启用完整重排的问题。
 - 修复 9 键键盘「符」键上角标 `0` 只能长按输入、上下滑动手势不响应的问题。
 - 修复「粘贴外观 JSON」粘贴后「导入」按钮保持不可用及导入内置外观 JSON 报错的问题，并支持自动识别带代码块包裹的 JSON；同时修复「快捷内容」搜索结果被键盘遮挡、键盘低高度下角标与双拼提示拥挤以及小鹤双拼 `l` 键 `iang/uang` 被省略截断的问题。
@@ -134,6 +135,7 @@
 
 ### Fixed
 
+- Fixed the candidate bar flickering during fast continuous typing, and improved mixed-English input (including common abbreviations and minor typos) alongside 26-key and 9-key typo correction accuracy.
 - Fixed manually selecting an imported model in Language model not immediately activating the model and full candidate reranking in the keyboard.
 - Fixed the 9-key symbol key's corner `0` only responding to long-press and ignoring vertical flick gestures.
 - Fixed the Import button staying disabled after pasting in "Paste appearance JSON" and importing built-in appearance JSON failing (with automatic unwrapping of fenced JSON snippets); also fixed Quick content search results being squeezed by the mini keypad, cramped keycap labels and hints at 60% height, and `iang/uang` truncating on the Xiaohe `l` key.

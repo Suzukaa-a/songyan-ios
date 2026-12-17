@@ -535,10 +535,20 @@ extension KeyboardController {
             rescored.isComposing,
             snapshot.rawInput == rescored.rawInput
         else { return }
-        backend.acceptRescoredNativeSnapshot(rescored)
+        let updated = backend.acceptRescoredNativeSnapshot(rescored)
         let nextRail = NativeImeRailState(locked: rescored.railLocked, options: rescored.railOptions)
-        if nativeImeRail != nextRail { nativeImeRail = nextRail }
-        session.refresh()
+        let railChanged = nativeImeRail != nextRail
+        if railChanged { nativeImeRail = nextRail }
+        let visualChanged =
+            railChanged
+            || updated.preedit != snapshot.preedit
+            || updated.preeditCaretByte != snapshot.preeditCaretByte
+            || updated.candidates != snapshot.candidates
+            || updated.highlightedIndex != snapshot.highlightedIndex
+            || updated.isLastPage != snapshot.isLastPage
+        if visualChanged {
+            session.refresh()
+        }
     }
 
     func applyNativeImeRailLock(_ lockedSnap: NativeImeSnapshot, backend: RimeBackend) {
