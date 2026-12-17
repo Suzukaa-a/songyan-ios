@@ -836,16 +836,53 @@ SyllableLattice BuildSyllableLattice(
     }
   }
 
+  // Compute forward exact/fuzzy reachability alongside backward `strict_reach` to
+  // distinguish intentional acronyms (`nh`, `zg`, `zgs`, `jttqzbc`) from full-pinyin
+  // sentences containing a localized typo (`beijjng`, `huigyn`, `damgchuxian...`).
+  std::vector<bool> fwd_exact(n + 1, false);
+  fwd_exact[0] = true;
+  for (size_t i = 0; i < n; ++i) {
+    if (!fwd_exact[i]) continue;
+    if (lower[i] == '\'') {
+      fwd_exact[i + 1] = true;
+      continue;
+    }
+    for (const auto& e : lat.edges[i]) {
+      if (!e.is_exact && !e.is_fuzzy) continue;
+      size_t nxt = e.end;
+      while (nxt < n && lower[nxt] == '\'') ++nxt;
+      fwd_exact[nxt] = true;
+    }
+  }
+  size_t max_fwd = 0;
+  for (size_t i = n; i > 0; --i) {
+    if (fwd_exact[i]) {
+      max_fwd = i;
+      break;
+    }
+  }
+  size_t min_bwd = n;
+  for (size_t i = 0; i < n; ++i) {
+    if (strict_reach[i]) {
+      min_bwd = i;
+      break;
+    }
+  }
+  const bool looks_like_abbrev = (n <= 4) || (max_fwd + (n - min_bwd) < n / 2);
+
   // Emit 1-letter / digraph-initial abbreviations ONLY when strict exact/fuzzy parsing
-  // fails (e.g. `nh` -> `你好`, `zg` -> `中国`, `hg` -> `香港`, `zgs` -> `中国是`), or at a
-  // trailing unfinished consonant. This prevents valid words like `nide` -> `你的而` or
-  // `kaixin` -> `可爱新` from being polluted by mid-word single-letter splits.
+  // fails. For full-pinyin sentences with a localized typo (`!looks_like_abbrev`), only
+  // emit abbreviations at the live segment end (e.g. `niyoutubezhangh`) so mid-word
+  // 1-letter splits (`bei+j+n+g` -> `被军官`, `hui+g+n` -> `灰姑娘`, `da+m+g` -> `大美国`)
+  // never overpower clean 1-edit typo repairs.
   if (opts.enable_abbrev && !strict_reach[0]) {
     for (size_t i = 0; i < n; ++i) {
       if (lock_at_pos[i] >= 0 || lower[i] == '\'') continue;
       const size_t max_len = std::min<size_t>(2, n - i);
       for (size_t len = 1; len <= max_len; ++len) {
         if (span_touches_lock(i, i + len) || span_has_sep(i, i + len)) break;
+        const bool at_seg_end = (i + len == n) || (lower[i + len] == '\'');
+        if (!looks_like_abbrev && !at_seg_end) continue;
         const auto* node = trie.Walk(std::string_view(lower.data() + i, len));
         if (!node || node->abbrev_ids.empty()) continue;
         const size_t cap =
@@ -884,32 +921,102 @@ SyllableLattice BuildSyllableLattice(
     }
   }
 
-  // Pass 2: Spatial QWERTY typo edges ONLY when strict exact/fuzzy parse fails!
-  if (opts.enable_typo && !strict_reach[0] && n >= 3 && n <= 48) {
+  auto is_qwerty_neighbor = [](char a, char b) -> bool {
+    if (a == b) return true;
+    for (const auto& nb : GetQwertyNeighbors(a)) {
+      if (nb.key == b) return true;
+    }
+    return false;
+  };
+
+  // Helper: true if `[s, e)` is ALREADY completely segmented by exact/fuzzy edges.
+  auto span_exact_covered = [&](size_t s, size_t e) -> bool {
+    if (s >= e || e > n) return false;
+    const size_t span = e - s;
+    std::vector<bool> r(span + 1, false);
+    r[0] = true;
+    for (size_t off = 0; off < span; ++off) {
+      if (!r[off]) continue;
+      const size_t p = s + off;
+      if (lower[p] == '\'') {
+        r[off + 1] = true;
+        continue;
+      }
+      for (const auto& ed : lat.edges[p]) {
+        if (!ed.is_exact && !ed.is_fuzzy) continue;
+        if (ed.end <= e) r[ed.end - s] = true;
+      }
+    }
+    return r[span];
+  };
+
+  // Pass 2: Spatial QWERTY 4-edit typo edges ONLY when strict exact/fuzzy parse fails!
+  // Scope deletion (2a) & omission-insertion (2d) to the broken window `[win_lo, win_hi]`
+  // around `(max_fwd, min_bwd)` so clean spans are never fragmented into `ima`/`nsa`/`nba`,
+  // while allowing within-syllable swap (2b) & neighbor substitution (2c) across `0..n`
+  // (guarded by `is_exact_slice` & `span_exact_covered`) so double-typo sentences repair both.
+  if (opts.enable_typo && !strict_reach[0] && n >= 3 && n <= 96) {
+    const size_t lo_edge = std::min(max_fwd, min_bwd);
+    const size_t hi_edge = std::max(max_fwd, min_bwd);
+    const size_t win_lo = (lo_edge > 6) ? (lo_edge - 6) : 0;
+    const size_t win_hi = std::min(n, hi_edge + 6);
     std::string buf;
-    buf.reserve(kMaxSyllableKeys + 1);
+    buf.reserve(kMaxSyllableKeys + 2);
     for (size_t i = 0; i < n; ++i) {
       if (lock_at_pos[i] >= 0 || lower[i] == '\'') continue;
+      const bool in_broken_window = (i >= win_lo && i < win_hi);
       const size_t max_len = std::min(kMaxSyllableKeys + 1, n - i);
-      for (size_t len = 2; len <= max_len; ++len) {
+      for (size_t len = 1; len <= max_len; ++len) {
         if (span_touches_lock(i, i + len) || span_has_sep(i, i + len)) break;
         const std::string_view slice(lower.data() + i, len);
+        const auto* exact_slice_node = trie.Walk(slice);
+        const bool is_exact_slice =
+            (exact_slice_node != nullptr && !exact_slice_node->exact_ids.empty());
+        // Never apply deletion (2a) or omission-insertion (2d) across a clean multi-syllable
+        // exact span (`moyu` = `mo+yu`, `xiangya` = `xiang+ya`, `maima` = `mai+ma`).
+        const bool is_clean_multi = !is_exact_slice && len >= 2 && span_exact_covered(i, i + len);
 
-        // 2a. Double-tap accidental repeat deletion (`niihao` -> `nihao`, `haao` -> `hao`).
-        if (len >= 3 && len <= kMaxSyllableKeys + 1) {
-          for (size_t k = 0; k + 1 < len; ++k) {
-            if (slice[k] != slice[k + 1]) continue;
+        // 2a. Accidental extra-key deletion (`niihao` -> `nihao`, `join` -> `jin`, `zzai` -> `zai`).
+        // Never delete a character out of an already-exact syllable, and keep non-dup
+        // deletion steeply penalized and scoped to the broken window.
+        if (in_broken_window && !is_exact_slice && !is_clean_multi && len >= 3 &&
+            len <= kMaxSyllableKeys + 1) {
+          for (size_t k = 0; k < len; ++k) {
+            const bool is_dup =
+                (k > 0 && slice[k] == slice[k - 1]) || (k + 1 < len && slice[k] == slice[k + 1]);
+            // Never delete a live trailing non-duplicate consonant (`duoc` -> `duo + c`,
+            // `niyoutubezhanghaos` -> `ni youtube zhang hao + s`).
+            if (i + k + 1 == n && !is_dup) {
+              const auto* tail_node = trie.Walk(std::string_view(lower.data() + n - 1, 1));
+              if (tail_node && !tail_node->abbrev_ids.empty()) continue;
+            }
+            // Never steal the non-duplicate opening letter of a following exact syllable
+            // (e.g. `haoshis`: do not turn `hao + shi` into `haos(del s) + his`).
+            if (k + 1 == len && !is_dup) {
+              bool next_has_exact = false;
+              for (const auto& ne : lat.edges[i + k]) {
+                if (ne.is_exact) {
+                  next_has_exact = true;
+                  break;
+                }
+              }
+              if (next_has_exact) continue;
+            }
             buf.assign(slice.substr(0, k));
             buf.append(slice.substr(k + 1));
             const auto* node = trie.Walk(buf);
             if (!node || node->exact_ids.empty()) continue;
+            const bool is_graze =
+                !is_dup && ((k > 0 && is_qwerty_neighbor(slice[k], slice[k - 1])) ||
+                            (k + 1 < len && is_qwerty_neighbor(slice[k], slice[k + 1])));
+            const float del_pen = is_dup ? kPenaltyTypoDoubleTap : (is_graze ? 2.20f : 2.90f);
             for (uint16_t id : node->exact_ids) {
               LatticeEdge e;
               e.start = static_cast<uint16_t>(i);
               e.end = static_cast<uint16_t>(i + len);
               e.syllable_id = id;
               e.is_typo = true;
-              e.penalty = kPenaltyTypoDoubleTap;
+              e.penalty = del_pen;
               AddLatticeEdge(lat.edges[i], e);
               lat.used_typo_edges = true;
             }
@@ -918,14 +1025,38 @@ SyllableLattice BuildSyllableLattice(
 
         if (len > kMaxSyllableKeys) continue;
 
+        // 2d. Dropped-key / omission single-letter insertion inside broken spans
+        // (`meiweti` -> `we` -> `wen`, `jintiantianqibcuo` -> `b` -> `bu`, `beijng` -> `jing`).
+        if (in_broken_window && !is_exact_slice && !is_clean_multi && len >= 1 &&
+            len <= kMaxSyllableKeys - 1 && (!fwd_exact[i] || !strict_reach[i + len])) {
+          for (size_t k = 0; k <= len; ++k) {
+            for (char ch = 'a'; ch <= 'z'; ++ch) {
+              buf.assign(slice.substr(0, k));
+              buf.push_back(ch);
+              buf.append(slice.substr(k));
+              const auto* node = trie.Walk(buf);
+              if (!node || node->exact_ids.empty()) continue;
+              for (uint16_t id : node->exact_ids) {
+                LatticeEdge e;
+                e.start = static_cast<uint16_t>(i);
+                e.end = static_cast<uint16_t>(i + len);
+                e.syllable_id = id;
+                e.is_typo = true;
+                e.penalty = (len == 1) ? 2.25f : 1.85f;
+                AddLatticeEdge(lat.edges[i], e);
+                lat.used_typo_edges = true;
+              }
+            }
+          }
+        }
+
+        if (len < 2) continue;
+
         // Skip blind swap/substitution typo rewrites over an already-exact syllable (`ye`,
         // `ma`, `ni`) unless a genuine near-edge touch slip (hypot >= 0.38) occurred.
         // Real touchscreens always have 0.01..0.25 center-tap jitter; gating on >= 0.38
         // plus an exact-overwrite penalty prevents CSW sentences (`niyeyongclaudema`) from
         // mutating valid Chinese syllables (`ye` -> `he`, `ma` -> `na`).
-        const auto* exact_slice_node = trie.Walk(slice);
-        const bool is_exact_slice =
-            (exact_slice_node != nullptr && !exact_slice_node->exact_ids.empty());
         if (is_exact_slice) {
           bool has_edge_slip = false;
           for (size_t k = 0; k < len; ++k) {
@@ -987,6 +1118,33 @@ SyllableLattice BuildSyllableLattice(
   }
 
   RecomputeReachability(lat, lower);
+
+  // Fallback mid-sentence abbreviations with steep penalty ONLY when even Pass-2 typo
+  // edges could not reach end (e.g. partial abbreviations mixed inside longer strings).
+  if (opts.enable_abbrev && !strict_reach[0] && !looks_like_abbrev && !lat.can_reach_end[0]) {
+    for (size_t i = 0; i < n; ++i) {
+      if (lock_at_pos[i] >= 0 || lower[i] == '\'') continue;
+      const size_t max_len = std::min<size_t>(2, n - i);
+      for (size_t len = 1; len <= max_len; ++len) {
+        if (span_touches_lock(i, i + len) || span_has_sep(i, i + len)) break;
+        const bool at_seg_end = (i + len == n) || (lower[i + len] == '\'');
+        if (at_seg_end) continue;
+        const auto* node = trie.Walk(std::string_view(lower.data() + i, len));
+        if (!node || node->abbrev_ids.empty()) continue;
+        const size_t cap = std::min<size_t>(node->abbrev_ids.size(), 8);
+        for (size_t k = 0; k < cap; ++k) {
+          LatticeEdge e;
+          e.start = static_cast<uint16_t>(i);
+          e.end = static_cast<uint16_t>(i + len);
+          e.syllable_id = node->abbrev_ids[k];
+          e.is_abbrev = true;
+          e.penalty = 3.85f + 0.01f * static_cast<float>(k);
+          AddLatticeEdge(lat.edges[i], e);
+        }
+      }
+    }
+    RecomputeReachability(lat, lower);
+  }
   return lat;
 }
 

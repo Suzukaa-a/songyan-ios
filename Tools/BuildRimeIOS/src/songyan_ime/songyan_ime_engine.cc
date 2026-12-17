@@ -18,7 +18,7 @@ constexpr size_t kT9BeamWidth = 24;
 constexpr size_t kMaxPhraseSyllables = 6;
 constexpr size_t kMaxChainsPerPos = 512;
 constexpr size_t kMaxEnglishSpanLen = 18;
-constexpr size_t kRescoreTopK = 12;
+constexpr size_t kRescoreTopK = 16;
 
 constexpr float kMultiSylCohesion = 1.25f;
 constexpr float kWordBoundaryPenalty = -1.15f;
@@ -579,6 +579,9 @@ void ImeEngine::DecodeViterbiAndCsw() {
       size_t typo_used = 0;
       for (const auto& e : edges) {
         if (used >= fanout_cap || chains.size() >= max_chains) break;
+        // Never mix typo + abbrev inside the same multi-syllable chain (`huigyn` ->
+        // `hui + gu(typo) + n(abbrev)` = `灰姑娘` beating `回滚`).
+        if ((cur.has_typo && e.is_abbrev) || (cur.has_non_exact && e.is_typo)) continue;
         if (e.is_typo) {
           if (cur.has_typo || typo_used >= 3) continue;
           ++typo_used;
@@ -649,14 +652,15 @@ void ImeEngine::DecodeViterbiAndCsw() {
       if (user_hits.empty() && dict_hits.empty()) continue;
 
       auto expand_entry = [&](const LexiconEntry& entry) {
-        // Never award multi-syllable cohesion to typo-repaired chains (prevents a typo'd
-        // 2-char phrase like `ni+he` from beating exact `ni+ye` in CSW sentences such as
-        // `niyeyongclaudema`). Award full cohesion for exact chains and partial cohesion
-        // for multi-syllable dict phrases under abbrev/prefix completion (`nh` -> `你好`,
-        // `436943642` -> `很正常`, `9674` -> `我是`).
+        // Award full cohesion for exact chains, partial cohesion (0.70x) for typo-repaired
+        // multi-syllable dict phrases (`beijjng` -> `北京`, `huigyn` -> `回滚`, `damgchu` ->
+        // `当初` — safe because Pass 2 already blocks exact-syllable overwrites unless a
+        // >=0.38 edge slip occurs and adds +1.25 overwrite penalty), and 0.65x for abbrev
+        // dict phrases (`nh` -> `你好`, `436943642` -> `很正常`).
         const float cohesion =
             ch.has_typo
-                ? 0.0f
+                ? ((ch.len >= 2) ? (0.70f * kMultiSylCohesion * static_cast<float>(ch.len - 1))
+                                 : 0.0f)
                 : (!ch.has_non_exact
                        ? (kMultiSylCohesion * static_cast<float>(ch.len - 1))
                        : ((ch.len >= 2)
@@ -764,19 +768,9 @@ void ImeEngine::DecodeViterbiAndCsw() {
         const bool is_full_input = (pos == 0 && pos + len == n);
         // On T9, never allow 2-digit English collisions (`43` -> `he/if/ID`) to hijack Chinese.
         if (is_t9 && len < 3) continue;
-        // Avoid tiny 2-letter mid-sentence English hijack; allow >=3 mid-sentence,
-        // or >=2 for pure full-input English (26-key / DP / Jyutping).
-        if (!is_full_input && len < 3) continue;
-        // On Double Pinyin, avoid hijacking valid DP key pairs (`woxlquiffj` -> `quiff`).
-        if (is_dp && !is_full_input && clean_dp_input && len < 6) continue;
-
-        const bool exact_only = !is_full_input;
-        lexicon_->LookupEnglish(slice, is_t9, exact_only, 3, en_hits);
-        if (en_hits.empty()) continue;
-
-        // Check if `slice` is ALSO cleanly covered by exact CJK syllable(s) (guards against
-        // both 1-syllable and short multi-syllable pure-Chinese hijack like `maya` -> `吗呀`).
-        // Respect explicit Shift/uppercase (`AI`, `Maya`, `Go`) as intentional English.
+        // Mid-sentence 2-letter English (`id`, `ip`, `ui`, `os`, `ok`, `pr`, `db`) is allowed
+        // ONLY when it does NOT collide with any exact CJK syllable (`!is_covered_by_exact_cjk`)
+        // or when explicitly capitalized (`AI`, `Go`).
         bool slice_has_upper = false;
         for (char c : slice) {
           if (c >= 'A' && c <= 'Z') {
@@ -788,6 +782,13 @@ void ImeEngine::DecodeViterbiAndCsw() {
             !is_t9 && !slice_has_upper &&
             (LookupSyllableId(config_.mode, slice) != kInvalidSyllableId ||
              (len <= 5 && is_covered_by_exact_cjk(pos, pos + len)));
+        if (!is_full_input && len == 2 && (collides_with_syl || is_dp)) continue;
+        // On Double Pinyin, avoid hijacking valid DP key pairs (`woxlquiffj` -> `quiff`).
+        if (is_dp && !is_full_input && clean_dp_input && len < 6) continue;
+
+        const bool exact_only = !is_full_input;
+        lexicon_->LookupEnglish(slice, is_t9, exact_only, 3, en_hits);
+        if (en_hits.empty()) continue;
 
         const size_t nxt_pos = skip_sep(pos + len);
         for (const auto& en : en_hits) {
@@ -795,9 +796,16 @@ void ImeEngine::DecodeViterbiAndCsw() {
           if (is_t9) {
             const float floor_w = (len <= 3) ? -5.8f : -6.8f;
             if (en.log_prob < floor_w) continue;
-            // Strict T9 folded-English disambiguation penalty so random T9 collisions
-            // (`gamma`, `ogham`, `women`, `big`, `gun`, `Jim`, `than`) NEVER beat Chinese!
-            span_bonus = (len == 3) ? -7.40f : (len == 4 ? -6.40f : -5.80f);
+            // Strict T9 folded-English disambiguation penalty for 3-5 digit collisions
+            // (`gamma`, `women`, `big`, `gun`), relaxing for 6+ digit brand words
+            // (`google`, `youtube`, `iphone`, `twitter`, `discord`, `telegram`).
+            span_bonus = (len == 3) ? -7.40f
+                                    : (len == 4 ? -6.40f : (len == 5 ? -5.80f : -2.20f));
+          } else if (!is_full_input && len == 2) {
+            // Only accept high-frequency 2-letter acronyms (`ID`, `UI`, `IP`, `OS`, `OK`, `PR`)
+            // mid-sentence so obscure 2-letter strings never pollute Chinese.
+            if (en.log_prob < -6.8f) continue;
+            span_bonus = kCswBridgeBonus;
           } else if (collides_with_syl) {
             span_bonus = kCswShortPenalty;
           } else {
@@ -822,6 +830,394 @@ void ImeEngine::DecodeViterbiAndCsw() {
             nxt.has_english = true;
             nxt.word_count = static_cast<uint16_t>(prev.word_count + 1);
             push_beam(dp[nxt_pos], std::move(nxt));
+          }
+        }
+      }
+    }
+
+    // C. Dead-end anti-collapse guard: if `pos` is the rightmost populated beam slot so far
+    // and nothing advanced past `pos` (an unrepairable typo mid-sentence), skip this single
+    // character with a steep penalty so the remainder of the sentence still decodes cleanly.
+    if (pos + 1 < n) {
+      bool any_ahead = false;
+      for (size_t k = pos + 1; k <= n; ++k) {
+        if (!dp[k].empty()) {
+          any_ahead = true;
+          break;
+        }
+      }
+      if (!any_ahead && !dp[pos].empty()) {
+        BeamNode nxt = dp[pos][0];
+        nxt.display_tokens.emplace_back(raw_input_.substr(pos, 1));
+        nxt.score -= 5.50f;
+        nxt.has_typo = true;
+        push_beam(dp[pos + 1], std::move(nxt));
+      }
+    }
+  }
+
+  // D. Whole-Input Localized 1-Edit Key Repairs for 26-Key Full Pinyin (cross-syllable
+  // transpositions like `gangaci`->`gangcai`, `shantgou`->`shangtou`, `duchdeule`->`duchedule`,
+  // accidental extra keys like `huiiyi`/`joinwan`/`dengyixiaa`, and omissions like `meiweti`).
+  if (config_.mode == InputMode::kPinyin26 && config_.enable_typo && locks_.empty() &&
+      n >= 4 && n <= 96 && !lattice_.strict_can_reach_end.empty() &&
+      !lattice_.strict_can_reach_end[0]) {
+    std::string lower_raw(n, '\0');
+    bool all_lower_alpha = true;
+    for (size_t i = 0; i < n; ++i) {
+      char c = raw_input_[i];
+      if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+      if (c < 'a' || c > 'z') {
+        all_lower_alpha = false;
+        break;
+      }
+      lower_raw[i] = c;
+    }
+    if (all_lower_alpha) {
+      std::vector<bool> sfwd(n + 1, false), sbwd(n + 1, false);
+      sfwd[0] = true;
+      for (size_t i = 0; i < n; ++i) {
+        if (!sfwd[i]) continue;
+        const size_t ml = std::min(kMaxSyllableKeys, n - i);
+        for (size_t l = 1; l <= ml; ++l) {
+          if (LookupMandarinId(std::string_view(lower_raw.data() + i, l)) != kInvalidSyllableId) {
+            sfwd[i + l] = true;
+          }
+        }
+      }
+      sbwd[n] = true;
+      for (size_t i = n; i-- > 0;) {
+        const size_t ml = std::min(kMaxSyllableKeys, n - i);
+        for (size_t l = 1; l <= ml; ++l) {
+          if (sbwd[i + l] &&
+              LookupMandarinId(std::string_view(lower_raw.data() + i, l)) != kInvalidSyllableId) {
+            sbwd[i] = true;
+            break;
+          }
+        }
+      }
+      size_t max_f = 0;
+      for (size_t i = n; i > 0; --i) {
+        if (sfwd[i]) {
+          max_f = i;
+          break;
+        }
+      }
+      size_t min_b = n;
+      for (size_t i = 0; i < n; ++i) {
+        if (sbwd[i]) {
+          min_b = i;
+          break;
+        }
+      }
+      // Skip pure acronyms (`nh`, `zg`, `zgs`, `jttqzbc`).
+      if (!sfwd[n] && (max_f + (n - min_b) >= n / 2)) {
+        auto min_strict_syls = [](std::string_view cand) -> int {
+          const size_t m = cand.size();
+          std::vector<int> d(m + 1, 10000);
+          d[0] = 0;
+          for (size_t i = 0; i < m; ++i) {
+            if (d[i] >= 10000) continue;
+            const size_t ml = std::min(kMaxSyllableKeys, m - i);
+            for (size_t l = 1; l <= ml; ++l) {
+              if (LookupMandarinId(cand.substr(i, l)) != kInvalidSyllableId) {
+                if (d[i] + 1 < d[i + l]) d[i + l] = d[i] + 1;
+              }
+            }
+          }
+          return (d[m] < 10000) ? d[m] : -1;
+        };
+        auto window_ok = [&](size_t a, size_t b_in, size_t b_out, size_t m) -> bool {
+          bool left = false;
+          const size_t i0 = (a >= kMaxSyllableKeys - 1) ? (a - (kMaxSyllableKeys - 1)) : 0;
+          for (size_t i = i0; i <= a; ++i) {
+            if (sfwd[i]) {
+              left = true;
+              break;
+            }
+          }
+          if (!left) return false;
+          const size_t jmax = std::min(m, b_out + kMaxSyllableKeys - 1);
+          for (size_t j = b_out; j <= jmax; ++j) {
+            if (sbwd[j - b_out + b_in]) return true;
+          }
+          return false;
+        };
+        auto is_nb = [](char a, char b) -> bool {
+          if (a == b) return true;
+          for (const auto& nb : GetQwertyNeighbors(a)) {
+            if (nb.key == b) return true;
+          }
+          return false;
+        };
+
+        const size_t lo_edge = std::min(max_f, min_b);
+        const size_t hi_edge = std::max(max_f, min_b);
+        const size_t focus_hi = (hi_edge > 0) ? (hi_edge - 1) : 0;
+        const size_t lo = (lo_edge > 6) ? (lo_edge - 6) : 0;
+        const size_t hi = std::min(n, hi_edge + 6);
+        auto pos_bias = [&](size_t p) -> float {
+          const size_t d = (p < lo_edge) ? (lo_edge - p) : (p > focus_hi ? (p - focus_hi) : 0);
+          return 0.01f * static_cast<float>(std::min<size_t>(d, 8));
+        };
+
+        struct RepMeta {
+          float cost;
+          int syls;
+          size_t edit_pos;
+        };
+        std::unordered_map<std::string, RepMeta> repairs;
+        auto add_rep = [&](const std::string& cand, float cost, size_t edit_pos) {
+          const int sc = min_strict_syls(cand);
+          if (sc <= 0) return;
+          auto it = repairs.find(cand);
+          if (it == repairs.end()) {
+            repairs.emplace(cand, RepMeta{cost, sc, edit_pos});
+          } else if (cost < it->second.cost) {
+            it->second = {cost, sc, edit_pos};
+          }
+        };
+
+        std::string buf;
+        buf.reserve(n + 2);
+        for (size_t p = lo; p < hi; ++p) {
+          // 1. Neighbor substitution.
+          if (window_ok(p, p + 1, p + 1, n)) {
+            float dx = 0.0f, dy = 0.0f;
+            for (auto it = touch_trace_.rbegin(); it != touch_trace_.rend(); ++it) {
+              if (it->pos == p && it->key == lower_raw[p]) {
+                dx = it->dx;
+                dy = it->dy;
+                break;
+              }
+            }
+            for (const auto& nb : GetQwertyNeighbors(lower_raw[p])) {
+              buf = lower_raw;
+              buf[p] = nb.key;
+              const float tc = TouchAdjustedNeighborCost(lower_raw[p], nb.key, nb.dist, dx, dy);
+              add_rep(buf, 0.95f + 0.55f * tc + pos_bias(p), p);
+            }
+          }
+          // 2. Adjacent transposition (both within-syllable and cross-syllable!).
+          if (p + 1 < n && lower_raw[p] != lower_raw[p + 1] && window_ok(p, p + 2, p + 2, n)) {
+            buf = lower_raw;
+            std::swap(buf[p], buf[p + 1]);
+            add_rep(buf, 1.05f + pos_bias(p), p);
+          }
+          // 3. Accidental extra-key deletion (double-tap, adjacent graze, or stray key).
+          // Never delete a live trailing non-duplicate consonant (`duoc` = `duo + c`).
+          if (window_ok(p, p + 1, p, n - 1)) {
+            const bool is_dup = (p > 0 && lower_raw[p] == lower_raw[p - 1]) ||
+                                (p + 1 < n && lower_raw[p] == lower_raw[p + 1]);
+            if (p + 1 == n && sfwd[n - 1] && !is_dup) {
+              // Live trailing consonant: let abbrev completion handle it (`duoc` -> `多次`).
+            } else {
+              const bool is_graze =
+                  !is_dup && ((p > 0 && is_nb(lower_raw[p], lower_raw[p - 1])) ||
+                              (p + 1 < n && is_nb(lower_raw[p], lower_raw[p + 1])));
+              buf.assign(lower_raw, 0, p);
+              buf.append(lower_raw, p + 1, std::string::npos);
+              add_rep(buf, (is_dup ? 0.85f : (is_graze ? 1.15f : 1.50f)) + pos_bias(p), p);
+            }
+          }
+        }
+        // 4. Dropped-key / omission single-letter insertion.
+        const size_t ins_lo = (lo_edge > 2) ? (lo_edge - 2) : 0;
+        const size_t ins_hi = std::min(n, hi_edge + 2);
+        for (size_t p = ins_lo; p <= ins_hi; ++p) {
+          if (!window_ok(p, p, p + 1, n + 1)) continue;
+          for (char ch = 'a'; ch <= 'z'; ++ch) {
+            buf.assign(lower_raw, 0, p);
+            buf.push_back(ch);
+            buf.append(lower_raw, p, std::string::npos);
+            add_rep(buf, 1.40f + pos_bias(p), p);
+          }
+        }
+
+        if (!repairs.empty()) {
+          struct RepCand {
+            std::string keys;
+            float cost;
+            int syls;
+            float rank_bonus;
+          };
+          auto local_lex_bonus = [&](std::string_view cand, size_t ep) -> float {
+            const size_t m = cand.size();
+            if (m == 0) return 0.0f;
+            const size_t cpos = std::min(ep, m - 1);
+            // Find the longest valid syllable spanning cpos whose left/right boundaries match.
+            uint16_t best_sid = kInvalidSyllableId;
+            size_t bs = 0, be = 0;
+            const size_t s0 = (cpos >= kMaxSyllableKeys - 1) ? (cpos - (kMaxSyllableKeys - 1)) : 0;
+            for (size_t s = s0; s <= cpos; ++s) {
+              if (s <= n && !sfwd[s]) continue;
+              const size_t emax = std::min(m, s + kMaxSyllableKeys);
+              for (size_t e = cpos + 1; e <= emax; ++e) {
+                const size_t orig_e = (m > n && e > ep) ? (e - 1) : e;
+                if (orig_e <= n && !sbwd[orig_e]) continue;
+                const uint16_t sid = LookupMandarinId(cand.substr(s, e - s));
+                if (sid != kInvalidSyllableId && (e - s) >= (be - bs)) {
+                  best_sid = sid;
+                  bs = s;
+                  be = e;
+                }
+              }
+            }
+            if (best_sid == kInvalidSyllableId) return 0.0f;
+            float bonus = 0.0f;
+            lexicon_->LookupWords(config_.mode, &best_sid, 1, 1, dict_hits);
+            if (!dict_hits.empty()) {
+              bonus += 0.12f * std::max(-12.0f, dict_hits[0].log_prob);
+            }
+            // Check 2-syllable word formation with immediate right neighbor (`bu cuo` -> `不错`).
+            if (be < m) {
+              const size_t rmax = std::min(m, be + kMaxSyllableKeys);
+              for (size_t re = rmax; re > be; --re) {
+                const uint16_t rsid = LookupMandarinId(cand.substr(be, re - be));
+                if (rsid == kInvalidSyllableId) continue;
+                uint16_t pair_ids[2] = {best_sid, rsid};
+                lexicon_->LookupWords(config_.mode, pair_ids, 2, 1, dict_hits);
+                if (!dict_hits.empty()) {
+                  bonus += 1.20f + 0.08f * std::max(-12.0f, dict_hits[0].log_prob);
+                  break;
+                }
+              }
+            }
+            // Check 2-syllable word formation with immediate left neighbor (`wen ti` -> `问题`).
+            if (bs > 0) {
+              const size_t lmin = (bs >= kMaxSyllableKeys) ? (bs - kMaxSyllableKeys) : 0;
+              for (size_t ls = lmin; ls < bs; ++ls) {
+                const uint16_t lsid = LookupMandarinId(cand.substr(ls, bs - ls));
+                if (lsid == kInvalidSyllableId) continue;
+                uint16_t pair_ids[2] = {lsid, best_sid};
+                lexicon_->LookupWords(config_.mode, pair_ids, 2, 1, dict_hits);
+                if (!dict_hits.empty()) {
+                  bonus += 1.20f + 0.08f * std::max(-12.0f, dict_hits[0].log_prob);
+                  break;
+                }
+              }
+            }
+            return bonus;
+          };
+          std::vector<RepCand> non_ins, ins_only;
+          for (auto& kv : repairs) {
+            const bool is_ins = (kv.first.size() > n);
+            const float rb = is_ins ? local_lex_bonus(kv.first, kv.second.edit_pos) : 0.0f;
+            RepCand rc{kv.first, kv.second.cost, kv.second.syls, rb};
+            if (is_ins) ins_only.push_back(std::move(rc));
+            else non_ins.push_back(std::move(rc));
+          }
+          auto cmp_rc = [](const RepCand& a, const RepCand& b) {
+            const float sa = a.cost + 0.18f * static_cast<float>(a.syls) - a.rank_bonus;
+            const float sb = b.cost + 0.18f * static_cast<float>(b.syls) - b.rank_bonus;
+            return (sa != sb) ? (sa < sb) : (a.keys < b.keys);
+          };
+          std::sort(non_ins.begin(), non_ins.end(), cmp_rc);
+          std::sort(ins_only.begin(), ins_only.end(), cmp_rc);
+
+          std::vector<RepCand> top_reps;
+          constexpr size_t kMaxRepDecode = 6;
+          const size_t ins_take = std::min<size_t>(ins_only.size(), 3);
+          const size_t non_take = std::min<size_t>(non_ins.size(), kMaxRepDecode - ins_take);
+          for (size_t i = 0; i < non_take; ++i) top_reps.push_back(std::move(non_ins[i]));
+          for (size_t i = 0; i < ins_take; ++i) top_reps.push_back(std::move(ins_only[i]));
+          for (size_t i = non_take; i < non_ins.size() && top_reps.size() < kMaxRepDecode; ++i) {
+            top_reps.push_back(std::move(non_ins[i]));
+          }
+
+          // Lightweight exact-only Viterbi decode on each clean repaired key string.
+          FrontendOptions rep_fopts;
+          rep_fopts.mode = InputMode::kPinyin26;
+          rep_fopts.fuzzy_flags = config_.fuzzy_flags;
+          rep_fopts.enable_typo = false;
+          rep_fopts.enable_abbrev = false;
+          std::vector<PrefixLock> no_locks;
+          std::vector<TouchOffset> no_touch;
+
+          for (const auto& rc : top_reps) {
+            SyllableLattice rlat = BuildSyllableLattice(rc.keys, rep_fopts, no_locks, no_touch);
+            const size_t m = rc.keys.size();
+            if (rlat.strict_can_reach_end.empty() || !rlat.strict_can_reach_end[0]) continue;
+            std::vector<std::vector<BeamNode>> rdp(m + 1);
+            BeamNode rroot;
+            rroot.score = -rc.cost;
+            if (!confirmed_.empty()) rroot.last_word = confirmed_.back().canonical_text;
+            rdp[0].push_back(std::move(rroot));
+
+            for (size_t rp = 0; rp < m; ++rp) {
+              if (rdp[rp].empty()) continue;
+              std::sort(rdp[rp].begin(), rdp[rp].end(),
+                        [](const BeamNode& a, const BeamNode& b) { return a.score > b.score; });
+              if (rdp[rp].size() > kBeamWidth) rdp[rp].resize(kBeamWidth);
+              // Collect exact chains starting at rp (depth <= 5 for high-accuracy repair decode).
+              struct RFrame {
+                size_t pos;
+                uint8_t depth;
+                std::array<uint16_t, 5> ids;
+                float penalty;
+              };
+              std::vector<RFrame> rq;
+              rq.reserve(64);
+              rq.push_back({rp, 0, {}, 0.0f});
+              for (size_t qh = 0; qh < rq.size() && qh < 128; ++qh) {
+                const RFrame cur = rq[qh];
+                if (cur.pos >= m) continue;
+                for (const auto& e : rlat.edges[cur.pos]) {
+                  if (!e.is_exact && !e.is_fuzzy) continue;
+                  if (!rlat.strict_can_reach_end[e.end]) continue;
+                  RFrame nxt = cur;
+                  nxt.ids[cur.depth] = e.syllable_id;
+                  nxt.depth = static_cast<uint8_t>(cur.depth + 1);
+                  nxt.pos = e.end;
+                  nxt.penalty += e.penalty;
+
+                  lexicon_->LookupUserWords(config_.mode, nxt.ids.data(), nxt.depth, 3, user_hits);
+                  lexicon_->LookupWords(config_.mode, nxt.ids.data(), nxt.depth,
+                                        (nxt.depth == 1 ? 8 : 6), dict_hits);
+                  const float coh = kMultiSylCohesion * static_cast<float>(nxt.depth - 1);
+                  auto push_rep_entry = [&](const LexiconEntry& entry) {
+                    const float uboost = entry.is_user_word ? kUserWordBoost : 0.0f;
+                    const size_t bl = std::min<size_t>(rdp[rp].size(), nxt.depth == 1 ? 5 : 8);
+                    for (size_t bi = 0; bi < bl; ++bi) {
+                      const auto& prev = rdp[rp][bi];
+                      const float bg = prev.last_word.empty()
+                                           ? 0.0f
+                                           : lexicon_->LookupBigram(prev.last_word, entry.text);
+                      const float bpen = (prev.word_count > 0) ? kWordBoundaryPenalty : 0.0f;
+                      BeamNode bn = prev;
+                      bn.canonical_text.append(entry.text);
+                      bn.display_text.append(lexicon_->ConvertScript(entry.text));
+                      bn.syllable_ids.insert(bn.syllable_ids.end(), nxt.ids.begin(),
+                                             nxt.ids.begin() + nxt.depth);
+                      bn.last_word = entry.text;
+                      bn.score = prev.score + entry.log_prob + coh + uboost + bg + bpen -
+                                 nxt.penalty;
+                      bn.has_cjk = true;
+                      bn.has_user_word = prev.has_user_word || entry.is_user_word;
+                      bn.has_typo = true;
+                      bn.word_count = static_cast<uint16_t>(prev.word_count + 1);
+                      push_beam(rdp[nxt.pos], std::move(bn));
+                    }
+                  };
+                  for (const auto& u : user_hits) push_rep_entry(u);
+                  for (const auto& d : dict_hits) push_rep_entry(d);
+
+                  if (nxt.depth < 5 && nxt.pos < m) rq.push_back(nxt);
+                }
+              }
+            }
+            if (!rdp[m].empty()) {
+              std::sort(rdp[m].begin(), rdp[m].end(),
+                        [](const BeamNode& a, const BeamNode& b) { return a.score > b.score; });
+              const size_t take = std::min<size_t>(rdp[m].size(), 10);
+              for (size_t ti = 0; ti < take; ++ti) {
+                BeamNode merged = std::move(rdp[m][ti]);
+                // Strictly display actual typed raw_input_ (preserving P0-1 invariant).
+                merged.display_tokens = {raw_input_};
+                merged.syl_pos_ids.clear();
+                push_beam(dp[n], std::move(merged));
+              }
+            }
           }
         }
       }

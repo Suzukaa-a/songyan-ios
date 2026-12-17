@@ -989,6 +989,168 @@ int main() {
     std::printf("[57] Bench200:skipped (SONGYAN_BENCH200_TSV not set)\n");
   }
 
+  // Scenario 58: Long CSW brand sentences, clean compositional phrases, and 26-key typo recovery.
+  {
+    assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 0) == 1);
+    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
+
+    const std::pair<const char*, const char*> csw_brands_26k[] = {
+        {"niyoutubezhanghaoshisha", "你YouTube账号是啥"},
+        {"nigooglezhanghaoshisha", "你Google账号是啥"},
+        {"wogangzaitwittershangkandaode", "我刚在Twitter上看到的"},
+        {"wogangzaiinstagramshangkandaode", "我刚在Instagram上看到的"},
+        {"zhegeiphoneshizhendema", "这个iPhone是真的吗"},
+        {"nidiscordidshiduoshao", "你DiscordID是多少"},
+        {"niweixinhetelegramdouyouma", "你微信和Telegram都有吗"},
+    };
+    for (const auto& kv : csw_brands_26k) {
+      syime_clear(eng);
+      for (char c : std::string_view(kv.first)) syime_input_key(eng, c, 0, 0);
+      SyImeSnapshot s{};
+      assert(syime_get_snapshot(eng, 0, 8, &s) == 1);
+      assert(s.preedit && strip_spaces(s.preedit) == kv.first);
+      assert(FindCand(s, kv.second) == 0);
+      syime_snapshot_free(&s);
+    }
+
+    const std::pair<const char*, const char*> clean_phrases_26k[] = {
+        {"duochi", "多吃"},
+        {"yedabuchu", "也打不出"},
+        {"duochiyedabuchu", "多吃也打不出"},
+        {"yedabuchulai", "也打不出来"},
+        {"chibuxiaqu", "吃不下去"},
+        {"kanbuchulai", "看不出来"},
+        {"xiangbumingbai", "想不明白"},
+        {"zoubuguoqu", "走不过去"},
+        {"tingbuqingchu", "听不清楚"},
+        {"maibudao", "买不到"},
+        {"qubuliao", "去不了"},
+    };
+    for (const auto& kv : clean_phrases_26k) {
+      syime_clear(eng);
+      for (char c : std::string_view(kv.first)) syime_input_key(eng, c, 0, 0);
+      SyImeSnapshot s{};
+      assert(syime_get_snapshot(eng, 0, 8, &s) == 1);
+      assert(s.preedit && strip_spaces(s.preedit) == kv.first);
+      assert(FindCand(s, kv.second) == 0);
+      syime_snapshot_free(&s);
+    }
+    for (const auto& kv : std::initializer_list<std::pair<const char*, const char*>>{
+             {"duochiyedabuchulai", "多吃也打不出来"}, {"dabuchulai", "打不出来"}}) {
+      syime_clear(eng);
+      for (char c : std::string_view(kv.first)) syime_input_key(eng, c, 0, 0);
+      SyImeSnapshot s{};
+      assert(syime_get_snapshot(eng, 0, 8, &s) == 1);
+      assert(s.preedit && strip_spaces(s.preedit) == kv.first);
+      const int idx = FindCand(s, kv.second);
+      assert(idx >= 0 && idx <= 1);
+      syime_snapshot_free(&s);
+    }
+
+    const std::pair<const char*, const char*> typo_26k[] = {
+        {"beijjng", "北京"},
+        {"huigyn", "回滚"},
+        {"womne", "我们"},
+        {"zhnogguo", "中国"},
+        {"nihso", "你好"},
+        {"wpxiang", "我想"},
+        {"duoc", "多次"},
+        {"woxiangquchifna", "我想去吃饭"},
+        {"jintiantianqibcuo", "今天天气不错"},
+    };
+    for (const auto& kv : typo_26k) {
+      syime_clear(eng);
+      for (char c : std::string_view(kv.first)) syime_input_key(eng, c, 0, 0);
+      SyImeSnapshot s{};
+      assert(syime_get_snapshot(eng, 0, 8, &s) == 1);
+      assert(s.preedit && strip_spaces(s.preedit) == kv.first);
+      assert(FindCand(s, kv.second) == 0);
+      syime_snapshot_free(&s);
+    }
+
+    // T9 long brand sentences (YouTube, Google, Twitter, Instagram, iPhone, Telegram win #0).
+    assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/1) == 1);
+    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
+    const std::pair<const char*, const char*> csw_brands_t9[] = {
+        {"649688823", "你YouTube"},
+        {"64466453", "你Google"},
+        {"96426492489488377426452632633", "我刚在Twitter上看到的"},
+        {"9642649244678247267426452632633", "我刚在Instagram上看到的"},
+        {"9434347466374494363362", "这个iPhone是真的吗"},
+        {"64934946438353472636896862", "你微信和Telegram都有吗"},
+    };
+    for (const auto& kv : csw_brands_t9) {
+      syime_clear(eng);
+      for (char c : std::string_view(kv.first)) syime_input_key(eng, c, 0, 0);
+      SyImeSnapshot s{};
+      assert(syime_get_snapshot(eng, 0, 8, &s) == 1);
+      assert(s.preedit && strip_spaces(s.preedit).size() == std::string_view(kv.first).size());
+      assert(FindCand(s, kv.second) == 0);
+      syime_snapshot_free(&s);
+    }
+    std::printf("[58] CSW-Brands(7/7+T9-6/6)+CleanPhrases(13/13)+Typo(9/9)  PASS\n");
+  }
+
+  // Scenario 59: Optional 445-sentence noisy typo benchmark (`SONGYAN_BENCH_NOISY_TSV`).
+  const std::string bench_noisy_path = EnvOrDefault("SONGYAN_BENCH_NOISY_TSV", "");
+  if (!bench_noisy_path.empty() && fs::exists(bench_noisy_path)) {
+    struct NoisyRow {
+      std::string split;
+      std::string keys;
+      std::string target;
+    };
+    std::vector<NoisyRow> rows;
+    std::ifstream in(bench_noisy_path);
+    std::string line;
+    while (std::getline(in, line)) {
+      const size_t t1 = line.find('\t');
+      const size_t t2 = (t1 != std::string::npos) ? line.find('\t', t1 + 1) : std::string::npos;
+      if (t1 == std::string::npos || t2 == std::string::npos) continue;
+      const std::string split = line.substr(0, t1);
+      if (split == "clean_guard") continue;
+      const size_t t3 = line.find('\t', t2 + 1);
+      const std::string target = (t3 != std::string::npos) ? line.substr(t3 + 1) : line.substr(t2 + 1);
+      rows.push_back({split, line.substr(t1 + 1, t2 - t1 - 1), target});
+    }
+    assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 0) == 1);
+    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
+    size_t s1_ok = 0, s2_ok = 0, top5_ok = 0, collapsed = 0;
+    std::vector<double> lat_ms;
+    lat_ms.reserve(rows.size());
+    for (const auto& r : rows) {
+      syime_clear(eng);
+      for (char c : r.keys) syime_input_key(eng, c, 0, 0);
+      SyImeSnapshot s1{}, s2{};
+      auto t0 = std::chrono::steady_clock::now();
+      assert(syime_get_snapshot_fast(eng, 0, 8, &s1) == 1);
+      auto t1 = std::chrono::steady_clock::now();
+      lat_ms.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
+      assert(syime_get_snapshot(eng, 0, 8, &s2) == 1);
+      assert(s2.preedit && strip_spaces(s2.preedit) == r.keys);
+      if (s2.candidate_count == 0) ++collapsed;
+      if (s1.candidate_count > 0 && s1.candidates[0].text && r.target == s1.candidates[0].text) {
+        ++s1_ok;
+      }
+      const int idx = FindCand(s2, r.target);
+      if (idx == 0) ++s2_ok;
+      if (idx >= 0 && idx < 5) ++top5_ok;
+      syime_snapshot_free(&s1);
+      syime_snapshot_free(&s2);
+    }
+    std::sort(lat_ms.begin(), lat_ms.end());
+    std::printf(
+        "[59] BenchNoisy (N=%zu): S1=%zu S2+v10=%zu (%.1f%%) Top5=%zu (%.1f%%) "
+        "collapsed=%zu (p50=%.2fms p95=%.2fms) 0 preedit mismatch\n",
+        rows.size(), s1_ok, s2_ok,
+        100.0 * static_cast<double>(s2_ok) / static_cast<double>(rows.size()), top5_ok,
+        100.0 * static_cast<double>(top5_ok) / static_cast<double>(rows.size()), collapsed,
+        lat_ms[lat_ms.size() / 2], lat_ms[lat_ms.size() * 95 / 100]);
+    assert(collapsed == 0);
+    assert(s2_ok * 100 >= rows.size() * 40);
+  } else {
+    std::printf("[59] BenchNoisy:skipped (SONGYAN_BENCH_NOISY_TSV not set)\n");
+  }
+
   if (v10_sess) {
     syime_attach_v10_session(eng, nullptr);
     syv10_session_free(v10_sess);
@@ -999,6 +1161,6 @@ int main() {
   api->destroy_session(sid);
   api->finalize();
   fs::remove_all(usr_dir, ec);
-  std::printf("\nALL 57 REAL-2.29M-DICT EXHAUSTIVE GAUNTLET SCENARIOS PASSED!\n");
+  std::printf("\nALL 59 REAL-2.29M-DICT EXHAUSTIVE GAUNTLET SCENARIOS PASSED!\n");
   return 0;
 }
