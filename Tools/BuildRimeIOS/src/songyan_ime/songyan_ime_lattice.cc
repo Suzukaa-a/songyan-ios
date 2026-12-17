@@ -582,11 +582,12 @@ SyllableLattice BuildSyllableLattice(
             AddLatticeEdge(lat.edges[i], e);
           }
         }
-        // Single-digit initial abbreviation at segment end for short/live phrases (n <= 10,
-        // e.g. `436943642` -> trailing `2` completes `chang` for `很正常`, or single key `4`).
-        // Longer completed sentences skip the 64-edge trailing abbrev fanout unless fallback needed.
-        if (opts.enable_abbrev && len == 1 && at_seg_end && n <= 10 && !node->abbrev_ids.empty()) {
-          const size_t cap = std::min<size_t>(node->abbrev_ids.size(), n > 1 ? 32 : 64);
+        // Single-digit initial abbreviation at segment end (e.g. `436943642` -> trailing `2`
+        // completes `chang` for `很正常`, or typing past 10 digits on keys 4/5/7/8/9).
+        if ((opts.enable_abbrev || at_live_end) && len == 1 && at_seg_end &&
+            !node->abbrev_ids.empty()) {
+          const size_t cap = std::min<size_t>(
+              node->abbrev_ids.size(), n == 1 ? 64 : (n <= 10 ? 32 : 20));
           const float base_pen = (n > 1) ? 3.55f : kPenaltyAbbrev;
           for (size_t k = 0; k < cap; ++k) {
             const uint16_t aid = node->abbrev_ids[k];
@@ -605,15 +606,17 @@ SyllableLattice BuildSyllableLattice(
     RecomputeReachability(lat, lower);
 
     // Fallback: ONLY when strict exact/prefix/trailing-abbrev parsing fails to reach end
-    // (e.g. pure consonant T9 abbrev like `57` -> `老师/计算`), allow bounded 1-digit abbrev.
-    if (opts.enable_abbrev && !lat.strict_can_reach_end[0] && n <= 8) {
+    // (e.g. pure consonant T9 abbrev like `57` -> `老师/计算`, or unparseable mid-sentence
+    // gaps / long initial strings), allow bounded 1-digit abbrev without blowing up fanout.
+    if (opts.enable_abbrev && !lat.strict_can_reach_end[0] && n <= 4) {
+      const size_t cap_lim = lat.can_reach_end[0] ? 6 : 12;
       for (size_t i = 0; i < n; ++i) {
         if (lock_at_pos[i] >= 0 || lower[i] == '\'') continue;
         const bool at_seg_end = (i + 1 == n) || (lower[i + 1] == '\'');
         if (at_seg_end) continue;
         const auto* node = trie.Walk(std::string_view(lower.data() + i, 1));
         if (!node || node->abbrev_ids.empty()) continue;
-        const size_t cap = std::min<size_t>(node->abbrev_ids.size(), 12);
+        const size_t cap = std::min<size_t>(node->abbrev_ids.size(), cap_lim);
         for (size_t k = 0; k < cap; ++k) {
           const uint16_t aid = node->abbrev_ids[k];
           if (IsMandarinRailJunk(kMandarinSyllables[aid].spelling)) continue;
@@ -627,6 +630,53 @@ SyllableLattice BuildSyllableLattice(
         }
       }
       RecomputeReachability(lat, lower);
+    } else if (opts.enable_abbrev && !lat.can_reach_end[0]) {
+      // Pass 2a (surgical): populate only positions with zero existing edges first.
+      bool added_any = false;
+      for (size_t i = 0; i < n; ++i) {
+        if (lock_at_pos[i] >= 0 || lower[i] == '\'' || !lat.edges[i].empty()) continue;
+        const auto* node = trie.Walk(std::string_view(lower.data() + i, 1));
+        if (!node || node->abbrev_ids.empty()) continue;
+        const size_t cap = std::min<size_t>(node->abbrev_ids.size(), 6);
+        for (size_t k = 0; k < cap; ++k) {
+          const uint16_t aid = node->abbrev_ids[k];
+          if (IsMandarinRailJunk(kMandarinSyllables[aid].spelling)) continue;
+          LatticeEdge e;
+          e.start = static_cast<uint16_t>(i);
+          e.end = static_cast<uint16_t>(i + 1);
+          e.syllable_id = aid;
+          e.is_abbrev = true;
+          e.penalty = 3.65f + 0.01f * static_cast<float>(k);
+          AddLatticeEdge(lat.edges[i], e);
+          added_any = true;
+        }
+      }
+      if (added_any) RecomputeReachability(lat, lower);
+
+      // Pass 2b (rare fallback): only if STILL unreachable after filling empty slots.
+      if (!lat.can_reach_end[0]) {
+        const size_t cap_lim = (n <= 8) ? 6 : 3;
+        for (size_t i = 0; i < n; ++i) {
+          if (lock_at_pos[i] >= 0 || lower[i] == '\'') continue;
+          const bool at_seg_end = (i + 1 == n) || (lower[i + 1] == '\'');
+          if (at_seg_end) continue;
+          const auto* node = trie.Walk(std::string_view(lower.data() + i, 1));
+          if (!node || node->abbrev_ids.empty()) continue;
+          const size_t cap = std::min<size_t>(node->abbrev_ids.size(), cap_lim);
+          for (size_t k = 0; k < cap; ++k) {
+            const uint16_t aid = node->abbrev_ids[k];
+            if (IsMandarinRailJunk(kMandarinSyllables[aid].spelling)) continue;
+            LatticeEdge e;
+            e.start = static_cast<uint16_t>(i);
+            e.end = static_cast<uint16_t>(i + 1);
+            e.syllable_id = aid;
+            e.is_abbrev = true;
+            e.penalty = 3.65f + 0.01f * static_cast<float>(k);
+            AddLatticeEdge(lat.edges[i], e);
+          }
+        }
+        RecomputeReachability(lat, lower);
+      }
     }
     return lat;
   }

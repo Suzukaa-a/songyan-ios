@@ -1112,6 +1112,77 @@ void Test18_UserCommitNeverHijacksUnrelatedT9Phrases() {
   std::printf("[PASS] Test18_UserCommitNeverHijacksUnrelatedT9Phrases\n");
 }
 
+// -----------------------------------------------------------------------------
+// Test 19: T9 Long Sentence & Trailing-Digit Zero Keystroke Collapse
+// -----------------------------------------------------------------------------
+void Test19_T9LongSentenceZeroKeystrokeCollapse() {
+  auto lex = BuildRichLexicon();
+  lex->AddWord(InputMode::kT9NineKey, {"zao", "shang", "hao"}, "早上好", -0.7f);
+  lex->AddWord(InputMode::kT9NineKey, {"wan", "shang", "hao"}, "晚上好", -1.4f);
+  lex->AddWord(InputMode::kT9NineKey, {"xian", "zai"}, "现在", -0.9f);
+  lex->AddWord(InputMode::kT9NineKey, {"qu"}, "去", -0.9f);
+  lex->AddWord(InputMode::kT9NineKey, {"chi"}, "吃", -0.9f);
+  lex->AddWord(InputMode::kT9NineKey, {"wan", "fan"}, "晚饭", -1.0f);
+  lex->AddWord(InputMode::kT9NineKey, {"zao", "fan"}, "早饭", -1.1f);
+  lex->AddWord(InputMode::kT9NineKey, {"mo"}, "没", -0.8f);
+  lex->AddWord(InputMode::kT9NineKey, {"rong"}, "荣", -1.2f);
+  lex->AddWord(InputMode::kT9NineKey, {"ni"}, "你", -0.7f);
+
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", /*is_t9_layout=*/true));
+
+  // 1. Keystroke-by-keystroke typing of a 31-digit T9 sentence (> 10 digits) including
+  // leading keys 4/5/7/8/9 on new syllables after pos 10: zero collapses allowed.
+  const std::string sent = "9267426442696942692478244926326";
+  for (size_t i = 0; i < sent.size(); ++i) {
+    assert(eng.InputKey(sent[i]));
+    auto snap = eng.GetSnapshot(0, 8);
+    assert(!snap.candidates.empty());
+    assert(snap.candidates[0].span_start == 0);
+    assert(snap.candidates[0].span_end == i + 1);
+    assert(snap.preedit != sent.substr(0, i + 1));
+  }
+  auto s_final = eng.GetSnapshot(0, 8);
+  assert(s_final.candidates[0].text.find("早上好我现在去吃") == 0);
+
+  // 2. Screenshot-style >10-digit T9 input with unparseable trailing digits (`...799`):
+  // must retain a full-span candidate and readable preedit without flashing raw digits.
+  eng.Clear();
+  const std::string broken_t9 = "6676649676664967664666799";
+  for (size_t i = 0; i < broken_t9.size(); ++i) {
+    assert(eng.InputKey(broken_t9[i]));
+    auto snap = eng.GetSnapshot(0, 8);
+    assert(!snap.candidates.empty());
+    assert(snap.candidates[0].span_start == 0);
+    assert(snap.candidates[0].span_end == i + 1);
+    assert(snap.preedit != broken_t9.substr(0, i + 1));
+  }
+
+  // 3. 26-key trailing unparseable char (`nihaov` with typo disabled) keeps full span and
+  // readable preedit; bare invalid keys (`v`, `vv`) never produce empty-text candidates.
+  eng.Clear();
+  assert(eng.ConfigureForSchema("songyan_pinyin", /*is_t9_layout=*/false));
+  ImeConfig cfg = eng.Config();
+  cfg.enable_typo = false;
+  eng.SetConfig(cfg);
+  assert(eng.InputString("nihaov"));
+  auto s_26 = eng.GetSnapshot(0, 8);
+  assert(!s_26.candidates.empty());
+  assert(s_26.candidates[0].text == "你好");
+  assert(s_26.candidates[0].span_end == 6);
+  assert(s_26.preedit == "ni hao v");
+
+  eng.Clear();
+  assert(eng.InputString("v"));
+  auto s_v = eng.GetSnapshot(0, 8);
+  for (const auto& c : s_v.candidates) assert(!c.text.empty());
+  assert(eng.InputKey('v'));
+  auto s_vv = eng.GetSnapshot(0, 8);
+  for (const auto& c : s_vv.candidates) assert(!c.text.empty());
+
+  std::printf("[PASS] Test19_T9LongSentenceZeroKeystrokeCollapse\n");
+}
+
 }  // namespace
 
 int main() {
@@ -1134,6 +1205,7 @@ int main() {
   Test16_MultiModeLatencyBenchmark();
   Test17_T9SeparatorPreeditAndDoublePinyinEnPrefix();
   Test18_UserCommitNeverHijacksUnrelatedT9Phrases();
-  std::printf("ALL 19 SONGYAN_IME TESTS PASSED.\n");
+  Test19_T9LongSentenceZeroKeystrokeCollapse();
+  std::printf("ALL 20 SONGYAN_IME TESTS PASSED.\n");
   return 0;
 }

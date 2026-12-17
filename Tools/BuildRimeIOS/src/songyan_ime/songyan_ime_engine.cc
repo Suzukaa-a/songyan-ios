@@ -1098,9 +1098,9 @@ void ImeEngine::DecodeViterbiAndCsw() {
     }
 
     // C. Dead-end anti-collapse guard: if `pos` is the rightmost populated beam slot so far
-    // and nothing advanced past `pos` (an unrepairable typo mid-sentence), skip this single
-    // character with a steep penalty so the remainder of the sentence still decodes cleanly.
-    if (pos + 1 < n) {
+    // and nothing advanced past `pos` (an unrepairable typo mid-sentence or trailing key),
+    // skip this single character with a steep penalty so the remainder still decodes cleanly.
+    if (pos < n) {
       bool any_ahead = false;
       for (size_t k = pos + 1; k <= n; ++k) {
         if (!dp[k].empty()) {
@@ -1108,7 +1108,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
           break;
         }
       }
-      if (!any_ahead && !dp[pos].empty()) {
+      if (!any_ahead && !dp[pos].empty() && (pos + 1 < n || !dp[pos][0].canonical_text.empty())) {
         BeamNode nxt = dp[pos][0];
         nxt.display_tokens.emplace_back(raw_input_.substr(pos, 1));
         nxt.token_spans.emplace_back(static_cast<uint16_t>(pos),
