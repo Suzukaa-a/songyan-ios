@@ -671,7 +671,11 @@ void ImeEngine::DecodeViterbiAndCsw() {
     const bool is_dp_cur = (config_.mode == InputMode::kDoublePinyin);
     for (const auto& ch : chains) {
       lexicon_->LookupUserWords(config_.mode, ch.ids.data(), ch.len, 4, user_hits);
-      lexicon_->LookupWords(config_.mode, ch.ids.data(), ch.len, (ch.len == 1 ? 8 : 6), dict_hits);
+      // Fetch deeper homophone sets for exact full-span 1-2 syllable inputs (`wocao`, `bian`)
+      // so legitimate full-span words (`握草`, `卧草`, `我糙`) are never truncated before ranking.
+      const size_t dict_lim =
+          (pos == 0 && ch.end == n) ? (ch.len == 1 ? 16 : 12) : (ch.len == 1 ? 8 : 6);
+      lexicon_->LookupWords(config_.mode, ch.ids.data(), ch.len, dict_lim, dict_hits);
       if (user_hits.empty() && dict_hits.empty()) continue;
 
       auto expand_entry = [&](const LexiconEntry& entry) {
@@ -802,15 +806,26 @@ void ImeEngine::DecodeViterbiAndCsw() {
             break;
           }
         }
+        const bool full_input_is_exact_cjk =
+            !is_t9 && !lattice_.strict_can_reach_end.empty() && lattice_.strict_can_reach_end[0];
+        const bool is_single_syl =
+            !is_t9 && (LookupSyllableId(config_.mode, slice) != kInvalidSyllableId);
         const bool collides_with_syl =
             !is_t9 && !slice_has_upper &&
-            (LookupSyllableId(config_.mode, slice) != kInvalidSyllableId ||
-             (len <= 5 && is_covered_by_exact_cjk(pos, pos + len)));
+            (is_single_syl || (len <= 8 && is_covered_by_exact_cjk(pos, pos + len)));
         if (!is_full_input && len == 2 && (collides_with_syl || is_dp)) continue;
+        // Block mid-sentence lowercase single-syllable English fragments (`men` in `women` ->
+        // `我men`) when the entire input is already exact lowercase Chinese.
+        if (full_input_is_exact_cjk && !is_full_input && !slice_has_upper && is_single_syl) {
+          continue;
+        }
         // On Double Pinyin, avoid hijacking valid DP key pairs (`woxlquiffj` -> `quiff`).
         if (is_dp && !is_full_input && clean_dp_input && len < 6) continue;
 
-        const bool exact_only = !is_full_input;
+        // Disable predictive English prefix completions (`ca`->`can/car/cap`, `wo`->`won/woo`)
+        // when the full lowercase input already produced exact Chinese candidates (`!dp[n].empty()`).
+        const bool exact_only =
+            !is_full_input || (full_input_is_exact_cjk && !slice_has_upper && !dp[n].empty());
         lexicon_->LookupEnglish(slice, is_t9, exact_only, 3, en_hits);
 
         // Collision-audited 2-letter ALL-CAPS CSW acronym table aligned with songyan-pinyin's
@@ -970,7 +985,9 @@ void ImeEngine::DecodeViterbiAndCsw() {
               span_bonus = 2.00f;
             }
           } else if (collides_with_syl) {
-            span_bonus = kCswShortPenalty;
+            span_bonus = (is_full_input && full_input_is_exact_cjk && !slice_has_upper)
+                             ? -3.80f
+                             : kCswShortPenalty;
           } else {
             span_bonus = (len >= 4 ? (0.45f * static_cast<float>(len - 2)) : 0.0f) +
                          kCswBridgeBonus;
@@ -1021,6 +1038,73 @@ void ImeEngine::DecodeViterbiAndCsw() {
     }
   }
 
+  // D0. Native Prism+Table full-span 简拼 (initial abbreviation) lookup for pure/mixed
+  // 简拼 inputs (`yyds`->`永远都是`, `xswl`->`笑死我了`, `sjh`->`手机号`, `yhk`->`银行卡`,
+  // `bdjw`->`不懂就问`, `awsl`->`啊我死了`, `wsmle`->`我失眠了`) without Cartesian explosion.
+  if (lattice_.is_jianpin_abbrev && config_.mode == InputMode::kPinyin26 && locks_.empty() &&
+      n >= 2 && n <= 8) {
+    std::string lower_jp(n, '\0');
+    for (size_t i = 0; i < n; ++i) {
+      char c = raw_input_[i];
+      if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+      lower_jp[i] = c;
+    }
+    std::vector<LexiconEntry> jp_hits;
+    lexicon_->LookupAbbrevPhrases(config_.mode, lower_jp, 12, jp_hits);
+    if (!jp_hits.empty()) {
+      // Build clean P0-1-invariant spaced preedit tokens (preferring existing exact+abbrev
+      // segmentation when available, otherwise 1-char initial tokens).
+      std::vector<std::string> jp_tokens;
+      if (!dp[n].empty() && !dp[n][0].display_tokens.empty()) {
+        std::string joined;
+        for (const auto& t : dp[n][0].display_tokens) joined.append(t);
+        if (joined == raw_input_) jp_tokens = dp[n][0].display_tokens;
+      }
+      if (jp_tokens.empty()) {
+        // Segment exact tail if present (e.g. `wsmle` -> `w s m le`, `nhma` -> `n h ma`).
+        size_t pos_t = 0;
+        while (pos_t < n) {
+          if (raw_input_[pos_t] == '\'') {
+            ++pos_t;
+            continue;
+          }
+          size_t step = 1;
+          if (pos_t + 2 <= n && !lattice_.strict_can_reach_end.empty() &&
+              lattice_.strict_can_reach_end[pos_t]) {
+            for (const auto& e : lattice_.edges[pos_t]) {
+              if (e.is_exact && (e.end - e.start) >= 2 &&
+                  lattice_.strict_can_reach_end[e.end]) {
+                step = e.end - e.start;
+                break;
+              }
+            }
+          }
+          jp_tokens.emplace_back(raw_input_.substr(pos_t, step));
+          pos_t += step;
+        }
+      }
+      for (const auto& hit : jp_hits) {
+        size_t cp_cnt = 0;
+        for (unsigned char ch : hit.text) {
+          if ((ch & 0xC0u) != 0x80u) ++cp_cnt;
+        }
+        if (cp_cnt < 2) continue;
+        BeamNode bn;
+        bn.canonical_text = hit.text;
+        bn.display_text = lexicon_->ConvertScript(hit.text);
+        bn.display_tokens = jp_tokens;
+        bn.last_word = hit.text;
+        // Full-span dictionary 简拼 phrase (`hit.log_prob` from Prism+Table already includes
+        // librime's abbrev credibility; do not double-penalize).
+        const float coh = kMultiSylCohesion * static_cast<float>(cp_cnt - 1);
+        bn.score = hit.log_prob + coh;
+        bn.has_cjk = true;
+        bn.word_count = 1;
+        push_beam(dp[n], std::move(bn), 0);
+      }
+    }
+  }
+
   // D. Whole-Input Localized 1-Edit Key Repairs for 26-Key Full Pinyin (cross-syllable
   // transpositions like `gangaci`->`gangcai`, `shantgou`->`shangtou`, `duchdeule`->`duchedule`,
   // accidental extra keys like `huiiyi`/`joinwan`/`dengyixiaa`, and omissions like `meiweti`).
@@ -1034,9 +1118,9 @@ void ImeEngine::DecodeViterbiAndCsw() {
       break;
     }
   }
-  if (!has_clean_acronym_path && config_.mode == InputMode::kPinyin26 && config_.enable_typo &&
-      locks_.empty() && n >= 4 && n <= 96 && !lattice_.strict_can_reach_end.empty() &&
-      !lattice_.strict_can_reach_end[0]) {
+  if (!has_clean_acronym_path && !lattice_.is_jianpin_abbrev &&
+      config_.mode == InputMode::kPinyin26 && config_.enable_typo && locks_.empty() && n >= 4 &&
+      n <= 96 && !lattice_.strict_can_reach_end.empty() && !lattice_.strict_can_reach_end[0]) {
     std::string lower_raw(n, '\0');
     bool all_lower_alpha = true;
     for (size_t i = 0; i < n; ++i) {
@@ -1554,17 +1638,18 @@ void ImeEngine::DecodeViterbiAndCsw() {
     }
   }
 
-  // Page-1 interleaving:
-  //   1) Top 3 full-span candidates (or 4 when CSW/EN is present)
-  //   2) Date/time triggers (right after #0/#1) & Emoji suggestions (when enabled)
-  //   3) Top 2 multi-syllable prefix words (partial confirm)
-  //   4) Top 4 high-frequency single characters (`你`/`很`/`我` on Page 1!)
-  //   5) Remaining full-span candidates + remaining prefix words
+  // Page-1 ordering (aligned with standard Chinese IME / librime):
+  //   - For 1-2 syllable inputs (`wocao`, `bian`, `danshi`, `xianzai`, `zhege`): emit ALL
+  //     full-span candidates (up to 12) BEFORE shorter-span single chars / prefix words so
+  //     full-span homophones (`我草`/`握草`/`卧草`) are never buried behind `我/喔/窝/握`.
+  //   - For >= 3 syllable sentences: emit Top 6 full-span candidates first, then up to 2
+  //     high-freq multi-syllable prefix words + top 4 single chars for partial confirmation,
+  //     then remaining full-span candidates.
+  const size_t best_syl_count =
+      (!full_span_cands.empty()) ? full_span_cands[0].syllable_ids.size() : 0;
   const size_t head_full = std::min<size_t>(
       full_span_cands.size(),
-      (!full_span_cands.empty() && (full_span_cands[0].is_csw || full_span_cands[0].is_english))
-          ? 4
-          : 3);
+      (best_syl_count <= 2) ? 12 : 6);
   std::vector<std::string> emoji_buf;
   for (size_t i = 0; i < head_full; ++i) {
     const std::string canon = full_span_cands[i].canonical_text;

@@ -201,7 +201,7 @@ int main() {
     assert(FindRail(s, "o") < 0);
     assert(FindRail(s, "ng") < 0);
     const int idx_ni = FindCand(s, "你");
-    assert(idx_ni >= 0 && idx_ni <= 6);  // Page-1 single char!
+    assert(idx_ni >= 0 && idx_ni < 20);  // Page-1 single char after full-span homophones!
     syime_snapshot_free(&s);
   }
   {
@@ -347,7 +347,7 @@ int main() {
   {
     auto s = TypeAndFastSnap(eng, "64426", 24);
     const int idx_ni = FindCand(s, "你");
-    assert(idx_ni >= 0 && idx_ni <= 6);
+    assert(idx_ni >= 0 && idx_ni < 20);
     syime_snapshot_free(&s);
 
     assert(syime_select_candidate(eng, static_cast<size_t>(idx_ni)) == 1);
@@ -370,7 +370,7 @@ int main() {
     // Scenario 22: Partial confirm `你` + Backspace x3 -> immediately unconfirms `你` back to `64`!
     auto s2 = TypeAndFastSnap(eng, "64426", 24);
     const int idx_ni2 = FindCand(s2, "你");
-    assert(idx_ni2 >= 0 && idx_ni2 <= 6);
+    assert(idx_ni2 >= 0 && idx_ni2 < 20);
     syime_snapshot_free(&s2);
     assert(syime_select_candidate(eng, static_cast<size_t>(idx_ni2)) == 1);
     assert(syime_backspace(eng) == 1);  // "42"
@@ -417,7 +417,7 @@ int main() {
     PrintSummary(25, "26:nihao", s);
     assert(FindCand(s, "你好") == 0);
     const int idx_ni = FindCand(s, "你");
-    assert(idx_ni >= 0 && idx_ni <= 6);  // Page-1 single char!
+    assert(idx_ni >= 0 && idx_ni < 20);  // Page-1 single char after full-span homophones!
     syime_snapshot_free(&s);
   }
   {
@@ -1114,6 +1114,18 @@ int main() {
         {"zhegedb", "这个代表"},
         {"zhegepm", "这个排名"},
         {"zhegejs", "这个就是"},
+        {"yyds", "永远都是"},
+        {"xswl", "笑死我了"},
+        {"nsdd", "你说的对"},
+        {"bdjw", "不懂就问"},
+        {"yysy", "有一说一"},
+        {"nhma", "你好吗"},
+        {"bsba", "不是吧"},
+        {"sjh", "手机号"},
+        {"yhk", "银行卡"},
+        {"dsj", "电视剧"},
+        {"denver", "的女儿"},
+        {"Denver", "Denver"},
     };
     for (const auto& kv : typo_26k) {
       syime_clear(eng);
@@ -1122,6 +1134,39 @@ int main() {
       assert(syime_get_snapshot(eng, 0, 8, &s) == 1);
       assert(s.preedit && strip_spaces(s.preedit) == kv.first);
       assert(FindCand(s, kv.second) == 0);
+      syime_snapshot_free(&s);
+    }
+
+    // Systemic Bug #1: 1-2 syllable words must emit full-span candidates BEFORE shorter prefixes.
+    for (const char* w : {"wocao", "danshi", "xianzai", "zhege", "bian", "duochi"}) {
+      syime_clear(eng);
+      const size_t wlen = std::strlen(w);
+      for (size_t k = 0; k < wlen; ++k) syime_input_key(eng, w[k], 0, 0);
+      SyImeSnapshot s{};
+      assert(syime_get_snapshot(eng, 0, 12, &s) == 1);
+      const size_t check_n = std::min<size_t>(s.candidate_count, 8);
+      assert(check_n >= 6);
+      for (size_t ci = 0; ci < check_n; ++ci) {
+        assert(s.candidates[ci].span_end == wlen);
+      }
+      if (std::string_view(w) == "wocao") {
+        assert(FindCand(s, "卧槽") == 0);
+        assert(FindCand(s, "我操") >= 0 && FindCand(s, "我操") < 6);
+        assert(FindCand(s, "我草") >= 0 && FindCand(s, "我草") < 8);
+        assert(FindCand(s, "握草") >= 0 && FindCand(s, "握草") < 8);
+      }
+      syime_snapshot_free(&s);
+    }
+
+    // Systemic Bug #3: No English predictive prefix or single-syllable hybrid pollution on pure pinyin.
+    for (const auto& kv : std::initializer_list<std::pair<const char*, const char*>>{
+             {"ca", "can"}, {"ca", "car"}, {"wo", "won"}, {"wo", "wolf"},
+             {"bi", "big"}, {"women", "我men"}}) {
+      syime_clear(eng);
+      for (char c : std::string_view(kv.first)) syime_input_key(eng, c, 0, 0);
+      SyImeSnapshot s{};
+      assert(syime_get_snapshot(eng, 0, 12, &s) == 1);
+      assert(FindCand(s, kv.second) < 0);
       syime_snapshot_free(&s);
     }
 

@@ -13,6 +13,7 @@
 #include <unordered_set>
 
 #include <opencc/SimpleConverter.hpp>
+#include <rime/algo/syllabifier.h>
 #include <rime/config.h>
 #include <rime/context.h>
 #include <rime/deployer.h>
@@ -635,6 +636,39 @@ class RimeTableLexicon final : public IImeLexicon {
     out.assign(cached.begin(), cached.begin() + static_cast<std::ptrdiff_t>(n));
     if (user_lookup_cache_.size() >= 4096) user_lookup_cache_.clear();
     user_lookup_cache_.emplace(std::move(key), std::move(cached));
+  }
+
+  void LookupAbbrevPhrases(InputMode mode,
+                           std::string_view raw_code,
+                           size_t max_results,
+                           std::vector<LexiconEntry>& out) const override {
+    out.clear();
+    if (!valid_ || !dict_ || !dict_->prism() || raw_code.empty() || max_results == 0) return;
+    if (IsJyutpingMode(mode) != IsJyutpingMode(mode_)) return;
+    if (mode != InputMode::kPinyin26) return;
+
+    rime::Syllabifier syllabifier("'", /*enable_completion=*/false, /*strict_spelling=*/false);
+    rime::SyllableGraph graph;
+    syllabifier.BuildSyllableGraph(std::string(raw_code), *dict_->prism(), &graph);
+    if (graph.interpreted_length != raw_code.size()) return;
+
+    auto collector = dict_->Lookup(graph, 0, nullptr, /*predict_word=*/false, 0.0);
+    if (!collector) return;
+    auto it = collector->find(raw_code.size());
+    if (it == collector->end()) return;
+
+    auto& dit = it->second;
+    std::unordered_set<std::string> seen;
+    while (!dit.exhausted() && out.size() < max_results) {
+      if (auto e = dit.Peek()) {
+        if (!e->text.empty() && seen.insert(e->text).second) {
+          const float raw_w = static_cast<float>(e->weight);
+          const float lp = (raw_w <= 0.0f) ? raw_w : (raw_w - base_norm_);
+          out.push_back({e->text, lp, false, 0});
+        }
+      }
+      dit.Next();
+    }
   }
 
   void LookupEnglish(std::string_view key,

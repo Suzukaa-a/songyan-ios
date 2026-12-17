@@ -58,6 +58,7 @@ struct SyllableLattice {
   std::vector<bool> strict_can_reach_end;       // Reachability without mid-word abbrev/typo.
   std::vector<bool> separator_after;            // True if raw_input[pos] is '\''.
   bool used_typo_edges = false;
+  bool is_jianpin_abbrev = false;
 };
 
 struct FrontendOptions {

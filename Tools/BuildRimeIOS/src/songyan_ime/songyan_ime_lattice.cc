@@ -1005,12 +1005,85 @@ SyllableLattice BuildSyllableLattice(
     return r[span];
   };
 
-  // Pass 2: Spatial QWERTY 4-edit typo edges ONLY when strict exact/fuzzy parse fails!
+  // Detect genuine Mandarin 简拼 (initial-abbreviation) inputs so Pass-2 typo rewrites
+  // never glue/corrupt consonant pairs (`yyds`->`yu+de`, `sjh`->`si+h`, `yhk`->`yu+k`,
+  // `nhma`->`nu+ma`, `bsba`->`ba+ba`, `awsl`->`a+w+s+l`, `xas`->`x+a+s`, `wsmle`->`w+s+m+le`)
+  // while keeping full-pinyin typo words (`beijjng`, `huigyn`, `zhnogguo`, `womne`, `damg`) intact.
+  if (!is_jp && opts.enable_abbrev && !strict_reach[0] && n >= 2 && n <= 8) {
+    auto is_vowel_or_v = [](char c) -> bool {
+      return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' || c == 'v';
+    };
+    auto is_valid_cons_initial = [&](char c) -> bool {
+      if (is_vowel_or_v(c)) return false;
+      const auto* nd = trie.Walk(std::string_view(&c, 1));
+      return nd != nullptr && !nd->abbrev_ids.empty();
+    };
+    bool all_cons_initials = true;
+    bool all_initials_or_aeo = true;
+    for (size_t i = 0; i < n; ++i) {
+      if (lower[i] == '\'') continue;
+      const bool is_ci = is_valid_cons_initial(lower[i]);
+      if (!is_ci) {
+        all_cons_initials = false;
+        if (lower[i] != 'a' && lower[i] != 'e' && lower[i] != 'o') {
+          all_initials_or_aeo = false;
+        }
+      }
+    }
+    bool has_len2_exact = false;
+    for (size_t i = 0; i < n && !has_len2_exact; ++i) {
+      for (const auto& ed : lat.edges[i]) {
+        if (ed.is_exact && (ed.end - ed.start) >= 2) {
+          has_len2_exact = true;
+          break;
+        }
+      }
+    }
+    if (all_cons_initials || (all_initials_or_aeo && !has_len2_exact && n <= 5)) {
+      // Case A: Pure 简拼 (`yyds`, `xswl`, `nsdd`, `bdjw`, `sjh`, `yhk`, `awsl`, `xas`).
+      lat.is_jianpin_abbrev = true;
+    } else if (n <= 6 && max_fwd <= 1) {
+      // Case B: Short mixed 简拼 (`nhma`=`n+h+ma`, `bsba`=`b+s+ba`, `wsmle`=`w+s+m+le`):
+      // require >= 2 consonant initials before the first real (non-archaic) exact tail so
+      // 1-consonant omission typos (`b`+`cuo`, `k`+`shi`, `w`+`men`) still run typo repair,
+      // while archaic `hm` never splits `nh`+`ma`.
+      size_t min_bwd_real = n;
+      for (size_t i = max_fwd; i < n; ++i) {
+        if (!strict_reach[i]) continue;
+        bool has_non_junk = false;
+        for (const auto& ed : lat.edges[i]) {
+          if ((ed.is_exact || ed.is_fuzzy) && strict_reach[ed.end] &&
+              !IsMandarinRailJunk(kMandarinSyllables[ed.syllable_id].spelling)) {
+            has_non_junk = true;
+            break;
+          }
+        }
+        if (has_non_junk) {
+          min_bwd_real = i;
+          break;
+        }
+      }
+      if (max_fwd + 2 <= min_bwd_real) {
+        bool gap_all_cons = true;
+        for (size_t i = max_fwd; i < min_bwd_real; ++i) {
+          if (lower[i] == '\'') continue;
+          if (!is_valid_cons_initial(lower[i])) {
+            gap_all_cons = false;
+            break;
+          }
+        }
+        if (gap_all_cons) lat.is_jianpin_abbrev = true;
+      }
+    }
+  }
+
+  // Pass 2: Spatial QWERTY 4-edit typo edges ONLY when strict exact/fuzzy parse fails
+  // and the input is NOT a pure/mixed 简拼 abbreviation (`!lat.is_jianpin_abbrev`)!
   // Scope deletion (2a) & omission-insertion (2d) to the broken window `[win_lo, win_hi]`
   // around `(max_fwd, min_bwd)` so clean spans are never fragmented into `ima`/`nsa`/`nba`,
   // while allowing within-syllable swap (2b) & neighbor substitution (2c) across `0..n`
   // (guarded by `is_exact_slice` & `span_exact_covered`) so double-typo sentences repair both.
-  if (opts.enable_typo && !strict_reach[0] && n >= 3 && n <= 96) {
+  if (opts.enable_typo && !strict_reach[0] && !lat.is_jianpin_abbrev && n >= 3 && n <= 96) {
     const size_t lo_edge = std::min(max_fwd, min_bwd);
     const size_t hi_edge = std::max(max_fwd, min_bwd);
     const size_t win_lo = (lo_edge > 6) ? (lo_edge - 6) : 0;

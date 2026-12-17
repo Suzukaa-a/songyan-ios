@@ -58,6 +58,19 @@ class IImeLexicon {
                                size_t max_results,
                                std::vector<LexiconEntry>& out) const = 0;
 
+  // Looks up full-span multi-syllable 简拼 (initial abbreviation) phrases directly via the
+  // compiled Prism+Table trie (`yyds` -> `永远都是`, `sjh` -> `手机号`, `xswl` -> `笑死我了`)
+  // without combinatorial syllable expansion.
+  virtual void LookupAbbrevPhrases(InputMode mode,
+                                   std::string_view raw_code,
+                                   size_t max_results,
+                                   std::vector<LexiconEntry>& out) const {
+    (void)mode;
+    (void)raw_code;
+    (void)max_results;
+    out.clear();
+  }
+
   // Looks up English / CSW tokens either by direct lowercase ASCII (`folded_t9 = false`)
   // or by 9-key digit string (`folded_t9 = true`).
   virtual void LookupEnglish(std::string_view key,
