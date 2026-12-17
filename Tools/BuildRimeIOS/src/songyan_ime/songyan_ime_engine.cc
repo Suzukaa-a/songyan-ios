@@ -22,7 +22,6 @@ constexpr size_t kRescoreTopK = 20;
 
 constexpr float kMultiSylCohesion = 1.25f;
 constexpr float kWordBoundaryPenalty = -1.15f;
-constexpr float kUserWordBoost = 1.65f;
 constexpr float kCswBridgeBonus = 0.35f;
 constexpr float kCswShortPenalty = -2.50f;
 
@@ -53,6 +52,55 @@ struct SylChain {
   bool has_typo = false;
   bool has_non_exact = false;
 };
+
+void MergeUserAndDictEntries(const std::vector<LexiconEntry>& user_hits,
+                             const std::vector<LexiconEntry>& dict_hits,
+                             size_t syl_len,
+                             std::vector<LexiconEntry>& merged) {
+  merged.clear();
+  if (user_hits.empty()) {
+    merged = dict_hits;
+    return;
+  }
+  const float max_delta = (syl_len <= 1) ? 0.85f : 1.40f;
+  const float floor_above_top = (syl_len <= 1) ? 0.20f : 0.35f;
+  for (const auto& u : user_hits) {
+    const uint32_t c = std::max<uint32_t>(1u, u.commit_count);
+    const float delta =
+        (syl_len <= 1)
+            ? std::min(max_delta, 0.25f + 0.20f * std::log1p(static_cast<float>(c - 1u)))
+            : std::min(max_delta, 0.35f + 0.35f * std::log1p(static_cast<float>(c - 1u)));
+    float anchored_lp = std::min(-0.50f, u.log_prob);
+    if (!dict_hits.empty()) {
+      const float top_dict_lp = dict_hits[0].log_prob;
+      bool in_dict = false;
+      float dict_lp = top_dict_lp;
+      for (const auto& d : dict_hits) {
+        if (d.text == u.text) {
+          in_dict = true;
+          dict_lp = d.log_prob;
+          break;
+        }
+      }
+      const float raw_lp =
+          in_dict
+              ? std::max(dict_lp + delta, top_dict_lp + floor_above_top)
+              : (top_dict_lp + ((syl_len <= 1) ? floor_above_top : delta));
+      anchored_lp = std::min(-0.25f, std::min(raw_lp, top_dict_lp + max_delta));
+    }
+    merged.push_back({u.text, anchored_lp, /*is_user_word=*/true, u.commit_count});
+  }
+  for (const auto& d : dict_hits) {
+    bool seen = false;
+    for (const auto& m : merged) {
+      if (m.text == d.text) {
+        seen = true;
+        break;
+      }
+    }
+    if (!seen) merged.push_back(d);
+  }
+}
 
 std::string JoinTokens(const std::vector<std::string>& toks) {
   std::string out;
@@ -509,10 +557,12 @@ void ImeEngine::DecodeViterbiAndCsw() {
 
   std::vector<LexiconEntry> dict_hits;
   std::vector<LexiconEntry> user_hits;
+  std::vector<LexiconEntry> merged_hits;
   std::vector<EnglishEntry> en_hits;
   std::vector<SylChain> chains;
   dict_hits.reserve(8);
   user_hits.reserve(8);
+  merged_hits.reserve(16);
   en_hits.reserve(8);
   chains.reserve(kMaxChainsPerPos);
 
@@ -702,6 +752,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
           (pos == 0 && ch.end == n) ? (ch.len == 1 ? 16 : 12) : (ch.len == 1 ? 8 : 6);
       lexicon_->LookupWords(config_.mode, ch.ids.data(), ch.len, dict_lim, dict_hits);
       if (user_hits.empty() && dict_hits.empty()) continue;
+      MergeUserAndDictEntries(user_hits, dict_hits, ch.len, merged_hits);
 
       auto expand_entry = [&](const LexiconEntry& entry) {
         // Award full cohesion for exact chains, partial cohesion (0.70x) for typo-repaired
@@ -736,7 +787,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
              !ch.has_non_exact && !has_upper_raw)
                 ? 4.80f
                 : 0.0f;
-        const float user_boost = entry.is_user_word ? kUserWordBoost : 0.0f;
+        const float user_boost = 0.0f;
         const size_t beam_lim = std::min<size_t>(
             dp[pos].size(),
             (ch.end == n) ? 14 : (ch.len == 1 ? (is_t9_cur ? 7 : 6) : (is_t9_cur ? 10 : 8)));
@@ -802,8 +853,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
         }
       };
 
-      for (const auto& u : user_hits) expand_entry(u);
-      for (const auto& d : dict_hits) expand_entry(d);
+      for (const auto& m : merged_hits) expand_entry(m);
     }
 
     // B. Native One-Breath CSW & English Span Transitions (ALL 4 modes, zero Lua!).
@@ -1465,9 +1515,9 @@ void ImeEngine::DecodeViterbiAndCsw() {
                   lexicon_->LookupUserWords(config_.mode, nxt.ids.data(), nxt.depth, 3, user_hits);
                   lexicon_->LookupWords(config_.mode, nxt.ids.data(), nxt.depth,
                                         (nxt.depth == 1 ? 8 : 6), dict_hits);
+                  MergeUserAndDictEntries(user_hits, dict_hits, nxt.depth, merged_hits);
                   const float coh = kMultiSylCohesion * static_cast<float>(nxt.depth - 1);
                   auto push_rep_entry = [&](const LexiconEntry& entry) {
-                    const float uboost = entry.is_user_word ? kUserWordBoost : 0.0f;
                     const size_t bl = std::min<size_t>(rdp[rp].size(), nxt.depth == 1 ? 5 : 8);
                     for (size_t bi = 0; bi < bl; ++bi) {
                       const auto& prev = rdp[rp][bi];
@@ -1481,8 +1531,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
                       bn.syllable_ids.insert(bn.syllable_ids.end(), nxt.ids.begin(),
                                              nxt.ids.begin() + nxt.depth);
                       bn.last_word = entry.text;
-                      bn.score = prev.score + entry.log_prob + coh + uboost + bg + bpen -
-                                 nxt.penalty;
+                      bn.score = prev.score + entry.log_prob + coh + bg + bpen - nxt.penalty;
                       bn.has_cjk = true;
                       bn.has_user_word = prev.has_user_word || entry.is_user_word;
                       bn.has_typo = true;
@@ -1490,8 +1539,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
                       push_beam(rdp[nxt.pos], std::move(bn));
                     }
                   };
-                  for (const auto& u : user_hits) push_rep_entry(u);
-                  for (const auto& d : dict_hits) push_rep_entry(d);
+                  for (const auto& m : merged_hits) push_rep_entry(m);
 
                   if (nxt.depth < 5 && nxt.pos < m) rq.push_back(nxt);
                 }

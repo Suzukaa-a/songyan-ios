@@ -1029,6 +1029,89 @@ void Test17_T9SeparatorPreeditAndDoublePinyinEnPrefix() {
   std::printf("[PASS] Test17_T9SeparatorPreeditAndDoublePinyinEnPrefix\n");
 }
 
+// -----------------------------------------------------------------------------
+// Test 18: UserDB Commits Must Never Hijack Unrelated T9 Phrases (Sign/Scale Parity)
+// -----------------------------------------------------------------------------
+void Test18_UserCommitNeverHijacksUnrelatedT9Phrases() {
+  auto lex = std::make_shared<InMemoryImeLexicon>();
+  const InputMode cmn = InputMode::kPinyin26;
+  // Use real RimeTableLexicon-scale negative log-probabilities (-5 .. -13).
+  lex->AddWord(cmn, {"wo"}, "我", -4.8f);
+  lex->AddWord(cmn, {"ni"}, "你", -5.2f);
+  lex->AddWord(cmn, {"yao"}, "要", -6.1f);
+  lex->AddWord(cmn, {"zao"}, "早", -7.3f);
+  lex->AddWord(cmn, {"shang"}, "上", -4.2f);
+  lex->AddWord(cmn, {"hao"}, "好", -4.6f);
+  lex->AddWord(cmn, {"zao", "shang", "hao"}, "早上好", -8.48f);
+  lex->AddWord(cmn, {"wan", "shang", "hao"}, "晚上好", -8.85f);
+  lex->AddWord(cmn, {"yao", "sha"}, "要啥", -12.13f);
+  lex->AddWord(cmn, {"ni", "hao"}, "你好", -6.74f);
+  lex->AddWord(cmn, {"song", "yan"}, "送烟", -5.0f);
+  lex->AddWord(cmn, {"song", "yan"}, "松烟", -10.0f);
+
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", /*is_t9_layout=*/true));
+
+  // Commit `你好` 1x, then 19x more (= 20x total), plus single chars 20x each.
+  for (int rep = 0; rep < 20; ++rep) {
+    eng.Clear();
+    eng.InputString("64426");
+    auto s = eng.GetSnapshot(0, 8);
+    const int idx = FindCand(s, "你好");
+    assert(idx >= 0);
+    assert(eng.SelectCandidate(static_cast<size_t>(idx)));
+    if (rep == 0) {
+      eng.Clear();
+      eng.InputString("92674264426");
+      auto after1 = eng.GetSnapshot(0, 12);
+      assert(after1.candidates[0].text == "早上好");
+      assert(after1.preedit == "zao shang hao");
+      assert(FindCand(after1, "要啥你好") != 0);
+    }
+  }
+  const auto syl_wo = LookupSyllableId(cmn, "wo");
+  const auto syl_ni = LookupSyllableId(cmn, "ni");
+  const auto syl_yao = LookupSyllableId(cmn, "yao");
+  for (int rep = 0; rep < 20; ++rep) {
+    lex->RecordCommit(cmn, "我", {syl_wo}, false);
+    lex->RecordCommit(cmn, "你", {syl_ni}, false);
+    lex->RecordCommit(cmn, "要", {syl_yao}, false);
+  }
+
+  // Even after 20x user commits of `你好` and single chars, `92674264426` MUST rank `早上好` #1!
+  eng.Clear();
+  eng.InputString("92674264426");
+  auto s_t9 = eng.GetSnapshot(0, 12);
+  assert(s_t9.candidates[0].text == "早上好");
+  assert(s_t9.preedit == "zao shang hao");
+
+  // Meanwhile `64426` (`ni hao`) STILL ranks `你好` #1 with `is_user_word == true`.
+  eng.Clear();
+  eng.InputString("64426");
+  auto s_nh = eng.GetSnapshot(0, 8);
+  assert(s_nh.candidates[0].text == "你好");
+  assert(s_nh.candidates[0].is_user_word);
+
+  // Rare homophone promotion: committing `松烟` (-10.0) promotes it to #1 over `送烟` (-5.0)
+  // while keeping its score strictly negative.
+  eng.Clear();
+  assert(eng.ConfigureForSchema("songyan_pinyin", /*is_t9_layout=*/false));
+  eng.InputString("songyan");
+  auto s_sy0 = eng.GetSnapshot(0, 8);
+  assert(s_sy0.candidates[0].text == "送烟");
+  const int idx_sy = FindCand(s_sy0, "松烟");
+  assert(idx_sy > 0);
+  assert(eng.SelectCandidate(static_cast<size_t>(idx_sy)));
+
+  eng.InputString("songyan");
+  auto s_sy1 = eng.GetSnapshot(0, 8);
+  assert(s_sy1.candidates[0].text == "松烟");
+  assert(s_sy1.candidates[0].is_user_word);
+  assert(s_sy1.candidates[0].score < 0.0f);
+
+  std::printf("[PASS] Test18_UserCommitNeverHijacksUnrelatedT9Phrases\n");
+}
+
 }  // namespace
 
 int main() {
@@ -1050,6 +1133,7 @@ int main() {
   Test15_FailClosedThirdPartySchemaBypass();
   Test16_MultiModeLatencyBenchmark();
   Test17_T9SeparatorPreeditAndDoublePinyinEnPrefix();
-  std::printf("ALL 18 SONGYAN_IME TESTS PASSED.\n");
+  Test18_UserCommitNeverHijacksUnrelatedT9Phrases();
+  std::printf("ALL 19 SONGYAN_IME TESTS PASSED.\n");
   return 0;
 }

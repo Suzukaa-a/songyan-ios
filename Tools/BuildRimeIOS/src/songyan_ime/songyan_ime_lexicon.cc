@@ -43,10 +43,13 @@ std::string ToLowerAscii(std::string_view s) {
   return out;
 }
 
-float ComputeUserWeight(uint32_t commits, uint64_t age_ticks) {
-  const float freq_term = 2.6f + 0.95f * std::log1p(static_cast<float>(commits));
-  const float recency_term = 1.5f * std::exp(-0.02f * static_cast<float>(age_ticks));
-  return freq_term + recency_term;
+// Proper negative log-probability fallback for OOV user words not present in the base
+// dictionary (anchored to `base_norm`, never returning a positive log-probability > 0).
+float ComputeOovUserLogProb(uint32_t commits, uint64_t age_ticks, float base_norm) {
+  const float base = -0.45f * base_norm;
+  const float freq_boost = std::min(1.50f, 0.35f * std::log1p(static_cast<float>(commits)));
+  const float recency_boost = 0.25f * std::exp(-0.02f * static_cast<float>(age_ticks));
+  return std::min(-0.50f, base + freq_boost + recency_boost);
 }
 
 }  // namespace
@@ -191,7 +194,7 @@ void InMemoryImeLexicon::LookupUserWords(InputMode mode,
   out.reserve(it->second.size());
   for (const auto& rec : it->second) {
     const uint64_t age = (tick_ >= rec.last_tick) ? (tick_ - rec.last_tick) : 0;
-    out.push_back({rec.text, ComputeUserWeight(rec.commits, age), true, rec.commits});
+    out.push_back({rec.text, ComputeOovUserLogProb(rec.commits, age, 5.5f), true, rec.commits});
   }
   std::sort(out.begin(), out.end(), [](const LexiconEntry& a, const LexiconEntry& b) {
     return a.log_prob > b.log_prob;
@@ -623,7 +626,8 @@ class RimeTableLexicon final : public IImeLexicon {
     while (!it.exhausted() && cached.size() < 8) {
       if (auto e = it.Peek()) {
         if (e->custom_code == exact_custom_code && !e->text.empty() && e->commit_count > 0) {
-          const float w = ComputeUserWeight(static_cast<uint32_t>(e->commit_count), 0);
+          const float w =
+              ComputeOovUserLogProb(static_cast<uint32_t>(e->commit_count), 0, base_norm_);
           cached.push_back({e->text, w, true, static_cast<uint32_t>(e->commit_count)});
         }
       }
