@@ -32,6 +32,7 @@ struct BeamNode {
   std::vector<uint16_t> syllable_ids;
   std::vector<std::pair<uint16_t, uint16_t>> syl_pos_ids;  // (start_pos, syllable_id).
   std::vector<std::string> display_tokens;  // CJK syllables + English tokens for preedit.
+  std::vector<std::pair<uint16_t, uint16_t>> token_spans;  // (start, end) in raw_input_.
   std::string last_word;
   float score = -1e9f;
   bool has_cjk = false;
@@ -58,6 +59,30 @@ std::string JoinTokens(const std::vector<std::string>& toks) {
   for (size_t i = 0; i < toks.size(); ++i) {
     if (i > 0) out.push_back(' ');
     out.append(toks[i]);
+  }
+  return out;
+}
+
+std::string FormatDisplayTokensWithSeparators(
+    const std::vector<std::string>& toks,
+    const std::vector<std::pair<uint16_t, uint16_t>>& spans,
+    std::string_view raw_input) {
+  if (toks.empty()) return {};
+  if (spans.size() != toks.size()) return JoinTokens(toks);
+  auto has_sep = [raw_input](size_t from, size_t to) {
+    const size_t hi = std::min(to, raw_input.size());
+    for (size_t p = from; p < hi; ++p) {
+      if (raw_input[p] == '\'') return true;
+    }
+    return false;
+  };
+  std::string out = toks[0];
+  for (size_t i = 1; i < toks.size(); ++i) {
+    out.push_back(has_sep(spans[i - 1].second, spans[i].first) ? '\'' : ' ');
+    out.append(toks[i]);
+  }
+  if (has_sep(spans.back().second, raw_input.size())) {
+    out.push_back('\'');
   }
   return out;
 }
@@ -749,6 +774,8 @@ void ImeEngine::DecodeViterbiAndCsw() {
               // characters segmented by syllable boundaries (`g` -> `g`, `bia` -> `bia`).
               nxt.display_tokens.emplace_back(raw_input_.substr(span_start, span_len));
             }
+            nxt.token_spans.emplace_back(static_cast<uint16_t>(span_start),
+                                         static_cast<uint16_t>(ch.ends[si]));
           }
           nxt.last_word = entry.text;
           nxt.score = prev.score + entry.log_prob + cohesion + full_single_syl_bonus + user_boost +
@@ -822,10 +849,11 @@ void ImeEngine::DecodeViterbiAndCsw() {
         // On Double Pinyin, avoid hijacking valid DP key pairs (`woxlquiffj` -> `quiff`).
         if (is_dp && !is_full_input && clean_dp_input && len < 6) continue;
 
-        // Disable predictive English prefix completions (`ca`->`can/car/cap`, `wo`->`won/woo`)
-        // when the full lowercase input already produced exact Chinese candidates (`!dp[n].empty()`).
+        // Disable predictive English prefix completions (`ca`->`can/car/cap`, `wo`->`won/woo`,
+        // `nishi`->`Nishinomiya`) whenever the full lowercase input is a valid CJK/Double-Pinyin parse
+        // (`dp[n]` may still be populated at a later `pos`, so never gate on `!dp[n].empty()` at `pos == 0`).
         const bool exact_only =
-            !is_full_input || (full_input_is_exact_cjk && !slice_has_upper && !dp[n].empty());
+            !is_full_input || (full_input_is_exact_cjk && !slice_has_upper);
         lexicon_->LookupEnglish(slice, is_t9, exact_only, 3, en_hits);
 
         // Collision-audited 2-letter ALL-CAPS CSW acronym table aligned with songyan-pinyin's
@@ -1005,6 +1033,8 @@ void ImeEngine::DecodeViterbiAndCsw() {
             } else {
               nxt.display_tokens.emplace_back(raw_input_.substr(pos, len));
             }
+            nxt.token_spans.emplace_back(static_cast<uint16_t>(pos),
+                                         static_cast<uint16_t>(pos + len));
             nxt.last_word = en.text;
             nxt.score = prev.score + en.log_prob + span_bonus + boundary_pen - en_typo_pen;
             nxt.has_english = true;
@@ -1031,6 +1061,8 @@ void ImeEngine::DecodeViterbiAndCsw() {
       if (!any_ahead && !dp[pos].empty()) {
         BeamNode nxt = dp[pos][0];
         nxt.display_tokens.emplace_back(raw_input_.substr(pos, 1));
+        nxt.token_spans.emplace_back(static_cast<uint16_t>(pos),
+                                     static_cast<uint16_t>(pos + 1));
         nxt.score -= 5.50f;
         nxt.has_typo = true;
         push_beam(dp[pos + 1], std::move(nxt));
@@ -1473,6 +1505,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
                 BeamNode merged = std::move(rdp[m][ti]);
                 // Strictly display actual typed raw_input_ (preserving P0-1 invariant).
                 merged.display_tokens = {raw_input_};
+                merged.token_spans.clear();
                 merged.syl_pos_ids.clear();
                 push_beam(dp[n], std::move(merged));
               }
@@ -1496,7 +1529,8 @@ void ImeEngine::DecodeViterbiAndCsw() {
     c.text = node.display_text;
     c.canonical_text = node.canonical_text;
     c.syllable_ids = node.syllable_ids;
-    c.display_syllables = JoinTokens(node.display_tokens);
+    c.display_syllables =
+        FormatDisplayTokensWithSeparators(node.display_tokens, node.token_spans, raw_input_);
     for (const auto& sp : node.syl_pos_ids) {
       if (sp.first == frontier) {
         c.frontier_syllable_id = sp.second;

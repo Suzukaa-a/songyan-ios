@@ -978,6 +978,57 @@ void Test16_MultiModeLatencyBenchmark() {
   std::printf("[PASS] Test16_MultiModeLatencyBenchmark\n");
 }
 
+// -----------------------------------------------------------------------------
+// Test 17: T9 Explicit Separator Preedit Visibility & Double Pinyin En Prefix Guard
+// -----------------------------------------------------------------------------
+void Test17_T9SeparatorPreeditAndDoublePinyinEnPrefix() {
+  auto lex = BuildRichLexicon();
+  const InputMode cmn = InputMode::kPinyin26;
+  lex->AddWord(cmn, {"zao"}, "早", -1.1f);
+  lex->AddWord(cmn, {"yao"}, "要", -1.0f);
+  lex->AddWord(cmn, {"sha"}, "啥", -1.8f);
+  lex->AddWord(cmn, {"shang"}, "上", -0.8f);
+  lex->AddWord(cmn, {"zao", "shang"}, "早上", -0.9f);
+  lex->AddWord(cmn, {"zao", "shang", "hao"}, "早上好", -0.7f);
+  lex->AddWord(cmn, {"yao", "sha"}, "要啥", -2.2f);
+  lex->AddWord(cmn, {"sang"}, "桑", -1.6f);
+  lex->AddWord(cmn, {"chi"}, "吃", -1.5f);
+  lex->AddEnglishWord("Nishinomiya", -1.0f);
+
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", /*is_t9_layout=*/true));
+
+  // Unsplit 92674264426 -> 早上好 #1, preedit `zao shang hao`.
+  eng.InputString("92674264426");
+  auto s_clean = eng.GetSnapshot(0, 12);
+  assert(FindCand(s_clean, "早上好") == 0);
+  assert(s_clean.preedit == "zao shang hao");
+
+  // Explicit `'` inside T9 MUST stay visible in preedit (`yao sha'ni hao`), never silently hidden!
+  eng.Clear();
+  eng.InputString("926742'64426");
+  auto s_split = eng.GetSnapshot(0, 12);
+  assert(s_split.preedit == "yao sha'ni hao");
+  assert(s_split.preedit.find('\'') != std::string::npos);
+
+  // Trailing explicit `'` MUST stay visible at the end of T9 preedit.
+  eng.Clear();
+  eng.InputString("926'");
+  auto s_trail = eng.GetSnapshot(0, 12);
+  assert(!s_trail.preedit.empty() && s_trail.preedit.back() == '\'');
+
+  // Double Pinyin `nishi` (multi-syllable exact+prefix CJK) MUST NOT let predictive
+  // English prefix completion `Nishinomiya` appear ahead of Chinese on `pos == 0`.
+  eng.Clear();
+  assert(eng.ConfigureForSchema("songyan_flypy", /*is_t9_layout=*/false));
+  eng.InputString("nishi");
+  auto s_dp = eng.GetSnapshot(0, 12);
+  assert(FindCand(s_dp, "Nishinomiya") < 0);
+  assert(!s_dp.candidates.empty());
+
+  std::printf("[PASS] Test17_T9SeparatorPreeditAndDoublePinyinEnPrefix\n");
+}
+
 }  // namespace
 
 int main() {
@@ -998,6 +1049,7 @@ int main() {
   Test14_NativeOneBreathCSWAllModes();
   Test15_FailClosedThirdPartySchemaBypass();
   Test16_MultiModeLatencyBenchmark();
-  std::printf("ALL 17 SONGYAN_IME TESTS PASSED.\n");
+  Test17_T9SeparatorPreeditAndDoublePinyinEnPrefix();
+  std::printf("ALL 18 SONGYAN_IME TESTS PASSED.\n");
   return 0;
 }
