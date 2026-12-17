@@ -903,11 +903,32 @@ SyllableLattice BuildSyllableLattice(
   }
   const bool looks_like_abbrev = (n <= 4) || (max_fwd + (n - min_bwd) < n / 2);
 
+  // Detect live trailing 2-initial Mandarin abbreviation after an exact prefix (`womenjs` ->
+  // `wo men + j + s`, `woqucd` -> `wo qu + c + d`, `zhegedb` -> `zhe ge + d + b`, `zhegepm`,
+  // `zhegejs`) so mid-word abbrev suppression & Pass-2a deletion never cannibalize them.
+  auto is_trailing_two_abbrev = [&]() -> bool {
+    if (is_jp || !opts.enable_abbrev || n < 4 || !fwd_exact[n - 2] || strict_reach[0]) {
+      return false;
+    }
+    if (lower[n - 2] == lower[n - 1]) return false;
+    if (span_touches_lock(n - 2, n) || span_has_sep(n - 2, n)) return false;
+    // Exclude collision-audited 2-letter CSW acronyms (`pr`, `ui`, `ok`, `id`, `ip`, `qa`, etc.).
+    const std::string_view tail2(lower.data() + n - 2, 2);
+    static constexpr const char* kCswTail2[] = {
+        "ui", "ok", "pr", "ux", "os", "qa", "vr", "vs", "tv", "io", "vm", "uv", "id", "ip"};
+    for (const char* code : kCswTail2) {
+      if (tail2 == code) return false;
+    }
+    const auto* n1 = trie.Walk(std::string_view(lower.data() + n - 2, 1));
+    const auto* n2 = trie.Walk(std::string_view(lower.data() + n - 1, 1));
+    return n1 && !n1->abbrev_ids.empty() && n2 && !n2->abbrev_ids.empty();
+  }();
+
   // Emit 1-letter / digraph-initial abbreviations ONLY when strict exact/fuzzy parsing
   // fails. For full-pinyin sentences with a localized typo (`!looks_like_abbrev`), only
-  // emit abbreviations at the live segment end (e.g. `niyoutubezhangh`) so mid-word
-  // 1-letter splits (`bei+j+n+g` -> `被军官`, `hui+g+n` -> `灰姑娘`, `da+m+g` -> `大美国`)
-  // never overpower clean 1-edit typo repairs.
+  // emit abbreviations at the live segment end (e.g. `niyoutubezhangh`) or for a clean
+  // trailing 2-initial abbreviation (`womenjs`, `woqucd`, `zhegedb`) so mid-word 1-letter
+  // splits (`bei+j+n+g` -> `被军官`, `hui+g+n` -> `灰姑娘`) never overpower typo repairs.
   if (opts.enable_abbrev && !strict_reach[0]) {
     for (size_t i = 0; i < n; ++i) {
       if (lock_at_pos[i] >= 0 || lower[i] == '\'') continue;
@@ -915,7 +936,8 @@ SyllableLattice BuildSyllableLattice(
       for (size_t len = 1; len <= max_len; ++len) {
         if (span_touches_lock(i, i + len) || span_has_sep(i, i + len)) break;
         const bool at_seg_end = (i + len == n) || (lower[i + len] == '\'');
-        if (!looks_like_abbrev && !at_seg_end) continue;
+        const bool at_tail2_first = (is_trailing_two_abbrev && len == 1 && i == n - 2);
+        if (!looks_like_abbrev && !at_seg_end && !at_tail2_first) continue;
         const auto* node = trie.Walk(std::string_view(lower.data() + i, len));
         if (!node || node->abbrev_ids.empty()) continue;
         const size_t cap =
@@ -1018,7 +1040,9 @@ SyllableLattice BuildSyllableLattice(
             const bool is_dup =
                 (k > 0 && slice[k] == slice[k - 1]) || (k + 1 < len && slice[k] == slice[k + 1]);
             // Never delete a live trailing non-duplicate consonant (`duoc` -> `duo + c`,
-            // `niyoutubezhanghaos` -> `ni youtube zhang hao + s`).
+            // `niyoutubezhanghaos` -> `ni youtube zhang hao + s`) or steal the first initial
+            // of a trailing 2-initial abbreviation (`womenjs` -> `wo men + j + s`, never `wo menj(del j) + s`).
+            if (is_trailing_two_abbrev && i + k == n - 2 && !is_dup) continue;
             if (i + k + 1 == n && !is_dup) {
               const auto* tail_node = trie.Walk(std::string_view(lower.data() + n - 1, 1));
               if (tail_node && !tail_node->abbrev_ids.empty()) continue;

@@ -813,38 +813,43 @@ void ImeEngine::DecodeViterbiAndCsw() {
         const bool exact_only = !is_full_input;
         lexicon_->LookupEnglish(slice, is_t9, exact_only, 3, en_hits);
 
-        // Collision-audited 2-letter ALL-CAPS CSW acronym fallback (aligned with
-        // songyan-pinyin's EXACT2 list) so common acronyms missing lowercase codes in
-        // older songyan_en tables (`QA`, `HR`, `UX`, `VR`, `VS`, `IO`, `VM`, `DB`,
-        // `VP`, `CV`, `ML`, `RL`, `JS`, `TS`, `PM`) still work natively without colliding
-        // with Mandarin/Jyutping syllables (`collides_with_syl` already checked above).
+        // Collision-audited 2-letter ALL-CAPS CSW acronym table aligned with songyan-pinyin's
+        // 12-entry EXACT2 list plus `ID`/`IP` (zero Mandarin syllable or high-freq 2-initial
+        // 简拼 collisions; high-freq 简拼 pairs like `js`/`pm`/`db`/`cd`/`hr`/`pc` are excluded
+        // mid-sentence unless explicitly capitalized by the user).
+        static constexpr std::pair<const char*, const char*> kExact2Acronyms[] = {
+            {"ui", "UI"}, {"ok", "OK"}, {"pr", "PR"}, {"ux", "UX"}, {"os", "OS"},
+            {"qa", "QA"}, {"vr", "VR"}, {"vs", "VS"}, {"tv", "TV"}, {"io", "IO"},
+            {"vm", "VM"}, {"uv", "UV"}, {"id", "ID"}, {"ip", "IP"},
+        };
+        const char* audited_exact2_display = nullptr;
         if (!is_t9 && !is_dp && !is_full_input && len == 2 && !collides_with_syl) {
-          bool has_upper2 = false;
-          for (const auto& eh : en_hits) {
-            if (eh.text.size() == 2 && eh.text[0] >= 'A' && eh.text[0] <= 'Z' &&
-                eh.text[1] >= 'A' && eh.text[1] <= 'Z') {
-              has_upper2 = true;
+          char low2[3] = {
+              static_cast<char>((slice[0] >= 'A' && slice[0] <= 'Z') ? slice[0] + 32 : slice[0]),
+              static_cast<char>((slice[1] >= 'A' && slice[1] <= 'Z') ? slice[1] + 32 : slice[1]),
+              '\0'};
+          for (const auto& kv : kExact2Acronyms) {
+            if (low2[0] == kv.first[0] && low2[1] == kv.first[1]) {
+              audited_exact2_display = kv.second;
               break;
             }
           }
-          if (!has_upper2) {
-            static constexpr std::pair<const char*, const char*> kExact2Acronyms[] = {
-                {"ui", "UI"}, {"ok", "OK"}, {"pr", "PR"}, {"ux", "UX"}, {"os", "OS"},
-                {"qa", "QA"}, {"vr", "VR"}, {"vs", "VS"}, {"tv", "TV"}, {"io", "IO"},
-                {"vm", "VM"}, {"uv", "UV"}, {"id", "ID"}, {"ip", "IP"}, {"pc", "PC"},
-                {"hr", "HR"}, {"pm", "PM"}, {"db", "DB"}, {"vp", "VP"}, {"cv", "CV"},
-                {"ml", "ML"}, {"rl", "RL"}, {"cd", "CD"}, {"js", "JS"}, {"ts", "TS"},
-            };
-            char low2[3] = {
-                static_cast<char>((slice[0] >= 'A' && slice[0] <= 'Z') ? slice[0] + 32 : slice[0]),
-                static_cast<char>((slice[1] >= 'A' && slice[1] <= 'Z') ? slice[1] + 32 : slice[1]),
-                '\0'};
-            for (const auto& kv : kExact2Acronyms) {
-              if (low2[0] == kv.first[0] && low2[1] == kv.first[1]) {
-                en_hits.push_back({kv.second, kv.first, -6.20f, true});
+          if (audited_exact2_display) {
+            bool has_upper2 = false;
+            for (const auto& eh : en_hits) {
+              if (eh.text.size() == 2 && eh.text[0] >= 'A' && eh.text[0] <= 'Z' &&
+                  eh.text[1] >= 'A' && eh.text[1] <= 'Z') {
+                has_upper2 = true;
                 break;
               }
             }
+            if (!has_upper2) {
+              en_hits.push_back({audited_exact2_display, low2, -6.20f, true});
+            }
+          } else if (!slice_has_upper) {
+            // Do not let unaudited 2-letter lowercase entries (`cd`, `pm`, `pc`, `js`, `db`)
+            // hijack Mandarin 2-initial abbreviations mid-sentence (`woqucd`, `zhegepm`, `zhegejs`).
+            en_hits.clear();
           }
         }
 

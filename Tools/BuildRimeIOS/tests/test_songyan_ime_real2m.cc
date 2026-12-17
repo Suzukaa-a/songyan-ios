@@ -1010,7 +1010,8 @@ int main() {
         {"gaiyixiaui", "改一下UI"},
         {"xiugaiuibuju", "修改UI布局"},
         {"zhaoqaceshi", "找QA测试"},
-        {"wenyixiahr", "问一下HR"},
+        {"wodeid", "我的ID"},
+        {"chayixiaip", "查一下IP"},
         {"jintianokma", "今天OK吗"},
     };
     for (const auto& kv : csw_brands_26k) {
@@ -1107,6 +1108,12 @@ int main() {
         {"dengyixiaa", "等一下"},
         {"haoa", "好啊"},
         {"aa", "啊啊"},
+        {"jintianwanshangjiabn", "今天晚上加班"},
+        {"womenjs", "我们就是"},
+        {"woqucd", "我去成都"},
+        {"zhegedb", "这个代表"},
+        {"zhegepm", "这个排名"},
+        {"zhegejs", "这个就是"},
     };
     for (const auto& kv : typo_26k) {
       syime_clear(eng);
