@@ -1002,8 +1002,52 @@ int main() {
         {"zhegeiphoneshizhendema", "这个iPhone是真的吗"},
         {"nidiscordidshiduoshao", "你DiscordID是多少"},
         {"niweixinhetelegramdouyouma", "你微信和Telegram都有吗"},
+        {"bangwokanyixiagithubshangdepr", "帮我看一下GitHub上的PR"},
+        {"tijiaoyigepr", "提交一个PR"},
+        {"baprhebingdaomain", "把PR合并到main"},
+        {"zhegeprkeyimergele", "这个PR可以merge了"},
+        {"nizhegeprhebing", "你这个PR合并"},
+        {"gaiyixiaui", "改一下UI"},
+        {"xiugaiuibuju", "修改UI布局"},
+        {"zhaoqaceshi", "找QA测试"},
+        {"wenyixiahr", "问一下HR"},
+        {"jintianokma", "今天OK吗"},
     };
     for (const auto& kv : csw_brands_26k) {
+      syime_clear(eng);
+      for (char c : std::string_view(kv.first)) syime_input_key(eng, c, 0, 0);
+      SyImeSnapshot s{};
+      assert(syime_get_snapshot(eng, 0, 8, &s) == 1);
+      assert(s.preedit && strip_spaces(s.preedit) == kv.first);
+      assert(FindCand(s, kv.second) == 0);
+      syime_snapshot_free(&s);
+    }
+
+    // Realistic thumb-edge jitter (|dx|=0.44) must never mutate clean CSW Chinese syllables,
+    // and suffix diversity keeps `简历` alive through Stage-2 v10_m rescoring.
+    for (float dx : {0.0f, 0.44f, -0.44f}) {
+      syime_clear(eng);
+      for (char c : std::string_view("niyongchatgptbangnigaiguojianlima")) {
+        syime_input_key(eng, c, dx, 0.0f);
+      }
+      SyImeSnapshot s{};
+      assert(syime_get_snapshot(eng, 0, 8, &s) == 1);
+      assert(s.preedit && strip_spaces(s.preedit) == "niyongchatgptbangnigaiguojianlima");
+      assert(FindCand(s, "你用ChatGPT帮你改过简历吗") == 0);
+      syime_snapshot_free(&s);
+    }
+
+    // 1-key typos inside high-frequency CSW brands (`len >= 5`) recover #0 with strict preedit.
+    const std::pair<const char*, const char*> csw_brand_typos[] = {
+        {"niyoutubzhanghaoshisha", "你YouTube账号是啥"},
+        {"niyoutbuezhanghaoshisha", "你YouTube账号是啥"},
+        {"niyooutubezhanghaoshisha", "你YouTube账号是啥"},
+        {"nigoolgezhanghaoshisha", "你Google账号是啥"},
+        {"zhegeiphnoeshizhendema", "这个iPhone是真的吗"},
+        {"niyeyongcluadema", "你也用Claude吗"},
+        {"wogangzaitwitershangkandaode", "我刚在Twitter上看到的"},
+    };
+    for (const auto& kv : csw_brand_typos) {
       syime_clear(eng);
       for (char c : std::string_view(kv.first)) syime_input_key(eng, c, 0, 0);
       SyImeSnapshot s{};
@@ -1057,6 +1101,12 @@ int main() {
         {"duoc", "多次"},
         {"woxiangquchifna", "我想去吃饭"},
         {"jintiantianqibcuo", "今天天气不错"},
+        {"yedabchulai", "也打不出来"},
+        {"woyijingdaoole", "我已经到了"},
+        {"zhegejiagebuhaoshuoo", "这个价格不好说"},
+        {"dengyixiaa", "等一下"},
+        {"haoa", "好啊"},
+        {"aa", "啊啊"},
     };
     for (const auto& kv : typo_26k) {
       syime_clear(eng);
@@ -1088,7 +1138,18 @@ int main() {
       assert(FindCand(s, kv.second) == 0);
       syime_snapshot_free(&s);
     }
-    std::printf("[58] CSW-Brands(7/7+T9-6/6)+CleanPhrases(13/13)+Typo(9/9)  PASS\n");
+    // T9 exact full-syllable compositional `shaohe` (742643) is not starved by trailing `shang+d`.
+    {
+      syime_clear(eng);
+      for (char c : std::string_view("742643")) syime_input_key(eng, c, 0, 0);
+      SyImeSnapshot s{};
+      assert(syime_get_snapshot(eng, 0, 20, &s) == 1);
+      assert(s.preedit && strip_spaces(s.preedit).size() == 6);
+      assert(FindCand(s, "巧合") == 0);
+      assert(FindCand(s, "少喝") >= 0);
+      syime_snapshot_free(&s);
+    }
+    std::printf("[58] CSW-Brands(17/17+7typos+T9-6/6)+CleanPhrases(13/13)+Typo(15/15)+T9-shaohe PASS\n");
   }
 
   // Scenario 59: Optional 445-sentence noisy typo benchmark (`SONGYAN_BENCH_NOISY_TSV`).

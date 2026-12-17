@@ -567,7 +567,9 @@ SyllableLattice BuildSyllableLattice(
         const bool at_seg_end = at_live_end || (lower[i + len] == '\'');
         if ((at_live_end || (at_seg_end && node->exact_ids.empty())) && len >= 2 &&
             !node->prefix_ids.empty()) {
-          const size_t cap = std::min<size_t>(node->prefix_ids.size(), 12);
+          const bool has_long_exact = (len >= 4 && !node->exact_ids.empty());
+          const size_t cap = std::min<size_t>(node->prefix_ids.size(), has_long_exact ? 4 : 12);
+          const float pref_base = kPenaltyPrefix + (has_long_exact ? 1.40f : 0.0f);
           for (size_t k = 0; k < cap; ++k) {
             const uint16_t pid = node->prefix_ids[k];
             if (IsMandarinRailJunk(kMandarinSyllables[pid].spelling)) continue;
@@ -576,7 +578,7 @@ SyllableLattice BuildSyllableLattice(
             e.end = static_cast<uint16_t>(i + len);
             e.syllable_id = pid;
             e.is_prefix = true;
-            e.penalty = kPenaltyPrefix + 0.015f * static_cast<float>(k);
+            e.penalty = pref_base + 0.015f * static_cast<float>(k);
             AddLatticeEdge(lat.edges[i], e);
           }
         }
@@ -584,8 +586,8 @@ SyllableLattice BuildSyllableLattice(
         // e.g. `436943642` -> trailing `2` completes `chang` for `很正常`, or single key `4`).
         // Longer completed sentences skip the 64-edge trailing abbrev fanout unless fallback needed.
         if (opts.enable_abbrev && len == 1 && at_seg_end && n <= 10 && !node->abbrev_ids.empty()) {
-          const size_t cap = std::min<size_t>(node->abbrev_ids.size(), 64);
-          const float base_pen = (n > 1) ? 2.15f : kPenaltyAbbrev;
+          const size_t cap = std::min<size_t>(node->abbrev_ids.size(), n > 1 ? 32 : 64);
+          const float base_pen = (n > 1) ? 3.55f : kPenaltyAbbrev;
           for (size_t k = 0; k < cap; ++k) {
             const uint16_t aid = node->abbrev_ids[k];
             if (IsMandarinRailJunk(kMandarinSyllables[aid].spelling)) continue;
@@ -836,6 +838,37 @@ SyllableLattice BuildSyllableLattice(
     }
   }
 
+  // Detect accidental double-vowel fat-fingers (`woyijingdaoole` -> `dao`, `buhaoshuoo` -> `shuo`,
+  // `dengyixiaa` -> `xia`) even when bare `o`/`e`/`a` makes strict_reach true. Require a preceding
+  // multi-letter exact syllable (`len >= 2`) so standalone `aa`/`oo`/`ee` interjections stay intact.
+  if (!is_jp && opts.enable_typo && n >= 4) {
+    for (size_t i = 1; i + 1 < n; ++i) {
+      const char v = lower[i];
+      if ((v != 'o' && v != 'e' && v != 'a') || lower[i + 1] != v) continue;
+      if (span_touches_lock(i, i + 2) || span_has_sep(i, i + 2)) continue;
+      const size_t s0 = (i + 1 >= kMaxSyllableKeys) ? (i + 1 - kMaxSyllableKeys) : 0;
+      for (size_t s = s0; s < i; ++s) {
+        if (lock_at_pos[s] >= 0 || span_touches_lock(s, i + 2) || span_has_sep(s, i + 2)) continue;
+        std::vector<uint16_t> dup_ids;
+        for (const auto& ed : lat.edges[s]) {
+          if (ed.is_exact && ed.end == i + 1 && (ed.end - ed.start) >= 2) {
+            dup_ids.push_back(ed.syllable_id);
+          }
+        }
+        for (uint16_t id : dup_ids) {
+          LatticeEdge ce;
+          ce.start = static_cast<uint16_t>(s);
+          ce.end = static_cast<uint16_t>(i + 2);
+          ce.syllable_id = id;
+          ce.is_typo = true;
+          ce.penalty = kPenaltyTypoDoubleTap;
+          AddLatticeEdge(lat.edges[s], ce);
+          lat.used_typo_edges = true;
+        }
+      }
+    }
+  }
+
   // Compute forward exact/fuzzy reachability alongside backward `strict_reach` to
   // distinguish intentional acronyms (`nh`, `zg`, `zgs`, `jttqzbc`) from full-pinyin
   // sentences containing a localized typo (`beijjng`, `huigyn`, `damgchuxian...`).
@@ -1009,7 +1042,7 @@ SyllableLattice BuildSyllableLattice(
             const bool is_graze =
                 !is_dup && ((k > 0 && is_qwerty_neighbor(slice[k], slice[k - 1])) ||
                             (k + 1 < len && is_qwerty_neighbor(slice[k], slice[k + 1])));
-            const float del_pen = is_dup ? kPenaltyTypoDoubleTap : (is_graze ? 2.20f : 2.90f);
+            const float del_pen = is_dup ? kPenaltyTypoDoubleTap : (is_graze ? 2.20f : 3.60f);
             for (uint16_t id : node->exact_ids) {
               LatticeEdge e;
               e.start = static_cast<uint16_t>(i);
@@ -1053,40 +1086,43 @@ SyllableLattice BuildSyllableLattice(
         if (len < 2) continue;
 
         // Skip blind swap/substitution typo rewrites over an already-exact syllable (`ye`,
-        // `ma`, `ni`) unless a genuine near-edge touch slip (hypot >= 0.38) occurred.
-        // Real touchscreens always have 0.01..0.25 center-tap jitter; gating on >= 0.38
-        // plus an exact-overwrite penalty prevents CSW sentences (`niyeyongclaudema`) from
-        // mutating valid Chinese syllables (`ye` -> `he`, `ma` -> `na`).
+        // `ma`, `ni`, `gai`, `guo`) unless a genuine near-edge touch slip (hypot >= 0.40)
+        // occurred AND the neighbor is aligned with the touch vector (tc <= 0.45).
+        // Prevents CSW sentences (`niyeyongclaudema`, `niyongchatgptbangnigaiguojianlima`)
+        // from mutating valid Chinese syllables under realistic thumb-edge jitter.
         if (is_exact_slice) {
           bool has_edge_slip = false;
           for (size_t k = 0; k < len; ++k) {
             float dx = 0.0f, dy = 0.0f;
             if (LookupTouch(touch_trace, i + k, lower[i + k], dx, dy) &&
-                (dx * dx + dy * dy) >= (0.38f * 0.38f)) {
+                (dx * dx + dy * dy) >= (0.46f * 0.46f)) {
               has_edge_slip = true;
               break;
             }
           }
           if (!has_edge_slip) continue;
         }
-        const float exact_overwrite_pen = is_exact_slice ? 1.25f : 0.0f;
+        const float exact_overwrite_pen = is_exact_slice ? 2.60f : 0.0f;
 
         // 2b. Adjacent-key transposition (`nihoa` -> `hao`, `nhiao` -> `ni`+`hao`).
-        for (size_t k = 0; k + 1 < len; ++k) {
-          if (slice[k] == slice[k + 1]) continue;
-          buf.assign(slice);
-          std::swap(buf[k], buf[k + 1]);
-          const auto* node = trie.Walk(buf);
-          if (!node || node->exact_ids.empty()) continue;
-          for (uint16_t id : node->exact_ids) {
-            LatticeEdge e;
-            e.start = static_cast<uint16_t>(i);
-            e.end = static_cast<uint16_t>(i + len);
-            e.syllable_id = id;
-            e.is_typo = true;
-            e.penalty = kPenaltyTypoSwap + exact_overwrite_pen;
-            AddLatticeEdge(lat.edges[i], e);
-            lat.used_typo_edges = true;
+        // Never transpose an already-exact syllable on touch edge-slip.
+        if (!is_exact_slice) {
+          for (size_t k = 0; k + 1 < len; ++k) {
+            if (slice[k] == slice[k + 1]) continue;
+            buf.assign(slice);
+            std::swap(buf[k], buf[k + 1]);
+            const auto* node = trie.Walk(buf);
+            if (!node || node->exact_ids.empty()) continue;
+            for (uint16_t id : node->exact_ids) {
+              LatticeEdge e;
+              e.start = static_cast<uint16_t>(i);
+              e.end = static_cast<uint16_t>(i + len);
+              e.syllable_id = id;
+              e.is_typo = true;
+              e.penalty = kPenaltyTypoSwap;
+              AddLatticeEdge(lat.edges[i], e);
+              lat.used_typo_edges = true;
+            }
           }
         }
 
@@ -1094,13 +1130,17 @@ SyllableLattice BuildSyllableLattice(
         for (size_t k = 0; k < len; ++k) {
           const size_t pos = i + k;
           float dx = 0.0f, dy = 0.0f;
-          LookupTouch(touch_trace, pos, lower[pos], dx, dy);
+          const bool has_touch = LookupTouch(touch_trace, pos, lower[pos], dx, dy);
+          if (is_exact_slice && (!has_touch || (dx * dx + dy * dy) < (0.46f * 0.46f))) {
+            continue;
+          }
           for (const auto& nb : GetQwertyNeighbors(slice[k])) {
             buf.assign(slice);
             buf[k] = nb.key;
             const auto* node = trie.Walk(buf);
             if (!node || node->exact_ids.empty()) continue;
             const float tc = TouchAdjustedNeighborCost(slice[k], nb.key, nb.dist, dx, dy);
+            if (is_exact_slice && tc > 0.45f) continue;
             for (uint16_t id : node->exact_ids) {
               LatticeEdge e;
               e.start = static_cast<uint16_t>(i);
