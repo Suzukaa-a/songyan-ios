@@ -23,7 +23,7 @@ public extension CompactSchemaAdapter {
     /// to `display_generator_version` in `keyboard-adapter-display.json` and, with the source's
     /// compiled digest, decides whether an installed generation must be rebuilt. The wire
     /// `keyboard_adapter` `version` is controlled separately by `SchemaDisplayCapability.supportedVersion`.
-    static let displayGeneratorVersion = 13
+    static let displayGeneratorVersion = 14
 
     /// One spelling after source-algebra projection. `isNormal`/`isCorrection` come from librime's
     /// `Spelling.properties.type == kNormalSpelling` and `is_correction`, tagged by the native
@@ -241,13 +241,15 @@ public extension CompactSchemaAdapter {
         /// PREFIX mode (version 4): the grammar-layer version this companion was
         /// generated with. Empty otherwise.
         public let prefixLayer: String
+        /// ALIAS mode: the reading each toned token is offered as; `lockMap` is keyed by it.
+        public let tokenLabels: [String: String]
 
         public init(
             version: Int, lock: String, sourceSchema: String,
             translatorNamespace: String,
             adapterSchema: String, lockMap: [String: String],
             directTokens: [String] = [], prefixKeys: [String] = [],
-            prefixLayer: String = ""
+            prefixLayer: String = "", tokenLabels: [String: String] = [:]
         ) {
             self.version = version
             self.lock = lock
@@ -258,6 +260,7 @@ public extension CompactSchemaAdapter {
             self.directTokens = directTokens
             self.prefixKeys = prefixKeys
             self.prefixLayer = prefixLayer
+            self.tokenLabels = tokenLabels
         }
 
         public func settingAdapterSchema(_ schemaID: String) -> RewriteCapability {
@@ -266,7 +269,7 @@ public extension CompactSchemaAdapter {
                 translatorNamespace: translatorNamespace,
                 adapterSchema: schemaID, lockMap: lockMap,
                 directTokens: directTokens, prefixKeys: prefixKeys,
-                prefixLayer: prefixLayer)
+                prefixLayer: prefixLayer, tokenLabels: tokenLabels)
         }
 
         /// YAML/JSON wire form. Alias mode emits the validated deterministic
@@ -281,6 +284,7 @@ public extension CompactSchemaAdapter {
                 "translator_namespace": translatorNamespace,
             ]
             if !lockMap.isEmpty { wire["lock_map"] = lockMap }
+            if !tokenLabels.isEmpty { wire["token_labels"] = tokenLabels }
             if !directTokens.isEmpty { wire["direct_tokens"] = directTokens }
             if !prefixKeys.isEmpty {
                 wire["prefix_keys"] = prefixKeys
@@ -591,6 +595,7 @@ public extension CompactSchemaAdapter {
             prependAlgebra: prependAlgebra,
             extraAlphabet: aliasRewrite ? tokenAliasCharacters(sourceProjection!) : "",
             eraseSourceDigitSpellings: sourceProjection.map(erasesSourceDigitSpellings) ?? false,
+            aliasLength: aliasRewrite ? tokenAliasAssignments(sourceProjection!).first?.alias.count ?? 0 : 0,
             adaptedAuxiliaryPrisms: adaptedAuxiliaryPrisms)
         let target = identifier(sourceID: sourceID, fold: compactFold)
         // The rewrite capability is authorized only when the companion's OWN baked
@@ -622,7 +627,8 @@ public extension CompactSchemaAdapter {
                 sourceSchema: projection.sourceSchema,
                 translatorNamespace: projection.translatorNamespace,
                 adapterSchema: target,
-                lockMap: assignments)
+                lockMap: assignments,
+                tokenLabels: tokenLabels(projection))
         }
         return try injectingCapability(
             into: base, adapterSchema: target,

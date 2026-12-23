@@ -117,8 +117,14 @@ extension KeyboardController {
     /// The one composition string for the host field and the in-keyboard fallback.
     public var markedComposition: MarkedComposition { markedComposition(sentenceSpelling: sentenceSpelling) }
 
+    /// The composition as the reader should see it: a reading chosen on the rail as letters.
+    private func shownSnapshot(_ snapshot: EngineSnapshot) -> EngineSnapshot {
+        ChosenReadings.shown(snapshot, readings: ambiguityPicker.chosenReadings)
+    }
+
     /// `refresh` passes a `sentenceSpelling` it already computed; it is costly per key.
     func markedComposition(sentenceSpelling spelling: @autoclosure () -> String?) -> MarkedComposition {
+        let snapshot = shownSnapshot(snapshot)
         // A keypad spells the sentence while the highlighted reading is still being
         // read, instead of holding the field (that read waits behind deferred keys).
         let reading =
@@ -242,6 +248,7 @@ extension KeyboardController {
     }
 
     private func shownHighlightedReading(_ resolved: String?, for s: EngineSnapshot) -> String {
+        let s = shownSnapshot(s)
         let reading = resolved ?? ""
         let safeReading = s.hidesNumericTransportCode && reading.contains(where: { $0.isNumber }) ? "" : reading
         return typedReading(
@@ -253,7 +260,7 @@ extension KeyboardController {
     /// Spell it from the engine's own syllable segments of the highlighted code
     /// (`94 546 484 92`) with the proven readings already loaded (`SentenceSpelling`).
     var sentenceSpelling: String? {
-        let s = snapshot
+        let s = shownSnapshot(snapshot)
         guard s.hidesNumericTransportCode, session.compactSpellingLayout, !readingKeyMap.isEmpty,
             readingFilter.revision == session.compositionRevision,
             s.candidates.indices.contains(s.highlightedIndex)
@@ -318,7 +325,7 @@ extension KeyboardController {
     /// The keys typed after the highlighted span (a candidate covering only the head
     /// of the code, or the rest after a partial pick), spelled like a sentence tail.
     private var keypadTailSpelling: String? {
-        let s = snapshot
+        let s = shownSnapshot(snapshot)
         guard s.hidesNumericTransportCode, !readingKeyMap.isEmpty else { return nil }
         let bytes = Array(s.preedit.utf8)
         guard 0 <= s.preeditSelEnd, s.preeditSelEnd < bytes.count,

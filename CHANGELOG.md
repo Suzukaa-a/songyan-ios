@@ -56,6 +56,7 @@
 
 ### 修复
 
+- 修复万象拼音不能使用 9 键的问题；带声调词库在 9 键左栏与 14 键、18 键的读音栏里，同一拼音只列一次，点按后包含所有声调的字词。
 - 修复快速连续打字时候选栏频繁闪动的问题，并提升中英混输（含常见英文缩写与轻微拼错）及 26 键、9 键错键纠错的准确度。
 - 修复在「语言模型」中手动选用已导入的模型后，键盘未及时切到新模型并启用完整重排的问题。
 - 修复 9 键键盘「符」键上角标 `0` 只能长按输入、上下滑动手势不响应的问题。
@@ -135,6 +136,7 @@
 
 ### Fixed
 
+- Fixed Rime Wanxiang not working on the 9-key keyboard. With dictionaries that include tones, the 9-key left column and the 14-key and 18-key reading row now list each pinyin once, covering the words of every tone.
 - Fixed the candidate bar flickering during fast continuous typing, and improved mixed-English input (including common abbreviations and minor typos) alongside 26-key and 9-key typo correction accuracy.
 - Fixed manually selecting an imported model in Language model not immediately activating the model and full candidate reranking in the keyboard.
 - Fixed the 9-key symbol key's corner `0` only responding to long-press and ignoring vertical flick gestures.

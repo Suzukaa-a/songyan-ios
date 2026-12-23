@@ -215,6 +215,21 @@ public struct AmbiguitySpellingPicker: Equatable, Sendable {
         return nil
     }
 
+    /// What the engine input holds for each chosen reading, without its separator, to that reading.
+    public var chosenReadings: [String: String] {
+        var readings: [String: String] = [:]
+        for lock in lockedPrefixes {
+            let bytes = Array(lock.rewrittenInput.utf8)
+            let segment = lock.rewrittenSegment.clamped(to: 0..<bytes.count)
+            guard var code = String(bytes: bytes[segment], encoding: .utf8) else { continue }
+            if let delimiter = lock.continuationDelimiter, !delimiter.isEmpty, code.hasSuffix(delimiter) {
+                code.removeLast(delimiter.count)
+            }
+            readings[code] = lock.chosenOption
+        }
+        return readings
+    }
+
     /// Pops the newest entry from `lockedPrefixes` after restoring it on Backspace.
     public mutating func popTrailingPrefixLock() {
         if !lockedPrefixes.isEmpty { lockedPrefixes.removeLast() }

@@ -157,6 +157,7 @@ final class AmbiguitySpellingPickerTests: XCTestCase {
         XCTAssertEqual(picker.phase, .idle)
         XCTAssertNil(picker.lock)
         XCTAssertEqual(picker.lockedPrefixes.count, 1)
+        XCTAssertEqual(picker.chosenReadings, ["90077": "pi"])
         // Trailing digits remain: backspace should delete digits normally, not restore yet.
         XCTAssertNil(picker.matchingTrailingPrefixLock(for: "90077'26"))
         // At trailing delimiter boundary or bare alias boundary: restore cleanly!

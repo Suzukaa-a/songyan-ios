@@ -246,6 +246,9 @@ char* rb_copy_ambiguity_spellings_json(uintptr_t session_id, int max_items);
  *     exactly that token. The token may be any syllable the live prism proves
  *     (pinyin, double-pinyin, shape code, Bopomofo, dialect, ...). There is no
  *     pinyin shape/declaration gate anywhere in this path.
+ *     A block that declares `token_labels` (a dictionary with tones in its tokens)
+ *     reports, locks and restores by label: the tones of one syllable are one
+ *     option, and its alias enumerates to exactly the tokens of that label.
  *   * `direct_token_rewrite_v3` (table sources): the chosen source code is its
  *     own rewrite target and must be a unique live prism key.
  *   * `prefix_token_rewrite_v4` (script sources that explicitly opted into the

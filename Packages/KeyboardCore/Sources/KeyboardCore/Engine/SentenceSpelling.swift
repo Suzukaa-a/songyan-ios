@@ -25,7 +25,8 @@ public enum SentenceSpelling {
         knownReadings: [Character: [String]] = [:]
     ) -> String? {
         guard !segments.isEmpty, !keyForLetter.isEmpty,
-            segments.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) })
+            // A syllable the user chose already reads as letters and is kept as it is.
+            segments.allSatisfy({ !$0.isEmpty && ($0.allSatisfy(\.isNumber) || isSpelled($0)) })
         else { return nil }
         let characters = Array(text)
         let aligned = characters.count == segments.count
@@ -44,6 +45,10 @@ public enum SentenceSpelling {
         let common = Self.keyIndex(for: keyForLetter)
         var spelled: [String] = []
         for (offset, segment) in segments.enumerated() {
+            if isSpelled(segment) {
+                spelled.append(segment)
+                continue
+            }
             let last = offset == segments.count - 1
             let character = aligned ? characters[offset] : nil
             let proven = character.flatMap { byCharacter[$0] } ?? []
@@ -74,6 +79,10 @@ public enum SentenceSpelling {
             }
         }
         return spelled.joined(separator: separator)
+    }
+
+    private static func isSpelled(_ segment: String) -> Bool {
+        segment.allSatisfy { ("a"..."z").contains($0) }
     }
 
     /// `commonSyllables` by the keys that spell them under one key map, the most common

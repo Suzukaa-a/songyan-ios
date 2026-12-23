@@ -200,9 +200,13 @@ extension KeyboardController {
             return
         }
         let originalInput = report.revisionInput
+        // The input holds a private code for the reading until the lock below records which one it
+        // is, so the field must not be drawn from it in between; every path below refreshes.
+        applyingReading = true
         let outcome = session.applyAmbiguityOption(
             option, expectedInput: originalInput,
             segment: segment)
+        applyingReading = false
         switch outcome {
         case .applied:
             let newInput = session.snapshot.rawInput

@@ -29,14 +29,16 @@ final class RealEngineProjectionFixtureTests: XCTestCase {
     }
 
     /// A near-real projection: token domain + one identity normal spelling each.
-    private func projection(tokens: [String], declared: Bool = false)
+    private func projection(tokens: [String], declared: Bool = false, spelledAs spellings: [String]? = nil)
         -> CompactSchemaAdapter.SourceProjection
     {
         .init(
             sourceSchema: "t", translatorNamespace: "translator", dictionary: "d",
             alphabet: "abcdefghijklmnopqrstuvwxyz", algebra: [], separator: "'",
             declaration: declared ? "canonical_pinyin" : "",
-            syllables: tokens.map { syllable($0, [($0, true, false)]) })
+            syllables: tokens.map { token in
+                syllable(token, (spellings ?? [token]).map { ($0, true, false) })
+            })
     }
 
     private func repoRoot() -> URL {
@@ -340,6 +342,103 @@ final class RealEngineProjectionFixtureTests: XCTestCase {
                       algebra:
                         - derive/^ni$/9/
                     """.utf8)), "malformed alias width is rejected wholesale")
+    }
+
+    private func algebra(_ root: [String: Any]) -> [String] {
+        (root["speller"] as? [String: Any])?["algebra"] as? [String] ?? []
+    }
+
+    private func companion(_ projection: CompactSchemaAdapter.SourceProjection, fold: CompactFold, algebra: String = "")
+        throws -> [String: Any]
+    {
+        let compiled = Data(
+            """
+            schema: {schema_id: t, name: t}
+            engine: {translators: [script_translator]}
+            speller:
+              alphabet: "abcdefghijklmnopqrstuvwxyz"
+              algebra: [\(algebra)]
+            translator: {dictionary: t}
+            tone_preedit: {"8": "²"}
+            """.utf8)
+        let data = try CompactSchemaAdapter.generate(
+            compiled: compiled, sourceID: "t", fold: fold, displayCapability: nil,
+            sourceProjection: projection)
+        return try XCTUnwrap(Yams.load(yaml: String(decoding: data, as: UTF8.self)) as? [String: Any])
+    }
+
+    func testTonesOfASyllableShareOneReadingAndOneAlias() throws {
+        let proj = projection(tokens: ["ji", "jī", "jí", "jǐ", "jì", "lǐ", "lǜ", "nü", "ń", "zi"])
+        let labels = CompactSchemaAdapter.tokenLabels(proj)
+        XCTAssertEqual(
+            labels,
+            ["jī": "ji", "jí": "ji", "jǐ": "ji", "jì": "ji", "lǐ": "li", "lǜ": "lv", "nü": "nv", "ń": "n"])
+        let root = try companion(proj, fold: .phone9)
+        let rewrite = try XCTUnwrap(root["keyboard_rewrite"] as? [String: Any])
+        let locks = try XCTUnwrap(rewrite["lock_map"] as? [String: String])
+        XCTAssertEqual(Set(locks.keys), ["ji", "li", "lv", "nv", "n", "zi"])
+        XCTAssertEqual(Set(locks.values).count, locks.count, "one alias per reading")
+        XCTAssertEqual(rewrite["token_labels"] as? [String: String], labels)
+        let alias = try XCTUnwrap(locks["ji"])
+        for token in ["ji", "jī", "jí", "jǐ", "jì"] {
+            XCTAssertTrue(algebra(root).contains("derive/^\(token)$/\(alias)/"), token)
+        }
+    }
+
+    func testAccentsThatAreNotPinyinTonesKeepEveryTokenApart() throws {
+        let vietnamese = projection(tokens: ["má", "mà", "mả", "mạ", "đất", "nước", "tiếng"])
+        XCTAssertTrue(CompactSchemaAdapter.tokenLabels(vietnamese).isEmpty)
+        XCTAssertEqual(CompactSchemaAdapter.lockMap(vietnamese).count, 7)
+        let plain = try companion(projection(tokens: ["ni", "shang"]), fold: .phone9)
+        XCTAssertNil((plain["keyboard_rewrite"] as? [String: Any])?["token_labels"])
+    }
+
+    func testAToneRuleThatDropsADigitLeavesNoCutAlias() throws {
+        let root = try companion(projection(tokens: ["jī", "míng"], spelledAs: ["ji", "ji7"]), fold: .phone9)
+        let locks = try XCTUnwrap((root["keyboard_rewrite"] as? [String: Any])?["lock_map"] as? [String: String])
+        let alias = try XCTUnwrap(locks["ji"])
+        let erased = algebra(root).filter { $0.hasPrefix("erase/") }.map { String($0.dropFirst(6).dropLast()) }
+        func isErased(_ spelling: String) -> Bool {
+            erased.contains { spelling.range(of: $0, options: .regularExpression) != nil }
+        }
+        XCTAssertFalse(isErased(alias))
+        XCTAssertTrue(isErased(String(alias.dropLast())), "a cut alias would match other syllables' keys")
+    }
+
+    func testTonedPinyinIsShownAsPinyinOnNineKeys() throws {
+        let compiled = Data(
+            """
+            schema: {schema_id: t, name: t}
+            engine: {translators: [script_translator]}
+            speller: {alphabet: "abcdefghijklmnopqrstuvwxyz"}
+            translator: {dictionary: t}
+            """.utf8)
+        func display(_ tokens: [String]) throws -> String? {
+            let plan = try CompactSchemaAdapter.CompanionPlan(
+                compiled: compiled, sourceID: "t", projection: projection(tokens: tokens, spelledAs: ["ji"]),
+                sourceDelimiter: " '")
+            let data = try XCTUnwrap(plan.companion(fold: .phone9))
+            let root = try Yams.load(yaml: String(decoding: data, as: UTF8.self)) as? [String: Any]
+            return (root?["keyboard_adapter"] as? [String: Any])?["display_mode"] as? String
+        }
+        XCTAssertEqual(try display(["jī", "mù"]), "canonical")
+        XCTAssertNil(try display(["ji", "mu"]), "plain letters alone do not prove pinyin")
+    }
+
+    func testWanxiangTellsItsScriptsTheNineKeyKeyboardOnNineKeysOnly() throws {
+        let source = #""xform/Ⅰ//", "abbrev/^([a-z]).+$/$1/", "derive/ong$/on/""#
+        let proj = projection(tokens: ["jī", "long"])
+        let nineRoot = try companion(proj, fold: .phone9, algebra: source)
+        XCTAssertNil(nineRoot["tone_preedit"], "on the keypad 8 is letters, not a tone")
+        let nine = algebra(nineRoot)
+        XCTAssertTrue(nine.contains("xform/ⅱ//"))
+        XCTAssertFalse(nine.contains("xform/Ⅰ//"))
+        XCTAssertFalse(nine.contains { $0.hasPrefix("abbrev/") })
+        XCTAssertTrue(nine.contains("derive/ong$/on/"))
+        let fourteen = algebra(try companion(proj, fold: .merged14, algebra: source))
+        XCTAssertNotNil(try companion(proj, fold: .merged14, algebra: source)["tone_preedit"])
+        XCTAssertTrue(fourteen.contains("xform/Ⅰ//"))
+        XCTAssertTrue(fourteen.contains("abbrev/^([a-z]).+$/$1/"))
     }
 
     private func displayCapability() -> CompactSchemaAdapter.DisplayCapability {

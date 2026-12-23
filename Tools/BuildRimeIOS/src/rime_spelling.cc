@@ -67,6 +67,16 @@ namespace {
 
 std::atomic<unsigned long long> g_decode_count{0};
 
+// Token -> the reading it is offered as (`keyboard_rewrite/token_labels`); a token
+// without an entry is its own reading.
+using TokenLabels = std::map<std::string, std::string>;
+
+const std::string& token_label(const TokenLabels& labels,
+                               const std::string& token) {
+  auto it = labels.find(token);
+  return it == labels.end() ? token : it->second;
+}
+
 // Bounded to a single (schema, translator-namespace) dictionary. Replaced on the
 // next qualifying request or on reset; never grows with the number of schemas
 // selected. The pooled Prism/Table objects are shared with the live translator.
@@ -415,10 +425,11 @@ struct LeadingSpelling {
 
 // Enumerates valid leading prefix edges `0 -> end` (0 < end < raw.size()) from
 // the live primary producer's Syllabifier graph whose remainder `[end, target)`
-// reaches `graph.interpreted_length`. Excludes tokens already in `full_span` so
+// reaches `graph.interpreted_length`, as labels. Excludes labels already in `full_span` so
 // a full-span syllable is never duplicated as a prefix option.
 bool enumerate_leading_prefix_spellings(
     rime::Session* session,
+    const TokenLabels& labels,
     const std::string& raw,
     const std::set<std::string>& full_span,
     std::vector<LeadingSpelling>* out) {
@@ -495,7 +506,7 @@ bool enumerate_leading_prefix_spellings(
         rime::Code code;
         code.push_back(item.first);
         if (!dictionary->Decode(code, &decoded) || decoded.empty()) continue;
-        const std::string& token = decoded.front();
+        const std::string& token = token_label(labels, decoded.front());
         if (full_span.find(token) != full_span.end()) continue;
         auto found = best_end.find(token);
         if (found == best_end.end() || end_pos > found->second) {
@@ -526,6 +537,20 @@ bool enumerate_segment_spellings(rime::Session* session,
   for (const auto& entry : interpreted) {
     if (entry.second == rime::kNormalSpelling) out->insert(entry.first);
   }
+  return true;
+}
+
+// The same view in the readings a user chooses between: tokens that share a label
+// (the tones of one syllable) are one entry.
+bool enumerate_segment_labels(rime::Session* session,
+                              const TokenLabels& labels,
+                              const std::string& raw,
+                              std::set<std::string>* out) {
+  if (!enumerate_segment_spellings(session, raw, out)) return false;
+  if (labels.empty()) return true;
+  std::set<std::string> merged;
+  for (const auto& token : *out) merged.insert(token_label(labels, token));
+  out->swap(merged);
   return true;
 }
 
@@ -1065,7 +1090,7 @@ bool token_is_lockable(rime::Session* session,
     std::string alias;
     if (!capability_lock_alias(capability, token, &alias)) return false;
     std::set<std::string> alias_set;
-    return enumerate_segment_spellings(session, alias, &alias_set) &&
+    return enumerate_segment_labels(session, capability.token_labels, alias, &alias_set) &&
            alias_set.size() == 1 && alias_set.find(token) != alias_set.end();
   }
   if (mode == LockMode::kDirect) {
@@ -1087,6 +1112,21 @@ bool token_is_lockable(rime::Session* session,
 
 }  // namespace
 
+namespace {
+
+// The labels every reading the front end sees is spelled with, so the highlighted
+// candidate's reading and the per-candidate ones always agree. Asked once per
+// candidate: a schema without labels answers from its config alone.
+TokenLabels reading_labels(rime::Session* session) {
+  rime::Schema* schema = session->schema();
+  rime::Config* config = schema ? schema->config() : nullptr;
+  if (!config || !config->GetMap("keyboard_rewrite/token_labels")) return {};
+  const auto capability = verified_rewrite_capability(session);
+  return capability.verified ? capability.token_labels : TokenLabels();
+}
+
+}  // namespace
+
 extern "C" char* rb_copy_highlighted_spelling(uintptr_t session_id) {
   if (session_id == 0) return nullptr;
   auto session =
@@ -1096,6 +1136,8 @@ extern "C" char* rb_copy_highlighted_spelling(uintptr_t session_id) {
   std::string delimiter;
   if (!decode_highlighted_syllables(session.get(), &syllables, &delimiter))
     return nullptr;
+  const TokenLabels labels = reading_labels(session.get());
+  for (auto& syllable : syllables) syllable = token_label(labels, syllable);
 
   std::string joined;
   for (size_t i = 0; i < syllables.size(); ++i) {
@@ -1124,6 +1166,8 @@ extern "C" char* rb_copy_highlighted_syllables_json(uintptr_t session_id) {
   std::string delimiter;
   if (!decode_highlighted_syllables(session.get(), &syllables, &delimiter))
     return nullptr;
+  const TokenLabels labels = reading_labels(session.get());
+  for (auto& syllable : syllables) syllable = token_label(labels, syllable);
 
   std::string json = "{\"separator\":\"" + json_escape(delimiter) +
                      "\",\"syllables\":[";
@@ -1258,6 +1302,7 @@ extern "C" char* rb_copy_candidate_syllables_json(uintptr_t session_id, int inde
   if (!context || context->composition().empty()) return nullptr;
   auto root = context->composition().back().GetCandidateAt(index);
   if (!root) return nullptr;
+  const TokenLabels labels = reading_labels(session.get());
   std::vector<std::vector<std::string>> paths;
   std::set<std::vector<std::string>> seen;
   bool complete = true;
@@ -1312,6 +1357,7 @@ extern "C" char* rb_copy_candidate_syllables_json(uintptr_t session_id, int inde
       complete = false;
       return false;
     }
+    for (auto& syllable : syllables) syllable = token_label(labels, syllable);
     if (seen.insert(syllables).second) paths.push_back(syllables);
     return true;
   };
@@ -1391,11 +1437,11 @@ extern "C" char* rb_copy_ambiguity_spellings_json(uintptr_t session_id,
   // are reported separately in `leading_spellings` to preserve full-span
   // compatibility while giving compact rails complete leading-syllable coverage.
   std::set<std::string> spellings;
-  if (!enumerate_segment_spellings(session.get(), raw, &spellings))
+  if (!enumerate_segment_labels(session.get(), capability.token_labels, raw, &spellings))
     return nullptr;
 
   std::vector<LeadingSpelling> leading;
-  if (!enumerate_leading_prefix_spellings(session.get(), raw, spellings, &leading))
+  if (!enumerate_leading_prefix_spellings(session.get(), capability.token_labels, raw, spellings, &leading))
     return nullptr;
   for (auto& entry : leading) {
     entry.lockable = token_is_lockable(session.get(), capability, mode, entry.spelling);
@@ -1532,10 +1578,10 @@ extern "C" int rb_apply_ambiguity_spelling(uintptr_t session_id,
   std::set<std::string> spellings;
   if (is_leading_prefix) {
     std::set<std::string> full_span;
-    if (!enumerate_segment_spellings(session.get(), unlocked_raw, &full_span))
+    if (!enumerate_segment_labels(session.get(), capability.token_labels, unlocked_raw, &full_span))
       return RB_AMBIG_INVALID;
     std::vector<LeadingSpelling> leading;
-    if (!enumerate_leading_prefix_spellings(session.get(), unlocked_raw, full_span, &leading))
+    if (!enumerate_leading_prefix_spellings(session.get(), capability.token_labels, unlocked_raw, full_span, &leading))
       return RB_AMBIG_INVALID;
     const size_t requested_len = static_cast<size_t>(segment_end - segment_start);
     bool boundary_valid = false;
@@ -1553,7 +1599,7 @@ extern "C" int rb_apply_ambiguity_spelling(uintptr_t session_id,
     if (!matched) return RB_AMBIG_INVALID;
     spellings.insert(chosen);
   } else {
-    if (!enumerate_segment_spellings(session.get(), raw, &spellings))
+    if (!enumerate_segment_labels(session.get(), capability.token_labels, raw, &spellings))
       return RB_AMBIG_INVALID;
     if (mode != LockMode::kPrefix &&
         (chosen.empty() || spellings.find(chosen) == spellings.end()))
@@ -1573,7 +1619,7 @@ extern "C" int rb_apply_ambiguity_spelling(uintptr_t session_id,
     if (!capability_lock_alias(capability, chosen, &alias))
       return RB_AMBIG_INVALID;
     std::set<std::string> alias_set;
-    if (!enumerate_segment_spellings(session.get(), alias, &alias_set))
+    if (!enumerate_segment_labels(session.get(), capability.token_labels, alias, &alias_set))
       return RB_AMBIG_INVALID;
     if (alias_set.size() != 1 || alias_set.find(chosen) == alias_set.end())
       return RB_AMBIG_INVALID;
@@ -1728,7 +1774,7 @@ extern "C" int rb_restore_ambiguity_spelling(uintptr_t session_id,
   // Re-prove the locked span from the CURRENT prism before touching input.
   if (mode != LockMode::kPrefix) {
     std::set<std::string> locked_set;
-    if (!enumerate_segment_spellings(session.get(), raw, &locked_set))
+    if (!enumerate_segment_labels(session.get(), capability.token_labels, raw, &locked_set))
       return RB_AMBIG_INVALID;
     if (mode == LockMode::kTokenAlias || mode == LockMode::kDirect) {
       if (locked_set.size() != 1 || locked_set.find(locked) == locked_set.end())
@@ -1782,7 +1828,7 @@ extern "C" int rb_restore_ambiguity_spelling(uintptr_t session_id,
       }
     } else {
       std::set<std::string> reduced_set;
-      ok = enumerate_segment_spellings(session.get(), reduced_raw, &reduced_set) &&
+      ok = enumerate_segment_labels(session.get(), capability.token_labels, reduced_raw, &reduced_set) &&
            reduced_set.find(locked) != reduced_set.end();
     }
   }
@@ -1833,7 +1879,7 @@ extern "C" char* rb_copy_rewrite_verification_json(uintptr_t session_id) {
     for (const auto& entry : capability.lock_map) {
       ++checked;
       std::set<std::string> alias_set;
-      if (!enumerate_segment_spellings(session.get(), entry.second, &alias_set) ||
+      if (!enumerate_segment_labels(session.get(), capability.token_labels, entry.second, &alias_set) ||
           alias_set.size() != 1 ||
           alias_set.find(entry.first) == alias_set.end()) {
         failures.push_back(entry.first);

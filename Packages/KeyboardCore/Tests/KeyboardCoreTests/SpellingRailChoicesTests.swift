@@ -106,6 +106,10 @@ final class SpellingRailChoicesTests: XCTestCase {
         XCTAssertEqual(choices.lockedOption, "ni")
         XCTAssertTrue(choices.lockOptions.isEmpty)
         XCTAssertTrue(choices.readings.isEmpty)
+        let unread = SpellingRailChoices.resolve(
+            eligible: true, input: "90224", revision: 7,
+            report: nil, reportRevision: 7, lockedOption: "ni", lockedInput: "90224", readings: readings())
+        XCTAssertEqual(unread.readings, ["mi"], "the applied reading is not listed a second time")
         let stale = SpellingRailChoices.resolve(
             eligible: true, input: "ni4", revision: 9,
             report: nil, reportRevision: 7, lockedOption: "ni", lockedInput: "ni", readings: readings())

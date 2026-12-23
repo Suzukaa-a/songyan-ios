@@ -11,7 +11,8 @@ public extension CompactSchemaAdapter {
         let projection: SourceProjection
         /// Letter-group display: the source's unique normal codes; nil keeps the native display.
         let letterGroupDisplay: DisplayCapability?
-        /// Phone-digit display: canonical pinyin, granted only to explicitly declared sources.
+        /// Phone-digit display: canonical pinyin, granted only to explicitly declared sources and to
+        /// dictionaries whose toned syllables prove they are pinyin.
         let phoneDisplay: DisplayCapability?
 
         /// Throws when the source code display cannot be computed for a reason other than
@@ -36,8 +37,10 @@ public extension CompactSchemaAdapter {
                 letterGroupDisplay = nil
             }
             if !isTableSource,
-                CompactSchemaAdapter.declaresCanonicalPinyinSource(projection: projection),
-                CompactSchemaAdapter.isCanonicalPinyinDomainAllowingBenignExtras(projection.syllables.map(\.token))
+                !CompactSchemaAdapter.tokenLabels(projection).isEmpty
+                    || CompactSchemaAdapter.declaresCanonicalPinyinSource(projection: projection)
+                        && CompactSchemaAdapter.isCanonicalPinyinDomainAllowingBenignExtras(
+                            projection.syllables.map(\.token))
             {
                 phoneDisplay = CompactSchemaAdapter.canonicalDisplayCapability(
                     sourceSchema: sourceID, separator: String(sourceDelimiter?.first ?? " "))

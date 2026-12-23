@@ -166,6 +166,8 @@ public final class KeyboardController: ObservableObject {
     /// is queried only in Chinese mode, while composing, when the physical layout definition
     /// supports compact spelling; 26-key and English make zero calls.
     @Published public internal(set) var ambiguityPicker = AmbiguitySpellingPicker()
+    /// A chosen 9-key reading is being written into the engine input; see `selectAmbiguityOption`.
+    var applyingReading = false
     /// An ambiguity report for the live composition is still outstanding
     /// (mirrors `ambiguityReadID`); the 9-key rail holds its choices until it lands
     /// so spelling options do not appear later and push readings under a finger.
@@ -741,7 +743,7 @@ public final class KeyboardController: ObservableObject {
         self.shiftState = session.shiftState
         // The engine's composition display request was already installed by `InputSession` for the actual layout; nothing to set here.
         session.onUpdate = { [weak self] in
-            guard let self else { return }
+            guard let self, !self.applyingReading else { return }
             self.refresh()
             self.observeKana12AfterRefresh()
         }

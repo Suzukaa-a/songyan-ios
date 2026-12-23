@@ -43,6 +43,12 @@ public extension CompactSchemaAdapter {
     /// each contains `0`, which no compact key sends, so typing never reaches them.
     static let sourceDigitSpellingErase = "erase/^(?!\(tokenAliasSentinel)[0-9]*$).*[0-9].*$/"
 
+    /// Removes what a source's own tone rule leaves of an alias once it drops the last digit
+    /// (`90203` to `9020`): the digit it lost would read as the next key.
+    static func cutAliasErase(aliasLength: Int) -> String {
+        "erase/^\(tokenAliasSentinel)[0-9]{0,\(aliasLength - tokenAliasSentinel.count - 1)}$/"
+    }
+
     /// Whether the 9-key companion of this source must apply `sourceDigitSpellingErase`:
     /// the source spells with digits but is not itself a telephone-digit code space,
     /// whose digits already mean what the keys mean.

@@ -283,15 +283,55 @@ public extension CompactSchemaAdapter {
     }
 
     /// Deterministic, bounded alias assignment. Empty when the domain is not
-    /// aliasable (callers must treat that as unauthorized).
+    /// aliasable (callers must treat that as unauthorized). Tokens that share a
+    /// reading (`tokenLabels`) share its alias.
     static func tokenAliasAssignments(_ projection: SourceProjection)
         -> [(token: String, alias: String)]
     {
         guard let domain = tokenAliasDomain(projection) else { return [] }
-        let width = tokenAliasWidth(for: domain.count)
-        return domain.enumerated().map { index, token in
-            (token, tokenAliasSentinel + String(format: "%0\(width)d", index))
+        let labels = tokenLabels(projection)
+        let aliases = aliasesByReading(domain, labels: labels)
+        return domain.map { ($0, aliases[labels[$0] ?? $0]!) }
+    }
+
+    private static func aliasesByReading(_ domain: [String], labels: [String: String]) -> [String: String] {
+        let readings = Set(domain.map { labels[$0] ?? $0 }).sorted()
+        let width = tokenAliasWidth(for: readings.count)
+        return Dictionary(
+            uniqueKeysWithValues: readings.enumerated().map { index, reading in
+                (reading, tokenAliasSentinel + String(format: "%0\(width)d", index))
+            })
+    }
+
+    private static let toneMarks: Set<Unicode.Scalar> = ["\u{0304}", "\u{0301}", "\u{030C}", "\u{0300}"]
+
+    /// The pinyin syllable a token spells once its tone mark is gone, `ü` written `v` as on the
+    /// keys; nil for an ASCII token, or one that is no pinyin syllable.
+    private static func tonelessPinyin(_ token: String) -> String? {
+        guard !token.allSatisfy(\.isASCII) else { return nil }
+        var plain = String.UnicodeScalarView()
+        for scalar in token.decomposedStringWithCanonicalMapping.unicodeScalars where !toneMarks.contains(scalar) {
+            if scalar == "\u{0308}", plain.last == "u" {
+                plain.removeLast()
+                plain.append("v")
+            } else {
+                plain.append(scalar)
+            }
         }
+        let value = String(plain)
+        return isPinyinSyllable(value) ? value : nil
+    }
+
+    /// Token to reading for a pinyin dictionary that writes tones into its syllables (`jī`, `jí`):
+    /// the tones of a syllable are one choice and one lock. Empty unless nearly every non-ASCII
+    /// token is such a syllable, so another language's accented letters keep their meaning.
+    static func tokenLabels(_ projection: SourceProjection) -> [String: String] {
+        let accented = projection.syllables.map(\.token).filter { !$0.allSatisfy(\.isASCII) }
+        var labels: [String: String] = [:]
+        for token in accented {
+            if let reading = tonelessPinyin(token) { labels[token] = reading }
+        }
+        return labels.isEmpty || labels.count * 10 < accented.count * 9 ? [:] : labels
     }
 
     /// A canonical token is non-empty lowercase ASCII letters, length bounded, and
@@ -351,9 +391,7 @@ public extension CompactSchemaAdapter {
             guard map[token] == nil else { return nil }  // duplicate token
             map[token] = alias
         }
-        guard !map.isEmpty, map.count <= tokenAliasLimit,
-            Set(map.values).count == map.count
-        else { return nil }
+        guard !map.isEmpty, map.count <= tokenAliasLimit else { return nil }
         return map
     }
 
@@ -369,17 +407,12 @@ public extension CompactSchemaAdapter {
         String(Set(tokenAliasAssignments(projection).flatMap { $0.alias }).sorted())
     }
 
-    /// The token→alias map for the deterministic assignment. `nil` when the domain
+    /// The reading→alias map for the deterministic assignment. `nil` when the domain
     /// is not aliasable. Also folds in exact `Dictionary` construction so callers
     /// can compare a baked map with `==`.
     static func tokenAliasAssignmentMap(_ projection: SourceProjection) -> [String: String]? {
         guard let domain = tokenAliasDomain(projection) else { return nil }
-        var map: [String: String] = [:]
-        let width = tokenAliasWidth(for: domain.count)
-        for (index, token) in domain.enumerated() {
-            map[token] = tokenAliasSentinel + String(format: "%0\(width)d", index)
-        }
-        return map
+        return aliasesByReading(domain, labels: tokenLabels(projection))
     }
 
     /// Legacy name kept for callers/tests: the deterministic assignment map.
@@ -404,9 +437,10 @@ public extension CompactSchemaAdapter {
         sourceProjection: SourceProjection?,
         companion: Data
     ) -> Bool {
-        guard let projection = sourceProjection,
-            let expected = tokenAliasAssignmentMap(projection), !expected.isEmpty
-        else { return false }
+        guard let projection = sourceProjection else { return false }
+        let expected = Dictionary(
+            uniqueKeysWithValues: tokenAliasAssignments(projection).map { ($0.token, $0.alias) })
+        guard !expected.isEmpty else { return false }
         guard let baked = existingAliasMap(from: companion), baked == expected else { return false }
         guard let text = String(data: companion, encoding: .utf8),
             let root = try? BoundedYAML.load(yaml: text) as? [String: Any],

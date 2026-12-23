@@ -177,6 +177,9 @@ inline bool producer_loaded(rime::Dictionary* dictionary) {
 //   * ALIAS (script sources, wire `bounded_token_alias_rewrite_v2`): a bounded
 //     `lock_map` maps each token to an opaque alias.
 //     The alias is rewritten into the input and re-proven against the live prism.
+//     A dictionary that spells tones into its tokens also declares
+//     `token_labels` (token -> toneless reading): its tones share one reading,
+//     one option and one alias, and `lock_map` is keyed by that reading.
 //   * DIRECT (table sources, wire `direct_token_rewrite_v3`): NO lock_map. The
 //     chosen token (a genuine source code) is itself a live prism key and is
 //     rewritten directly; `direct_tokens` is a bounded sample used by the deploy
@@ -197,6 +200,7 @@ struct RewriteCapability {
   std::string lock;                        // e.g. direct_token_rewrite_v3
   std::string prefix_layer;                // e.g. letter_class_v1 (v4 only)
   std::map<std::string, std::string> lock_map;
+  std::map<std::string, std::string> token_labels;  // alias mode only
   std::vector<std::string> direct_tokens;  // bounded deploy-check sample
   std::vector<std::string> prefix_keys;    // bounded single-character key sample
 };
@@ -286,6 +290,7 @@ inline RewriteCapability verify_rewrite_capability(rime::Session* session,
   config->GetString("keyboard_rewrite/translator_namespace", &namespace_decl);
   config->GetString("keyboard_rewrite/prefix_layer", &result.prefix_layer);
   read_string_map(config, "keyboard_rewrite/lock_map", &result.lock_map);
+  read_string_map(config, "keyboard_rewrite/token_labels", &result.token_labels);
   read_string_list(config, "keyboard_rewrite/direct_tokens", &result.direct_tokens);
   read_string_list(config, "keyboard_rewrite/prefix_keys", &result.prefix_keys);
   if (lock.empty() && result.lock_map.empty() && result.direct_tokens.empty() &&
@@ -299,6 +304,7 @@ inline RewriteCapability verify_rewrite_capability(rime::Session* session,
   const bool v4_shape_ok = version == 4 && lock == kPrefixTokenLockValue();
   if (!v2_shape_ok && !v3_shape_ok && !v4_shape_ok) return result;
   if (!is_known_rewrite_lock(result.lock)) return result;
+  if (!v2_shape_ok && !result.token_labels.empty()) return result;
   if (adapter_schema != schema->schema_id()) return result;
   if (v3_shape_ok) {
     result.direct = true;
@@ -319,6 +325,7 @@ inline RewriteCapability verify_rewrite_capability(rime::Session* session,
   } else {
     if (result.lock_map.empty()) return result;
     if (result.lock_map.size() > 4096) return result;
+    if (result.token_labels.size() > 4096) return result;
   }
   if (source_schema.empty()) return result;
 

@@ -48,6 +48,19 @@ public enum CompactSchemaAdapter {
     /// default (1) or 26-key cap (8) prunes entire Mandarin syllables from the lattice.
     public static let nineKeyMaxHomophones = 32
 
+    private static let wanxiangFullPinyinMark = "xform/Ⅰ//"
+    private static let wanxiangNineKeyMark = "xform/ⅱ//"
+
+    /// Wanxiang's scripts read which keyboard they serve from a no-op rule in the algebra. Under the
+    /// full-pinyin mark they take digit keys for tones and candidate picks, so nothing composes; the
+    /// author's own 9-key scheme carries `wanxiangNineKeyMark`. As in that scheme, initials do not
+    /// stand for syllables: on digits they multiply the paths of a long input for no usable reading.
+    static func nineKeyAlgebra(_ algebra: [String]) -> [String] {
+        guard algebra.contains(wanxiangFullPinyinMark) else { return algebra }
+        return algebra.filter { !$0.hasPrefix("abbrev/") }
+            .map { $0 == wanxiangFullPinyinMark ? wanxiangNineKeyMark : $0 }
+    }
+
     private static func raiseMaxHomophones(in section: inout [String: Any]) {
         let existing: Int? = {
             if let value = section["max_homophones"] as? Int { return value }
@@ -152,6 +165,7 @@ public enum CompactSchemaAdapter {
         prependAlgebra: [String]? = nil,
         extraAlphabet: String = "",
         eraseSourceDigitSpellings: Bool = false,
+        aliasLength: Int = 0,
         adaptedAuxiliaryPrisms: [String: String] = [:]
     ) throws -> Data {
         guard compiled.count <= RecipeResourceBudget.sourceFile,
@@ -231,6 +245,12 @@ public enum CompactSchemaAdapter {
             root["engine"] = engine
         }
         var algebra = speller["algebra"] as? [String] ?? []
+        if nineKey { algebra = nineKeyAlgebra(algebra) }
+        // Wanxiang draws a digit typed after a letter as the tone it stands for on 26 keys (`8` as
+        // `²`); on the keypad every digit is letters.
+        if nineKey, (speller["algebra"] as? [String])?.contains(wanxiangFullPinyinMark) == true {
+            root.removeValue(forKey: "tone_preedit")
+        }
         let preserveCanonical = nineKey && canonicalTelephoneDerive
         if let prependAlgebra {
             // Alias layer: inserted BEFORE the untouched source algebra so the
@@ -242,6 +262,7 @@ public enum CompactSchemaAdapter {
         if nineKey && eraseSourceDigitSpellings {
             // Before the fold: once letters become digits, a source digit could no
             // longer be told apart from a telephone key.
+            if aliasLength > 0 { algebra.append(Self.cutAliasErase(aliasLength: aliasLength)) }
             algebra.append(Self.sourceDigitSpellingErase)
         }
         if preserveCanonical {

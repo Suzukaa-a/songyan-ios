@@ -75,4 +75,21 @@ final class SentenceSpellingTests: XCTestCase {
             spell(["64", "4"], "你好", entries), "ni'h",
             "the syllable being typed is trimmed to its keys")
     }
+
+    /// The field showed the engine's private code for the chosen syllable, `90134'68 426`.
+    func testAChosenReadingIsShownAsLettersNeverAsItsCode() {
+        XCTAssertEqual(spell(["ji", "68", "426"], "积木好", known: ["木": ["mu"]]), "ji'mu'hao")
+        var snapshot = EngineSnapshot(preedit: "你90134'68", rawInput: "6490134'68")
+        snapshot.preeditSelStart = 3
+        snapshot.preeditSelEnd = 11
+        snapshot.preeditCaretByte = 11
+        let shown = ChosenReadings.shown(snapshot, readings: ["90134": "ji", "90001": "ai"])
+        XCTAssertEqual(shown.preedit, "你ji'68")
+        XCTAssertEqual(shown.rawInput, "64ji'68")
+        XCTAssertEqual(shown.preeditSelStart, 3)
+        XCTAssertEqual(shown.preeditSelEnd, 8)
+        XCTAssertEqual(shown.preeditCaretByte, 8)
+        XCTAssertEqual(shown.preeditSelection, NSRange(location: 1, length: 5))
+        XCTAssertEqual(ChosenReadings.shown(snapshot, readings: [:]), snapshot)
+    }
 }

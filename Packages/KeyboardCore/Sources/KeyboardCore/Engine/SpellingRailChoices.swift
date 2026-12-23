@@ -43,7 +43,8 @@ public struct SpellingRailChoices: Equatable, Sendable {
             result.isFiltering = readings.isFiltering
             result.readingPrefix = readings.prefix
             // Prefer a real engine rewrite when the same reading is available both ways.
-            let locks = Set(result.lockOptions)
+            // The applied spelling is also a reading of the words it left; showing it twice adds nothing.
+            let locks = Set(result.lockOptions + [result.lockedOption].compactMap { $0 })
             result.readings = readings.options.filter { !locks.contains($0) }
         }
         return result
