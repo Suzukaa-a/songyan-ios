@@ -43,7 +43,9 @@ let package = Package(
         ),
         .testTarget(
             name: "RimeBridgeTests",
-            dependencies: ["RimeBridge"]
+            dependencies: ["RimeBridge"],
+            // The static engine needs the C++ runtime, which the apps link themselves.
+            linkerSettings: [.linkedLibrary("c++")]
         ),
     ],
     swiftLanguageModes: [.v6]

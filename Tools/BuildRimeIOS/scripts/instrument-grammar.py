@@ -36,7 +36,31 @@ edit('gram_db.cc', [
   if (rb_grammar_diagnostics_enabled()) rb_grammar_lookup_event(count);
   return count;''')
 ])
+# The component outlives every engine of the process, while a scheme installed again keeps its model's
+# name in a new directory: the cache must follow the resolved file, not the name. Sessions share
+# ownership, so a replaced model stays mapped until the last one using it is gone.
+edit('octagram.h', [
+    ('  GramDb* db_ = nullptr;', '  an<GramDb> db_;'),
+    ('  GramDb* GetDb(const string& language);', '  an<GramDb> GetDb(const string& language);'),
+    ('  map<string, the<GramDb>> db_by_language_;', '  map<string, an<GramDb>> db_by_language_;')])
 edit('octagram.cc', [
+    ('''GramDb* OctagramComponent::GetDb(const string& language) {
+  auto& loaded = db_by_language_[language];
+  if (!loaded) {
+    the<ResourceResolver> resolver(
+        Service::instance().CreateResourceResolver(kGramDbType));
+    the<GramDb> db =
+        std::make_unique<GramDb>(resolver->ResolvePath(language));
+''', '''an<GramDb> OctagramComponent::GetDb(const string& language) {
+  the<ResourceResolver> resolver(
+      Service::instance().CreateResourceResolver(kGramDbType));
+  const path file = resolver->ResolvePath(language);
+  auto& loaded = db_by_language_[language];
+  if (!loaded || loaded->file_path() != file) {
+    loaded.reset();
+    auto db = std::make_shared<GramDb>(file);
+'''),
+    ('  return loaded.get();', '  return loaded;'),
     ('    db_ = component->GetDb(language);', '    db_ = component->GetDb(language);\n    if (db_) rb_grammar_instance_attach(this, config, db_->file_path().string().c_str());'),
     ('Octagram::~Octagram() {}', 'Octagram::~Octagram() { rb_grammar_instance_detach(this); }'),
     ('  return result;\n}', '  if (rb_grammar_diagnostics_enabled())\n    rb_grammar_query_event(db_->file_path().string().c_str(), context.c_str(), word.c_str(), result, is_rear);\n  return result;\n}')])
