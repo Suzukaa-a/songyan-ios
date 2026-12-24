@@ -1,0 +1,292 @@
+// Original Songyan implementation; GPL-3.0-only (see repository LICENSE).
+#ifndef SONGYAN_IME_SPELLING_H_
+#define SONGYAN_IME_SPELLING_H_
+
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <memory>
+#include <string_view>
+#include <vector>
+
+#include "songyan_ime_lexicon.h"
+
+namespace songyan::ime {
+
+// The dictionary is indexed once by canonical syllable. Only the small keyboard
+// alphabet changes between layouts. A word can use one edit and a sentence two.
+class SpellingIndex {
+  static float EditCost(std::string_view input, std::string_view correct, bool numeric) {
+    const size_t n = std::min(input.size(), correct.size());
+    size_t p = 0;
+    while (p < n && input[p] == correct[p]) ++p;
+    if (input.size() != correct.size()) {
+      auto a = input.size() < correct.size() ? input : correct;
+      auto b = input.size() < correct.size() ? correct : input;
+      return a.substr(p) == b.substr(p + 1) ? 1.f : -1.f;
+    }
+    if (p == n) return 0.f;
+    if (p + 1 < n && input[p] == correct[p + 1] && input[p + 1] == correct[p] &&
+        input.substr(p + 2) == correct.substr(p + 2))
+      return 1.f;
+    if (input.substr(p + 1) != correct.substr(p + 1)) return -1.f;
+    if (numeric) {
+      int x = int(input[p]) - '1', y = int(correct[p]) - '1';
+      return std::abs(x / 3 - y / 3) + std::abs(x % 3 - y % 3) == 1 ? 1.f : 1.65f;
+    }
+    if (input[p] < 'a' || input[p] > 'z' || correct[p] < 'a' || correct[p] > 'z') return 1.65f;
+    auto& centers = QwertyKeyCenters();
+    auto a = centers[input[p] - 'a'], b = centers[correct[p] - 'a'];
+    float dx = a.col - b.col, dy = a.row - b.row;
+    return dx * dx + dy * dy <= 1.5625f ? 1.f : 1.65f;
+  }
+
+  struct SpellingArc {
+    uint16_t id;
+    uint16_t end;
+    float edit;
+    uint16_t second = kInvalidSyllableId;
+  };
+  struct CandidateStep {
+    std::vector<SpellingArc> arcs;
+    std::vector<SpellingMatch> best;
+    float suffix = 3.f;
+  };
+
+  struct Header {
+    char magic[4];
+    uint32_t version, count, nodes, size;
+  };
+#pragma pack(push, 1)
+  struct Node {
+    uint32_t first, offset;
+    uint16_t id;
+  };
+#pragma pack(pop)
+  struct Letter {
+    std::string keys;
+    uint16_t id;
+  };
+  void* mapping = MAP_FAILED;
+  size_t bytes = 0;
+  const Node* nodes = nullptr;
+  const char* words = nullptr;
+  std::vector<uint16_t> names;
+  std::vector<Letter> alphabet;
+  uint32_t count = 0, size = 0;
+  bool numeric = false;
+
+ public:
+  SpellingIndex() = default;
+  SpellingIndex(const SpellingIndex&) = delete;
+  SpellingIndex& operator=(const SpellingIndex&) = delete;
+  ~SpellingIndex() {
+    if (mapping != MAP_FAILED) munmap(mapping, bytes);
+  }
+  bool Open(const char* path, InputMode mode, DoublePinyinLayout layout) {
+    const int fd = open(path, O_RDONLY);
+    if (fd < 0) return false;
+    struct stat st{};
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < off_t(sizeof(Header))) {
+      close(fd);
+      return false;
+    }
+    bytes = size_t(st.st_size);
+    mapping = mmap(nullptr, bytes, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (mapping == MAP_FAILED) return false;
+    Header h{};
+    std::memcpy(&h, mapping, sizeof(h));
+    if (std::memcmp(h.magic, "SYKI", 4) || h.version != 1 || !h.count || h.count > 1024 || !h.nodes ||
+        sizeof(h) + 8ull * h.count + (1ull + h.nodes) * sizeof(Node) + h.size != bytes)
+      return false;
+    const char* symbols = static_cast<const char*>(mapping) + sizeof(h);
+    nodes = reinterpret_cast<const Node*>(symbols + 8 * h.count);
+    words = reinterpret_cast<const char*>(nodes + size_t(h.nodes) + 1);
+    count = h.nodes;
+    size = h.size;
+    numeric = mode == InputMode::kT9NineKey;
+    for (uint32_t i = 0; i < h.count; ++i) {
+      const char* s = symbols + i * 8;
+      if (!*s || s[7]) return false;
+      auto id = LookupSyllableId(mode, s);
+      names.push_back(id);
+      if (id == kInvalidSyllableId) continue;
+      std::string code(s), other;
+      if (numeric)
+        code = LettersToT9Digits(code);
+      else if (mode == InputMode::kDoublePinyin)
+        code = EncodeDoublePinyin(code, layout, &other);
+      if (!code.empty()) alphabet.push_back({std::move(code), uint16_t(i)});
+      if (!other.empty()) alphabet.push_back({std::move(other), uint16_t(i)});
+    }
+    return !alphabet.empty() && nodes[0].first == 1 && nodes[0].offset == 0 &&
+           nodes[count].first == count && nodes[count].offset == size;
+  }
+
+ private:
+  // The package is external input. Validate only the accessed ranges so opening
+  // a scheme does not page the entire word list into the keyboard.
+  static bool IsHanWord(std::string_view text, size_t length) {
+    for (size_t i = 0; i < length; ++i) {
+      if (text.empty()) return false;
+      const auto first = static_cast<uint8_t>(text[0]);
+      const size_t n = first == 0xf0 ? 4 : first >= 0xe3 && first <= 0xe9 ? 3 : 0;
+      if (!n || n > text.size()) return false;
+      uint32_t cp = first & (0x7f >> n);
+      for (size_t j = 1; j < n; ++j) {
+        auto b = static_cast<uint8_t>(text[j]);
+        if ((b & 0xc0u) != 0x80u) return false;
+        cp = (cp << 6) | (b & 0x3fu);
+      }
+      if (!(n == 3 && cp >= 0x3400 && cp <= 0x9fff) && !(n == 4 && cp >= 0x20000 && cp <= 0x323af))
+        return false;
+      text.remove_prefix(n);
+    }
+    return text.empty();
+  }
+
+  uint32_t next(uint32_t at, uint16_t label) const {
+    uint32_t left = nodes[at].first, right = nodes[at + 1].first;
+    if (right > count || left <= at || left >= right) return 0;
+    uint32_t end = right;
+    while (left < right) {
+      uint32_t mid = left + (right - left) / 2;
+      if (nodes[mid].id < label)
+        left = mid + 1;
+      else
+        right = mid;
+    }
+    return left != end && nodes[left].id == label ? left : 0;
+  }
+  void expand(std::vector<CandidateStep>& paths, std::string_view raw) const {
+    const size_t n = raw.size();
+    paths[n].suffix = 0;
+    for (int start = int(n) - 1; start >= 0; --start) {
+      auto& path = paths[start];
+      for (auto& entry : alphabet) {
+        auto& code = entry.keys;
+        const size_t k = code.size();
+        for (size_t len = std::max<size_t>(1, k - 1); len <= k + 1 && start + len <= n; ++len) {
+          auto& end = paths[start + len];
+          if (end.suffix + (len != k) > 2.1f) continue;
+          auto cost = EditCost(raw.substr(start, len), code, numeric);
+          if (cost < 0 || cost + end.suffix > 2.1f) continue;
+          path.arcs.push_back({entry.id, uint16_t(start + len), cost});
+          path.suffix = std::min(path.suffix, cost + end.suffix);
+        }
+        // One transposition may straddle two syllables in a single word.
+        const auto split = start + k;
+        if (split < n && raw[split - 1] != raw[split] && code.back() == raw[split] &&
+            raw.substr(start, k - 1) == std::string_view(code).substr(0, k - 1)) {
+          for (auto& other : alphabet) {
+            const auto end = split + other.keys.size();
+            if (end > n || paths[end].suffix > 1.1f || other.keys.front() != raw[split - 1]) continue;
+            if (raw.substr(split + 1, other.keys.size() - 1) !=
+                std::string_view(other.keys).substr(1))
+              continue;
+            path.arcs.push_back({entry.id, uint16_t(end), 1.f, other.id});
+            path.suffix = std::min(path.suffix, 1.f + paths[end].suffix);
+          }
+        }
+      }
+      std::sort(path.arcs.begin(), path.arcs.end(), [](auto& x, auto& y) { return x.edit < y.edit; });
+    }
+  }
+
+ public:
+  std::vector<SpellingMatch> Match(std::string_view raw) const {
+    size_t n = raw.size();
+    if (n < 3 || n > 96) return {};
+    std::vector<CandidateStep> paths(n + 1);
+    expand(paths, raw);
+    if (paths[0].suffix > 2.1f) return {};
+    constexpr size_t width = 12;
+    // Bound work for very ambiguous digits and imported dictionaries.
+    size_t visits = 0;
+    constexpr size_t max_visits = 180000;
+    paths[0].best.push_back({});
+    std::array<uint16_t, 12> ids{};
+    for (size_t start = 0; start < n; ++start) {
+      const auto& left = paths[start].best;
+      if (left.empty()) continue;
+      const float budget = 2.1f - std::min_element(left.begin(), left.end(), [](auto& x, auto& y) {
+                                    return x.edit < y.edit;
+                                  })->edit;
+      auto walk = [&](auto&& self, uint32_t parent, size_t pos, size_t depth, float edit) -> void {
+        if (nodes[parent].first == nodes[parent + 1].first) return;
+        for (auto& arc : paths[pos].arcs) {
+          const float cost = edit + arc.edit;
+          if (cost > budget || (edit && arc.edit)) break;
+          const auto end = arc.end;
+          if (cost + paths[end].suffix > budget) continue;
+          if (++visits > max_visits) return;
+          uint32_t child = next(parent, arc.id);
+          if (!child) continue;
+          ids[depth] = names[arc.id];
+          size_t length = depth + 1;
+          if (arc.second != kInvalidSyllableId) {
+            if (length >= ids.size()) continue;
+            child = next(child, arc.second);
+            if (!child) continue;
+            ids[length++] = names[arc.second];
+          }
+          auto& right = paths[end].best;
+          uint32_t offset = nodes[child].offset, stop = nodes[child + 1].offset;
+          if (stop > size || stop < offset || stop - offset > 12 * (3 + 4 * length)) continue;
+          while (offset < stop) {
+            if (stop - offset < 3) break;
+            int16_t val;
+            std::memcpy(&val, words + offset, 2);
+            size_t len = uint8_t(words[offset + 2]);
+            offset += 3;
+            if (!len || len > stop - offset) break;
+            float lp = float(val) / 256.f + 2.f;
+            auto piece = std::string_view(words + offset, len);
+            offset += len;
+            if (val > 0 || !IsHanWord(piece, length)) continue;
+            if (right.size() == width &&
+                left.front().score() + lp - 6.f * cost <= right.back().score())
+              break;
+            for (const auto& prefix : left) {
+              const float value = prefix.score() + lp - 6.f * cost;
+              if (right.size() == width && value <= right.back().score()) break;
+              if (prefix.edit + cost + paths[end].suffix > 2.1f) continue;
+              auto same = std::find_if(right.begin(), right.end(), [&](const auto& r) {
+                return r.text.size() == prefix.text.size() + piece.size() &&
+                       !r.text.compare(0, prefix.text.size(), prefix.text) &&
+                       !r.text.compare(prefix.text.size(), piece.size(), piece);
+              });
+              if (same != right.end()) {
+                if (same->score() >= value) continue;
+                right.erase(same);
+              }
+              auto spell = prefix.ids;
+              spell.insert(spell.end(), ids.begin(), ids.begin() + length);
+              auto where = std::lower_bound(right.begin(), right.end(), value,
+                                            [](const auto& r, float s) { return r.score() > s; });
+              auto text = prefix.text;
+              text.append(piece);
+              right.insert(where,
+                           {std::move(text), std::move(spell), prefix.logp + lp, prefix.edit + cost});
+              if (right.size() > width) right.pop_back();
+            }
+          }
+          if (end < n && length < ids.size()) self(self, child, end, length, cost);
+          if (visits > max_visits) return;
+        }
+      };
+      walk(walk, 0, start, 0, 0.f);
+      if (visits > max_visits) return {};
+    }
+    return std::move(paths.back().best);
+  }
+};
+}  // namespace songyan::ime
+#endif  // SONGYAN_IME_SPELLING_H_

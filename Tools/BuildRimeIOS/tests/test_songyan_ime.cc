@@ -186,7 +186,8 @@ class MockV10Scorer final : public IImeScorer {
   void ScoreCandidates(std::string_view context_left,
                        uint8_t allowed_packs,
                        const std::vector<std::string_view>& candidates,
-                       std::vector<float>& out_scores) const override {
+                       std::vector<float>& out_scores,
+                       const ImeGeneration&) const override {
     last_allowed_packs = allowed_packs;
     last_context = std::string(context_left);
     out_scores.assign(candidates.size(), 0.0f);
@@ -209,7 +210,8 @@ class MockV10Scorer final : public IImeScorer {
   void PredictNext(std::string_view context_left,
                    uint8_t allowed_packs,
                    size_t max_results,
-                   std::vector<std::pair<std::string, float>>& out) const override {
+                   std::vector<std::pair<std::string, float>>& out,
+                   const ImeGeneration&) const override {
     out.clear();
     if ((allowed_packs & kPackCmn) != 0 &&
         context_left.find("今天") != std::string_view::npos) {
@@ -506,6 +508,37 @@ void Test6_V10NeuralRescorerAndNextWordPredict() {
 // -----------------------------------------------------------------------------
 // Test 7: T9 Folded English & Mid-Sentence CSW
 // -----------------------------------------------------------------------------
+void TestT9EnglishCollisionKeepsLeadingReading() {
+  auto lex = BuildRichLexicon();
+  lex->AddWord(InputMode::kT9NineKey, {"ji", "ting"}, "机厅", -7.3f);
+  lex->AddWord(InputMode::kT9NineKey, {"li", "ting"}, "力挺", -6.1f);
+  lex->AddEnglishWord("living", -1.4f);
+  ImeEngine engine(lex);
+  assert(engine.ConfigureForSchema("songyan_pinyin", true));
+  for (char ch : std::string("548464")) {
+    assert(engine.InputKey(ch));
+    const auto snap = engine.GetSnapshotFast(0, 24);
+    assert(LettersToT9Digits(snap.preedit) == snap.raw_input);
+  }
+  const auto snap = engine.GetSnapshot(0, 24);
+  assert(FindCand(snap, "living") > 0);
+  assert(HasRailSpelling(snap, "ji") && HasRailSpelling(snap, "li"));
+  assert(engine.LockSyllable("ji", 0, 2));
+  assert(HasRailSpelling(engine.GetSnapshot(0, 24), "ting"));
+  assert(engine.LockSyllable("ting", 2, 6));
+  const auto locked = engine.GetSnapshot(0, 24);
+  const auto index = FindCand(locked, "机厅");
+  assert(index >= 0);
+  std::string committed;
+  assert(engine.SelectCandidate(index, &committed));
+  assert(committed == "机厅");
+
+  assert(engine.InputString("9999"));
+  const auto initials = engine.GetSnapshot(0, 24);
+  assert(!initials.rail_options.empty());
+  assert(LettersToT9Digits(initials.preedit) == "9999");
+}
+
 void Test7_T9FoldedEnglishAndCSW() {
   auto lex = BuildRichLexicon();
   ImeEngine eng(lex);
@@ -1194,6 +1227,7 @@ int main() {
   Test5_UnboundedHomophonePagination();
   Test6_V10NeuralRescorerAndNextWordPredict();
   Test7_T9FoldedEnglishAndCSW();
+  TestT9EnglishCollisionKeepsLeadingReading();
   Test8_OpenCCProvenancePreservation();
   Test9_PersonalLearningAndPrivacyGuard();
   Test10_CAbiSnapshotAndStress();

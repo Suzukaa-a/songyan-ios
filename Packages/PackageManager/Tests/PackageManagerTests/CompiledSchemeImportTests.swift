@@ -22,6 +22,17 @@ final class CompiledSchemeImportTests: XCTestCase {
 
     // MARK: - Compiled-only packages
 
+    func testSpellingIndexIsStagedWithItsDictionaryAsAFile() throws {
+        var files = Self.compiledPackage
+        let path = "dicts/songyan_spelling.syki"
+        files[path] = Data([0x53, 0x59, 0x4b, 0x49, 1, 0])
+        let package = try write(files, to: "with-index")
+        let prepared = try manager().prepareSchemeImport(directory: package)
+        let index = try XCTUnwrap(prepared.fileResources[path])
+        XCTAssertEqual(try Data(contentsOf: index.url), files[path])
+        XCTAssertNil(prepared.preparedBytes(for: path))
+    }
+
     func testCompiledTablesSatisfyTheDictionariesTheSchemasNeed() throws {
         let files = Self.compiledPackage
         let package = try write(files, to: "package")

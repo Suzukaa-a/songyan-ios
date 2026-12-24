@@ -218,6 +218,8 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     }
     private let nativeImeScheduler = NativeImeTwoStageScheduler()
     private var storedPendingStage2Work: DispatchWorkItem?
+    private var storedIdleRequest: UInt64 = 0
+    private var storedOnNativePrediction: (@MainActor @Sendable () -> Void)?
     private var storedLastStage1KeystrokeUptime: TimeInterval = 0
     private var storedOnNativeImeRescored: (@MainActor @Sendable (NativeImeSnapshot) -> Void)?
     private var storedInBatchRemaining = 0
@@ -1061,6 +1063,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     /// does not immediately predict again); only if the schema does not handle it, falls back to an unconditional
     /// clear. Produces no commit.
     public func dismissPrediction() throws -> EngineSnapshot {
+        cancelPendingStage2Work()
         try requireAvailableInput()
         guard let engine = rime else { throw EngineBackendError.engineNotStarted }
         if shouldRouteToNativeIme() {
@@ -1240,6 +1243,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             storedPendingStage2Work = nil
             storedLastStage1KeystrokeUptime = 0
             storedOnNativeImeRescored = nil
+            storedOnNativePrediction = nil
             storedInBatchRemaining = 0
             storedTrailingPendingKeys = 0
             storedOptionDescriptors = []
@@ -1497,8 +1501,14 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         set { update { storedOnNativeImeRescored = newValue } }
     }
 
+    public var onNativePrediction: (@MainActor @Sendable () -> Void)? {
+        get { locked { storedOnNativePrediction } }
+        set { update { storedOnNativePrediction = newValue } }
+    }
+
     private func cancelPendingStage2Work() {
         let pending: DispatchWorkItem? = locked {
+            storedIdleRequest &+= 1
             let existing = storedPendingStage2Work
             storedPendingStage2Work = nil
             return existing
@@ -1666,6 +1676,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     }
 
     public func setNativeImePrivacy(_ enabled: Bool) {
+        if enabled { cancelPendingStage2Work() }
         update {
             storedNativePrivacyGuard = enabled
             if enabled {
@@ -1766,20 +1777,13 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                 }
             }
         }
-        var predictions: [String] = []
-        if !native.isComposing, !totalCommit.isEmpty, allowPrediction, committedSuffix.isEmpty,
-            isNeuralModelActive, locked({ storedNativePredictionEnabled && !storedNativePrivacyGuard })
-        {
-            engine.nativeImeSetContextLeft(updatedContext)
-            predictions = engine.nativeImePredictNext(maxResults: 8)
-        }
         let pageIndex = locked { storedNativePageIndex }
         update {
             storedLastNativeSnapshot = native.isComposing ? native : nil
-            storedNativePredictions = predictions
+            storedNativePredictions = []
         }
-        if !native.isComposing, !predictions.isEmpty {
-            return makeNativePredictionSnapshot(predictions, committed: totalCommit)
+        if !native.isComposing, !totalCommit.isEmpty, allowPrediction, committedSuffix.isEmpty {
+            scheduleNativePrediction(context: updatedContext)
         }
         var snap = Self.engineSnapshot(from: native, schemaID: activeSchema, pageIndex: pageIndex)
         snap.committed = totalCommit
@@ -1788,21 +1792,70 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         return snap
     }
 
+    // Shared Rime and the model must stay on the engine queue. Give the next
+    // keystroke priority over an optional post-commit beam search.
+    private func scheduleNativePrediction(context: String) {
+        cancelPendingStage2Work()
+        let request = locked { storedIdleRequest }
+        let epoch = nativeImeScheduler.sessionEpoch
+        let hint = nativeImeScheduler.latestHintGeneration
+        guard canPredict(request: request, context: context, epoch: epoch, hint: hint) else { return }
+        let work = DispatchWorkItem { [weak self] in
+            EngineOpQueue.enqueue { [weak self] in
+                guard let self,
+                    self.canPredict(request: request, context: context, epoch: epoch, hint: hint),
+                    let engine = self.rime
+                else { return }
+                engine.nativeImeSetContextLeft(context)
+                let words = engine.nativeImePredictNext(maxResults: 8)
+                guard !words.isEmpty else { return }
+                Task { @MainActor [weak self] in
+                    guard let self,
+                        self.canPredict(request: request, context: context, epoch: epoch, hint: hint)
+                    else { return }
+                    let ready = self.locked { () -> (@MainActor @Sendable () -> Void)? in
+                        guard request == self.storedIdleRequest, !self.isShutDown,
+                            !self.storedNativePrivacyGuard, let callback = self.storedOnNativePrediction
+                        else { return nil }
+                        self.storedNativePredictions = words
+                        return callback
+                    }
+                    ready?()
+                }
+            }
+        }
+        let scheduled = locked {
+            guard storedIdleRequest == request else { return false }
+            storedPendingStage2Work = work
+            return true
+        }
+        if scheduled {
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + .milliseconds(70), execute: work)
+        }
+    }
+
+    private func canPredict(request: UInt64, context: String, epoch: UInt64, hint: UInt64) -> Bool {
+        guard !context.isEmpty, nativeImeScheduler.sessionEpoch == epoch,
+            nativeImeScheduler.latestHintGeneration == hint
+        else { return false }
+        return locked {
+            !isShutDown && storedIdleRequest == request && storedOnNativePrediction != nil
+                && storedNeuralModelLoaded && storedNeuralEnabled && storedNativePredictionEnabled
+                && storedUseNativeImeMiddleware && storedNativeImeBound && !storedNativePrivacyGuard
+                && !storedLastState.isAsciiMode && storedNativeContextLeft == context
+                && storedLastNativeSnapshot == nil && storedInBatchRemaining == 0 && storedTrailingPendingKeys == 0
+        }
+    }
+
     private func selectNativeCandidate(at index: Int, on engine: RimeEngine) -> EngineSnapshot? {
         let (composing, preds) = locked { (storedLastNativeSnapshot?.isComposing == true, storedNativePredictions) }
         if !composing, !preds.isEmpty {
             guard index >= 0, index < preds.count else { return nil }
             let chosen = preds[index]
             let updatedContext = recordNativeCommittedText(chosen)
-            var nextPreds: [String] = []
-            if isNeuralModelActive, locked({ storedNativePredictionEnabled && !storedNativePrivacyGuard }) {
-                engine.nativeImeSetContextLeft(updatedContext)
-                nextPreds = engine.nativeImePredictNext(maxResults: 8)
-            }
-            update { storedNativePredictions = nextPreds }
-            if !nextPreds.isEmpty {
-                return makeNativePredictionSnapshot(nextPreds, committed: chosen)
-            }
+            update { storedNativePredictions = [] }
+            engine.nativeImeSetContextLeft(updatedContext)
+            scheduleNativePrediction(context: updatedContext)
             var snap = currentNativeEngineSnapshot()
             snap.committed = chosen
             return snap

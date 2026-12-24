@@ -19,6 +19,8 @@
 
 ### 改进
 
+- 松烟拼音搭配新版词库和智能模型后，输错、漏输或多输一个键时，更容易找到想打的词。
+- 上屏后继续打字时，键盘会停下还没算完的联想，先响应按键。
 - 松烟拼音启用更快的两段式输入与候选中英混输，优化 9 键左侧读音排序、词句补全与锁定退格体验，并支持不中断输入实时切换简繁与表情候选。
 - 「松烟拼音设置」新增「模型管理」分区，显示已下载模型占用空间，支持一键「清除已下载模型」（保留手动导入的模型）与直达「手动管理模型」；切换或关闭智能模型档位时会自动清理不再使用的下载模型，并在「语言模型」中支持查看、导入与删除语言包。
 - 「键盘外观」新增应用内「编辑当前外观」与「编辑外观」页面，可直接调整浅色/深色配色、纯色/渐变/图片背景、按键圆角/描边/阴影、内缩间距与字号字重并实时预览；同时移除「在网页上编辑外观」入口，保留外观文件与剪贴板 JSON 导入导出。
@@ -56,6 +58,9 @@
 
 ### 修复
 
+- 修复松烟拼音九键输入时，英文候选有时会挡住拼音选项或让输入栏显示数字的问题。
+- 修复松烟拼音部分前后鼻音设置不生效的问题。
+- 修复中英混输时，智能模型有时会把已经输入的英文缩写改成汉字的问题。
 - 修复万象拼音不能使用 9 键的问题；带声调词库在 9 键左栏与 14 键、18 键的读音栏里，同一拼音只列一次，点按后包含所有声调的字词。
 - 修复安装或更新带语法模型的输入方案后，提示「语法模型没能加载」、要重新打开 App 才能用的问题。
 - 修复快速连续打字时候选栏频繁闪动的问题，并提升中英混输（含常见英文缩写与轻微拼错）及 26 键、9 键错键纠错的准确度。
@@ -100,6 +105,8 @@
 
 ### Improved
 
+- With the updated dictionary and a smart model, Songyan Pinyin finds more words after a missed, extra, or mistyped key.
+- Typing again after a commit interrupts pending predictions so the keyboard can handle the next key sooner.
 - Enabled faster two-stage typing and inline mixed-English input for Songyan Pinyin, with cleaner 9-key reading order, phrase completion, lock-aware Backspace, and live Simplified/Traditional and emoji switching without clearing active input.
 - Added a "Model management" section in Songyan Pinyin settings showing downloaded model storage with one-tap "Clear downloaded models" (preserving manually imported models) and a direct "Manage models manually" entry; switching or turning off model tiers now automatically reclaims unused downloaded models, and Language model now supports viewing, importing, and deleting language packs.
 - Added an in-app "Edit appearance" screen in Keyboard appearance with live native keyboard preview for light/dark colors, solid/gradient/photo backgrounds, key corner radius/border/shadow, insets, and text size/weight, replacing the "Edit appearance on the web" link while keeping JSON file and clipboard import/export.
@@ -137,6 +144,9 @@
 
 ### Fixed
 
+- Fixed English candidates sometimes hiding pinyin choices or leaving digits in the composing text on the Songyan Pinyin 9-key layout.
+- Fixed some nasal-final fuzzy pinyin settings being ignored in Songyan Pinyin.
+- Fixed the smart model sometimes replacing English abbreviations with Chinese characters in mixed-language input.
 - Fixed Rime Wanxiang not working on the 9-key keyboard. With dictionaries that include tones, the 9-key left column and the 14-key and 18-key reading row now list each pinyin once, covering the words of every tone.
 - Fixed input schemes with a grammar model reporting that the model couldn't be loaded after an install or update until the app was reopened.
 - Fixed the candidate bar flickering during fast continuous typing, and improved mixed-English input (including common abbreviations and minor typos) alongside 26-key and 9-key typo correction accuracy.

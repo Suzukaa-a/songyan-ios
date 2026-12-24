@@ -31,10 +31,21 @@ struct EnglishEntry {
   bool exact_match = false;
 };
 
+struct SpellingMatch {
+  std::string text;
+  std::vector<uint16_t> ids;
+  float logp = 0;
+  float edit = 0;
+  float score() const { return logp - 6.f * edit; }
+};
+
 // Abstract lexicon backing all 4 Songyan input modes (Mandarin + Jyutping + EN/CSW).
 class IImeLexicon {
  public:
   virtual ~IImeLexicon() = default;
+
+  // Older schemes have no syllable index and continue using the original lattice.
+  virtual std::vector<SpellingMatch> LookupSpellings(std::string_view) const { return {}; }
 
   // Looks up multi-syllable words (len >= 1) in the active primary dictionary.
   virtual void LookupWords(InputMode mode,

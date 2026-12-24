@@ -11,6 +11,7 @@ public enum SongyanPinyinScheme {
     public static let primarySchemaFile = "songyan_pinyin.schema.yaml"
     public static let manifestFile = "manifest.yaml"
     public static let settingsFileName = "songyan_app_settings.yaml"
+    static let spellingIndex = "dicts/songyan_spelling.syki"
     public static let contractVersion = 1
 
     /// Canonical input methods in `songyan-pinyin` (9-key & 14-key fold natively via CompactSchemaAdapter).

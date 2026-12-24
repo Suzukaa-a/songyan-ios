@@ -21,7 +21,8 @@ class Syv10ImeScorer final : public IImeScorer {
   void ScoreCandidates(std::string_view context_left,
                        uint8_t allowed_packs,
                        const std::vector<std::string_view>& candidates,
-                       std::vector<float>& out_scores) const override {
+                       std::vector<float>& out_scores,
+                       const ImeGeneration&) const override {
     out_scores.assign(candidates.size(), 0.0f);
     if (!v10_ || candidates.empty()) return;
 
@@ -46,7 +47,8 @@ class Syv10ImeScorer final : public IImeScorer {
   void PredictNext(std::string_view context_left,
                    uint8_t allowed_packs,
                    size_t max_results,
-                   std::vector<std::pair<std::string, float>>& out) const override {
+                   std::vector<std::pair<std::string, float>>& out,
+                   const ImeGeneration&) const override {
     out.clear();
     if (!v10_ || max_results == 0) return;
 
@@ -95,21 +97,38 @@ class Syv10ImeScorer final : public IImeScorer {
   mutable std::string last_context_;
 };
 
+// The keyboard shares its session with Rime. Never leave the generation
+// callback installed on other users of that session.
+class ScopedCancellation {
+ public:
+  ScopedCancellation(sylm_session_t* session, const ImeGeneration& generation) : session_(session) {
+    sylm_session_set_cancel_callback(
+        session_,
+        [](const void* data) -> int { return static_cast<const ImeGeneration*>(data)->stale(); },
+        &generation);
+  }
+  ~ScopedCancellation() { sylm_session_set_cancel_callback(session_, nullptr, nullptr); }
+
+ private:
+  sylm_session_t* session_;
+};
+
 class LegacySylmImeScorer final : public IImeScorer {
  public:
   explicit LegacySylmImeScorer(sylm_session_t* session) : sylm_(session) {}
 
+  bool SupportsSpellingRescore() const override { return true; }
+
   void ScoreCandidates(std::string_view context_left,
                        uint8_t /*allowed_packs*/,
                        const std::vector<std::string_view>& candidates,
-                       std::vector<float>& out_scores) const override {
-    out_scores.assign(candidates.size(), 0.0f);
+                       std::vector<float>& out_scores,
+                       const ImeGeneration& generation) const override {
+    out_scores.clear();
     if (!sylm_ || candidates.empty()) return;
-    if (!ctx_synced_ || last_context_ != context_left) {
-      sylm_session_set_context(sylm_, context_left.data(), context_left.size());
-      last_context_.assign(context_left);
-      ctx_synced_ = true;
-    }
+    ScopedCancellation cancellation(sylm_, generation);
+    if (!SyncContext(context_left) || generation.stale()) return;
+    out_scores.resize(candidates.size());
     std::vector<std::string> owned;
     std::vector<const char*> ptrs;
     owned.reserve(candidates.size());
@@ -119,21 +138,19 @@ class LegacySylmImeScorer final : public IImeScorer {
       ptrs.push_back(owned.back().c_str());
     }
     if (sylm_score_candidates(sylm_, ptrs.data(), ptrs.size(), out_scores.data(), 0) != 0) {
-      out_scores.assign(candidates.size(), 0.0f);
+      out_scores.clear();
     }
   }
 
   void PredictNext(std::string_view context_left,
                    uint8_t /*allowed_packs*/,
                    size_t max_results,
-                   std::vector<std::pair<std::string, float>>& out) const override {
+                   std::vector<std::pair<std::string, float>>& out,
+                   const ImeGeneration& generation) const override {
     out.clear();
     if (!sylm_ || max_results == 0) return;
-    if (!ctx_synced_ || last_context_ != context_left) {
-      sylm_session_set_context(sylm_, context_left.data(), context_left.size());
-      last_context_.assign(context_left);
-      ctx_synced_ = true;
-    }
+    ScopedCancellation cancellation(sylm_, generation);
+    if (!SyncContext(context_left) || generation.stale()) return;
     const int top_k = static_cast<int>(std::min<size_t>(max_results, 16));
     std::array<sylm_prediction_t, 16> preds{};
     const int n = sylm_predict_next(sylm_, 4, 2, top_k, preds.data());
@@ -148,6 +165,13 @@ class LegacySylmImeScorer final : public IImeScorer {
   }
 
  private:
+  bool SyncContext(std::string_view context_left) const {
+    if (ctx_synced_ && last_context_ == context_left) return true;
+    ctx_synced_ = sylm_session_set_context(sylm_, context_left.data(), context_left.size()) >= 0;
+    if (ctx_synced_) last_context_.assign(context_left);
+    return ctx_synced_;
+  }
+
   sylm_session_t* sylm_ = nullptr;
   mutable bool ctx_synced_ = false;
   mutable std::string last_context_;

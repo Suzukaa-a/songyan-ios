@@ -1,8 +1,6 @@
 // Original Songyan implementation; GPL-3.0-only (see repository LICENSE).
-// 52-Scenario Real 2.29M-Entry Dictionary Gauntlet for songyan_ime:
-// Links against REAL librime, REAL songyan-pinyin v1.0.6 compiled tables
-// (songyan_pinyin.table.bin + songyan_en.table.bin + OpenCC + songyan_emoji.txt),
-// and REAL v10 .sybase + .sypack neural weights.
+// Integration test with compiled songyan-pinyin tables and optional on-device weights.
+// Set SONGYAN_SYLM to exercise the same v9 scoring path as the keyboard.
 #include <algorithm>
 #include <cassert>
 #include <chrono>
@@ -22,6 +20,7 @@
 
 #include "songyan_ime_bridge.h"
 #include "songyan_ime_syllables.h"
+#include "songyan_lm.h"
 #include "songyan_omni_v10.h"
 
 namespace fs = std::filesystem;
@@ -84,6 +83,38 @@ SyImeSnapshot TypeAndFastSnap(SyImeEngine* eng, std::string_view keys, size_t li
   return snap;
 }
 
+void CheckInterruptedPrediction(sylm_model_t* model) {
+  auto* reference = sylm_session_create(model);
+  auto* resumed = sylm_session_create(model);
+  assert(reference && resumed);
+  const char* old_text = "今天早上我打算去";
+  const char* new_text = "今天早上我想在家休息一下";
+  for (auto* s : {reference, resumed})
+    assert(sylm_session_set_context(s, old_text, std::strlen(old_text)) > 0);
+  const auto cancel = [](const void*) -> int { return 1; };
+  sylm_session_set_cancel_callback(resumed, cancel, nullptr);
+  assert(sylm_session_set_context(resumed, new_text, std::strlen(new_text)) < 0);
+  sylm_session_set_cancel_callback(resumed, nullptr, nullptr);
+  for (auto* s : {reference, resumed})
+    assert(sylm_session_set_context(s, new_text, std::strlen(new_text)) > 0);
+  sylm_prediction_t a[8]{}, b[8]{};
+  sylm_session_set_cancel_callback(resumed, cancel, nullptr);
+  assert(sylm_predict_next(resumed, 4, 2, 8, b) == 0);
+  const char* words[] = {"明天见", "明天再说", "好好休息"};
+  float scores[3]{};
+  assert(sylm_score_candidates(resumed, words, 3, scores, 0) != 0);
+  sylm_session_set_cancel_callback(resumed, nullptr, nullptr);
+  const int count = sylm_predict_next(reference, 4, 2, 8, a);
+  assert(count > 0 && sylm_predict_next(resumed, 4, 2, 8, b) == count);
+  for (int i = 0; i < count; ++i) assert(std::strcmp(a[i].text, b[i].text) == 0);
+  float expected[3]{};
+  assert(sylm_score_candidates(reference, words, 3, expected, 0) == 0);
+  assert(sylm_score_candidates(resumed, words, 3, scores, 0) == 0);
+  for (int i = 0; i < 3; ++i) assert(std::abs(expected[i] - scores[i]) < 0.001f);
+  sylm_session_free(resumed);
+  sylm_session_free(reference);
+}
+
 }  // namespace
 
 int main() {
@@ -96,6 +127,7 @@ int main() {
   const std::string prebuilt_dir = res_dir + "/build";
   const std::string v10_base = EnvOrDefault("SONGYAN_V10_BASE", "");
   const std::string v10_pack = EnvOrDefault("SONGYAN_V10_PACK", "");
+  const std::string sylm = EnvOrDefault("SONGYAN_SYLM", "");
 
   if (!fs::exists(prebuilt_dir + "/songyan_pinyin.table.bin")) {
     std::fprintf(stderr, "Missing real compiled songyan_pinyin.table.bin in %s\n",
@@ -130,7 +162,15 @@ int main() {
   syv10_base_t* v10_base_handle = nullptr;
   syv10_pack_t* v10_pack_handle = nullptr;
   syv10_session_t* v10_sess = nullptr;
-  if (fs::exists(v10_base)) {
+  sylm_model_t* model = nullptr;
+  sylm_session_t* session = nullptr;
+  if (!sylm.empty()) {
+    model = sylm_model_load_mmap(sylm.c_str());
+    assert(model);
+    CheckInterruptedPrediction(model);
+    session = sylm_session_create(model);
+    assert(session && syime_attach_sylm_session(eng, session) == 1);
+  } else if (fs::exists(v10_base)) {
     assert(syv10_base_load_mmap(v10_base.c_str(), SYV10_LOAD_DEFAULT, &v10_base_handle) == SYV10_OK);
     v10_sess = syv10_session_create(v10_base_handle);
     assert(v10_sess != nullptr);
@@ -146,6 +186,20 @@ int main() {
   // GROUP A: 9-Key T9 Everyday & Anti-Hijack (Scenarios 01-16)
   // =========================================================================
   assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/1) == 1);
+  {
+    auto s = TypeAndFastSnap(eng, "548464");
+    assert(FindRail(s, "ji") >= 0);
+    syime_snapshot_free(&s);
+    assert(syime_lock_syllable(eng, "ji", 0, 2) == 1);
+    assert(syime_get_snapshot(eng, 0, 24, &s) == 1);
+    assert(FindRail(s, "ting") >= 0);
+    syime_snapshot_free(&s);
+    assert(syime_lock_syllable(eng, "ting", 2, 6) == 1);
+    assert(syime_get_snapshot(eng, 0, 24, &s) == 1);
+    assert(FindCand(s, "机厅") >= 0);
+    syime_snapshot_free(&s);
+    syime_clear(eng);
+  }
 
   auto t_cold0 = std::chrono::steady_clock::now();
   {
@@ -1271,6 +1325,8 @@ int main() {
   if (v10_pack_handle) syv10_pack_free(v10_pack_handle);
   if (v10_base_handle) syv10_base_free(v10_base_handle);
   syime_destroy(eng);
+  if (session) sylm_session_free(session);
+  if (model) sylm_model_free(model);
   api->destroy_session(sid);
   api->finalize();
   fs::remove_all(usr_dir, ec);

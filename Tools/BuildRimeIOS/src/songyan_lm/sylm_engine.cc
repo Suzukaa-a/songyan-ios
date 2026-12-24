@@ -1793,6 +1793,9 @@ struct sylm_model {
 
 struct sylm_session {
   const sylm_model* model = nullptr;
+  sylm_cancel_fn should_cancel = nullptr;
+  const void* cancel_data = nullptr;
+  bool cancelled() const { return should_cancel && should_cancel(cancel_data); }
 
   // FP16 KV and Conv1D caches: halves dirty RAM (critical for iOS Keyboard Extension Jetsam
   // limits) and lazily allocated on first inference so sylm_session_trim_memory() can release
@@ -1801,6 +1804,8 @@ struct sylm_session {
   std::vector<uint16_t> v_cache;
   std::vector<uint16_t> conv_hist;  // [n_layers * max_seq_len * d_model] if use_conv1d
   std::vector<uint32_t> cached_ids;
+  // A cancelled prefill leaves the shared prefix's KV intact but has no final hidden state.
+  std::vector<uint32_t> interrupted_prefix;
   std::vector<float> last_hidden;
 
   std::vector<float> x;
@@ -1969,6 +1974,7 @@ struct sylm_session {
 
     // 2. Transformer layers
     for (uint32_t l = 0; l < h.n_layers; ++l) {
+      if (cancelled()) return;
       const auto& lw = model->layers[l];
       rms_norm(x.data(), lw.attn_norm, h.rms_norm_eps, D, xb.data());
 
@@ -2129,6 +2135,7 @@ struct sylm_session {
 
     // 2. Transformer layers
     for (uint32_t l = 0; l < h.n_layers; ++l) {
+      if (cancelled()) return;
       const auto& lw = model->layers[l];
 
       for (uint32_t u = 0; u < N; ++u) {
@@ -2361,6 +2368,7 @@ struct sylm_session {
     anc_nodes.reserve(h.max_seq_len);
 
     for (uint32_t l = 0; l < h.n_layers; ++l) {
+      if (cancelled()) return;
       const auto& lw = model->layers[l];
       for (uint32_t u = 0; u < N; ++u) {
         rms_norm(b_x.data() + static_cast<size_t>(u) * D, lw.attn_norm, h.rms_norm_eps, D,
@@ -2841,6 +2849,12 @@ SYLM_API sylm_session_t* sylm_session_create(const sylm_model_t* model) {
 
 SYLM_API void sylm_session_free(sylm_session_t* session) { delete session; }
 
+SYLM_API void sylm_session_set_cancel_callback(
+    sylm_session_t* session, sylm_cancel_fn should_cancel, const void* user_data) {
+  session->should_cancel = should_cancel;
+  session->cancel_data = user_data;
+}
+
 SYLM_API void sylm_session_trim_memory(sylm_session_t* session) {
   if (!session) return;
   if (session->v10_session) {
@@ -2848,6 +2862,7 @@ SYLM_API void sylm_session_trim_memory(sylm_session_t* session) {
     return;
   }
   session->cached_ids.clear();
+  session->interrupted_prefix.clear();
   std::vector<uint16_t>().swap(session->k_cache);
   std::vector<uint16_t>().swap(session->v_cache);
   std::vector<uint16_t>().swap(session->conv_hist);
@@ -2890,10 +2905,13 @@ SYLM_API int sylm_session_set_context(sylm_session_t* session, const char* utf8_
   if (ids.empty()) ids.push_back(kBosId);
 
   size_t common = 0;
-  size_t min_len = std::min(session->cached_ids.size(), ids.size());
-  while (common < min_len && session->cached_ids[common] == ids[common]) {
+  const auto& prefix = session->interrupted_prefix.empty() ? session->cached_ids
+                                                           : session->interrupted_prefix;
+  size_t min_len = std::min(prefix.size(), ids.size());
+  while (common < min_len && prefix[common] == ids[common]) {
     ++common;
   }
+  session->interrupted_prefix.clear();
 
   if (common == ids.size() && common == session->cached_ids.size()) {
     return static_cast<int>(ids.size());
@@ -2991,11 +3009,20 @@ SYLM_API int sylm_session_set_context(sylm_session_t* session, const char* utf8_
       chunk_h.resize(cnt * D);
       session->forward_trie_batch(nodes.data(), static_cast<uint32_t>(cnt), base_pos,
                                   /*commit_to_cache=*/true, chunk_h.data());
+      if (session->cancelled()) break;
       if (off + cnt == n_new) {
         std::memcpy(session->last_hidden.data(), chunk_h.data() + (cnt - 1) * D,
                     D * sizeof(float));
       }
     }
+  }
+  // Only the suffix can have been overwritten. Reusing the intact prefix
+  // keeps the next key on the same incremental path as an uninterrupted request.
+  if (session->cancelled()) {
+    ids.resize(common);
+    session->interrupted_prefix = std::move(ids);
+    session->cached_ids.clear();
+    return -1;
   }
   session->cached_ids = std::move(ids);
   return static_cast<int>(session->cached_ids.size());
@@ -3009,9 +3036,7 @@ SYLM_API int sylm_score_candidates(sylm_session_t* session, const char* const* c
                                                    candidate_count, out_scores, length_norm));
   }
   if (candidate_count == 0) return 0;
-  if (session->cached_ids.empty()) {
-    sylm_session_set_context(session, "", 0);
-  }
+  if (session->cached_ids.empty() && sylm_session_set_context(session, "", 0) < 0) return -1;
   const uint32_t base_pos = static_cast<uint32_t>(session->cached_ids.size());
   const uint32_t max_seq = session->model->hdr.max_seq_len;
   const uint32_t avail = (max_seq > base_pos) ? (max_seq - base_pos) : 1;
@@ -3115,6 +3140,10 @@ SYLM_API int sylm_score_candidates(sylm_session_t* session, const char* const* c
       session->step_pool_batch(session->cand_pool, start_idx, static_cast<uint32_t>(n_new),
                                base_pos,
                                session->cand_hiddens.data() + static_cast<size_t>(start_idx) * D);
+      if (session->cancelled()) {
+        session->invalidate_ephemeral_caches();
+        return -1;
+      }
     }
     for (size_t c = 0; c < candidate_count; ++c) {
       const auto& cids = encoded[c];
@@ -3164,6 +3193,7 @@ SYLM_API int sylm_score_candidates(sylm_session_t* session, const char* const* c
     for (size_t j = lcp; j < need_prefix; ++j) {
       std::vector<float> h_next(D);
       session->step_token(cids[j], base_pos + static_cast<uint32_t>(j), h_next.data());
+      if (session->cancelled()) return -1;
       cached_prefix.push_back(cids[j]);
       prefix_hiddens.push_back(std::move(h_next));
     }
@@ -3240,9 +3270,8 @@ inline std::string canonical_punct_key(const std::string& s) {
 int predict_next_impl(sylm_session_t* session, int beam_width, int max_steps, int top_k,
                       sylm_prediction_t* out_preds, bool allow_ascii_word_continuation) {
   if (!session || !session->model || !out_preds || top_k <= 0) return 0;
-  if (session->cached_ids.empty()) {
-    sylm_session_set_context(session, "", 0);
-  }
+  if (session->cached_ids.empty() && sylm_session_set_context(session, "", 0) < 0) return 0;
+  if (session->cancelled()) return 0;
   beam_width = std::clamp(beam_width, 1, 8);
   max_steps = std::clamp(max_steps, 1, 4);
 
@@ -3346,6 +3375,7 @@ int predict_next_impl(sylm_session_t* session, int beam_width, int max_steps, in
       }
       step_hiddens.resize(static_cast<size_t>(N) * D);
       session->step_pool_batch(session->pred_pool, start_idx, N, base_pos, step_hiddens.data());
+      if (session->cancelled()) return 0;
 
       // Batched tied INT8 LM-head across all N beams (reads tok_emb ONCE instead of N times)
       batch_logits.resize(static_cast<size_t>(N) * V);

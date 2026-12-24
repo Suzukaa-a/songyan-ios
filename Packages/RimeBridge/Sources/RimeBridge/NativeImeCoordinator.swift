@@ -222,7 +222,7 @@ public final class NativeImeTwoStageScheduler: @unchecked Sendable {
                 allowStage2
                 && !snapshot.lmRescored
                 && snapshot.isComposing
-                && !snapshot.candidates.isEmpty
+                && (!snapshot.candidates.isEmpty || snapshot.rawInput.utf8.count >= 7)
                 && snapshot.generation == state.latestHintGeneration
 
             if eligibleForStage2 {

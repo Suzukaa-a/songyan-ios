@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <iterator>
 #include <limits>
 #include <unordered_set>
 
@@ -285,12 +286,56 @@ std::string FormatSyllablesPreedit(InputMode mode, const std::vector<uint16_t>& 
   return out;
 }
 
+// Even without a full dictionary hit the phonetic path still belongs to the user.
+std::string T9Reading(const SyllableLattice& lattice, std::string_view raw) {
+  std::string text;
+  for (size_t pos = 0; pos < raw.size();) {
+    if (raw[pos] < '2' || raw[pos] > '9') {
+      text += raw[pos++];
+      continue;
+    }
+    if (!text.empty() && text.back() != '\'') text += ' ';
+    const LatticeEdge* best = nullptr;
+    for (const auto& edge : lattice.edges[pos]) {
+      if (edge.is_typo || edge.is_fuzzy || !lattice.can_reach_end[edge.end]) continue;
+      if (!best || edge.end > best->end || (edge.end == best->end && edge.penalty < best->penalty))
+        best = &edge;
+    }
+    if (best) {
+      text.append(SyllableSpelling(lattice.mode, best->syllable_id).substr(0, best->end - pos));
+      pos = best->end;
+    } else {
+      constexpr std::string_view initials = "adgjmptw";
+      text += initials[raw[pos++] - '2'];
+    }
+  }
+  return text;
+}
+
 bool IsAllAsciiAlpha(std::string_view s) {
   if (s.empty()) return false;
   for (char c : s) {
     if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) return false;
   }
   return true;
+}
+
+// An exact Latin word can cost several model tokens. A lower LM score alone
+// should not delete it from a mixed-language phrase.
+std::string LatinWords(std::string_view text) {
+  std::string words;
+  bool in_word = false;
+  for (char c : text) {
+    if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    if (c >= 'a' && c <= 'z') {
+      if (!in_word && !words.empty()) words += ' ';
+      words += c;
+      in_word = true;
+    } else {
+      in_word = false;
+    }
+  }
+  return words;
 }
 
 }  // namespace
@@ -1123,8 +1168,11 @@ void ImeEngine::DecodeViterbiAndCsw() {
   // D0. Native Prism+Table full-span 简拼 (initial abbreviation) lookup for pure/mixed
   // 简拼 inputs (`yyds`->`永远都是`, `xswl`->`笑死我了`, `sjh`->`手机号`, `yhk`->`银行卡`,
   // `bdjw`->`不懂就问`, `awsl`->`啊我死了`, `wsmle`->`我失眠了`) without Cartesian explosion.
-  if (lattice_.is_jianpin_abbrev && config_.mode == InputMode::kPinyin26 && locks_.empty() &&
-      n >= 2 && n <= 8) {
+  // An exact interjection with no dictionary entry must not suppress initials
+  // such as "hm". The prism still has ordinary multi-word readings for them.
+  const bool empty_initials = dp[n].empty() && raw_input_.find_first_of("aeiouv'") == std::string::npos;
+  if (config_.enable_abbrev && (lattice_.is_jianpin_abbrev || empty_initials) &&
+      config_.mode == InputMode::kPinyin26 && locks_.empty() && n >= 2 && n <= 8) {
     std::string lower_jp(n, '\0');
     for (size_t i = 0; i < n; ++i) {
       char c = raw_input_[i];
@@ -1564,6 +1612,34 @@ void ImeEngine::DecodeViterbiAndCsw() {
     }
   }
 
+  // A common lowercase English word can share all its digits with a single
+  // Chinese dictionary entry. Keep the English alternative, but give priority
+  // to an exact multi-syllable reading. Proper names and mixed input keep their rank.
+  if (config_.mode == InputMode::kT9NineKey && n >= 6 &&
+      std::any_of(dp[n].begin(), dp[n].end(), [](const BeamNode& node) {
+        return node.has_english && !node.has_cjk;
+      })) {
+    const auto exact_word = [&](const BeamNode& node) {
+      if (node.word_count != 1 || node.has_english || node.syllable_ids.size() < 2) return false;
+      size_t pos = 0;
+      for (auto id : node.syllable_ids) {
+        for (char c : SyllableSpelling(config_.mode, id)) {
+          if (pos >= n || LetterToT9Digit(c) != raw_input_[pos++]) return false;
+        }
+      }
+      return pos == n;
+    };
+    if (std::any_of(dp[n].begin(), dp[n].end(), exact_word)) {
+      for (auto& node : dp[n]) {
+        if (node.has_english && !node.has_cjk &&
+            std::all_of(node.canonical_text.begin(), node.canonical_text.end(),
+                        [](char c) { return c >= 'a' && c <= 'z'; })) {
+          node.score -= 3.60f;
+        }
+      }
+    }
+  }
+
   // Gather full-span candidates from dp[n].
   std::sort(dp[n].begin(), dp[n].end(),
             [](const BeamNode& a, const BeamNode& b) { return a.score > b.score; });
@@ -1804,55 +1880,135 @@ void ImeEngine::DecodeViterbiAndCsw() {
 
 bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
   if (CurrentGeneration() != expected_generation) return false;
-  if (!scorer_ || primary_candidates_.size() <= 1) {
+  if (!scorer_) {
     lm_rescored_ = true;
     return true;
   }
-  // Rescore ONLY full-span non-special sentence candidates in place so Page-1
-  // interleaved single characters, prefix words, and date/emoji triggers keep
-  // their slots and are never scored against full sentences.
-  std::vector<size_t> full_indices;
-  full_indices.reserve(kRescoreTopK);
-  for (size_t i = 0; i < primary_candidates_.size() && full_indices.size() < kRescoreTopK; ++i) {
+
+  std::vector<size_t> slots;
+  slots.reserve(kRescoreTopK);
+  for (size_t i = 0; i < primary_candidates_.size() && slots.size() < kRescoreTopK; ++i) {
     const auto& c = primary_candidates_[i];
-    if (!c.is_special && c.span_start == 0 && c.span_end == raw_input_.size()) {
-      full_indices.push_back(i);
+    if (!c.is_special && c.span_start == 0 && c.span_end == raw_input_.size()) slots.push_back(i);
+  }
+
+  if (!slots.empty() && config_.mode != InputMode::kT9NineKey) {
+    const auto& first = primary_candidates_[slots.front()];
+    if (first.is_csw && !first.is_typo_repaired) {
+      const auto words = LatinWords(first.canonical_text);
+      slots.erase(std::remove_if(slots.begin() + 1, slots.end(),
+                                 [&](size_t slot) {
+                                   const auto& c = primary_candidates_[slot];
+                                   return !c.is_csw || LatinWords(c.canonical_text) != words;
+                                 }),
+                  slots.end());
     }
   }
-  const size_t count = full_indices.size();
-  if (count <= 1) {
+
+  // Keep explicit choices, mixed-language phrases, learned words and short
+  // unfinished input on the original path. Only the deferred pass searches typos.
+  std::vector<SpellingMatch> matches;
+  if (config_.enable_typo && scorer_->SupportsSpellingRescore() && lexicon_ &&
+      (config_.allowed_packs & kPackCmn) && !IsJyutpingMode(config_.mode) && raw_input_.size() >= 7 &&
+      cursor_pos_ == raw_input_.size() && locks_.empty() && confirmed_.empty() &&
+      std::all_of(raw_input_.begin(), raw_input_.end(), [&](char c) {
+        return config_.mode == InputMode::kT9NineKey ? c >= '2' && c <= '9' : c >= 'a' && c <= 'z';
+      })) {
+    const auto* top = slots.empty() ? nullptr : &primary_candidates_[slots.front()];
+    if (!top || (!top->is_user_word && !top->is_english && !top->is_csw)) {
+      matches = lexicon_->LookupSpellings(raw_input_);
+    }
+  }
+
+  // Limit the combined batch to the existing model budget. Reuse original
+  // candidates, including their segmentation and learning metadata, whenever possible.
+  constexpr size_t kPrimaryBudget = 6;
+  constexpr size_t kSpellingBudget = 8;
+  if (matches.size() > kSpellingBudget) matches.resize(kSpellingBudget);
+  const bool expanded = !matches.empty();
+  if (expanded && slots.size() > kPrimaryBudget) slots.resize(kPrimaryBudget);
+  const size_t originals = slots.size();
+  std::vector<ImeCandidate> batch;
+  batch.reserve(kRescoreTopK);
+  for (auto slot : slots) batch.push_back(primary_candidates_[slot]);
+  const float best = batch.empty() ? 0.f : batch.front().score;
+  for (const auto& match : matches) {
+    if (batch.size() == kRescoreTopK) break;
+    auto display = lexicon_->ConvertScript(match.text);
+    if (std::any_of(batch.begin(), batch.end(), [&](const auto& c) { return c.text == display; }))
+      continue;
+    auto it = std::find_if(primary_candidates_.begin(), primary_candidates_.end(),
+                           [&](const auto& c) { return c.text == display; });
+    if (it != primary_candidates_.end()) {
+      if (it->is_special || it->span_start || it->span_end != raw_input_.size()) continue;
+      slots.push_back(it - primary_candidates_.begin());
+      batch.push_back(*it);
+      continue;
+    }
+    ImeCandidate c;
+    c.text = std::move(display);
+    c.canonical_text = match.text;
+    c.syllable_ids = match.ids;
+    c.span_end = static_cast<uint16_t>(raw_input_.size());
+    c.is_sentence = c.syllable_ids.size() > 1;
+    c.is_typo_repaired = match.edit > 0;
+    c.frontier_syllable_id = match.ids.front();
+    if (!c.is_typo_repaired || config_.mode != InputMode::kPinyin26)
+      c.display_syllables = FormatSyllablesPreedit(config_.mode, match.ids);
+    batch.push_back(std::move(c));
+  }
+
+  if (batch.empty() || (!expanded && batch.size() == 1)) {
     lm_rescored_ = true;
     return true;
   }
-
   std::vector<std::string_view> texts;
-  texts.reserve(count);
-  for (size_t idx : full_indices) {
-    texts.emplace_back(primary_candidates_[idx].canonical_text);
-  }
-  // Check generation immediately before calling v10 so burst keystrokes waste 0 ms.
+  texts.reserve(batch.size());
+  for (const auto& c : batch) texts.emplace_back(c.canonical_text);
   if (CurrentGeneration() != expected_generation) return false;
+  std::vector<float> scores;
+  scorer_->ScoreCandidates(context_left_, config_.allowed_packs, texts, scores,
+                           {generation_, expected_generation});
+  if (CurrentGeneration() != expected_generation || scores.size() != batch.size()) return false;
 
-  std::vector<float> lm_scores;
-  scorer_->ScoreCandidates(context_left_, config_.allowed_packs, texts, lm_scores);
-
-  // Check generation again after scoring; strictly discard stale scores if a newer key arrived!
-  if (CurrentGeneration() != expected_generation) return false;
-  if (lm_scores.size() != count) return false;
-
-  std::vector<ImeCandidate> rescored;
-  rescored.reserve(count);
-  for (size_t i = 0; i < count; ++i) {
-    ImeCandidate c = std::move(primary_candidates_[full_indices[i]]);
-    c.score += config_.lm_weight * lm_scores[i];
-    rescored.push_back(std::move(c));
+  const auto han_length = [](std::string_view text) {
+    return std::count_if(text.begin(), text.end(), [](unsigned char ch) { return ch >= 0xc0u; });
+  };
+  const auto base_length = han_length(batch.front().canonical_text);
+  // One digit sequence can encode many different syllable counts. A repeated
+  // final letter can likewise become a standalone vowel after a double tap.
+  const bool ambiguous_length = config_.mode == InputMode::kT9NineKey ||
+                                (config_.mode == InputMode::kPinyin26 && raw_input_.size() >= 2 &&
+                                 raw_input_.back() == raw_input_[raw_input_.size() - 2]);
+  for (size_t i = 0; i < batch.size(); ++i) {
+    auto& c = batch[i];
+    if (!expanded) {
+      c.score += config_.lm_weight * scores[i];
+      continue;
+    }
+    // Correct the short-sequence bias in v9's log likelihood up to the original
+    // reading length. Extra syllables on ambiguous keys must earn their place.
+    const float prior = i < originals ? c.score - best : -4.5f;
+    const auto it = std::find_if(matches.begin(), matches.end(),
+                                 [&](const auto& x) { return x.text == c.canonical_text; });
+    const float spelling = it == matches.end() ? -1.8f : 3.f - 3.f * it->edit;
+    auto length = han_length(c.canonical_text);
+    if (ambiguous_length) length = std::min(length, base_length);
+    c.score = scores[i] + 4.f * float(length) + .3f * prior + spelling -
+              std::log1p(float(it - matches.begin()));
   }
-  std::stable_sort(rescored.begin(), rescored.end(),
-                   [](const ImeCandidate& a, const ImeCandidate& b) {
-                     return a.score > b.score;
-                   });
-  for (size_t i = 0; i < count; ++i) {
-    primary_candidates_[full_indices[i]] = std::move(rescored[i]);
+  std::stable_sort(batch.begin(), batch.end(),
+                   [](const auto& a, const auto& b) { return a.score > b.score; });
+  // Prefixes and special triggers stay in their original slots. No visible
+  // state changes until both passes have finished for the same generation.
+  std::sort(slots.begin(), slots.end());
+  if (slots.empty()) {
+    primary_candidates_.insert(primary_candidates_.begin(), std::make_move_iterator(batch.begin()),
+                               std::make_move_iterator(batch.end()));
+  } else {
+    for (size_t i = 0; i < slots.size(); ++i) primary_candidates_[slots[i]] = std::move(batch[i]);
+    for (size_t i = slots.size(); i < batch.size(); ++i)
+      primary_candidates_.push_back(std::move(batch[i]));
   }
   lm_rescored_ = true;
   return true;
@@ -1906,7 +2062,25 @@ void ImeEngine::RefreshPreeditAndRail() {
 
   uint16_t top1_frontier_syl = kInvalidSyllableId;
   if (!raw_input_.empty()) {
-    if (!primary_candidates_.empty()) {
+    if (config_.mode == InputMode::kT9NineKey && lexicon_) {
+      if (!preedit_.empty()) preedit_.push_back(' ');
+      // The first row may be English, a partial candidate, or a typo repair.
+      // Show a reading for the actual keys, never a corrected digit sequence.
+      auto digits = raw_input_;
+      digits.erase(std::remove(digits.begin(), digits.end(), '\''), digits.end());
+      const auto display = std::find_if(primary_candidates_.begin(), primary_candidates_.end(),
+                                        [&](const ImeCandidate& c) {
+        return c.span_start == 0 && c.span_end == raw_input_.size() &&
+               !c.display_syllables.empty() && !c.is_typo_repaired &&
+               LettersToT9Digits(c.display_syllables) == digits;
+      });
+      if (display != primary_candidates_.end()) {
+        preedit_.append(display->display_syllables);
+        top1_frontier_syl = display->frontier_syllable_id;
+      } else {
+        preedit_.append(T9Reading(lattice_, raw_input_));
+      }
+    } else if (!primary_candidates_.empty()) {
       const auto& top = primary_candidates_[0];
       top1_frontier_syl = top.frontier_syllable_id;
       const bool covers_full_raw = (top.span_start == 0 && top.span_end == raw_input_.size());
@@ -2116,7 +2290,9 @@ std::vector<std::string> ImeEngine::PredictNextWords(size_t max_results) const {
     return out;
   }
   std::vector<std::pair<std::string, float>> raw;
-  scorer_->PredictNext(context_left_, config_.allowed_packs, max_results, raw);
+  const ImeGeneration generation{generation_, CurrentGeneration()};
+  scorer_->PredictNext(context_left_, config_.allowed_packs, max_results, raw, generation);
+  if (generation.stale()) return {};
   out.reserve(raw.size());
   for (const auto& kv : raw) {
     out.push_back(lexicon_ ? lexicon_->ConvertScript(kv.first) : kv.first);

@@ -99,6 +99,7 @@ public struct PreparedSchemeImport: Sendable {
         var models = fileResources
         for (path, model) in installed.fileResources
         where RecipeResourceBudget.isModel(path) && !path.hasPrefix("source-repositories/")
+            && path != SongyanPinyinScheme.spellingIndex
             && bytes[path] == nil && models[path] == nil
         {
             models[path] = model
@@ -1161,7 +1162,8 @@ enum SchemeSourceCheck {
     /// Everything else (licences, readmes, workflows) is attribution and documentation.
     static func isRuntimeSourceFile(_ path: String) -> Bool {
         let lower = path.lowercased()
-        return [".yaml", ".lua", ".txt", ".json", ".gram", ".ocd", ".ocd2"].contains(where: lower.hasSuffix)
+        return path == SongyanPinyinScheme.spellingIndex
+            || [".yaml", ".lua", ".txt", ".json", ".gram", ".ocd", ".ocd2"].contains(where: lower.hasSuffix)
             || Prediction.isDatabasePath(path)
     }
     /// librime's compiled deployment artifacts: `build/<dictionary>.{table,reverse}.bin` and

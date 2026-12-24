@@ -7,6 +7,8 @@
 #include <cstring>
 
 #ifdef SONGYAN_IME_WITH_RIME
+#include "songyan_ime_spelling.h"
+
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -320,12 +322,18 @@ uint32_t ExtractFuzzyFlagsFromConfig(rime::Config* config) {
     else if (rule == "fuzz/^n/l/" || rule == "fuzz/^l/n/") flags |= kFuzzyNL;
     else if (rule == "fuzz/^r/l/" || rule == "fuzz/^l/r/") flags |= kFuzzyRL;
     else if (rule == "fuzz/^f/h/" || rule == "fuzz/^h/f/") flags |= kFuzzyFH;
-    else if (rule.find("an$/$1ang/") != std::string::npos ||
+    // The combined keyboard preset also covers -ian and -uan. Individual
+    // scheme presets for the three finals must remain independently selectable.
+    else if (rule == "fuzz/an(?!g)/ang/" || rule == "fuzz/ang/an/") {
+      flags |= kFuzzyAnAng | kFuzzyIanIang | kFuzzyUanUang;
+    } else if (rule.find("an$/$1ang/") != std::string::npos ||
              rule.find("ang$/$1an/") != std::string::npos) {
       flags |= kFuzzyAnAng;
-    } else if (rule == "fuzz/en$/eng/" || rule == "fuzz/eng$/en/") {
+    } else if (rule == "fuzz/en$/eng/" || rule == "fuzz/eng$/en/" ||
+               rule == "fuzz/en(?!g)/eng/" || rule == "fuzz/eng/en/") {
       flags |= kFuzzyEnEng;
-    } else if (rule == "fuzz/in$/ing/" || rule == "fuzz/ing$/in/") {
+    } else if (rule == "fuzz/in$/ing/" || rule == "fuzz/ing$/in/" ||
+               rule == "fuzz/in(?!g)/ing/" || rule == "fuzz/ing/in/") {
       flags |= kFuzzyInIng;
     } else if (rule == "fuzz/ian$/iang/" || rule == "fuzz/iang$/ian/") {
       flags |= kFuzzyIanIang;
@@ -367,6 +375,7 @@ class RimeTableLexicon final : public IImeLexicon {
   RimeTableLexicon(rime::Schema* schema,
                    rime::Context* context,
                    InputMode mode,
+                   DoublePinyinLayout layout,
                    const void* sygr_model_ptr,
                    const std::string& fallback_source_schema_id = {})
       : mode_(mode), sygr_model_(sygr_model_ptr) {
@@ -393,6 +402,18 @@ class RimeTableLexicon final : public IImeLexicon {
     }
 
     if (!dict_ || !dict_->loaded() || !dict_->primary_table()) return;
+
+    if (!IsJyutpingMode(mode_)) {
+      const auto& deployer = rime::Service::instance().deployer();
+      for (const auto& root : {deployer.user_data_dir, deployer.shared_data_dir}) {
+        const auto path = std::filesystem::path(root) / "dicts" / "songyan_spelling.syki";
+        auto index = std::make_unique<SpellingIndex>();
+        if (index->Open(path.c_str(), mode_, layout)) {
+          spelling_ = std::move(index);
+          break;
+        }
+      }
+    }
 
     // 2. Build dense O(1) canonical SyllableId -> rime::SyllableId index & calibrate log-prob norm.
     const size_t count = IsJyutpingMode(mode_) ? kJyutpingSyllableCount : kMandarinSyllableCount;
@@ -731,6 +752,10 @@ class RimeTableLexicon final : public IImeLexicon {
     if (out.size() > max_results) out.resize(max_results);
   }
 
+  std::vector<SpellingMatch> LookupSpellings(std::string_view raw) const override {
+    return spelling_ ? spelling_->Match(raw) : std::vector<SpellingMatch>{};
+  }
+
   float LookupBigram(std::string_view prev_word,
                      std::string_view cur_word) const override {
 #ifdef SONGYAN_IME_WITH_V10
@@ -996,6 +1021,7 @@ class RimeTableLexicon final : public IImeLexicon {
 
   InputMode mode_ = InputMode::kPinyin26;
   const void* sygr_model_ = nullptr;
+  std::unique_ptr<SpellingIndex> spelling_;
   std::unique_ptr<rime::Dictionary> dict_;
   std::unique_ptr<rime::Dictionary> en_dict_;
   std::unique_ptr<rime::UserDictionary> user_dict_;
@@ -1019,11 +1045,13 @@ void PopulateSessionOptions(rime::Config* config,
                             bool has_en_dict,
                             RimeSessionBindingInfo* out_info) {
   if (!out_info) return;
+  out_info->fuzzy_flags = ExtractFuzzyFlagsFromConfig(config);
   bool csw_on = has_en_dict;
   if (config) {
     std::string en_tag;
     if (config->GetString("songyan_en/tag", &en_tag)) {
-      if (en_tag.empty() || en_tag == "disabled" || en_tag == "none") {
+      if (en_tag.empty() || en_tag == "disabled" || en_tag == "none" ||
+          en_tag == "songyan_en_disabled") {
         csw_on = false;
       }
     }
@@ -1103,7 +1131,8 @@ std::shared_ptr<IImeLexicon> CreateRimeTableLexiconForSession(
   if (!route.handled) return nullptr;  // Fail closed to librime for non-Songyan schemas.
 
   auto lex =
-      std::make_shared<RimeTableLexicon>(schema, ctx, route.mode, sygr_model_ptr, effective_schema_id);
+      std::make_shared<RimeTableLexicon>(schema, ctx, route.mode, route.dp_layout, sygr_model_ptr,
+                                         effective_schema_id);
   if (!lex->IsValid()) return nullptr;
 
   if (out_info) {
@@ -1113,7 +1142,6 @@ std::shared_ptr<IImeLexicon> CreateRimeTableLexiconForSession(
     out_info->dp_layout = route.dp_layout;
     out_info->allowed_packs =
         ExtractAllowedPacksFromConfig(schema->config(), route.allowed_packs);
-    out_info->fuzzy_flags = ExtractFuzzyFlagsFromConfig(schema->config());
     PopulateSessionOptions(schema->config(), ctx, route.mode, lex->HasEnglishDict(), out_info);
   }
   return lex;

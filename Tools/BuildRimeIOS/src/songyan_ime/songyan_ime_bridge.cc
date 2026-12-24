@@ -29,7 +29,8 @@ class CallbackScorer final : public songyan::ime::IImeScorer {
   void ScoreCandidates(std::string_view context_left,
                        uint8_t allowed_packs,
                        const std::vector<std::string_view>& candidates,
-                       std::vector<float>& out_scores) const override {
+                       std::vector<float>& out_scores,
+                       const songyan::ime::ImeGeneration&) const override {
     out_scores.assign(candidates.size(), 0.0f);
     if (!fn_ || candidates.empty()) return;
     std::string ctx(context_left);
@@ -152,6 +153,7 @@ int32_t syime_refresh_rime_options(SyImeEngine* engine,
   songyan::ime::RimeSessionBindingInfo info;
   info.enable_csw = cfg.enable_csw;
   if (!songyan::ime::ReadRimeSessionOptions(rime_session_id, cfg.mode, &info)) return 0;
+  cfg.fuzzy_flags = info.fuzzy_flags;
   cfg.enable_csw = info.enable_csw;
   cfg.enable_typo = info.enable_typo;
   cfg.enable_date_triggers = info.enable_date_triggers;

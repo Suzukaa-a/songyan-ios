@@ -1346,6 +1346,10 @@ std::vector<RailOption> ComputeRailOptions(
   out.reserve(bucket.size());
 
   const bool single_trailing_key = (boundary_pos + 1 == lattice.length);
+  const bool only_initials = lattice.mode == InputMode::kT9NineKey &&
+      std::none_of(bucket.begin(), bucket.end(), [](const LatticeEdge& e) {
+        return !e.is_abbrev && !e.is_typo;
+      });
   const bool use_strict =
       (boundary_pos < lattice.strict_can_reach_end.size()) &&
       lattice.strict_can_reach_end[boundary_pos];
@@ -1362,7 +1366,7 @@ std::vector<RailOption> ComputeRailOptions(
 
   for (const auto& e : bucket) {
     if (e.is_typo) continue;
-    if (e.is_abbrev && !single_trailing_key) continue;
+    if (e.is_abbrev && !single_trailing_key && !only_initials) continue;
     const std::string_view sp = SyllableSpelling(lattice.mode, e.syllable_id);
     if (!IsJyutpingMode(lattice.mode)) {
       if (IsMandarinRailJunk(sp)) continue;

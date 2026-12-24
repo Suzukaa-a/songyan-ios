@@ -20,23 +20,32 @@
 
 namespace songyan::ime {
 
-// Direct v10 neural LM scorer interface (matches syv10_* C API semantics).
+struct ImeGeneration {
+  const std::atomic<uint64_t>& current;
+  uint64_t expected;
+  bool stale() const { return current.load(std::memory_order_acquire) != expected; }
+};
+
 class IImeScorer {
  public:
   virtual ~IImeScorer() = default;
+  // Only models calibrated on both original and approximate spellings may mix their scores.
+  virtual bool SupportsSpellingRescore() const { return false; }
 
   // Scores candidate sentences given left context and active schema language packs.
   // `allowed_packs` enforces zero cross-language bleed (e.g. [cmn,en] vs [yue,en]).
   virtual void ScoreCandidates(std::string_view context_left,
                                uint8_t allowed_packs,
                                const std::vector<std::string_view>& candidates,
-                               std::vector<float>& out_scores) const = 0;
+                               std::vector<float>& out_scores,
+                               const ImeGeneration& generation) const = 0;
 
   // Optional next-word prediction when composing buffer is empty after commit.
   virtual void PredictNext(std::string_view context_left,
                            uint8_t allowed_packs,
                            size_t max_results,
-                           std::vector<std::pair<std::string, float>>& out) const {
+                           std::vector<std::pair<std::string, float>>& out,
+                           const ImeGeneration&) const {
     (void)context_left;
     (void)allowed_packs;
     (void)max_results;

@@ -794,6 +794,13 @@ public final class KeyboardController: ObservableObject {
                 guard let self, let backend, !self.retired, self.session.engine === backend else { return }
                 self.applyNativeImeRescoredSnapshot(rescored, backend: backend)
             }
+            backend.onNativePrediction = { [weak self, weak backend] in
+                guard let self, let backend, !self.retired, self.session.engine === backend,
+                    self.session.mode == .chinese, self.session.pendingCodes.isEmpty,
+                    !self.snapshot.isComposing, !self.snapshot.isAsciiMode
+                else { return }
+                self.session.refresh()
+            }
         }
         session.refresh()
         reloadOptions()
@@ -821,6 +828,7 @@ public final class KeyboardController: ObservableObject {
         ambiguityReportSource = nil
         highlightedReadInFlight = nil
         (session.engine as? RimeBackend)?.onNativeImeRescored = nil
+        (session.engine as? RimeBackend)?.onNativePrediction = nil
         nativeImeRail = NativeImeRailState()
         session.retire()
         onCommit = nil

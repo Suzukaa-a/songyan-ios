@@ -13,7 +13,8 @@ public enum RecipeResourceBudget {
     /// Large binary resources passed by file reference, never loaded as Data: grammar models
     /// (`*.gram` / `*.sygr`) and root-level prediction databases (`*.db`, checked by `Prediction`).
     public static func isModel(_ path: String) -> Bool {
-        path.hasSuffix(".gram") || path.hasSuffix(".sygr") || Prediction.isDatabasePath(path)
+        path == SongyanPinyinScheme.spellingIndex || path.hasSuffix(".gram") || path.hasSuffix(".sygr")
+            || Prediction.isDatabasePath(path)
     }
     public static func maximumFileBytes(_ path: String) -> Int { isModel(path) ? modelFile : sourceFile }
 
