@@ -1797,12 +1797,11 @@ struct sylm_session {
   const void* cancel_data = nullptr;
   bool cancelled() const { return should_cancel && should_cancel(cancel_data); }
 
-  // FP16 KV and Conv1D caches: halves dirty RAM (critical for iOS Keyboard Extension Jetsam
-  // limits) and lazily allocated on first inference so sylm_session_trim_memory() can release
-  // them back to the OS immediately on memory pressure.
-  std::vector<uint16_t> k_cache;
-  std::vector<uint16_t> v_cache;
-  std::vector<uint16_t> conv_hist;  // [n_layers * max_seq_len * d_model] if use_conv1d
+  // Prefill and trie expansion write every lane of a row before it can be read.
+  // Touch only used rows so unused history and beam slots stay off the dirty-page budget.
+  std::unique_ptr<uint16_t[]> k_cache;
+  std::unique_ptr<uint16_t[]> v_cache;
+  std::unique_ptr<uint16_t[]> conv_hist;  // [n_layers * max_seq_len * d_model] if use_conv1d
   std::vector<uint32_t> cached_ids;
   // A cancelled prefill leaves the shared prefix's KV intact but has no final hidden state.
   std::vector<uint32_t> interrupted_prefix;
@@ -1849,29 +1848,32 @@ struct sylm_session {
   struct BeamPool {
     uint32_t max_nodes = 0;
     std::vector<TrieNode> nodes;
-    std::vector<uint16_t> k_pool;     // [n_layers * max_nodes * kv_dim]
-    std::vector<uint16_t> v_pool;     // [n_layers * max_nodes * kv_dim]
-    std::vector<uint16_t> conv_pool;  // [n_layers * max_nodes * d_model] if use_conv1d
+    std::unique_ptr<uint16_t[]> k_pool;     // [n_layers * max_nodes * kv_dim]
+    std::unique_ptr<uint16_t[]> v_pool;     // [n_layers * max_nodes * kv_dim]
+    std::unique_ptr<uint16_t[]> conv_pool;  // [n_layers * max_nodes * d_model] if use_conv1d
 
     void ensure_capacity(uint32_t need_nodes, uint32_t n_layers, uint32_t kv_dim, uint32_t d_model,
                          bool use_conv1d) {
-      if (max_nodes >= need_nodes && !k_pool.empty()) return;
+      if (max_nodes >= need_nodes && k_pool) return;
       max_nodes = need_nodes;
       nodes.clear();
       nodes.reserve(max_nodes);
-      k_pool.assign(static_cast<size_t>(n_layers) * max_nodes * kv_dim, 0);
-      v_pool.assign(static_cast<size_t>(n_layers) * max_nodes * kv_dim, 0);
+      k_pool = std::make_unique_for_overwrite<uint16_t[]>(
+          static_cast<size_t>(n_layers) * max_nodes * kv_dim);
+      v_pool = std::make_unique_for_overwrite<uint16_t[]>(
+          static_cast<size_t>(n_layers) * max_nodes * kv_dim);
       if (use_conv1d) {
-        conv_pool.assign(static_cast<size_t>(n_layers) * max_nodes * d_model, 0);
+        conv_pool = std::make_unique_for_overwrite<uint16_t[]>(
+            static_cast<size_t>(n_layers) * max_nodes * d_model);
       }
     }
 
     void release() {
       max_nodes = 0;
       std::vector<TrieNode>().swap(nodes);
-      std::vector<uint16_t>().swap(k_pool);
-      std::vector<uint16_t>().swap(v_pool);
-      std::vector<uint16_t>().swap(conv_pool);
+      k_pool.reset();
+      v_pool.reset();
+      conv_pool.reset();
     }
   };
 
@@ -1942,13 +1944,14 @@ struct sylm_session {
 
   void ensure_caches() {
     const auto& h = model->hdr;
-    if (k_cache.empty()) {
+    if (!k_cache) {
       size_t kv_total = static_cast<size_t>(h.n_layers) * h.max_seq_len * model->kv_dim;
-      k_cache.assign(kv_total, 0);
-      v_cache.assign(kv_total, 0);
+      k_cache = std::make_unique_for_overwrite<uint16_t[]>(kv_total);
+      v_cache = std::make_unique_for_overwrite<uint16_t[]>(kv_total);
     }
-    if (model->use_conv1d && conv_hist.empty()) {
-      conv_hist.assign(static_cast<size_t>(h.n_layers) * h.max_seq_len * h.d_model, 0);
+    if (model->use_conv1d && !conv_hist) {
+      conv_hist = std::make_unique_for_overwrite<uint16_t[]>(
+          static_cast<size_t>(h.n_layers) * h.max_seq_len * h.d_model);
     }
   }
 
@@ -1981,7 +1984,7 @@ struct sylm_session {
       // Optional Causal Depthwise Conv1d (k=3) residual local n-gram mixer (FP16 history)
       if (model->use_conv1d) {
         size_t conv_layer_off = static_cast<size_t>(l) * h.max_seq_len * D;
-        uint16_t* cur_c = conv_hist.data() + conv_layer_off + static_cast<size_t>(pos) * D;
+        uint16_t* cur_c = conv_hist.get() + conv_layer_off + static_cast<size_t>(pos) * D;
         for (uint32_t d = 0; d < D; ++d) cur_c[d] = fp32_to_fp16(xb[d]);
         const uint16_t* prev1 = (pos >= 1) ? (cur_c - D) : nullptr;
         const uint16_t* prev2 = (pos >= 2) ? (cur_c - 2 * D) : nullptr;
@@ -2031,16 +2034,16 @@ struct sylm_session {
       const size_t layer_off = static_cast<size_t>(l) * KVH * head_stride;
       for (uint32_t kvh = 0; kvh < KVH; ++kvh) {
         const size_t off = layer_off + static_cast<size_t>(kvh) * head_stride + static_cast<size_t>(pos) * HD;
-        fp32_to_fp16_vec(k.data() + static_cast<size_t>(kvh) * HD, k_cache.data() + off, HD);
-        fp32_to_fp16_vec(v.data() + static_cast<size_t>(kvh) * HD, v_cache.data() + off, HD);
+        fp32_to_fp16_vec(k.data() + static_cast<size_t>(kvh) * HD, k_cache.get() + off, HD);
+        fp32_to_fp16_vec(v.data() + static_cast<size_t>(kvh) * HD, v_cache.get() + off, HD);
       }
 
       std::fill(attn_out.begin(), attn_out.end(), 0.0f);
       for (uint32_t head = 0; head < H; ++head) {
         const float* qh = q.data() + head * HD;
         uint32_t kvh = head / n_rep;
-        const uint16_t* k_head = k_cache.data() + layer_off + static_cast<size_t>(kvh) * head_stride;
-        const uint16_t* v_head = v_cache.data() + layer_off + static_cast<size_t>(kvh) * head_stride;
+        const uint16_t* k_head = k_cache.get() + layer_off + static_cast<size_t>(kvh) * head_stride;
+        const uint16_t* v_head = v_cache.get() + layer_off + static_cast<size_t>(kvh) * head_stride;
         float max_s = -1e30f;
         for (uint32_t t = 0; t <= pos; ++t) {
           float sc = dot_f32_f16(qh, k_head + static_cast<size_t>(t) * HD, HD) * inv_sqrt_hd;
@@ -2145,13 +2148,13 @@ struct sylm_session {
 
       if (model->use_conv1d) {
         size_t conv_layer_off = static_cast<size_t>(l) * h.max_seq_len * D;
-        const uint16_t* hist_base = conv_hist.data() + conv_layer_off;
+        const uint16_t* hist_base = conv_hist.get() + conv_layer_off;
         for (uint32_t u = 0; u < N; ++u) {
           const float* raw_xb = b_xb.data() + static_cast<size_t>(u) * D;
           uint16_t* cur_c = b_conv.data() + static_cast<size_t>(u) * D;
           for (uint32_t d = 0; d < D; ++d) cur_c[d] = fp32_to_fp16(raw_xb[d]);
           if (commit_to_cache) {
-            std::memcpy(conv_hist.data() + conv_layer_off + static_cast<size_t>(nodes[u].pos) * D,
+            std::memcpy(conv_hist.get() + conv_layer_off + static_cast<size_t>(nodes[u].pos) * D,
                         cur_c, D * sizeof(uint16_t));
           }
         }
@@ -2231,9 +2234,9 @@ struct sylm_session {
           for (uint32_t kvh = 0; kvh < KVH; ++kvh) {
             const size_t off =
                 layer_off + static_cast<size_t>(kvh) * head_stride + static_cast<size_t>(pos) * HD;
-            std::memcpy(k_cache.data() + off, k16_dst + static_cast<size_t>(kvh) * HD,
+            std::memcpy(k_cache.get() + off, k16_dst + static_cast<size_t>(kvh) * HD,
                         HD * sizeof(uint16_t));
-            std::memcpy(v_cache.data() + off, v16_dst + static_cast<size_t>(kvh) * HD,
+            std::memcpy(v_cache.get() + off, v16_dst + static_cast<size_t>(kvh) * HD,
                         HD * sizeof(uint16_t));
           }
         }
@@ -2241,8 +2244,8 @@ struct sylm_session {
 
       // Causal GQA attention per trie node over cached context [0..base_pos-1] + ancestor chain
       std::fill(b_attn.begin(), b_attn.begin() + static_cast<size_t>(N) * D, 0.0f);
-      const uint16_t* kc_base = k_cache.data() + layer_off;
-      const uint16_t* vc_base = v_cache.data() + layer_off;
+      const uint16_t* kc_base = k_cache.get() + layer_off;
+      const uint16_t* vc_base = v_cache.get() + layer_off;
       for (uint32_t u = 0; u < N; ++u) {
         anc_nodes.clear();
         for (int32_t cur = static_cast<int32_t>(u); cur >= 0; cur = nodes[cur].parent) {
@@ -2378,8 +2381,8 @@ struct sylm_session {
       if (model->use_conv1d) {
         const size_t hist_off = static_cast<size_t>(l) * h.max_seq_len * D;
         const size_t pool_conv_off = static_cast<size_t>(l) * pool.max_nodes * D;
-        const uint16_t* hist_base = conv_hist.data() + hist_off;
-        uint16_t* pconv_base = pool.conv_pool.data() + pool_conv_off;
+        const uint16_t* hist_base = conv_hist.get() + hist_off;
+        uint16_t* pconv_base = pool.conv_pool.get() + pool_conv_off;
         for (uint32_t u = 0; u < N; ++u) {
           const float* raw_xb = b_xb.data() + static_cast<size_t>(u) * D;
           uint16_t* cur_c = pconv_base + static_cast<size_t>(start_idx + u) * D;
@@ -2434,8 +2437,8 @@ struct sylm_session {
       }
 
       const size_t pool_kv_off = static_cast<size_t>(l) * pool.max_nodes * KVD;
-      uint16_t* pk_base = pool.k_pool.data() + pool_kv_off;
-      uint16_t* pv_base = pool.v_pool.data() + pool_kv_off;
+      uint16_t* pk_base = pool.k_pool.get() + pool_kv_off;
+      uint16_t* pv_base = pool.v_pool.get() + pool_kv_off;
       for (uint32_t u = 0; u < N; ++u) {
         float* qu = b_q.data() + static_cast<size_t>(u) * D;
         float* ku = b_k.data() + static_cast<size_t>(u) * KVD;
@@ -2463,8 +2466,8 @@ struct sylm_session {
       std::fill(b_attn.begin(), b_attn.begin() + static_cast<size_t>(N) * D, 0.0f);
       const size_t head_stride = static_cast<size_t>(h.max_seq_len) * HD;
       const size_t layer_off = static_cast<size_t>(l) * KVH * head_stride;
-      const uint16_t* kc_base = k_cache.data() + layer_off;
-      const uint16_t* vc_base = v_cache.data() + layer_off;
+      const uint16_t* kc_base = k_cache.get() + layer_off;
+      const uint16_t* vc_base = v_cache.get() + layer_off;
       for (uint32_t u = 0; u < N; ++u) {
         anc_nodes.clear();
         for (int32_t cur = static_cast<int32_t>(start_idx + u); cur >= 0;
@@ -2863,9 +2866,9 @@ SYLM_API void sylm_session_trim_memory(sylm_session_t* session) {
   }
   session->cached_ids.clear();
   session->interrupted_prefix.clear();
-  std::vector<uint16_t>().swap(session->k_cache);
-  std::vector<uint16_t>().swap(session->v_cache);
-  std::vector<uint16_t>().swap(session->conv_hist);
+  session->k_cache.reset();
+  session->v_cache.reset();
+  session->conv_hist.reset();
   std::vector<float>().swap(session->b_x);
   std::vector<float>().swap(session->b_xb);
   std::vector<float>().swap(session->b_q);
@@ -2949,19 +2952,19 @@ SYLM_API int sylm_session_set_context(sylm_session_t* session, const char* utf8_
         for (uint32_t kvh = 0; kvh < KVH; ++kvh) {
           const size_t dst_kv =
               layer_kv + static_cast<size_t>(kvh) * head_stride + static_cast<size_t>(u) * HD;
-          std::memcpy(session->k_cache.data() + dst_kv,
-                      session->cand_pool.k_pool.data() + src_kv + static_cast<size_t>(kvh) * HD,
+          std::memcpy(session->k_cache.get() + dst_kv,
+                      session->cand_pool.k_pool.get() + src_kv + static_cast<size_t>(kvh) * HD,
                       static_cast<size_t>(HD) * sizeof(uint16_t));
-          std::memcpy(session->v_cache.data() + dst_kv,
-                      session->cand_pool.v_pool.data() + src_kv + static_cast<size_t>(kvh) * HD,
+          std::memcpy(session->v_cache.get() + dst_kv,
+                      session->cand_pool.v_pool.get() + src_kv + static_cast<size_t>(kvh) * HD,
                       static_cast<size_t>(HD) * sizeof(uint16_t));
         }
         if (session->model->use_conv1d) {
           const size_t dst_c = (static_cast<size_t>(l) * h.max_seq_len + u) * D;
           const size_t src_c =
               (static_cast<size_t>(l) * max_nodes + static_cast<size_t>(nid)) * D;
-          std::memcpy(session->conv_hist.data() + dst_c,
-                      session->cand_pool.conv_pool.data() + src_c,
+          std::memcpy(session->conv_hist.get() + dst_c,
+                      session->cand_pool.conv_pool.get() + src_c,
                       static_cast<size_t>(D) * sizeof(uint16_t));
         }
       }
@@ -3613,7 +3616,7 @@ SYLM_API int sylm_generate_from_pinyin(sylm_session_t* session, const char* cons
   const uint32_t max_nodes = P + static_cast<uint32_t>(syllable_count) * static_cast<uint32_t>(beam_width);
 
   auto& pool = session->tier3_pool;
-  bool reallocated = (pool.max_nodes < max_nodes || pool.k_pool.empty());
+  bool reallocated = (pool.max_nodes < max_nodes || !pool.k_pool);
   if (reallocated) {
     pool.ensure_capacity(std::max<uint32_t>(max_nodes, 160), L, KVD, D, m->use_conv1d);
     session->tier3_cached_prompt_ids.clear();

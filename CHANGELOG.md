@@ -19,6 +19,7 @@
 
 ### 改进
 
+- 开启智能模型后，键盘显示候选词和联想时占用的内存更少。
 - 松烟拼音搭配新版词库和智能模型后，输错、漏输或多输一个键时，更容易找到想打的词。
 - 上屏后继续打字时，键盘会停下还没算完的联想，先响应按键。
 - 松烟拼音启用更快的两段式输入与候选中英混输，优化 9 键左侧读音排序、词句补全与锁定退格体验，并支持不中断输入实时切换简繁与表情候选。
@@ -105,6 +106,7 @@
 
 ### Improved
 
+- The keyboard uses less memory for candidates and predictions when a smart model is on.
 - With the updated dictionary and a smart model, Songyan Pinyin finds more words after a missed, extra, or mistyped key.
 - Typing again after a commit interrupts pending predictions so the keyboard can handle the next key sooner.
 - Enabled faster two-stage typing and inline mixed-English input for Songyan Pinyin, with cleaner 9-key reading order, phrase completion, lock-aware Backspace, and live Simplified/Traditional and emoji switching without clearing active input.
