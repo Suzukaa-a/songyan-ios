@@ -307,6 +307,16 @@ void Test1_T9HighCollisionRecall() {
   eng.InputString("94664486");  // zhong guo
   auto s4 = eng.GetSnapshot(0, 32);
   assert(FindCand(s4, "中国") == 0);
+
+  // The ambiguity is inside the word, before the final syllable.
+  lex->AddWord(InputMode::kPinyin26, {"yu", "qiao", "shu", "she"}, "榆桥书社", -5.f);
+  lex->AddWord(InputMode::kPinyin26, {"mu", "xi", "chuang", "ying"}, "木樨窗影", -5.f);
+  eng.Clear();
+  eng.InputString("987426748743");
+  assert(FindCand(eng.GetSnapshotFast(0, 5), "榆桥书社") >= 0);
+  eng.Clear();
+  eng.InputString("68942482649464");
+  assert(FindCand(eng.GetSnapshotFast(0, 5), "木樨窗影") >= 0);
   std::printf("[PASS] Test1_T9HighCollisionRecall\n");
 }
 

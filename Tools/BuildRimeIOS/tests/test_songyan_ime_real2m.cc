@@ -386,6 +386,15 @@ int main() {
       if (fs::exists(res_dir + "/dicts/songyan_spelling.syki")) {
         // Both an adjacent-key error and a real brand can look like an
         // English word inside a Chinese sentence on the initial pass.
+        // A whole dictionary term absent from the spelling shortlist
+        // should stay on the first page after neural ranking.
+        auto term = TypeAndFastSnap(eng, "983426742649264", 5);
+        assert(FindCand(term, "余电上网") >= 0);
+        syime_snapshot_free(&term);
+        assert(syime_get_snapshot(eng, 0, 5, &term));
+        assert(FindCand(term, "余电上网") >= 0);
+        syime_snapshot_free(&term);
+
         // Choosing a prefix must still allow a neighbor-key repair in the suffix.
         auto partial = TypeAndFastSnap(eng, "943434482882442653");
         const int prefix = FindCand(partial, "这个");

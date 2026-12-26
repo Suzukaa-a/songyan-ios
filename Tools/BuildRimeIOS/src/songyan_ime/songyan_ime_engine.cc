@@ -19,6 +19,7 @@ constexpr size_t kBeamWidth = 20;
 constexpr size_t kT9BeamWidth = 24;
 constexpr size_t kMaxPhraseSyllables = 6;
 constexpr size_t kMaxChainsPerPos = 512;
+constexpr size_t kT9WholeWordSyllables = 4;
 constexpr size_t kMaxEnglishSpanLen = 18;
 constexpr size_t kRescoreTopK = 20;
 constexpr size_t kMaxContextBytes = 192;
@@ -46,6 +47,7 @@ struct BeamNode {
   bool has_user_word = false;
   bool has_typo = false;
   bool phonetic_repair = false;
+  bool exact_word = false;
   uint16_t word_count = 0;
 };
 
@@ -832,11 +834,15 @@ void ImeEngine::DecodeViterbiAndCsw() {
       for (const auto& e : edges) {
         if (chains.size() >= max_chains) break;
         if (used >= fanout_cap) {
-          // Exact T9 endings do not grow the search queue. An infrequent final
-          // reading can still complete a common phrase on an ambiguous key.
+          // An uncommon interior reading can complete an exact whole word
+          // even when a shorter prefix fills the usual T9 fanout. Widen
+          // only the root search, still within the same total chain budget.
+          const size_t remaining = start_pos == 0 && cur.depth < kT9WholeWordSyllables
+                                       ? kT9WholeWordSyllables - cur.depth
+                                       : 1;
           if (!is_t9_mode || !e.is_exact || cur.has_typo || cur.has_non_exact ||
-              n - p > kMaxSyllableKeys) break;
-          if (e.end != n) continue;
+              n - p > remaining * kMaxSyllableKeys) break;
+          if (n - e.end > (remaining - 1) * kMaxSyllableKeys) continue;
         }
         // Never mix typo + abbrev inside the same multi-syllable chain (`huigyn` ->
         // `hui + gu(typo) + n(abbrev)` = `灰姑娘` beating `回滚`).
@@ -867,7 +873,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
         chains.push_back(sc);
 
         if (sc.len < kMaxPhraseSyllables && nxt < n &&
-            !(is_t9_mode && sc.len >= 4 && edges.size() > 6)) {
+            !(is_t9_mode && sc.len >= kT9WholeWordSyllables && edges.size() > 6)) {
           queue.push_back(
               {nxt, sc.len, sc.ids, sc.starts, sc.ends, sc.penalty, sc.has_typo, sc.has_non_exact});
         }
@@ -1002,6 +1008,8 @@ void ImeEngine::DecodeViterbiAndCsw() {
           nxt.has_cjk = true;
           nxt.has_user_word = prev.has_user_word || entry.is_user_word;
           nxt.has_typo = prev.has_typo || ch.has_typo;
+          nxt.exact_word = pos == 0 && ch.end == n && !ch.has_non_exact &&
+                           !ch.has_typo && ch.penalty == 0.f;
           nxt.word_count = static_cast<uint16_t>(prev.word_count + 1);
           push_beam(dp[ch.end], std::move(nxt), (ch.end == n) ? 0 : 8, &floor[ch.end]);
         }
@@ -1813,6 +1821,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
     c.is_user_word = node.has_user_word;
     c.is_typo_repaired = node.has_typo;
     c.is_phonetic_repair = node.phonetic_repair;
+    c.is_exact_word = node.exact_word;
     full_span_cands.push_back(std::move(c));
   }
 
@@ -2273,6 +2282,15 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
       }
       protected_text = first.text;
     }
+  } else if (expanded && originals && lead == matches.end() && first.is_exact_word &&
+             first.syllable_ids.size() >= 3 &&
+             std::none_of(batch.begin() + 1, batch.begin() + originals, [&](const auto& c) {
+               return c.is_user_word || c.score + std::log(4.f) >= best;
+             })) {
+    // The bundled spelling index cannot include later imports. Keep a clear
+    // whole-word dictionary match beside the model's preferred alternative.
+    protected_text = first.text;
+    priority = 1;
   }
   for (size_t i = 0; i < batch.size(); ++i) {
     auto& c = batch[i];
@@ -2329,14 +2347,15 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
   }
   std::stable_sort(batch.begin(), batch.end(),
                    [](const auto& a, const auto& b) { return a.score > b.score; });
-  if (mixed_digits) {
+  if (!protected_text.empty()) {
     auto pos = std::find_if(batch.begin(), batch.end(),
                             [&](const auto& c) { return c.text == protected_text; });
     // Frequent lowercase English words can accidentally match the middle of
     // a digit run. Keep a real brand or acronym even if it costs more tokens.
     const bool named = std::any_of(protected_text.begin(), protected_text.end(),
                                    [](char c) { return c >= 'A' && c <= 'Z'; });
-    if (pos > batch.begin() + priority && (named || pos->score + 6.f > batch[priority].score))
+    if (pos > batch.begin() + priority &&
+        (!mixed_digits || named || pos->score + 6.f > batch[priority].score))
       std::rotate(batch.begin() + priority, pos, pos + 1);
   }
   // Prefixes and special triggers stay in their original slots. No visible
