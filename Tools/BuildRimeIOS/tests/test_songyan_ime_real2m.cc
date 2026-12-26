@@ -1,6 +1,7 @@
 // Original Songyan implementation; GPL-3.0-only (see repository LICENSE).
 // Integration test with compiled songyan-pinyin tables and optional on-device weights.
 // Set SONGYAN_SYLM to exercise the same v9 scoring path as the keyboard.
+// Link librime-lua with the deployed adapters to exercise mixed-language commits.
 #include <algorithm>
 #include <cassert>
 #include <chrono>
@@ -225,9 +226,9 @@ void CheckMergedKeySelection(RimeApi* api, const fs::path& build) {
     assert(api->schema_open(id.c_str(), &cfg));
     const char* source = api->config_get_cstring(&cfg, "keyboard_adapter/source_schema");
     const bool pinyin = source && std::strcmp(source, "songyan_pinyin") == 0;
-    const bool pairs = source && (std::strcmp(source, "songyan_flypy") == 0 ||
-                                  std::strcmp(source, "songyan_double_pinyin") == 0 ||
-                                  std::strcmp(source, "songyan_mspy") == 0);
+    const bool flypy = source && std::strcmp(source, "songyan_flypy") == 0;
+    const bool pairs = flypy || (source && (std::strcmp(source, "songyan_double_pinyin") == 0 ||
+                                            std::strcmp(source, "songyan_mspy") == 0));
     api->config_close(&cfg);
     if (!pinyin && !pairs) continue;
     const auto sid = api->create_session();
@@ -270,6 +271,21 @@ void CheckMergedKeySelection(RimeApi* api, const fs::path& build) {
       select(is14 ? "tbgzgu" : "rbfzhi", "通知");
       select(is14 ? "cgumem" : "xhumwm", "出门", true);
     }
+    if (api->find_module("lua")) {
+      // The English segment breaks pure pinyin. A correction assembled from
+      // weak fragments must not replace the exact mixed-language composition.
+      const std::string open = pinyin ? (is14 ? "dajau" : "sajai")
+                                    : flypy ? (is14 ? "dajd" : "sajs")
+                                            : (is14 ? "dajl" : "sajl");
+      select(open + (is14 ? "umeaaage" : "imwssafw"), "打开iMessage");
+      if (pinyin) {
+        // A real single-word correction still wins. On an ambiguous spelling,
+        // both the intended mixed phrase and the Chinese repair remain usable.
+        select(is14 ? "jogble" : "zuijibws", is14 ? "空了" : "最近的");
+        select(is14 ? "eabgajua" : "wifisw", is14 ? "让大家" : "我国的", false,
+               is14 ? "让Skia" : "WiFi的");
+      }
+    }
     api->destroy_session(sid);
     std::printf("Merged %s: selection and commit PASS\n", id.c_str());
   }
@@ -306,9 +322,11 @@ int main() {
   traits.user_data_dir = usr_str.c_str();
   traits.prebuilt_data_dir = prebuilt_dir.c_str();
   traits.app_name = "songyan_ime_real2m";
-  const char* modules[] = {"default", "songyan_lm", "t9_original", nullptr};
+  const char* modules[] = {"default", "songyan_lm", nullptr, nullptr, nullptr};
   if (api->find_module("songyan_lm")) {
-    if (!api->find_module("t9_original")) modules[2] = nullptr;
+    size_t next = 2;
+    if (api->find_module("t9_original")) modules[next++] = "t9_original";
+    if (api->find_module("lua")) modules[next] = "lua";
     traits.modules = modules;
   }
   api->setup(&traits);

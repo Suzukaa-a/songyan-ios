@@ -502,22 +502,33 @@ class RerankedTranslation : public rime::Translation {
   size_t idx_ = 0;
 };
 
-// The generated compact schema keeps the original spelling algebra and appends
-// one-letter derivations. Explicit letter swipes and reading locks are not
-// ambiguous keystrokes and must never be corrected as taps.
-std::unique_ptr<songyan::ime::SpellingIndex> CompactSpellings(rime::Schema* schema) {
+// Full pinyin on a numeric keypad uses the native mixed-language decoder.
+std::string CompactPinyinSource(rime::Schema* schema) {
   const auto& id = schema->schema_id();
   if (id.compare(0, 9, "keyboard_") != 0) return {};
-  const auto suffix = id.substr(id.size() - 3);
-  if (suffix != "_14" && suffix != "_18") return {};
+  const auto suffix = id.substr(id.rfind('_'));
+  if (suffix != "_14" && suffix != "_18" && suffix != "_9") return {};
   auto* cfg = schema->config();
   std::string adapter, source, dictionary;
   if (!cfg || !cfg->GetString("keyboard_adapter/adapter_schema", &adapter) || adapter != id ||
       !cfg->GetString("keyboard_adapter/source_schema", &source) ||
       !cfg->GetString("translator/dictionary", &dictionary) || dictionary != "songyan_pinyin") return {};
+  const auto layout = songyan_lm::LayoutForSchema(source);
+  if (layout == Layout::kOther || (suffix == "_9" && layout == Layout::kFullPinyin)) return {};
+  return source;
+}
+
+// The generated compact schema keeps the original spelling algebra and appends
+// one-letter derivations. Explicit letter swipes and reading locks are not
+// ambiguous keystrokes and must never be corrected as taps.
+std::unique_ptr<songyan::ime::SpellingIndex> CompactSpellings(
+    rime::Schema* schema, const std::string& source) {
+  const auto& id = schema->schema_id();
+  const auto suffix = id.substr(id.rfind('_'));
+  if (suffix == "_9") return {};
+  auto* cfg = schema->config();
   bool enabled = true;
-  if ((cfg->GetBool("songyan_typo/enabled", &enabled) && !enabled) ||
-      songyan_lm::LayoutForSchema(source) == Layout::kOther) return {};
+  if (cfg->GetBool("songyan_typo/enabled", &enabled) && !enabled) return {};
   auto route = songyan::ime::RouteSongyanSchema(source);
 
   auto rules = cfg->GetList("speller/algebra");
@@ -598,15 +609,20 @@ class SongyanLmFilter : public rime::Filter {
           (grammar_language.size() > 5 &&
            grammar_language.compare(grammar_language.size() - 5, 5, ".sygr") == 0);
     }
+    const auto compact_source = ticket.schema ? CompactPinyinSource(ticket.schema) : std::string{};
     if (ticket.schema) {
       schema_id_ = ticket.schema->schema_id();
       layout_ = songyan_lm::LayoutForSchema(schema_id_);
-      if (typo_repair_enabled_ && layout_ == Layout::kOther)
-        compact_ = CompactSpellings(ticket.schema);
+      if (typo_repair_enabled_ && !compact_source.empty())
+        compact_ = CompactSpellings(ticket.schema, compact_source);
     }
     if (engine_ && engine_->context()) {
       auto* ctx = engine_->context();
       SyncInitialProperties(ctx);
+      // The same dictionary runs on older clients that cannot keep Chinese
+      // corrections alongside mixed phrases. Rime clears '_' on schema changes.
+      if (!compact_source.empty())
+        ctx->set_property("_songyan_compact_csw", "1");
       commit_conn_ = ctx->commit_notifier().connect([this](rime::Context* c) {
         prev_input_.clear();
         shrink_streak_ = 0;
@@ -728,8 +744,7 @@ class SongyanLmFilter : public rime::Filter {
     bool swaps_only = false;
     if (can_compact_repair && !HasTopExactEnglishMatch(pool, cur_input.size())) {
       const bool broken = compact_->HasBrokenFoldedSpelling(cur_input);
-      RepairCompactInput(cur_input, pool, broken,
-                         broken ? broken_repairs : compact_suggestions, swaps_only);
+      RepairCompactInput(cur_input, pool, broken, broken_repairs, compact_suggestions, swaps_only);
     }
     // A valid alternate reading is never sufficient evidence to displace
     // the user's original choice, even if the grammar prefers a correction.
@@ -1238,7 +1253,8 @@ class SongyanLmFilter : public rime::Filter {
  private:
   void RepairCompactInput(const std::string& raw,
                           const rime::CandidateList& pool, bool broken,
-                          rime::CandidateList& repairs, bool& swaps_only) {
+                          rime::CandidateList& leading, rime::CandidateList& suggestions,
+                          bool& swaps_only) {
     auto& st = state();
     struct Pending {
       const std::atomic<int>& keys;
@@ -1248,13 +1264,22 @@ class SongyanLmFilter : public rime::Filter {
     // string here would bypass the selected Traditional Chinese conversion.
     auto* ctx = engine_->context();
     if (ctx->get_option("zht") || ctx->get_option("zh_tw") || ctx->get_option("zh_hk")) return;
-    if (!pool.empty()) {
-      auto head = rime::Candidate::GetGenuineCandidate(pool[0]);
+    // A complete code-switched phrase can precede a valid Chinese
+    // correction. Judge it against the original Chinese alternative.
+    bool mixed = false;
+    for (const auto& c : pool) {
+      auto head = rime::Candidate::GetGenuineCandidate(c);
+      if (head && head->type() == "songyan_csw" &&
+          head->start() == 0 && head->end() == raw.size()) {
+        mixed = true;
+        continue;
+      }
       if (head && (head->type() == "user_phrase" || head->type() == "hotword")) return;
       if (head && !broken && head->type() != "sentence") {
         if (head->type() != "phrase" || !compact_->CanSwapPairs(raw)) return;
         swaps_only = true;
       }
+      break;
     }
     const auto* gram = schema_uses_sygr_ ? st.grammar : nullptr;
     std::function<float(const std::string&)> grammar;
@@ -1263,7 +1288,13 @@ class SongyanLmFilter : public rime::Filter {
     };
     auto choices = compact_->Match(raw, pending, grammar, swaps_only);
     if (choices.empty() || choices[0].edit == 0) return;
-    if (broken && choices.size() > 1 && st.session && !pending.stale()) {
+    // A foreign name often breaks the Chinese spelling graph. A sentence
+    // assembled from fragments is weaker evidence than a dictionary word.
+    const bool prefer_repair =
+        broken && (!mixed || std::any_of(choices.begin(), choices.end(),
+                                         [](const auto& c) { return c.tail_offset == 0; }));
+    auto& repairs = prefer_repair ? leading : suggestions;
+    if (prefer_repair && choices.size() > 1 && st.session && !pending.stale()) {
       if (choices.size() > 6) choices.resize(6);
       std::vector<const char*> texts;
       for (const auto& c : choices) texts.push_back(c.text.c_str());
