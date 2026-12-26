@@ -194,6 +194,7 @@ class MockLMScorer final : public IImeScorer {
     last_context = std::string(context_left);
     out_scores.assign(candidates.size(), 0.0f);
     for (size_t i = 0; i < candidates.size(); ++i) {
+      if (candidates[i] == "象棋") out_scores[i] = -4.f;
       if ((allowed_packs & kPackCmn) != 0 &&
           context_left.find("今晚吃") != std::string_view::npos &&
           candidates[i] == "火锅") {
@@ -1368,6 +1369,61 @@ void Test19_T9LongSentenceZeroKeystrokeCollapse() {
   std::printf("[PASS] Test19_T9LongSentenceZeroKeystrokeCollapse\n");
 }
 
+void Test20_ExactPinyinWordEnding() {
+  auto lex = std::make_shared<InMemoryImeLexicon>();
+  const auto mode = InputMode::kPinyin26;
+  lex->AddWord(mode, {"bao", "jia", "hu", "hang"}, "保驾护航", -1.f);
+  lex->AddWord(mode, {"yu", "zhou", "shi", "tang"}, "渔舟食堂", -1.f);
+
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", false));
+  // The tail can also start shorter readings (ta, tan). A complete
+  // dictionary entry must work before any neural model is attached.
+  auto commit = [&](const char* keys, const char* word) {
+    eng.Clear();
+    assert(eng.InputString(keys));
+    assert(FindCand(eng.GetSnapshotFast(0, 5), word) == 0);
+    std::string text;
+    assert(eng.SelectCandidate(0, &text) && text == word);
+  };
+  commit("baojiahuhang", "保驾护航");
+  commit("yu'zhou'shi'tang", "渔舟食堂");
+  std::printf("[PASS] Test20_ExactPinyinWordEnding\n");
+}
+
+void Test21_RepeatedHomophoneChoice() {
+  for (bool double_pinyin : {false, true}) {
+    auto lex = std::make_shared<InMemoryImeLexicon>();
+    const auto mode = InputMode::kPinyin26;
+    lex->AddWord(mode, {"xiang", "qi"}, "想起", -3.f);
+    lex->AddWord(mode, {"xiang", "qi"}, "象棋", -7.f);
+    ImeEngine eng(lex, std::make_shared<MockLMScorer>());
+    assert(eng.ConfigureForSchema(double_pinyin ? "songyan_flypy" : "songyan_pinyin", false));
+    auto type = [&](const char* left = "") {
+      eng.Clear();
+      eng.SetContextLeft(left);
+      assert(eng.InputString(double_pinyin ? "xlqi" : "xiangqi"));
+      return eng.GetSnapshot();
+    };
+    for (int count = 0; count < 3; ++count) {
+      auto s = type();
+      assert(FindCand(s, "想起") == 0);
+      int index = FindCand(s, "象棋");
+      std::string text;
+      assert(index > 0 && eng.SelectCandidate(size_t(index), &text) && text == "象棋");
+    }
+    assert(FindCand(type(), "象棋") == 0);
+    assert(FindCand(type("突然"), "想起") == 0);
+    eng.SetPrivacyGuard(true);
+    assert(FindCand(type(), "想起") == 0);
+    eng.SetPrivacyGuard(false);
+    assert(FindCand(type(), "象棋") == 0);
+    assert(eng.DeleteCandidate(0));
+    assert(FindCand(type(), "想起") == 0);
+  }
+  std::printf("[PASS] Test21_RepeatedHomophoneChoice\n");
+}
+
 }  // namespace
 
 int main() {
@@ -1393,6 +1449,8 @@ int main() {
   Test17_T9SeparatorPreeditAndDoublePinyinEnPrefix();
   Test18_UserCommitNeverHijacksUnrelatedT9Phrases();
   Test19_T9LongSentenceZeroKeystrokeCollapse();
+  Test20_ExactPinyinWordEnding();
+  Test21_RepeatedHomophoneChoice();
   std::printf("ALL SONGYAN_IME TESTS PASSED.\n");
   return 0;
 }

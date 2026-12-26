@@ -365,6 +365,28 @@ int main() {
     assert(session && syime_attach_sylm_session(eng, session) == 1);
 
     assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/0) == 1);
+    // Reopening the dictionary after forgetting a word must not restore
+    // its old preference on the very next selection.
+    auto locate = [&] {
+      syime_set_context_left(eng, "");
+      auto fast = TypeAndFastSnap(eng, "yifu");
+      SyImeSnapshot ranked{};
+      assert(syime_rescore_if_current(eng, fast.generation, 0, 24, &ranked));
+      const int index = FindCand(ranked, "依附");
+      syime_snapshot_free(&ranked);
+      syime_snapshot_free(&fast);
+      assert(index >= 0);
+      return size_t(index);
+    };
+    assert(syime_select_candidate(eng, locate()));
+    const size_t after_one = locate();
+    for (int i = 1; i < 8; ++i) assert(syime_select_candidate(eng, locate()));
+    assert(syime_delete_candidate(eng, locate()));
+    assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 0));
+    assert(syime_select_candidate(eng, locate()));
+    assert(locate() == after_one);
+    assert(syime_delete_candidate(eng, locate()));
+
     // A weaker pronunciation may add a choice, while a rare exact word
     // such as 配子 must still precede the alternative 配置.
     struct Reading { const char* keys; const char* exact; const char* alternative; };
@@ -1143,6 +1165,24 @@ int main() {
     }
     syime_snapshot_free(&s);
     std::printf("[48] Parity:userdb-delete   PASS\n");
+  }
+
+  {
+    // 在给 can also be assembled from 在 + 给. Forget the whole selection
+    // even when that segmentation won, and leave the learned prefix alone.
+    auto find = [&](const char* keys, const char* text) {
+      auto s = TypeAndFastSnap(eng, keys);
+      const int index = FindCand(s, text);
+      assert(index >= 0);
+      syime_snapshot_free(&s);
+      return size_t(index);
+    };
+    assert(syime_select_candidate(eng, find("zaigei", "在给")));
+    assert(syime_delete_candidate(eng, find("zaigei", "在给")));
+    assert(syime_select_candidate(eng, find("zai", "在")));
+    assert(!syime_delete_candidate(eng, find("zaigei", "在给")));
+    assert(syime_delete_candidate(eng, find("zai", "在")));
+    syime_set_context_left(eng, "");
   }
 
   {

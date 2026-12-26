@@ -1,0 +1,39 @@
+diff --git a/src/rime/dict/user_dictionary.h b/src/rime/dict/user_dictionary.h
+--- a/src/rime/dict/user_dictionary.h
++++ b/src/rime/dict/user_dictionary.h
+@@ -8,2 +8,3 @@
+ #define RIME_USER_DICTIONARY_H_
++#define RIME_USER_DICTIONARY_HAS_FRESH_LEARNING 1
+
+@@ -72,2 +73,6 @@
+                    const string& new_entry_prefix);
++  // A fresh selection should not inherit an explicitly forgotten preference.
++  bool LearnAsNewIfDeleted(const DictEntry& entry) {
++    return UpdateEntryImpl(entry, 1, "", true);
++  }
+   bool UpdateTickCount(TickCount increment);
+@@ -98,2 +103,6 @@
+  private:
++  bool UpdateEntryImpl(const DictEntry& entry,
++                       int commits,
++                       const string& new_entry_prefix,
++                       bool reset_deleted);
+   string name_;
+diff --git a/src/rime/dict/user_dictionary.cc b/src/rime/dict/user_dictionary.cc
+--- a/src/rime/dict/user_dictionary.cc
++++ b/src/rime/dict/user_dictionary.cc
+@@ -427,2 +427,9 @@
+                                  const string& new_entry_prefix) {
++  return UpdateEntryImpl(entry, commits, new_entry_prefix, false);
++}
++
++bool UserDictionary::UpdateEntryImpl(const DictEntry& entry,
++                                     int commits,
++                                     const string& new_entry_prefix,
++                                     bool reset_deleted) {
+   string code_str(entry.custom_code);
+@@ -435,2 +442,4 @@
+     v.Unpack(value);
++    if (reset_deleted && v.commits < 0)
++      v = UserDbValue{};
+     if (v.tick > tick_) {

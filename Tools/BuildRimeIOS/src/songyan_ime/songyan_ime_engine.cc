@@ -913,13 +913,15 @@ void ImeEngine::DecodeViterbiAndCsw() {
       for (const auto& e : edges) {
         if (chains.size() >= max_chains) break;
         if (used >= fanout_cap) {
-          // An uncommon interior reading can complete an exact whole word
-          // even when a shorter prefix fills the usual T9 fanout. Widen
-          // only the root search, still within the same total chain budget.
-          const size_t remaining = start_pos == 0 && cur.depth < kT9WholeWordSyllables
-                                       ? kT9WholeWordSyllables - cur.depth
-                                       : 1;
-          if (!is_t9_mode || !e.is_exact || cur.has_typo || cur.has_non_exact ||
+          // Keep a complete final syllable even when shorter readings fill
+          // the fanout (e.g. ta, tan before tang). T9 may also need a rare
+          // interior reading. Both stay within the same total chain budget.
+          const size_t remaining =
+              is_t9_mode && start_pos == 0 && cur.depth < kT9WholeWordSyllables
+                  ? kT9WholeWordSyllables - cur.depth
+                  : 1;
+          if ((!is_t9_mode && config_.mode != InputMode::kPinyin26) ||
+              !e.is_exact || cur.has_typo || cur.has_non_exact ||
               n - p > remaining * kMaxSyllableKeys) break;
           if (n - e.end > (remaining - 1) * kMaxSyllableKeys) continue;
         }
@@ -2435,6 +2437,31 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
   }
   std::stable_sort(batch.begin(), batch.end(),
                    [](const auto& a, const auto& b) { return a.score > b.score; });
+  // Let repeated choices break a close tie between exact homophones only.
+  // Context, abbreviations, prefixes and spelling repairs keep their normal ranking.
+  if (!expanded && no_context && !config_.privacy_guard && config_.lm_weight > 0 &&
+      config_.mode != InputMode::kT9NineKey && locks_.empty() && originals > 1 &&
+      slots[0] == 0 && slots[1] == 1) {
+    auto& winner = batch[0];
+    auto& alt = batch[1];
+    if (alt.is_user_word && alt.is_exact_word && winner.is_exact_word &&
+        primary_candidates_.front().text == alt.text &&
+        alt.syllable_ids.size() > 1 && alt.syllable_ids == winner.syllable_ids) {
+      std::vector<LexiconEntry> words;
+      lexicon_->LookupUserWords(config_.mode, alt.syllable_ids.data(), alt.syllable_ids.size(),
+                                4, words);
+      uint32_t chosen = 0, other = 1;
+      for (const auto& word : words) {
+        if (word.text == alt.canonical_text) chosen = word.commit_count;
+        else other = std::max(other, word.commit_count);
+      }
+      // A single selection can be accidental. Cap the odds even for long histories.
+      if (chosen >= 3 && chosen / 2 >= other) {
+        alt.score += std::log(std::min(8.f, static_cast<float>(chosen) / other));
+        if (alt.score > winner.score) std::swap(alt, winner);
+      }
+    }
+  }
   if (!protected_text.empty()) {
     auto pos = std::find_if(batch.begin(), batch.end(),
                             [&](const auto& c) { return c.text == protected_text; });
@@ -2747,7 +2774,10 @@ bool ImeEngine::DeleteCandidate(size_t candidate_index) {
       (candidate_index < primary_candidates_.size())
           ? primary_candidates_[candidate_index]
           : paged_homophones_[candidate_index - primary_candidates_.size()];
-  if (!cand.is_user_word || cand.canonical_text.empty() || cand.syllable_ids.empty()) {
+  // A composed phrase can outrank its learned copy, or contain just one
+  // learned word. Only the lexicon knows if the entire selection was learned.
+  if (config_.privacy_guard || cand.is_special || cand.is_english || cand.is_csw ||
+      cand.canonical_text.empty() || cand.syllable_ids.empty()) {
     return false;
   }
   const bool ok = lexicon_->ForgetUserWord(config_.mode, cand.canonical_text, cand.syllable_ids);

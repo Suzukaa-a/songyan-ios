@@ -96,7 +96,10 @@ def build_core(out, env, boost, jobs, deps_root):
         prefix = out / "prefix" / folder
         original = deps_root / "prefix" / folder
         (prefix / "lib").mkdir(parents=True)
-        shutil.copytree(original / "include", prefix / "include")
+        # A reused prefix may contain an older librime installation. CMake searches
+        # these headers before the source tree, including any local patches.
+        shutil.copytree(original / "include", prefix / "include",
+                        ignore=shutil.ignore_patterns("rime", "rime_*.h"))
         if (original / "share").is_dir():
             shutil.copytree(original / "share", prefix / "share")
         for name in DEPENDENCIES:

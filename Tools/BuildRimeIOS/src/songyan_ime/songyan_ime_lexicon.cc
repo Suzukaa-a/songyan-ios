@@ -300,6 +300,18 @@ std::string InMemoryImeLexicon::ConvertScript(std::string_view text) const {
 #ifdef SONGYAN_IME_WITH_RIME
 namespace {
 
+void LearnSelection(rime::UserDictionary& dict, const rime::DictEntry& entry) {
+  // Host tests can also link stock librime. Keep its normal learning
+  // semantics for any other user dictionary, even under a Songyan schema.
+#ifdef RIME_USER_DICTIONARY_HAS_FRESH_LEARNING
+  if (dict.name() == "songyan_pinyin") {
+    dict.LearnAsNewIfDeleted(entry);
+    return;
+  }
+#endif
+  dict.UpdateEntry(entry, /*commits=*/1);
+}
+
 size_t CountUtf8CodepointsLocal(std::string_view s) {
   size_t n = 0;
   for (unsigned char c : s) {
@@ -864,7 +876,7 @@ class RimeTableLexicon final : public IImeLexicon {
       entry.custom_code.append(SyllableSpelling(mode, sid));
       entry.custom_code.push_back(' ');
     }
-    user_dict_->UpdateEntry(entry, /*commits=*/1);
+    LearnSelection(*user_dict_, entry);
     user_lookup_cache_.clear();
     std::fill(empty_user_prefix_.begin(), empty_user_prefix_.end(), false);
   }
@@ -886,6 +898,20 @@ class RimeTableLexicon final : public IImeLexicon {
       entry.custom_code.append(SyllableSpelling(mode, sid));
       entry.custom_code.push_back(' ');
     }
+    // Rime also writes a deletion marker for a missing entry. Check the
+    // exact reading and text, including entries outside the candidate cache.
+    rime::UserDictEntryIterator it;
+    user_dict_->LookupWords(&it, entry.custom_code.substr(0, entry.custom_code.size() - 1),
+                            /*predictive=*/false);
+    while (!it.exhausted()) {
+      auto found = it.Peek();
+      if (found && found->commit_count > 0 && found->custom_code == entry.custom_code &&
+          found->text == entry.text) {
+        break;
+      }
+      it.Next();
+    }
+    if (it.exhausted()) return false;
     const bool ok = user_dict_->UpdateEntry(entry, /*commits=*/-1);
     user_lookup_cache_.clear();
     std::fill(empty_user_prefix_.begin(), empty_user_prefix_.end(), false);

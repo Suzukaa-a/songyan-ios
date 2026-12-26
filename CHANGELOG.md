@@ -19,6 +19,8 @@
 
 ### 改进
 
+- 全拼输入长词时，最后一个音节更容易识别完整。
+- 用松烟拼音时，常选的同音词会排得更靠前。
 - 合并键输入中英文时出词更快，选中错键纠正的整词后不再留下多余字母。
 - 更新松烟拼音词库后，14 键、18 键和九键双拼都能连着输入中文和英文。
 - 开启智能模型和错键纠正后，拼混平翘舌或前后鼻音时，候选栏会推荐读音相近的词。
@@ -72,6 +74,7 @@
 
 ### 修复
 
+- 忘记一个词后，再选一次不会恢复以前的选词偏好。
 - 修复九键中英混输时，部分读音看得见却选不到的问题。
 - 修复分段选词后，整句话有时会记在第一个字的读音下的问题。
 - 修复九键选用双拼时按全拼匹配、找不到目标词的问题。
@@ -125,6 +128,8 @@
 
 ### Improved
 
+- Full Pinyin now recognizes the last syllable of long words more reliably.
+- Songyan Pinyin gives higher priority to homophones you choose repeatedly.
 - Mixed Chinese and English suggestions appear faster on compact layouts. Selecting a corrected word now clears the whole spelling.
 - Update the Songyan Pinyin dictionary to type Chinese and English together on 14-key and 18-key layouts and on the 9-key Double Pinyin layout.
 - With the smart model and typo correction on, the keyboard suggests similar readings when you mix up sounds like z and zh or in and ing.
@@ -178,6 +183,7 @@
 
 ### Fixed
 
+- Picking a forgotten word once no longer restores its old ranking.
 - Fixed an issue where some displayed readings could not be selected when mixing Chinese and English on the 9-key keyboard.
 - Fixed an issue where selecting a phrase in parts could teach the keyboard to suggest the whole phrase for its first syllable.
 - Fixed the 9-key keyboard interpreting Double Pinyin as Full Pinyin and missing the intended words.
