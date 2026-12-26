@@ -58,6 +58,16 @@ struct SylChain {
   bool has_non_exact = false;
 };
 
+bool MatchesT9Keys(std::string_view raw, const std::vector<uint16_t>& ids) {
+  size_t pos = 0;
+  for (auto id : ids) {
+    for (char c : SyllableSpelling(InputMode::kT9NineKey, id)) {
+      if (pos >= raw.size() || LetterToT9Digit(c) != raw[pos++]) return false;
+    }
+  }
+  return pos == raw.size();
+}
+
 void MergeUserAndDictEntries(const std::vector<LexiconEntry>& user_hits,
                              const std::vector<LexiconEntry>& dict_hits,
                              size_t syl_len,
@@ -817,7 +827,14 @@ void ImeEngine::DecodeViterbiAndCsw() {
       size_t used = 0;
       size_t typo_used = 0;
       for (const auto& e : edges) {
-        if (used >= fanout_cap || chains.size() >= max_chains) break;
+        if (chains.size() >= max_chains) break;
+        if (used >= fanout_cap) {
+          // Exact T9 endings do not grow the search queue. An infrequent final
+          // reading can still complete a common phrase on an ambiguous key.
+          if (!is_t9_mode || !e.is_exact || cur.has_typo || cur.has_non_exact ||
+              n - p > kMaxSyllableKeys) break;
+          if (e.end != n) continue;
+        }
         // Never mix typo + abbrev inside the same multi-syllable chain (`huigyn` ->
         // `hui + gu(typo) + n(abbrev)` = `灰姑娘` beating `回滚`).
         if ((cur.has_typo && e.is_abbrev) || (cur.has_non_exact && e.is_typo)) continue;
@@ -1747,13 +1764,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
       })) {
     const auto exact_word = [&](const BeamNode& node) {
       if (node.word_count != 1 || node.has_english || node.syllable_ids.size() < 2) return false;
-      size_t pos = 0;
-      for (auto id : node.syllable_ids) {
-        for (char c : SyllableSpelling(config_.mode, id)) {
-          if (pos >= n || LetterToT9Digit(c) != raw_input_[pos++]) return false;
-        }
-      }
-      return pos == n;
+      return MatchesT9Keys(raw_input_, node.syllable_ids);
     };
     if (std::any_of(dp[n].begin(), dp[n].end(), exact_word)) {
       for (auto& node : dp[n]) {
@@ -2163,6 +2174,11 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
                         [&](const auto& m) { return m.text == c.canonical_text; });
   };
   const auto lead = spelling_for(first);
+  // The grammar shortlist can drop an exact T9 reading. Keep its lexical
+  // evidence when the same digits match the leading candidate in full.
+  const bool exact_lead = expanded && short_input && config_.mode == InputMode::kT9NineKey &&
+                          lead == matches.end() && !first.is_typo_repaired &&
+                          MatchesT9Keys(raw_input_, first.syllable_ids);
   // Keep a winning mixed phrase first. If the original model preferred
   // Chinese, keep the mixed reading reachable beside the best repair.
   std::string protected_text;
@@ -2210,6 +2226,7 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
     // support for one edit. A missing entry in the short list of keyboard
     // neighbors must not penalize it a second time.
     const float spelling = c.is_phonetic_repair ? 0.f
+                           : !i && exact_lead ? 3.f
                            : it == matches.end() ? -1.8f : 3.f - 3.f * it->edit;
     const auto spelling_rank = c.is_phonetic_repair ? 0 : it - matches.begin();
     auto length = han_length(c.canonical_text);

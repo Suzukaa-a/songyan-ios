@@ -19,6 +19,8 @@
 
 ### 改进
 
+- 用 14 键或 18 键打拼音时，按错相邻键、漏按或颠倒顺序也能找到更多候选词。
+- 九键输入多音节词时，更容易找到「扫一扫」这类词。
 - 用全拼输入长句时，首选词更准确，九键候选刷新更快。
 - 开启智能模型后，退格再输入相同的拼音，候选词出现得更快。
 - 松烟拼音连续输入时，候选出现得更快。搭配新版词库和智能模型，全拼、双拼和九键更容易找回按错的词。
@@ -113,6 +115,8 @@
 
 ### Improved
 
+- Pinyin on the 14-key and 18-key layouts finds more matches after a neighboring key tap, a missed key, or a pair of swapped keys.
+- The 9-key layout finds more words with several syllables, including 扫一扫.
 - Full Pinyin picks better matches for long sentences, and suggestions refresh faster on the 9-key keyboard.
 - With the smart model on, suggestions appear faster when you backspace and retype the same Pinyin.
 - Songyan Pinyin shows candidates faster as you type. With the updated dictionary and a language model, it also recovers more typos in full Pinyin, double Pinyin and nine-key input.

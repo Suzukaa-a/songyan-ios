@@ -22,7 +22,7 @@ namespace songyan::ime {
 // The dictionary is indexed once by canonical syllable. Only the small keyboard
 // alphabet changes between layouts. A word can use one edit and a sentence two.
 class SpellingIndex {
-  static float EditCost(std::string_view input, std::string_view correct, bool numeric) {
+  float EditCost(std::string_view input, std::string_view correct) const {
     const size_t n = std::min(input.size(), correct.size());
     size_t p = 0;
     while (p < n && input[p] == correct[p]) ++p;
@@ -41,6 +41,8 @@ class SpellingIndex {
       return std::abs(x / 3 - y / 3) + std::abs(x % 3 - y % 3) == 1 ? 1.f : 1.65f;
     }
     if (input[p] < 'a' || input[p] > 'z' || correct[p] < 'a' || correct[p] > 'z') return 1.65f;
+    if (!fold.empty())
+      return neighbors[input[p] - 'a'] & (1u << (correct[p] - 'a')) ? 1.f : -1.f;
     auto& centers = QwertyKeyCenters();
     auto a = centers[input[p] - 'a'], b = centers[correct[p] - 'a'];
     float dx = a.col - b.col, dy = a.row - b.row;
@@ -81,6 +83,9 @@ class SpellingIndex {
   std::vector<Letter> alphabet;
   uint32_t count = 0, size = 0;
   bool numeric = false;
+  static constexpr size_t kMaxFoldedKeys = 40;
+  std::string fold;
+  std::array<uint32_t, 26> neighbors{};
 
  public:
   SpellingIndex() = default;
@@ -89,6 +94,36 @@ class SpellingIndex {
   ~SpellingIndex() {
     if (mapping != MAP_FAILED) munmap(mapping, bytes);
   }
+  // Project both the spelling and the touch neighborhood onto physical keys.
+  void Fold(const std::string& keys) {
+    fold = keys;
+    for (auto& entry : alphabet)
+      for (char& ch : entry.keys)
+        if (ch >= 'a' && ch <= 'z') ch = fold[ch - 'a'];
+    for (char ch = 'a'; ch <= 'z'; ++ch) {
+      auto& mask = neighbors[fold[ch - 'a'] - 'a'];
+      for (auto key : GetQwertyNeighbors(ch))
+        mask |= 1u << (fold[key.key - 'a'] - 'a');
+    }
+  }
+
+  bool AcceptsFoldedKeys(std::string_view raw) const {
+    return raw.size() >= 4 && raw.size() <= kMaxFoldedKeys &&
+           raw.find_first_not_of(fold) == std::string_view::npos;
+  }
+
+  bool HasBrokenFoldedSpelling(std::string_view raw) const {
+    std::array<bool, kMaxFoldedKeys + 1> hit{};
+    hit[0] = true;
+    for (size_t i = 0; i < raw.size(); ++i) {
+      if (!hit[i]) continue;
+      for (const auto& entry : alphabet) {
+        if (raw.substr(i, entry.keys.size()) == entry.keys) hit[i + entry.keys.size()] = true;
+      }
+    }
+    return !hit[raw.size()];
+  }
+
   bool Open(const char* path, InputMode mode, DoublePinyinLayout layout) {
     const int fd = open(path, O_RDONLY);
     if (fd < 0) return false;
@@ -165,9 +200,11 @@ class SpellingIndex {
     }
     return left != end && nodes[left].id == label ? left : 0;
   }
+  template <class Generation>
   void expand(std::vector<CandidateStep>& paths, std::string_view raw,
-              const ImeGeneration& generation) const {
+              const Generation& generation) const {
     const size_t n = raw.size();
+    const float limit = fold.empty() ? 2.1f : 1.f;
     paths[n].suffix = 0;
     for (int start = int(n) - 1; start >= 0; --start) {
       if (generation.stale()) return;
@@ -177,9 +214,9 @@ class SpellingIndex {
         const size_t k = code.size();
         for (size_t len = std::max<size_t>(1, k - 1); len <= k + 1 && start + len <= n; ++len) {
           auto& end = paths[start + len];
-          if (end.suffix + (len != k) > 2.1f) continue;
-          auto cost = EditCost(raw.substr(start, len), code, numeric);
-          if (cost < 0 || cost + end.suffix > 2.1f) continue;
+          if (end.suffix + (len != k) > limit) continue;
+          auto cost = EditCost(raw.substr(start, len), code);
+          if (cost < 0 || cost + end.suffix > limit) continue;
           path.arcs.push_back({entry.id, uint16_t(start + len), cost});
           path.suffix = std::min(path.suffix, cost + end.suffix);
         }
@@ -189,7 +226,7 @@ class SpellingIndex {
             raw.substr(start, k - 1) == std::string_view(code).substr(0, k - 1)) {
           for (auto& other : alphabet) {
             const auto end = split + other.keys.size();
-            if (end > n || paths[end].suffix > 1.1f || other.keys.front() != raw[split - 1]) continue;
+            if (end > n || paths[end].suffix + 1.f > limit || other.keys.front() != raw[split - 1]) continue;
             if (raw.substr(split + 1, other.keys.size() - 1) !=
                 std::string_view(other.keys).substr(1))
               continue;
@@ -203,8 +240,9 @@ class SpellingIndex {
   }
 
  public:
+  template <class Generation>
   std::vector<SpellingMatch> Match(
-      std::string_view raw, const ImeGeneration& generation,
+      std::string_view raw, const Generation& generation,
       const std::function<float(const std::string&)>& grammar = {}) const {
     size_t n = raw.size();
     // Bound the lattice before allocation, allowing up to 64 full-length syllables.
@@ -216,12 +254,14 @@ class SpellingIndex {
     // corrections can exhaust the visit budget before reaching the last key.
     // Keep one neighboring edit, or the full budget for an invalid spelling.
     const bool needs_repair = paths[0].suffix > 0.f;
-    const float max_edit = numeric && !needs_repair ? 1.f : 2.1f;
+    const float max_edit = !fold.empty() || (numeric && !needs_repair) ? 1.f : 2.1f;
     // Only ambiguous keys and broken spellings need extra context before
     // pruning. Exact alphabetic readings benefit more from their word prior.
-    const bool ambiguous = numeric || needs_repair;
-    const size_t width = grammar ? (ambiguous ? 36 : 20) : 12;
-    const size_t survivors = ambiguous ? 14 : 10;
+    const bool ambiguous = numeric || !fold.empty() || needs_repair;
+    // A valid compact spelling only needs alternatives beneath the original choices.
+    const bool suggestions_only = !fold.empty() && !needs_repair;
+    const size_t width = grammar && !suggestions_only ? (ambiguous ? 36 : 20) : 12;
+    const size_t survivors = suggestions_only ? 6 : (ambiguous ? 14 : 10);
     auto rank = [&](std::vector<SpellingMatch>& choices) {
       if (!grammar) return;
       for (auto& c : choices) {

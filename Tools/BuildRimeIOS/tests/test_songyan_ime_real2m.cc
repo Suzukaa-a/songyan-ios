@@ -210,6 +210,50 @@ void CheckInterruptedPrediction(sylm_model_t* model) {
   sylm_session_free(reference);
 }
 
+// A source-only dictionary does not include the keyboard's deployed adapters.
+// Use their actual identifiers and spelling rules whenever they are available.
+void CheckMergedKeySelection(RimeApi* api, const fs::path& build) {
+  for (const auto& entry : fs::directory_iterator(build)) {
+    const auto schema = entry.path().stem();
+    if (entry.path().extension() != ".yaml" || schema.extension() != ".schema") continue;
+    const auto id = schema.stem().string();
+    if (id.rfind("keyboard_", 0) != 0) continue;
+    const auto suffix = id.substr(id.size() - 3);
+    const bool is14 = suffix == "_14";
+    if (!is14 && suffix != "_18") continue;
+    RimeConfig cfg{};
+    assert(api->schema_open(id.c_str(), &cfg));
+    const char* source = api->config_get_cstring(&cfg, "keyboard_adapter/source_schema");
+    const bool pinyin = source && std::strcmp(source, "songyan_pinyin") == 0;
+    api->config_close(&cfg);
+    if (!pinyin) continue;
+    const auto sid = api->create_session();
+    assert(sid && api->select_schema(sid, id.c_str()));
+    api->set_option(sid, "ascii_mode", False);
+    api->set_option(sid, "_no_learning", True);
+    auto select = [&](std::string_view input, std::string_view expected, bool retype = false) {
+      for (const char key : input) assert(api->process_key(sid, key, 0));
+      if (retype) {
+        assert(api->process_key(sid, 0xff08, 0));  // Backspace
+        assert(api->process_key(sid, 'b', 0));
+      }
+      assert(api->select_candidate(sid, 0));
+      RimeCommit commit{};
+      RIME_STRUCT_INIT(RimeCommit, commit);
+      assert(api->get_commit(sid, &commit));
+      assert(commit.text && expected == commit.text);
+      api->free_commit(&commit);
+    };
+    select(is14 ? "cgumem" : "xhumwm", "出门");
+    select(is14 ? "gcumeb" : "hxumwb", "出门");
+    select(is14 ? "tbgzgu" : "rbfzhi", "通知");
+    select(is14 ? "cgumem" : "xhumwm", "出门", true);
+    api->destroy_session(sid);
+    std::printf("Merged %d-key: adjacent, swap, omission, backspace and commit PASS\n",
+                is14 ? 14 : 18);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -241,8 +285,14 @@ int main() {
   traits.user_data_dir = usr_str.c_str();
   traits.prebuilt_data_dir = prebuilt_dir.c_str();
   traits.app_name = "songyan_ime_real2m";
+  const char* modules[] = {"default", "songyan_lm", "t9_original", nullptr};
+  if (api->find_module("songyan_lm")) {
+    if (!api->find_module("t9_original")) modules[2] = nullptr;
+    traits.modules = modules;
+  }
   api->setup(&traits);
   api->initialize(&traits);
+  if (traits.modules) CheckMergedKeySelection(api, prebuilt_dir);
 
   RimeSessionId sid = api->create_session();
   assert(sid != 0);
@@ -341,7 +391,22 @@ int main() {
         syime_set_context_left(eng, "");
       }
     }
-    auto s = TypeAndFastSnap(eng, "548464");
+    // The last 726 has more exact readings than the intermediate branch budget.
+    // The same complete word must survive automatic decoding and a locked prefix.
+    auto s = TypeAndFastSnap(eng, "72694726");
+    assert(FindCand(s, "扫一扫") >= 0);
+    assert(FindCand(s, "跑一跑") >= 0);
+    assert(FindRail(s, "sao") >= 0);
+    syime_snapshot_free(&s);
+    assert(syime_get_snapshot(eng, 0, 24, &s) == 1);
+    assert(FindCand(s, "扫一扫") >= 0);
+    syime_snapshot_free(&s);
+    assert(syime_lock_syllable(eng, "sao", 0, 3) == 1);
+    assert(syime_get_snapshot(eng, 0, 24, &s) == 1);
+    assert(FindCand(s, "扫一扫") == 0);
+    syime_snapshot_free(&s);
+
+    s = TypeAndFastSnap(eng, "548464");
     assert(FindRail(s, "ji") >= 0);
     syime_snapshot_free(&s);
     assert(syime_lock_syllable(eng, "ji", 0, 2) == 1);

@@ -11,6 +11,7 @@
 
 #include "songyan_lm_rime.h"
 #include "songyan_lm_typo.h"
+#include "../songyan_ime/songyan_ime_spelling.h"
 
 #include <algorithm>
 #include <atomic>
@@ -501,6 +502,50 @@ class RerankedTranslation : public rime::Translation {
   size_t idx_ = 0;
 };
 
+// The generated compact schema keeps the original spelling algebra and appends
+// one-letter derivations. Explicit letter swipes and reading locks are not
+// ambiguous keystrokes and must never be corrected as taps.
+std::unique_ptr<songyan::ime::SpellingIndex> CompactSpellings(rime::Schema* schema) {
+  const auto& id = schema->schema_id();
+  if (id.compare(0, 9, "keyboard_") != 0) return {};
+  const auto suffix = id.substr(id.size() - 3);
+  if (suffix != "_14" && suffix != "_18") return {};
+  auto* cfg = schema->config();
+  std::string adapter, source, dictionary;
+  if (!cfg || !cfg->GetString("keyboard_adapter/adapter_schema", &adapter) || adapter != id ||
+      !cfg->GetString("keyboard_adapter/source_schema", &source) ||
+      !cfg->GetString("translator/dictionary", &dictionary) || dictionary != "songyan_pinyin") return {};
+  bool enabled = true;
+  if ((cfg->GetBool("songyan_typo/enabled", &enabled) && !enabled) ||
+      songyan_lm::LayoutForSchema(source) == Layout::kOther) return {};
+  auto route = songyan::ime::RouteSongyanSchema(source);
+
+  auto rules = cfg->GetList("speller/algebra");
+  if (!rules) return {};
+  std::string fold = "abcdefghijklmnopqrstuvwxyz";
+  for (size_t i = 0; i < rules->size(); ++i) {
+    std::string rule;
+    auto value = rules->GetValueAt(i);
+    if (value && value->GetString(&rule) && rule.size() == 11 &&
+        rule.compare(0, 7, "derive/") == 0 && rule[8] == '/' && rule[10] == '/' &&
+        rule[7] >= 'a' && rule[7] <= 'z' && rule[9] >= 'a' && rule[9] <= 'z')
+      fold[rule[7] - 'a'] = rule[9];
+  }
+  size_t keys = 0;
+  for (char c = 'a'; c <= 'z'; ++c) keys += fold[c - 'a'] == c;
+  if (keys != (suffix == "_14" ? 14u : 18u)) return {};
+  const auto& deployer = rime::Service::instance().deployer();
+  for (const auto& root : {deployer.user_data_dir, deployer.shared_data_dir}) {
+    const auto path = std::filesystem::path(root) / "dicts" / "songyan_spelling.syki";
+    auto index = std::make_unique<songyan::ime::SpellingIndex>();
+    if (index->Open(path.c_str(), route.mode, route.dp_layout)) {
+      index->Fold(fold);
+      return index;
+    }
+  }
+  return {};
+}
+
 class SongyanLmFilter : public rime::Filter {
  public:
   explicit SongyanLmFilter(const rime::Ticket& ticket) : rime::Filter(ticket) {
@@ -556,6 +601,8 @@ class SongyanLmFilter : public rime::Filter {
     if (ticket.schema) {
       schema_id_ = ticket.schema->schema_id();
       layout_ = songyan_lm::LayoutForSchema(schema_id_);
+      if (typo_repair_enabled_ && layout_ == Layout::kOther)
+        compact_ = CompactSpellings(ticket.schema);
     }
     if (engine_ && engine_->context()) {
       auto* ctx = engine_->context();
@@ -598,7 +645,7 @@ class SongyanLmFilter : public rime::Filter {
       return translation;
     }
     const bool has_session = (st.session != nullptr);
-    if (!has_session && (!typo_repair_enabled_ || layout_ == Layout::kOther)) {
+    if (!has_session && (!typo_repair_enabled_ || (layout_ == Layout::kOther && !compact_))) {
       return translation;
     }
     st.last_commit_record = nullptr;
@@ -654,13 +701,16 @@ class SongyanLmFilter : public rime::Filter {
         typo_repair_enabled_ && !rapid_deleting && layout_ == Layout::kFullPinyin &&
         parse_kind == InputParseKind::kIncompleteTrailing && seg_start_ == 0 &&
         seg_end_ == cur_input.size() && TrailingAinTransposition(cur_input, ain_repaired_keys);
+    const bool can_compact_repair =
+        compact_ && !rapid_deleting && seg_start_ == 0 && seg_end_ == cur_input.size() &&
+        compact_->AcceptsFoldedKeys(cur_input) && engine_->context()->caret_pos() == cur_input.size();
     // Without a loaded .sylm model, stay completely out of the way on clean/incomplete input.
-    if (!has_session && !can_broken_repair && !can_ain_repair) {
+    if (!has_session && !can_broken_repair && !can_ain_repair && !can_compact_repair) {
       return translation;
     }
     // Allow broken-input repair to rescue empty translations (e.g. first-syllable double-pinyin
     // typo like "iwdmqi" for "isdmqi" where Rime produces 0 candidates).
-    if (translation->exhausted() && !can_broken_repair && !can_ain_repair) {
+    if (translation->exhausted() && !can_broken_repair && !can_ain_repair && !can_compact_repair) {
       return translation;
     }
 
@@ -673,12 +723,32 @@ class SongyanLmFilter : public rime::Filter {
       translation->Next();
     }
 
+    rime::CandidateList broken_repairs;
+    rime::CandidateList compact_suggestions;
+    if (can_compact_repair && !HasTopExactEnglishMatch(pool, cur_input.size())) {
+      const bool broken = compact_->HasBrokenFoldedSpelling(cur_input);
+      RepairCompactInput(cur_input, pool, broken, broken ? broken_repairs : compact_suggestions);
+    }
+    // A valid alternate reading is never sufficient evidence to displace
+    // the user's original choice, even if the grammar prefers a correction.
+    auto finish = [&](rime::CandidateList& ranked) {
+      if (!compact_suggestions.empty()) {
+        const auto position = std::min<size_t>(2, ranked.size());
+        for (auto it = compact_suggestions.rbegin(); it != compact_suggestions.rend(); ++it) {
+          if (std::none_of(ranked.begin(), ranked.end(),
+                           [&](const auto& c) { return c->text() == (*it)->text(); }))
+            ranked.insert(ranked.begin() + position, std::move(*it));
+        }
+      }
+      return rime::New<RerankedTranslation>(std::move(ranked), translation);
+    };
+
     // On folded layouts (9/14/18-key), `folded_en_filter` places up to 2 high-frequency exact
     // English matches right after the top 2 Chinese candidates. Hold them aside before Chinese
     // SpanGroup neural reranking so they spend zero LM compute and are not buried behind an
     // entire Chinese SpanGroup, then re-insert them after the top 2 reranked Chinese candidates.
     std::vector<rime::an<rime::Candidate>> preserved_folded_en;
-    if (layout_ == Layout::kOther && !cur_input.empty()) {
+    if (has_session && broken_repairs.empty() && layout_ == Layout::kOther && !cur_input.empty()) {
       const size_t scan_n = std::min<size_t>(pool.size(), 4);
       size_t keep_mask = 0;
       for (size_t i = 0; i < scan_n && preserved_folded_en.size() < 2; ++i) {
@@ -719,7 +789,6 @@ class SongyanLmFilter : public rime::Filter {
     //    syllable/flypy parsing, e.g. broken neighbor key, double-tap, swap, or omission;
     //    skips backspace retraction, mid-syllable incomplete prefixes, intentional abbrevs,
     //    and inputs that already matched an exact full-span English word in songyan_en).
-    std::vector<rime::an<rime::Candidate>> broken_repairs;
     if (can_broken_repair && !HasTopExactEnglishMatch(pool, cur_input.size())) {
       MaybeRepairBrokenInput(st.session, st.grammar, cur_input, seg_start_, seg_end_, pool,
                              broken_repairs);
@@ -756,7 +825,7 @@ class SongyanLmFilter : public rime::Filter {
       return rime::New<RerankedTranslation>(std::move(merged), translation);
     }
     if (!has_session) {
-      return rime::New<RerankedTranslation>(std::move(pool), translation);
+      return finish(pool);
     }
 
     if (pool.empty() || (pool.size() == 1 && !tier3_active && st.grammar == nullptr)) {
@@ -770,7 +839,7 @@ class SongyanLmFilter : public rime::Filter {
                     std::make_move_iterator(preserved_folded_en.begin()),
                     std::make_move_iterator(preserved_folded_en.end()));
       }
-      return rime::New<RerankedTranslation>(std::move(pool), translation);
+      return finish(pool);
     }
 
     // Group by [start, end), auxiliary/completion status, sentence-vs-phrase kind, and
@@ -1150,10 +1219,57 @@ class SongyanLmFilter : public rime::Filter {
                       std::make_move_iterator(preserved_folded_en.end()));
     }
 
-    return rime::New<RerankedTranslation>(std::move(reranked), translation);
+    return finish(reranked);
   }
 
  private:
+  void RepairCompactInput(const std::string& raw,
+                          const rime::CandidateList& pool, bool broken,
+                          rime::CandidateList& repairs) {
+    auto& st = state();
+    struct Pending {
+      const std::atomic<int>& keys;
+      bool stale() const { return keys.load(std::memory_order_acquire) > 0; }
+    } pending{st.pending_keys};
+    // The scheme's script converters precede this filter. A new simplified
+    // string here would bypass the selected Traditional Chinese conversion.
+    auto* ctx = engine_->context();
+    if (ctx->get_option("zht") || ctx->get_option("zh_tw") || ctx->get_option("zh_hk")) return;
+    if (!pool.empty()) {
+      auto head = rime::Candidate::GetGenuineCandidate(pool[0]);
+      if (head && (head->type() == "user_phrase" || head->type() == "hotword" ||
+                   (!broken && head->type() != "sentence"))) return;
+    }
+    const auto* gram = schema_uses_sygr_ ? st.grammar : nullptr;
+    std::function<float(const std::string&)> grammar;
+    if (gram) grammar = [&](const std::string& text) {
+      return float(sygr_query(gram, st.context_utf8.c_str(), text.c_str(), 0) + 4.0);
+    };
+    auto choices = compact_->Match(raw, pending, grammar);
+    if (choices.empty() || choices[0].edit == 0) return;
+    if (broken && choices.size() > 1 && st.session && !pending.stale()) {
+      if (choices.size() > 6) choices.resize(6);
+      std::vector<const char*> texts;
+      for (const auto& c : choices) texts.push_back(c.text.c_str());
+      std::vector<float> scores(choices.size());
+      if (sylm_score_candidates(st.session, texts.data(), texts.size(), scores.data(), 0) != 0) return;
+      // All repairs use one edit. Compare using the same length correction
+      // and lexical prior as the native spelling reranker.
+      for (size_t i = 0; i < choices.size(); ++i) {
+        auto& c = choices[i];
+        c.logp = scores[i] + 4.f * float(c.ids.size()) + .3f * c.logp;
+      }
+      std::stable_sort(choices.begin(), choices.end(),
+                       [](const auto& a, const auto& b) { return a.score() > b.score(); });
+    }
+    if (pending.stale()) return;
+    for (const auto& c : choices) {
+      if (c.edit != 1 || c.ids.size() < 2) continue;
+      repairs.push_back(rime::New<rime::SimpleCandidate>("songyan_lm_typo_repair", 0, raw.size(), c.text));
+      if (repairs.size() == 2) break;
+    }
+  }
+
   bool IsTier3Active() const {
     int mode = state().tier3_mode.load(std::memory_order_acquire);
     if (mode == 0) return false;
@@ -2553,6 +2669,7 @@ class SongyanLmFilter : public rime::Filter {
   std::unordered_map<std::string, std::vector<rime::SyllableId>> flypy_to_sids_;
   songyan_lm::RepairLexicon repair_lexicon_;
   bool syl_index_built_ = false;
+  std::unique_ptr<songyan::ime::SpellingIndex> compact_;
   std::string schema_id_;
   Layout layout_ = Layout::kOther;
   size_t seg_start_ = 0;
