@@ -1346,26 +1346,30 @@ std::vector<RailOption> ComputeRailOptions(
   out.reserve(bucket.size());
 
   const bool single_trailing_key = (boundary_pos + 1 == lattice.length);
-  const bool only_initials = lattice.mode == InputMode::kT9NineKey &&
-      std::none_of(bucket.begin(), bucket.end(), [](const LatticeEdge& e) {
-        return !e.is_abbrev && !e.is_typo;
-      });
-  const bool use_strict =
-      (boundary_pos < lattice.strict_can_reach_end.size()) &&
-      lattice.strict_can_reach_end[boundary_pos];
-
-  // Detect whether any multi-key exact syllable exists at this boundary so 1-digit `o`/`e`
-  // don't clutter 9-key rails for normal words like `64426` (`ni`/`mi`).
+  const bool nine_key = lattice.mode == InputMode::kT9NineKey;
+  // Only hide a single vowel or initial if a longer alternative can
+  // actually complete the rest of the input. A typo can leave just one path.
+  const auto& reachable = lattice.strict_can_reach_end[boundary_pos]
+                              ? lattice.strict_can_reach_end
+                              : lattice.can_reach_end;
+  auto selectable = [&](const LatticeEdge& e) {
+    // Reachability at a separator already includes the following segment.
+    return !e.is_typo && (!reachable[boundary_pos] || reachable[e.end]);
+  };
+  bool only_initials = nine_key;
   bool has_multi_exact = false;
-  for (const auto& e : bucket) {
-    if (e.is_exact && (e.end - e.start) >= 2) {
-      has_multi_exact = true;
-      break;
+  if (nine_key) {
+    for (const auto& e : bucket) {
+      if (!selectable(e) || e.is_abbrev) continue;
+      only_initials = false;
+      if (e.is_exact && e.end - e.start >= 2) {
+        has_multi_exact = true;
+        break;
+      }
     }
   }
-
   for (const auto& e : bucket) {
-    if (e.is_typo) continue;
+    if (!selectable(e)) continue;
     if (e.is_abbrev && !single_trailing_key && !only_initials) continue;
     const std::string_view sp = SyllableSpelling(lattice.mode, e.syllable_id);
     if (!IsJyutpingMode(lattice.mode)) {
@@ -1375,16 +1379,6 @@ std::vector<RailOption> ComputeRailOptions(
         continue;
       }
     }
-    // Prefer edges that strictly reach the end of input (without mid-word 1-digit abbrev);
-    // fall back to general reachability when no strict parse exists.
-    size_t next_pos = e.end;
-    while (next_pos < lattice.length && lattice.separator_after[next_pos]) ++next_pos;
-    if (use_strict) {
-      if (next_pos > lattice.length || !lattice.strict_can_reach_end[next_pos]) continue;
-    } else if (lattice.can_reach_end[boundary_pos]) {
-      if (next_pos > lattice.length || !lattice.can_reach_end[next_pos]) continue;
-    }
-
     RailOption opt;
     opt.syllable_id = e.syllable_id;
     opt.spelling = std::string(sp);

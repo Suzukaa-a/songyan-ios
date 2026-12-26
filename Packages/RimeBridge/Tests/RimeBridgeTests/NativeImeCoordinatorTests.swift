@@ -62,6 +62,19 @@ final class NativeImeCoordinatorTests: XCTestCase {
         XCTAssertFalse(scheduler.acceptStage2(stage2))
     }
 
+    func testChoiceKeepsItsTextAndConsumedKeysWhenTheRescoreFinishesBeforeTheTap() {
+        let shown = NativeImeCandidate(text: "你好", canonicalSyllables: "ni hao", spanEnd: 5, score: 1)
+        let newPage = makeSnapshot(
+            generation: 8, lmRescored: true,
+            candidates: [
+                NativeImeCandidate(text: "你", canonicalSyllables: "ni", spanEnd: 2),
+                NativeImeCandidate(text: "你好", canonicalSyllables: "ni hao", spanEnd: 4),
+                NativeImeCandidate(text: "你好", canonicalSyllables: "ni hao", spanEnd: 5, score: 0.5),
+            ])
+        XCTAssertEqual(newPage.index(of: shown), 2)
+        XCTAssertNil(newPage.index(of: NativeImeCandidate(text: "妮好", canonicalSyllables: "ni hao", spanEnd: 5)))
+    }
+
     func testRapidBurstMainThreadBumpDropsStaleStage2() {
         let scheduler = NativeImeTwoStageScheduler()
         let stage1Gen5 = makeSnapshot(generation: 5, lmRescored: false)

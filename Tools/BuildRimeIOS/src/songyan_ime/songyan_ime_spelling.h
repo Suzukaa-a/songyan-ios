@@ -165,10 +165,12 @@ class SpellingIndex {
     }
     return left != end && nodes[left].id == label ? left : 0;
   }
-  void expand(std::vector<CandidateStep>& paths, std::string_view raw) const {
+  void expand(std::vector<CandidateStep>& paths, std::string_view raw,
+              const ImeGeneration& generation) const {
     const size_t n = raw.size();
     paths[n].suffix = 0;
     for (int start = int(n) - 1; start >= 0; --start) {
+      if (generation.stale()) return;
       auto& path = paths[start];
       for (auto& entry : alphabet) {
         auto& code = entry.keys;
@@ -201,19 +203,36 @@ class SpellingIndex {
   }
 
  public:
-  std::vector<SpellingMatch> Match(std::string_view raw) const {
+  std::vector<SpellingMatch> Match(
+      std::string_view raw, const ImeGeneration& generation,
+      const std::function<float(const std::string&)>& grammar = {}) const {
     size_t n = raw.size();
     if (n < 3 || n > 96) return {};
     std::vector<CandidateStep> paths(n + 1);
-    expand(paths, raw);
-    if (paths[0].suffix > 2.1f) return {};
-    constexpr size_t width = 12;
+    expand(paths, raw, generation);
+    if (generation.stale() || paths[0].suffix > 2.1f) return {};
+    // Gather a wider set of incoming words, then let character context
+    // decide which prefixes get to continue. Each score includes the whole
+    // prefix exactly once regardless of which word boundaries produced it.
+    const size_t width = grammar ? 20 : 12;
+    auto rank = [&](std::vector<SpellingMatch>& choices) {
+      if (!grammar) return;
+      for (auto& c : choices) {
+        if (generation.stale()) return;
+        c.logp = .6f * c.lexical_logp + .4f * grammar(c.text);
+      }
+      std::stable_sort(choices.begin(), choices.end(),
+                       [](const auto& x, const auto& y) { return x.score() > y.score(); });
+      if (choices.size() > 10) choices.resize(10);
+    };
     // Bound work for very ambiguous digits and imported dictionaries.
     size_t visits = 0;
     constexpr size_t max_visits = 180000;
     paths[0].best.push_back({});
     std::array<uint16_t, 12> ids{};
     for (size_t start = 0; start < n; ++start) {
+      if (start) rank(paths[start].best);
+      if (generation.stale()) return {};
       const auto& left = paths[start].best;
       if (left.empty()) continue;
       const float budget = 2.1f - std::min_element(left.begin(), left.end(), [](auto& x, auto& y) {
@@ -226,7 +245,7 @@ class SpellingIndex {
           if (cost > budget || (edit && arc.edit)) break;
           const auto end = arc.end;
           if (cost + paths[end].suffix > budget) continue;
-          if (++visits > max_visits) return;
+          if (++visits > max_visits || ((visits & 255) == 0 && generation.stale())) return;
           uint32_t child = next(parent, arc.id);
           if (!child) continue;
           ids[depth] = names[arc.id];
@@ -273,18 +292,19 @@ class SpellingIndex {
                                             [](const auto& r, float s) { return r.score() > s; });
               auto text = prefix.text;
               text.append(piece);
-              right.insert(where,
-                           {std::move(text), std::move(spell), prefix.logp + lp, prefix.edit + cost});
+              right.insert(where, {std::move(text), std::move(spell), prefix.logp + lp,
+                                   prefix.edit + cost, prefix.lexical_logp + lp, prefix.text.size()});
               if (right.size() > width) right.pop_back();
             }
           }
           if (end < n && length < ids.size()) self(self, child, end, length, cost);
-          if (visits > max_visits) return;
+          if (visits > max_visits || generation.stale()) return;
         }
       };
       walk(walk, 0, start, 0, 0.f);
       if (visits > max_visits) return {};
     }
+    rank(paths.back().best);
     return std::move(paths.back().best);
   }
 };

@@ -4,7 +4,6 @@
 #include <stddef.h>
 #include "songyan_lm.h"
 #include "songyan_grammar.h"
-#include "songyan_omni_v10.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -82,6 +81,12 @@ SYLM_API void sylm_rime_set_pending_keys(int pending_keys);
 
 /* Update bounded UTF-8 text before cursor (called on focus/selection/commit on engine thread). */
 SYLM_API int sylm_rime_set_context(const char* utf8_before_cursor, size_t byte_len);
+/* Native decoding already resolved host echoes. Prefill the same window the scorer will use. */
+SYLM_API int sylm_rime_set_native_context(const char* context);
+
+/* Yield the typing workspace without forgetting recent word choices. The
+ * next cursor update rebuilds the context, even if the text did not change. */
+SYLM_API void sylm_rime_pause_for_dictation(void);
 
 /* Clear KV-cache and in-memory personalization on memory warning (iOS memory warning /
  * Android onTrimMemory). Mutates session state: engine serial thread only. */
@@ -105,25 +110,12 @@ SYLM_API int sylm_rime_complete_prefix(
 /* Returns the active process-wide sylm_session_t* (engine serial thread only), or NULL. */
 SYLM_API sylm_session_t* sylm_rime_current_session(void);
 
+/* Borrow for one engine-thread operation. Loading or unloading invalidates the pointer. */
+SYLM_API const SygrModel* sylm_rime_current_grammar(void);
+
 /* Load or hot-swap a .sygr (Songyan Grammar v1) model via read-only mmap. */
 SYLM_API int sylm_rime_load_grammar(const char* sygr_path);
 SYLM_API void sylm_rime_unload_grammar(void);
-
-/* Mount a v10 .sypack modular language pack onto the active v10 session (fails closed on
- * hash mismatch or legacy v9 .sylm models). Returns 0 on success, negative status on error. */
-SYLM_API int sylm_rime_mount_pack(const char* sypack_path);
-
-/* Unmount a previously mounted v10 .sypack by pack name (e.g. "yue"). Returns 0 on success. */
-SYLM_API int sylm_rime_unmount_pack(const char* pack_name);
-
-/* Override allowed language packs for v10 MoE routing (e.g. ["cmn", "en", "yue"]).
- * Pass count == 0 (or pack_names == NULL) to clear the host override and restore automatic
- * schema-aware routing. No-op (returns 0) when a legacy v9 .sylm model is loaded. */
-SYLM_API int sylm_rime_set_allowed_packs(const char* const* pack_names, size_t count);
-
-/* Header-only inspection for .sybase ("SYBS"), .sypack ("SYPK"), .syasr ("SYAS"), and
- * legacy .sylm ("SYLM"). Safe to call without loading a model into the engine. */
-SYLM_API int sylm_rime_inspect_file(const char* path, syv10_base_info_t* out_info);
 
 #ifdef __cplusplus
 }

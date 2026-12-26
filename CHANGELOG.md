@@ -19,11 +19,12 @@
 
 ### 改进
 
+- 松烟拼音连续输入时，候选出现得更快。搭配新版词库和智能模型，全拼、双拼和九键更容易找回按错的词。
 - 开启智能模型后，键盘显示候选词和联想时占用的内存更少。
 - 松烟拼音搭配新版词库和智能模型后，输错、漏输或多输一个键时，更容易找到想打的词。
 - 上屏后继续打字时，键盘会停下还没算完的联想，先响应按键。
 - 松烟拼音启用更快的两段式输入与候选中英混输，优化 9 键左侧读音排序、词句补全与锁定退格体验，并支持不中断输入实时切换简繁与表情候选。
-- 「松烟拼音设置」新增「模型管理」分区，显示已下载模型占用空间，支持一键「清除已下载模型」（保留手动导入的模型）与直达「手动管理模型」；切换或关闭智能模型档位时会自动清理不再使用的下载模型，并在「语言模型」中支持查看、导入与删除语言包。
+- 「松烟拼音设置」新增「模型管理」分区，显示已下载模型占用空间，支持一键「清除已下载模型」（保留手动导入的模型）与直达「手动管理模型」；切换或关闭智能模型档位时会自动清理不再使用的下载模型。
 - 「键盘外观」新增应用内「编辑当前外观」与「编辑外观」页面，可直接调整浅色/深色配色、纯色/渐变/图片背景、按键圆角/描边/阴影、内缩间距与字号字重并实时预览；同时移除「在网页上编辑外观」入口，保留外观文件与剪贴板 JSON 导入导出。
 - 滑行输入末尾冲出字母区（如划到换行、空格或屏幕边缘抬手）时不再丢失整笔输入或被末尾轨迹拖偏，同时减少短划起步时误闪长词。
 - 松烟拼音纠错新增全拼末位 `-ian`/`-ain` 换位（如 `jintain` →「今天」）与自然码、微软双拼支持，并按手指按下与轻滑落点记录按键偏移；英文模式拼错单词时，候选栏会补充相近拼写建议供轻点替换。
@@ -59,6 +60,8 @@
 
 ### 修复
 
+- 修复松烟拼音调整候选顺序时，点选或按空格偶尔会选错词的问题。
+- 修复松烟拼音输入大写英文后首选跳成中文的问题。
 - 修复松烟拼音九键输入时，英文候选有时会挡住拼音选项或让输入栏显示数字的问题。
 - 修复松烟拼音部分前后鼻音设置不生效的问题。
 - 修复中英混输时，智能模型有时会把已经输入的英文缩写改成汉字的问题。
@@ -106,11 +109,12 @@
 
 ### Improved
 
+- Songyan Pinyin shows candidates faster as you type. With the updated dictionary and a language model, it also recovers more typos in full Pinyin, double Pinyin and nine-key input.
 - The keyboard uses less memory for candidates and predictions when a smart model is on.
 - With the updated dictionary and a smart model, Songyan Pinyin finds more words after a missed, extra, or mistyped key.
 - Typing again after a commit interrupts pending predictions so the keyboard can handle the next key sooner.
 - Enabled faster two-stage typing and inline mixed-English input for Songyan Pinyin, with cleaner 9-key reading order, phrase completion, lock-aware Backspace, and live Simplified/Traditional and emoji switching without clearing active input.
-- Added a "Model management" section in Songyan Pinyin settings showing downloaded model storage with one-tap "Clear downloaded models" (preserving manually imported models) and a direct "Manage models manually" entry; switching or turning off model tiers now automatically reclaims unused downloaded models, and Language model now supports viewing, importing, and deleting language packs.
+- Added a "Model management" section in Songyan Pinyin settings showing downloaded model storage with one-tap "Clear downloaded models" (preserving manually imported models) and a direct "Manage models manually" entry; switching or turning off model tiers now automatically reclaims unused downloaded models.
 - Added an in-app "Edit appearance" screen in Keyboard appearance with live native keyboard preview for light/dark colors, solid/gradient/photo backgrounds, key corner radius/border/shadow, insets, and text size/weight, replacing the "Edit appearance on the web" link while keeping JSON file and clipboard import/export.
 - Glide typing no longer drops or skews the stroke when your finger overshoots past the letter keys onto Return, Space, or the screen edge, and short initial drags are less likely to flash unrelated long words.
 - Expanded Songyan Pinyin typo correction with trailing `-ian`/`-ain` transposition repair (such as `jintain` → "今天"), Ziranma and Microsoft Shuangpin support, and touch-down / slide-recovery key-offset tracking; in English mode, mistyped words now surface close spelling suggestions to tap and replace.
@@ -146,6 +150,8 @@
 
 ### Fixed
 
+- Fixed Songyan Pinyin sometimes inserting the wrong word when tapping a candidate or pressing Space as the list changed.
+- Fixed capitalized English words switching to Chinese in Songyan Pinyin.
 - Fixed English candidates sometimes hiding pinyin choices or leaving digits in the composing text on the Songyan Pinyin 9-key layout.
 - Fixed some nasal-final fuzzy pinyin settings being ignored in Songyan Pinyin.
 - Fixed the smart model sometimes replacing English abbreviations with Chinese characters in mixed-language input.

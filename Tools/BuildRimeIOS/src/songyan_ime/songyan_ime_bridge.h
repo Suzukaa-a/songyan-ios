@@ -101,7 +101,7 @@ typedef struct SyImeSnapshot {
   void* internal_arena;  // Owned heap arena; freed by syime_snapshot_free.
 } SyImeSnapshot;
 
-// Callback matching syv10_* scoring semantics with schema-aware allowed_packs.
+// The scorer receives the languages enabled for the active scheme.
 typedef void (*SyImeScorerFn)(void* user_data,
                               const char* context_left,
                               uint8_t allowed_packs,
@@ -118,8 +118,8 @@ int32_t syime_route_schema(const char* schema_id,
 SyImeEngine* syime_create_in_memory(void);
 void syime_destroy(SyImeEngine* engine);
 
-// Live librime session & v10 neural LM attachment (returns 1 on success, 0 fail-closed
-// when compiled without SONGYAN_IME_WITH_RIME / SONGYAN_IME_WITH_V10 or when the active
+// Live librime session and neural LM attachment (returns 1 on success, 0 fail-closed
+// when compiled without SONGYAN_IME_WITH_RIME / SONGYAN_IME_WITH_SYLM or when the active
 // RIME schema is a non-Songyan third-party schema).
 int32_t syime_bind_rime_session(SyImeEngine* engine,
                                 uintptr_t rime_session_id,
@@ -128,7 +128,6 @@ int32_t syime_bind_rime_session(SyImeEngine* engine,
 // Rime session without clearing the active composing buffer.
 int32_t syime_refresh_rime_options(SyImeEngine* engine,
                                    uintptr_t rime_session_id);
-int32_t syime_attach_v10_session(SyImeEngine* engine, void* syv10_session_ptr);
 int32_t syime_attach_sylm_session(SyImeEngine* engine, void* sylm_session_ptr);
 int32_t syime_predict_next(SyImeEngine* engine,
                            size_t max_results,
@@ -142,6 +141,8 @@ int32_t syime_configure_schema(SyImeEngine* engine,
 void syime_set_config(SyImeEngine* engine, const SyImeConfig* config);
 void syime_set_privacy(SyImeEngine* engine, int32_t enabled);
 void syime_set_context_left(SyImeEngine* engine, const char* context_left);
+// The effective window belongs to the engine and is valid until its next mutation.
+const char* syime_sync_context_left(SyImeEngine* engine, const char* utf8, size_t length);
 void syime_set_scorer_callback(SyImeEngine* engine,
                                SyImeScorerFn fn,
                                void* user_data);
@@ -183,7 +184,7 @@ int32_t syime_get_snapshot_fast(SyImeEngine* engine,
                                 size_t limit,
                                 SyImeSnapshot* out_snapshot);
 
-// Stage 2 — Generation-guarded v10 LM rescore. Checks current generation before AND
+// Stage 2 — Generation-guarded LM rescore. Checks current generation before AND
 // after neural scoring; returns 1 and populates out_snapshot (lm_rescored=1) ONLY if
 // expected_generation is still current, else returns 0 immediately (0 ms wasted).
 int32_t syime_rescore_if_current(SyImeEngine* engine,

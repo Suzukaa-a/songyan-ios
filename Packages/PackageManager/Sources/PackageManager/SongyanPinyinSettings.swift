@@ -185,7 +185,6 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
             public enum Kind: String, Equatable, Hashable, Sendable {
                 case grammar
                 case languageModel
-                case languagePack
             }
 
             public let fileName: String
@@ -210,10 +209,7 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
         public static let lm30mFileName = "songyan_lm_30m_q4.sylm"
         public static let lm50mFileName = "songyan_lm_50m_q4.sylm"
 
-        /// Historical v9 managed language model filenames so upgrading to v10 `.sybase`
-        /// automatically recognizes and reclaims superseded managed files without touching
-        /// user-imported custom models.
-        public static let legacyManagedNeuralFileNames: Set<String> = [
+        public static let knownManagedNeuralFileNames: Set<String> = [
             lm18mFileName.lowercased(),
             lm30mFileName.lowercased(),
             lm50mFileName.lowercased(),
@@ -234,33 +230,9 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
             return names
         }()
 
-        /// All known managed base language model filenames (current tiers plus legacy v9 `.sylm`).
-        public static let knownManagedNeuralFileNames: Set<String> = {
-            var names = legacyManagedNeuralFileNames
-            for tier in allCases {
-                for file in tier.requiredFiles where file.kind == .languageModel {
-                    names.insert(file.fileName.lowercased())
-                }
-            }
-            return names
-        }()
-
-        /// All known managed language pack filenames (`.sypack`).
-        public static let knownManagedPackFileNames: Set<String> = {
-            var names = Set<String>()
-            for tier in allCases {
-                for file in tier.requiredFiles where file.kind == .languagePack {
-                    names.insert(file.fileName.lowercased())
-                }
-            }
-            return names
-        }()
-
-        /// Union of every managed grammar, language model, and language pack filename.
         public static let allKnownManagedFileNames: Set<String> =
             knownManagedGrammarFileNames
             .union(knownManagedNeuralFileNames)
-            .union(knownManagedPackFileNames)
 
         public static func isManagedGrammarFileName(_ fileName: String) -> Bool {
             knownManagedGrammarFileNames.contains(fileName.lowercased())
@@ -268,10 +240,6 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
 
         public static func isManagedNeuralFileName(_ fileName: String) -> Bool {
             knownManagedNeuralFileNames.contains(fileName.lowercased())
-        }
-
-        public static func isManagedPackFileName(_ fileName: String) -> Bool {
-            knownManagedPackFileNames.contains(fileName.lowercased())
         }
 
         public static func isManagedFileName(_ fileName: String) -> Bool {
@@ -342,10 +310,6 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
             }
         }
 
-        public var packFileNames: [String] {
-            requiredFiles.filter { $0.kind == .languagePack }.map(\.fileName)
-        }
-
         public func requiredFileNames(for kind: RequiredModelFile.Kind) -> Set<String> {
             Set(requiredFiles.filter { $0.kind == kind }.map { $0.fileName.lowercased() })
         }
@@ -355,47 +319,11 @@ public struct SongyanPinyinSettings: Equatable, Hashable, Codable, Sendable {
             Self.knownManagedNeuralFileNames.subtracting(requiredFileNames(for: .languageModel))
         }
 
-        /// True when a user on a non-`.off` tier is still running a superseded managed file
-        /// (for example, a legacy v9 `.sylm` after the tier switched to a v10 `.sybase`) or
-        /// is missing a managed language pack required by this tier.
-        public func hasManagedUpgradePending(
-            activeModelName: String?,
-            installedPackNames: some Collection<String> = []
-        ) -> Bool {
-            guard self != .off else { return false }
-            return Self.hasManagedUpgradePending(
-                activeModelName: activeModelName,
-                targetModelFileName: lmModelFileName,
-                requiredPackFileNames: packFileNames,
-                installedPackNames: installedPackNames)
-        }
-
-        public static func hasManagedUpgradePending(
-            activeModelName: String?,
-            targetModelFileName: String?,
-            requiredPackFileNames: [String],
-            installedPackNames: some Collection<String>
-        ) -> Bool {
-            if let target = targetModelFileName {
-                let targetLower = target.lowercased()
-                if let active = activeModelName?.trimmingCharacters(in: .whitespacesAndNewlines),
-                    !active.isEmpty
-                {
-                    let activeLower = active.lowercased()
-                    if activeLower != targetLower && isManagedNeuralFileName(activeLower) {
-                        return true
-                    }
-                } else {
-                    return true
-                }
-            }
-            if !requiredPackFileNames.isEmpty {
-                let installedLower = Set(installedPackNames.map { $0.lowercased() })
-                if requiredPackFileNames.contains(where: { !installedLower.contains($0.lowercased()) }) {
-                    return true
-                }
-            }
-            return false
+        public func hasManagedUpgradePending(activeModelName: String?) -> Bool {
+            guard let target = lmModelFileName else { return false }
+            guard let active = activeModelName?.trimmingCharacters(in: .whitespacesAndNewlines), !active.isEmpty
+            else { return true }
+            return Self.isManagedNeuralFileName(active) && active.lowercased() != target.lowercased()
         }
     }
 

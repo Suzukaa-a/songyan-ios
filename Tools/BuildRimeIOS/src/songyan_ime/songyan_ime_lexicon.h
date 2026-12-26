@@ -4,6 +4,7 @@
 #ifndef SONGYAN_IME_LEXICON_H_
 #define SONGYAN_IME_LEXICON_H_
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -16,6 +17,12 @@
 #include "songyan_ime_syllables.h"
 
 namespace songyan::ime {
+
+struct ImeGeneration {
+  const std::atomic<uint64_t>& current;
+  uint64_t expected;
+  bool stale() const { return current.load(std::memory_order_acquire) != expected; }
+};
 
 struct LexiconEntry {
   std::string text;
@@ -36,6 +43,8 @@ struct SpellingMatch {
   std::vector<uint16_t> ids;
   float logp = 0;
   float edit = 0;
+  float lexical_logp = 0;
+  size_t tail_offset = 0;  // Byte offset of the last dictionary entry.
   float score() const { return logp - 6.f * edit; }
 };
 
@@ -45,7 +54,10 @@ class IImeLexicon {
   virtual ~IImeLexicon() = default;
 
   // Older schemes have no syllable index and continue using the original lattice.
-  virtual std::vector<SpellingMatch> LookupSpellings(std::string_view) const { return {}; }
+  virtual std::vector<SpellingMatch> LookupSpellings(std::string_view, const std::string&,
+                                                     const ImeGeneration&) const {
+    return {};
+  }
 
   // Looks up multi-syllable words (len >= 1) in the active primary dictionary.
   virtual void LookupWords(InputMode mode,

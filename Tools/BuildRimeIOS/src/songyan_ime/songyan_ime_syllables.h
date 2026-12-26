@@ -50,7 +50,7 @@ enum FuzzyFlag : uint32_t {
   kFuzzyAll = (1u << 11) - 1u,
 };
 
-// Bitmask for v10 language pack routing (prevents cross-language bleed).
+// Languages supported by the active phonetic scheme.
 enum AllowedPack : uint8_t {
   kPackNone = 0u,
   kPackCmn = 1u << 0,

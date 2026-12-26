@@ -489,29 +489,7 @@ void rb_join_maintenance(rb_engine* engine);
 /* Deployment state observed so far (thread-safe; RB_DEPLOY_*). */
 int rb_last_deploy_state(const rb_engine* engine);
 
-/* ---- SongyanLM (.sylm / .sybase / .sypack) & Songyan Grammar (.sygr) ----- */
-
-typedef struct rb_lm_file_info {
-  char format_magic[4];
-  uint32_t format_version;
-  char tier[16];
-  uint32_t capabilities;
-  uint64_t file_bytes;
-  uint64_t est_active_ram_bytes;
-  uint32_t vocab_size;
-  uint32_t d_model;
-  uint32_t n_layers;
-  uint32_t n_heads;
-  uint32_t n_kv_heads;
-  uint32_t head_dim;
-  uint32_t shared_ffn_dim;
-  uint32_t pack_ffn_dim;
-  uint32_t max_seq_len;
-  uint32_t mhc_streams;
-  uint32_t qat_bits;
-  uint32_t num_embedded_packs;
-  uint8_t arch_hash[32];
-} rb_lm_file_info_t;
+/* ---- SongyanLM (.sylm) and Songyan Grammar (.sygr) ---- */
 
 /* All rb_lm_* calls must be serialized on the engine queue. */
 int rb_lm_load_model(const char* sylm_path);
@@ -521,13 +499,10 @@ void rb_lm_set_enabled(int enabled);
 void rb_lm_set_prediction_enabled(int enabled);
 void rb_lm_set_pending_keys(int pending_keys);
 int rb_lm_set_context(const char* utf8_before_cursor, size_t byte_len);
+void rb_lm_pause_for_dictation(void);
 void rb_lm_trim_memory(void);
 int rb_lm_load_grammar(const char* sygr_path);
 void rb_lm_unload_grammar(void);
-int rb_lm_mount_pack(const char* sypack_path);
-int rb_lm_unmount_pack(const char* pack_name);
-int rb_lm_set_allowed_packs(const char* const* pack_names, size_t count);
-int rb_lm_inspect_file(const char* path, rb_lm_file_info_t* out_info);
 
 /* ---- SongyanIME (native C++20 two-stage decoder middleware) -------------- */
 
@@ -606,7 +581,7 @@ void rb_ime_set_context_left(uintptr_t session_id, const char* context_left);
 int rb_ime_get_snapshot_fast(uintptr_t session_id, size_t offset, size_t limit,
                              rb_ime_snapshot* out_snapshot);
 
-/* Stage 2: Generation-guarded v10 LM rescore. Returns RB_TRUE and fills out_snapshot
+/* Stage 2: Generation-guarded language model rescore. Returns RB_TRUE and fills out_snapshot
  * (lm_rescored=1) ONLY if expected_generation is still current; otherwise returns RB_FALSE. */
 int rb_ime_rescore_if_current(uintptr_t session_id, uint64_t expected_generation,
                               size_t offset, size_t limit,

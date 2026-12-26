@@ -10,7 +10,7 @@
 #include "songyan_ime_engine.h"
 #include "songyan_ime_lexicon.h"
 #include "songyan_ime_syllables.h"
-#include "songyan_ime_v10_scorer.h"
+#include "songyan_ime_scorer.h"
 
 struct SyImeEngine {
   std::shared_ptr<songyan::ime::InMemoryImeLexicon> mem_lexicon;
@@ -168,21 +168,8 @@ int32_t syime_refresh_rime_options(SyImeEngine* engine,
 #endif
 }
 
-int32_t syime_attach_v10_session(SyImeEngine* engine, void* syv10_session_ptr) {
-#ifdef SONGYAN_IME_WITH_V10
-  if (!engine || !engine->engine) return 0;
-  engine->scorer = songyan::ime::CreateSyv10ImeScorer(syv10_session_ptr);
-  engine->engine->SetScorer(engine->scorer);
-  return (syv10_session_ptr == nullptr || engine->scorer != nullptr) ? 1 : 0;
-#else
-  (void)engine;
-  (void)syv10_session_ptr;
-  return 0;
-#endif
-}
-
 int32_t syime_attach_sylm_session(SyImeEngine* engine, void* sylm_session_ptr) {
-#ifdef SONGYAN_IME_WITH_V10
+#ifdef SONGYAN_IME_WITH_SYLM
   if (!engine || !engine->engine) return 0;
   engine->scorer = songyan::ime::CreateSylmImeScorer(sylm_session_ptr);
   engine->engine->SetScorer(engine->scorer);
@@ -255,6 +242,11 @@ void syime_set_privacy(SyImeEngine* engine, int32_t enabled) {
 void syime_set_context_left(SyImeEngine* engine, const char* context_left) {
   if (!engine || !engine->engine) return;
   engine->engine->SetContextLeft(context_left ? context_left : "");
+}
+
+const char* syime_sync_context_left(SyImeEngine* engine, const char* utf8, size_t length) {
+  if (!engine || !engine->engine) return nullptr;
+  return engine->engine->SetContextLeft(utf8 ? std::string(utf8, length) : std::string()).c_str();
 }
 
 void syime_set_scorer_callback(SyImeEngine* engine,

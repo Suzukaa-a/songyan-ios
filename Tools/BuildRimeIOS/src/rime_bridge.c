@@ -128,30 +128,16 @@ static void rb_ime_sync_all_lm_sessions(void* sylm_sess) {
   }
 }
 
-static void rb_ime_sync_all_context_left(const char* utf8, size_t byte_len) {
-  char stack_buf[512];
-  const char* nul_text = "";
-  char* heap_buf = NULL;
-  if (utf8 && byte_len > 0) {
-    if (byte_len < sizeof(stack_buf)) {
-      memcpy(stack_buf, utf8, byte_len);
-      stack_buf[byte_len] = '\0';
-      nul_text = stack_buf;
-    } else {
-      heap_buf = (char*)malloc(byte_len + 1);
-      if (heap_buf) {
-        memcpy(heap_buf, utf8, byte_len);
-        heap_buf[byte_len] = '\0';
-        nul_text = heap_buf;
-      }
-    }
-  }
+/* The native scorer and Rime share one neural session. When the editor
+ * echoes a wider suffix, feeding both windows would evict the prefix twice. */
+static const char* rb_ime_sync_all_context_left(const char* utf8, size_t byte_len) {
+  const char* window = NULL;
   for (int i = 0; i < RB_IME_MAX_SLOTS; ++i) {
     if (rb_ime_slots[i].ime != NULL && rb_ime_slots[i].active) {
-      syime_set_context_left(rb_ime_slots[i].ime, nul_text);
+      window = syime_sync_context_left(rb_ime_slots[i].ime, utf8, byte_len);
     }
   }
-  free(heap_buf);
+  return window;
 }
 #endif
 
@@ -711,7 +697,15 @@ int rb_lm_is_loaded(void) {
 
 void rb_lm_set_enabled(int enabled) {
 #ifdef RB_WITH_SONGYAN_LM
+#ifdef RB_WITH_SONGYAN_IME
+  sylm_session_t* prior = sylm_rime_current_session();
+#endif
   sylm_rime_set_enabled(enabled ? 1 : 0);
+#ifdef RB_WITH_SONGYAN_IME
+  sylm_session_t* current = sylm_rime_current_session();
+  if (prior != current) rb_ime_sync_all_lm_sessions(current);
+  if (!enabled) rb_ime_sync_all_context_left(NULL, 0);
+#endif
 #else
   (void)enabled;
 #endif
@@ -735,14 +729,25 @@ void rb_lm_set_pending_keys(int pending_keys) {
 
 int rb_lm_set_context(const char* utf8_before_cursor, size_t byte_len) {
 #ifdef RB_WITH_SONGYAN_IME
-  rb_ime_sync_all_context_left(utf8_before_cursor, byte_len);
+  const char* window = rb_ime_sync_all_context_left(utf8_before_cursor, byte_len);
+#ifdef RB_WITH_SONGYAN_LM
+  if (window) return sylm_rime_set_native_context(window) >= 0 ? RB_TRUE : RB_FALSE;
+#else
+  (void)window;
+#endif
 #endif
 #ifdef RB_WITH_SONGYAN_LM
-  return sylm_rime_set_context(utf8_before_cursor, byte_len) == 0 ? RB_TRUE : RB_FALSE;
+  return sylm_rime_set_context(utf8_before_cursor, byte_len) >= 0 ? RB_TRUE : RB_FALSE;
 #else
   (void)utf8_before_cursor;
   (void)byte_len;
   return RB_FALSE;
+#endif
+}
+
+void rb_lm_pause_for_dictation(void) {
+#ifdef RB_WITH_SONGYAN_LM
+  sylm_rime_pause_for_dictation();
 #endif
 }
 
@@ -764,67 +769,6 @@ int rb_lm_load_grammar(const char* sygr_path) {
 void rb_lm_unload_grammar(void) {
 #ifdef RB_WITH_SONGYAN_LM
   sylm_rime_unload_grammar();
-#endif
-}
-
-int rb_lm_mount_pack(const char* sypack_path) {
-#ifdef RB_WITH_SONGYAN_LM
-  return sylm_rime_mount_pack(sypack_path) == 0 ? RB_TRUE : RB_FALSE;
-#else
-  (void)sypack_path;
-  return RB_FALSE;
-#endif
-}
-
-int rb_lm_unmount_pack(const char* pack_name) {
-#ifdef RB_WITH_SONGYAN_LM
-  return sylm_rime_unmount_pack(pack_name) == 0 ? RB_TRUE : RB_FALSE;
-#else
-  (void)pack_name;
-  return RB_FALSE;
-#endif
-}
-
-int rb_lm_set_allowed_packs(const char* const* pack_names, size_t count) {
-#ifdef RB_WITH_SONGYAN_LM
-  return sylm_rime_set_allowed_packs(pack_names, count) == 0 ? RB_TRUE : RB_FALSE;
-#else
-  (void)pack_names;
-  (void)count;
-  return RB_FALSE;
-#endif
-}
-
-int rb_lm_inspect_file(const char* path, rb_lm_file_info_t* out_info) {
-#ifdef RB_WITH_SONGYAN_LM
-  if (!path || !out_info) return RB_FALSE;
-  syv10_base_info_t info;
-  memset(&info, 0, sizeof(info));
-  if (sylm_rime_inspect_file(path, &info) != 0) return RB_FALSE;
-  memcpy(out_info->format_magic, info.format_magic, sizeof(out_info->format_magic));
-  out_info->format_version = info.format_version;
-  memcpy(out_info->tier, info.tier, sizeof(out_info->tier));
-  out_info->capabilities = info.capabilities;
-  out_info->file_bytes = info.file_bytes;
-  out_info->est_active_ram_bytes = info.est_active_ram_bytes;
-  out_info->vocab_size = info.vocab_size;
-  out_info->d_model = info.d_model;
-  out_info->n_layers = info.n_layers;
-  out_info->n_heads = info.n_heads;
-  out_info->n_kv_heads = info.n_kv_heads;
-  out_info->head_dim = info.head_dim;
-  out_info->shared_ffn_dim = info.shared_ffn_dim;
-  out_info->pack_ffn_dim = info.pack_ffn_dim;
-  out_info->max_seq_len = info.max_seq_len;
-  out_info->mhc_streams = info.mhc_streams;
-  out_info->qat_bits = info.qat_bits;
-  out_info->num_embedded_packs = info.num_embedded_packs;
-  memcpy(out_info->arch_hash, info.arch_hash, sizeof(out_info->arch_hash));
-  return RB_TRUE;
-#else
-  (void)path;
-  (void)out_info;
-  return RB_FALSE;
 #endif
 }
 

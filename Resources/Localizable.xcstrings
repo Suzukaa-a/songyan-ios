@@ -3264,28 +3264,6 @@
         }
       }
     },
-    "下载的语言包文件无效，请重试。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ダウンロードした言語パックファイルが無効です。もう一度お試しください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下载的语言包文件无效，请重试。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下載的語言包檔案無效，請重試。"
-          }
-        }
-      }
-    },
     "下载的语言模型文件无效，请重试。": {
       "localizations": {
         "ja": {
@@ -7692,28 +7670,6 @@
         }
       }
     },
-    "删除语言包失败，请重试。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "言語パックの削除に失敗しました。もう一度お試しください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "删除语言包失败，请重试。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "刪除語言包失敗，請重試。"
-          }
-        }
-      }
-    },
     "删除输入方案": {
       "localizations": {
         "ja": {
@@ -9084,28 +9040,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "啟用 %@"
-          }
-        }
-      }
-    },
-    "启用兼容的语言模型后会自动使用已导入的语言包。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "対応する言語モデルを有効にすると、読み込んだ言語パックが自動的に使われます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "启用兼容的语言模型后会自动使用已导入的语言包。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "啟用相容的語言模型後會自動使用已匯入的語言包。"
           }
         }
       }
@@ -12186,24 +12120,24 @@
         }
       }
     },
-    "导入语言模型或语言包": {
+    "导入语言模型": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "言語モデルまたは言語パックを読み込む"
+            "value": "言語モデルを読み込む"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "导入语言模型或语言包"
+            "value": "导入语言模型"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "匯入語言模型或語言包"
+            "value": "匯入語言模型"
           }
         }
       }
@@ -17757,28 +17691,6 @@
         }
       }
     },
-    "所选文件不是可用的语言模型或语言包。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "選択したファイルは有効な言語モデルまたは言語パックではありません。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "所选文件不是可用的语言模型或语言包。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "所選檔案不是可用的語言模型或語言包。"
-          }
-        }
-      }
-    },
     "所选文件不是有效的联想词库（predict.db）。": {
       "localizations": {
         "ja": {
@@ -22444,6 +22356,28 @@
         }
       }
     },
+    "无法读取语言模型，请选择 .sylm 文件。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "言語モデルを読み込めません。.sylm ファイルを選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取语言模型，请选择 .sylm 文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法讀取語言模型，請選擇 .sylm 檔案。"
+          }
+        }
+      }
+    },
     "无法读取输入方式，请在「我的键盘」中重新选择。": {
       "localizations": {
         "ja": {
@@ -25524,28 +25458,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "松煙語法模型（12M）"
-          }
-        }
-      }
-    },
-    "松烟语言包": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "松煙言語パック"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "松烟语言包"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "松煙語言包"
           }
         }
       }
@@ -34694,50 +34606,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "語法模型：%@"
-          }
-        }
-      }
-    },
-    "语言包": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "言語パック"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "语言包"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "語言包"
-          }
-        }
-      }
-    },
-    "语言包已导入，启用兼容的语言模型后会自动生效。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "言語パックを読み込みました。対応する言語モデルを有効にすると自動的に反映されます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "语言包已导入，启用兼容的语言模型后会自动生效。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "語言包已匯入，啟用相容的語言模型後會自動生效。"
           }
         }
       }

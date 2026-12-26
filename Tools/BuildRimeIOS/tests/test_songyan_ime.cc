@@ -178,7 +178,7 @@ std::shared_ptr<InMemoryImeLexicon> BuildRichLexicon() {
   return lex;
 }
 
-class MockV10Scorer final : public IImeScorer {
+class MockLMScorer final : public IImeScorer {
  public:
   mutable uint8_t last_allowed_packs = 0;
   mutable std::string last_context;
@@ -461,11 +461,11 @@ void Test5_UnboundedHomophonePagination() {
 }
 
 // -----------------------------------------------------------------------------
-// Test 6: Direct v10 Neural Rescorer Integration + Allowed Packs + PredictNext
+// Test 6: Direct Neural Rescorer Integration + Allowed Packs + PredictNext
 // -----------------------------------------------------------------------------
-void Test6_V10NeuralRescorerAndNextWordPredict() {
+void Test6_NeuralRescorerAndNextWordPredict() {
   auto lex = BuildRichLexicon();
-  auto scorer = std::make_shared<MockV10Scorer>();
+  auto scorer = std::make_shared<MockLMScorer>();
   ImeEngine eng(lex, scorer);
   assert(eng.ConfigureForSchema("songyan_pinyin", true));
   eng.SetContextLeft("今晚吃");
@@ -480,16 +480,28 @@ void Test6_V10NeuralRescorerAndNextWordPredict() {
   auto preds = eng.PredictNextWords(4);
   assert(!preds.empty() && preds[0] == "天气");
 
-  // Long UTF-8 context_left_ truncation safety (>128 bytes of 3-byte CJK chars):
-  // must NEVER slice mid-codepoint and leave stray 0x80..0xBF continuation bytes.
+  // A clue near the start of a long sentence can still decide the next word.
   eng.Clear();
-  for (int i = 0; i < 30; ++i) {
-    eng.InputString("94664486");  // 中国 (6 UTF-8 bytes each -> 180 bytes total)
-    assert(eng.SelectCandidate(0));
+  std::string sentence = "今天";
+  for (int i = 0; i < 32; ++i) {
+    eng.InputString("94664486");
+    std::string committed;
+    assert(eng.SelectCandidate(0, &committed));
+    assert(committed == "中国");
+    sentence += committed;
+    if (i == 21) {
+      auto following = eng.PredictNextWords(4);
+      assert(!following.empty() && following.front() == "天气");
+    }
   }
+  // The editor can report more surrounding text than the keyboard retained.
+  const auto prefill = eng.SetContextLeft(sentence);
+  assert(eng.PredictNextWords(4).empty());
   eng.InputString("486486");
   (void)eng.GetSnapshot(0, 8);
   assert(!scorer->last_context.empty());
+  assert(prefill == scorer->last_context);
+  assert(sentence.ends_with(scorer->last_context));
   assert(scorer->last_context.size() <= 128);
   assert((static_cast<unsigned char>(scorer->last_context[0]) & 0xC0u) != 0x80u);
   // Validate every UTF-8 codepoint boundary in truncated context_left.
@@ -502,7 +514,15 @@ void Test6_V10NeuralRescorerAndNextWordPredict() {
     }
     i += step;
   }
-  std::printf("[PASS] Test6_V10NeuralRescorerAndNextWordPredict\n");
+  eng.Clear();
+  eng.SetContextLeft("今天");
+  assert(!eng.PredictNextWords(4).empty());
+  eng.SetPrivacyGuard(true);
+  const auto private_window = eng.SetContextLeft("今天");
+  assert(private_window.empty());
+  eng.SetPrivacyGuard(false);
+  assert(eng.PredictNextWords(4).empty());
+  std::printf("[PASS] Test6_NeuralRescorerAndNextWordPredict\n");
 }
 
 // -----------------------------------------------------------------------------
@@ -537,6 +557,18 @@ void TestT9EnglishCollisionKeepsLeadingReading() {
   const auto initials = engine.GetSnapshot(0, 24);
   assert(!initials.rail_options.empty());
   assert(LettersToT9Digits(initials.preedit) == "9999");
+
+  // A stray key before a valid reading leaves a single-letter vowel
+  // as the only path. The user can still select it and keep typing.
+  for (auto keys : {"6642848748662", "36494484924984582433744"}) {
+    engine.Clear();
+    assert(engine.InputString(keys));
+    auto path = engine.GetSnapshotFast(0, 24);
+    assert(HasRailSpelling(path, keys[0] == '6' ? "o" : "e"));
+    const auto& option = path.rail_options.front();
+    assert(engine.LockSyllable(option.spelling, option.span_start, option.span_end));
+    assert(HasRailSpelling(engine.GetSnapshot(0, 24), "ni"));
+  }
 }
 
 void Test7_T9FoldedEnglishAndCSW() {
@@ -813,7 +845,7 @@ void Test12_DoublePinyinAll6Layouts() {
 // -----------------------------------------------------------------------------
 void Test13_CantoneseJyutpingAndPackIsolation() {
   auto lex = BuildRichLexicon();
-  auto scorer = std::make_shared<MockV10Scorer>();
+  auto scorer = std::make_shared<MockLMScorer>();
   ImeEngine eng(lex, scorer);
   assert(eng.ConfigureForSchema("songyan_jyutping", false));
   assert(eng.Config().allowed_packs == (kPackYue | kPackCmn | kPackEn));
@@ -1225,7 +1257,7 @@ int main() {
   Test3_T9BackspaceAndCursorTorture();
   Test4_T9All11FuzzyPresets();
   Test5_UnboundedHomophonePagination();
-  Test6_V10NeuralRescorerAndNextWordPredict();
+  Test6_NeuralRescorerAndNextWordPredict();
   Test7_T9FoldedEnglishAndCSW();
   TestT9EnglishCollisionKeepsLeadingReading();
   Test8_OpenCCProvenancePreservation();

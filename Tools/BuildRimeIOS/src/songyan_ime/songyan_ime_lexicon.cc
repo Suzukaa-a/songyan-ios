@@ -3,6 +3,7 @@
 #include "songyan_ime_lexicon.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -27,8 +28,8 @@
 #include <rime/ticket.h>
 #endif
 
-#ifdef SONGYAN_IME_WITH_V10
-#include "songyan_grammar.h"
+#ifdef SONGYAN_IME_WITH_SYLM
+#include "songyan_lm_rime.h"
 #endif
 
 namespace songyan::ime {
@@ -418,6 +419,7 @@ class RimeTableLexicon final : public IImeLexicon {
     // 2. Build dense O(1) canonical SyllableId -> rime::SyllableId index & calibrate log-prob norm.
     const size_t count = IsJyutpingMode(mode_) ? kJyutpingSyllableCount : kMandarinSyllableCount;
     our_to_rime_.assign(count, -1);
+    empty_user_prefix_.resize(count);
     auto* primary = dict_->primary_table().get();
     float max_w = 6.0f;
     size_t empty_run = 0;
@@ -583,7 +585,7 @@ class RimeTableLexicon final : public IImeLexicon {
         while (!acc.exhausted()) {
           if (const auto* e = acc.entry()) {
             std::string txt = table->GetEntryText(*e);
-            if (!txt.empty() && CountUtf8CodepointsLocal(txt) == 1) {
+            if (!txt.empty() && txt.size() <= 4 && CountUtf8CodepointsLocal(txt) == 1) {
               // Mildly demote CJK Extension B+ (4-byte UTF-8) below common BMP characters
               // when weights tie or are near-zero.
               const bool is_rare_plane = (txt.size() >= 4);
@@ -604,14 +606,24 @@ class RimeTableLexicon final : public IImeLexicon {
       std::sort(merged.begin(), merged.end(), [](const LexiconEntry& a, const LexiconEntry& b) {
         return a.log_prob > b.log_prob;
       });
-      cit = single_char_cache_.emplace(syllable_id, std::move(merged)).first;
+      cit = single_char_cache_.try_emplace(syllable_id).first;
+      auto& page = cit->second;
+      page.reserve(merged.size());
+      for (const auto& entry : merged) {
+        auto& c = page.emplace_back();
+        std::memcpy(c.text, entry.text.data(), entry.text.size());
+        c.log_prob = entry.log_prob;
+      }
     }
 
     const auto& cached = cit->second;
     if (offset >= cached.size()) return;
     const size_t end = std::min(cached.size(), offset + limit);
-    out.assign(cached.begin() + static_cast<std::ptrdiff_t>(offset),
-               cached.begin() + static_cast<std::ptrdiff_t>(end));
+    out.reserve(end - offset);
+    for (size_t i = offset; i < end; ++i) {
+      const auto& c = cached[i];
+      out.push_back({std::string(c.text, strnlen(c.text, sizeof(c.text))), c.log_prob, false, 0});
+    }
     has_more = (end < cached.size());
   }
 
@@ -626,6 +638,12 @@ class RimeTableLexicon final : public IImeLexicon {
       return;
     }
     if (IsJyutpingMode(mode) != IsJyutpingMode(mode_)) return;
+
+    // A non-predictive query for a single syllable visits all records
+    // starting with that syllable plus a space, including longer phrases.
+    // An empty result therefore rules out every continuation until learning.
+    const auto first = syllable_ids[0];
+    if (first >= empty_user_prefix_.size() || empty_user_prefix_[first]) return;
 
     // UserDictionary::LookupWords expects space-separated syllables with NO trailing space
     // (it checks key[len] == ' ' against stored "<syl1> <syl2> \t<text>").
@@ -644,6 +662,10 @@ class RimeTableLexicon final : public IImeLexicon {
     std::vector<LexiconEntry> cached;
     rime::UserDictEntryIterator it;
     user_dict_->LookupWords(&it, key, /*predictive=*/false, 8);
+    if (len == 1 && it.exhausted()) {
+      empty_user_prefix_[first] = true;
+      return;
+    }
     while (!it.exhausted() && cached.size() < 8) {
       if (auto e = it.Peek()) {
         if (e->custom_code == exact_custom_code && !e->text.empty() && e->commit_count > 0) {
@@ -705,14 +727,18 @@ class RimeTableLexicon final : public IImeLexicon {
     if (!en_dict_ || !en_dict_->loaded() || key.empty() || max_results == 0) return;
 
     if (folded_t9) {
-      EnsureEnT9Index();
-      const std::string digits(key);
-      auto it = en_t9_index_.find(digits);
-      if (it != en_t9_index_.end()) {
-        for (const auto& item : it->second) {
-          out.push_back({item.text, item.lower, item.log_prob, true});
-          if (out.size() >= max_results) break;
-        }
+      const auto digits = FoldedCode(key);
+      if (!digits) return;
+      EnsureEnT9Index(key.front());
+      const auto& index = en_t9_index_[key.front() - '2'];
+      auto it = std::lower_bound(index.begin(), index.end(), digits,
+                                 [](const auto& e, uint64_t d) { return e.digits < d; });
+      auto* table = en_dict_->primary_table().get();
+      for (; it != index.end() && it->digits == digits; ++it) {
+        auto entry = table->QueryWords(it->rid);
+        out.push_back({table->GetEntryText(*entry.entry()), table->GetSyllableById(it->rid),
+                       it->log_prob, true});
+        if (out.size() >= 2 || out.size() >= max_results) break;
       }
       return;
     }
@@ -752,13 +778,29 @@ class RimeTableLexicon final : public IImeLexicon {
     if (out.size() > max_results) out.resize(max_results);
   }
 
-  std::vector<SpellingMatch> LookupSpellings(std::string_view raw) const override {
-    return spelling_ ? spelling_->Match(raw) : std::vector<SpellingMatch>{};
+  std::vector<SpellingMatch> LookupSpellings(std::string_view raw, const std::string& left,
+                                             const ImeGeneration& generation) const override {
+    if (!spelling_) return {};
+    // A schema change can replace the mapped grammar after this lexicon is bound.
+#ifdef SONGYAN_IME_WITH_SYLM
+    if (auto* grammar = sylm_rime_current_grammar()) {
+      return spelling_->Match(raw, generation, [grammar, &left](const std::string& text) {
+        // The neural reranker cannot recover a reading lost during prefix pruning.
+        // A new phrase can start without punctuation, so keep some sentence-initial
+        // weight. Remove the single boundary penalty from the whole prefix.
+        const double fresh = sygr_query(grammar, "", text.c_str(), 0);
+        if (left.empty()) return static_cast<float>(fresh + 4.0);
+        const double continued = sygr_query(grammar, left.c_str(), text.c_str(), 0);
+        return static_cast<float>(fresh + .8 * (continued - fresh) + 4.0);
+      });
+    }
+#endif
+    return spelling_->Match(raw, generation);
   }
 
   float LookupBigram(std::string_view prev_word,
                      std::string_view cur_word) const override {
-#ifdef SONGYAN_IME_WITH_V10
+#ifdef SONGYAN_IME_WITH_SYLM
     if (sygr_model_ && !prev_word.empty() && !cur_word.empty()) {
       std::string p(prev_word);
       std::string c(cur_word);
@@ -794,6 +836,7 @@ class RimeTableLexicon final : public IImeLexicon {
     }
     user_dict_->UpdateEntry(entry, /*commits=*/1);
     user_lookup_cache_.clear();
+    std::fill(empty_user_prefix_.begin(), empty_user_prefix_.end(), false);
   }
 
   bool ForgetUserWord(InputMode mode,
@@ -815,6 +858,7 @@ class RimeTableLexicon final : public IImeLexicon {
     }
     const bool ok = user_dict_->UpdateEntry(entry, /*commits=*/-1);
     user_lookup_cache_.clear();
+    std::fill(empty_user_prefix_.begin(), empty_user_prefix_.end(), false);
     return ok;
   }
 
@@ -860,11 +904,30 @@ class RimeTableLexicon final : public IImeLexicon {
   }
 
  private:
-  struct EnT9Item {
-    std::string text;
-    std::string lower;
-    float log_prob = -10.0f;
+  // A single scalar fits in four UTF-8 bytes. Only materialize strings for
+  // the visible page, not every homophone seen throughout a typing session.
+  struct CachedCharacter {
+    char text[4]{};
+    float log_prob;
   };
+
+  // Keep a row number into Rime's mapped table instead of copying two
+  // strings and allocating a separate vector for every English digit run.
+  struct EnT9Item {
+    uint64_t digits;
+    uint32_t rid;
+    float log_prob;
+  };
+
+  static uint64_t FoldedCode(std::string_view key) {
+    if (key.size() < 3 || key.size() > 14) return 0;
+    uint64_t digits = 0;
+    for (char c : key) {
+      if (!IsT9Digit(c)) return 0;
+      digits = (digits << 4) | (c - '0');
+    }
+    return digits;
+  }
 
   void InitOpencc(rime::Config* config, rime::Context* context) {
     if (!context) return;
@@ -976,47 +1039,54 @@ class RimeTableLexicon final : public IImeLexicon {
     }
   }
 
-  void EnsureEnT9Index() const {
-    if (en_t9_built_ || !en_dict_ || !en_dict_->primary_table()) return;
-    en_t9_built_ = true;
+  void EnsureEnT9Index(char first) const {
+    auto& loaded = en_t9_built_[first - '2'];
+    if (loaded || !en_dict_->primary_table()) return;
+    loaded = true;
     auto* tbl = en_dict_->primary_table().get();
-    // Bounded, fast (<2 ms) T9 English index restricted to high-frequency everyday words
-    // (`len >= 3`, high table weight) so archaic/rare English never hijacks Chinese T9 phrases
-    // and first-keystroke latency stays flat.
-    const float min_keep_lp = -6.8f;
-    en_t9_index_.reserve(4096);
-    size_t empty_run = 0;
-    for (rime::SyllableId rid = 0; rid < 120000; ++rid) {
-      std::string syl = tbl->GetSyllableById(rid);
-      if (syl.empty()) {
-        if (++empty_run > 128 && rid > 1024) break;
-        continue;
+    auto& index = en_t9_index_[first - '2'];
+    // The Rime syllabary is written in std::set order. Materialize only
+    // the letter ranges matching the leading digit, never the whole table
+    // on the first three-key combination.
+    const auto count = std::min<uint32_t>(tbl->metadata()->num_syllables, 120000);
+    auto lower_bound = [&](char letter) {
+      uint32_t lo = 0, hi = count;
+      while (lo < hi) {
+        const auto mid = lo + (hi - lo) / 2;
+        const auto code = tbl->GetSyllableById(mid);
+        if (code.empty() || static_cast<unsigned char>(code.front()) < letter)
+          lo = mid + 1;
+        else
+          hi = mid;
       }
-      empty_run = 0;
-      if (syl.size() < 3 || syl.size() > 14) continue;
-      rime::TableAccessor acc = tbl->QueryWords(rid);
-      if (acc.exhausted()) continue;
-      const auto* e = acc.entry();
-      if (!e) continue;
-      const float lp = static_cast<float>(e->weight) - en_base_norm_;
-      if (lp < min_keep_lp) continue;
-      const std::string digits = LettersToT9Digits(syl);
-      if (digits.size() != syl.size()) continue;
-      std::string txt = tbl->GetEntryText(*e);
-      if (txt.empty()) continue;
-      auto& vec = en_t9_index_[digits];
-      if (vec.size() < 2) {
-        vec.push_back({std::move(txt), std::move(syl), lp});
-        if (vec.size() == 2 && vec[1].log_prob > vec[0].log_prob) {
-          std::swap(vec[0], vec[1]);
-        }
-      } else if (lp > vec[1].log_prob) {
-        vec[1] = {std::move(txt), std::move(syl), lp};
-        if (vec[1].log_prob > vec[0].log_prob) {
-          std::swap(vec[0], vec[1]);
-        }
+      return lo;
+    };
+    auto collect = [&](uint32_t from, uint32_t to) {
+      for (auto rid = from; rid < to; ++rid) {
+        rime::TableAccessor acc = tbl->QueryWords(rid);
+        if (acc.exhausted()) continue;
+        const auto* e = acc.entry();
+        if (!e) continue;
+        const float lp = static_cast<float>(e->weight) - en_base_norm_;
+        if (lp < -6.8f) continue;
+        std::string syl = tbl->GetSyllableById(rid);
+        if (syl.size() < 3 || syl.size() > 14) continue;
+        const std::string digits = LettersToT9Digits(syl);
+        if (digits.size() != syl.size()) continue;
+        if (tbl->GetEntryText(*e).empty()) continue;
+        index.push_back({FoldedCode(digits), rid, lp});
       }
-    }
+    };
+    // A half-open interval for each group of letters on keys 2 through 9.
+    static constexpr std::string_view limits = "adgjmptw{";
+    const char a = limits[first - '2'], b = limits[first - '2' + 1];
+    collect(lower_bound(a - 'a' + 'A'), lower_bound(b - 'a' + 'A'));
+    collect(lower_bound(a), lower_bound(b));
+    // Preserve dictionary order when two spellings have equal weight.
+    std::stable_sort(index.begin(), index.end(), [](const auto& x, const auto& y) {
+      if (x.digits != y.digits) return x.digits < y.digits;
+      return x.log_prob > y.log_prob;
+    });
   }
 
   InputMode mode_ = InputMode::kPinyin26;
@@ -1032,9 +1102,10 @@ class RimeTableLexicon final : public IImeLexicon {
   std::vector<rime::SyllableId> our_to_rime_;
   float base_norm_ = 16.0f;
   float en_base_norm_ = 14.0f;
-  mutable bool en_t9_built_ = false;
-  mutable std::unordered_map<std::string, std::vector<EnT9Item>> en_t9_index_;
-  mutable std::unordered_map<uint16_t, std::vector<LexiconEntry>> single_char_cache_;
+  mutable std::array<bool, 8> en_t9_built_{};
+  mutable std::array<std::vector<EnT9Item>, 8> en_t9_index_;
+  mutable std::vector<bool> empty_user_prefix_;
+  mutable std::unordered_map<uint16_t, std::vector<CachedCharacter>> single_char_cache_;
   mutable std::unordered_map<std::string, std::vector<LexiconEntry>> user_lookup_cache_;
   bool valid_ = false;
 };

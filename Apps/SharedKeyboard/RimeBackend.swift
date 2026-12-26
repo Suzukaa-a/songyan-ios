@@ -209,7 +209,9 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     private static let maxNativeContextCharacters = 64
     private static let nativeImePageSize = 24
     private static let stage2DebounceIdleMs = 110
-    private static let stage2DebounceBurstMs = 160
+    // Let the rescore reach the bar before a quick Space. New keys still
+    // cancel queued and in-flight work, and single-key lookups can wait.
+    private static let stage2DebounceBurstMs = 50
     private static let stage2DebounceInteractiveMs = 30
     private static let stage2BurstWindowSeconds: TimeInterval = 0.38
     private enum Stage2SettleKind {
@@ -1307,7 +1309,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         var loaded = false
         var loadedURL: URL?
         // Prefer the user's explicit selection in `settings.activeModel` (which covers both
-        // managed tiers and manually imported `.sybase`/`.sylm` models even when the tier is `.off`),
+        // managed tiers and manually imported `.sylm` models even when the tier is `.off`),
         // falling back to a schema-declared `songyan_lm/model` when no active model is stored.
         if let active = settings.activeModel,
             settings.models.contains(where: { $0.name == active })
@@ -1331,12 +1333,6 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             }
         } else {
             engine.unloadNeuralModel()
-        }
-
-        if let loadedURL {
-            _ = engine.syncCompatibleLanguagePacks(
-                forBaseModelAt: loadedURL, in: [dir, userDirectory, sharedDirectory])
-            _ = engine.setAllowedLanguagePacks(nil)
         }
 
         let tier3 =
@@ -1424,7 +1420,6 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         guard let engine = rime else { return }
         EngineOpQueue.enqueue {
             engine.setNeuralContext(next)
-            engine.nativeImeSetContextLeft(next)
         }
     }
 
@@ -1653,7 +1648,8 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         if let expectedGeneration, nativeImeScheduler.displayedGeneration != expectedGeneration {
             return nil
         }
-        guard engine.nativeImeSelectCandidate(at: index) else { return nil }
+        let (displayed, offset) = locked { (storedLastNativeSnapshot, storedNativePageIndex * Self.nativeImePageSize) }
+        guard engine.nativeImeSelectCandidate(at: index, displayed: displayed, pageOffset: offset) else { return nil }
         update { storedNativePageIndex = 0 }
         guard let snap = engine.nativeImeSnapshotFast(offset: 0, limit: limit) else { return nil }
         return publishNativeStage1(snap, limit: limit, settleKind: .interactive)
@@ -1662,12 +1658,10 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     @discardableResult
     public func deleteNativeCandidate(at index: Int) -> EngineSnapshot? {
         guard shouldRouteToNativeIme(), let engine = rime, index >= 0 else { return nil }
-        let (composing, pageIndex) = locked {
-            (storedLastNativeSnapshot?.isComposing == true, storedNativePageIndex)
-        }
-        guard composing else { return nil }
-        let absoluteIndex = pageIndex * Self.nativeImePageSize + index
-        guard engine.nativeImeDeleteCandidate(at: absoluteIndex),
+        let (displayed, pageIndex) = locked { (storedLastNativeSnapshot, storedNativePageIndex) }
+        guard let displayed, displayed.isComposing else { return nil }
+        let offset = pageIndex * Self.nativeImePageSize
+        guard engine.nativeImeDeleteCandidate(at: offset + index, displayed: displayed, pageOffset: offset),
             let snap = engine.nativeImeSnapshotFast(
                 offset: pageIndex * Self.nativeImePageSize, limit: Self.nativeImePageSize),
             let published = publishNativeStage1(snap, limit: Self.nativeImePageSize, settleKind: .interactive)
@@ -1830,7 +1824,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             return true
         }
         if scheduled {
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + .milliseconds(70), execute: work)
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + .milliseconds(50), execute: work)
         }
     }
 
@@ -1883,7 +1877,10 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             }
             return finalizeNativeSnapshot(snap, on: engine)
         case " ":
-            if isComposing, let snap = nativeImeSelectCandidate(at: 0, limit: 24) {
+            if isComposing {
+                guard let snap = nativeImeSelectCandidate(at: 0, limit: 24) else {
+                    return currentNativeEngineSnapshot()
+                }
                 return finalizeNativeSnapshot(snap, on: engine)
             }
             let updatedContext = recordNativeCommittedText(" ")
@@ -1894,9 +1891,10 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         case "\n":
             if isComposing {
                 if locked({ storedNativeImeIsT9 }) {
-                    if let snap = nativeImeSelectCandidate(at: 0, limit: 24) {
-                        return finalizeNativeSnapshot(snap, on: engine)
+                    guard let snap = nativeImeSelectCandidate(at: 0, limit: 24) else {
+                        return currentNativeEngineSnapshot()
                     }
+                    return finalizeNativeSnapshot(snap, on: engine)
                 } else {
                     let raw = locked {
                         let prefix = storedLastNativeSnapshot?.committedPrefix ?? ""
@@ -1973,7 +1971,9 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                 current = nil
                 break
             }
-            guard let next = nativeImeSelectCandidate(at: 0, limit: Self.nativeImePageSize) else {
+            guard engine.nativeImeSelectCandidate(at: 0, displayed: snap),
+                let next = engine.nativeImeSnapshotFast(offset: 0, limit: Self.nativeImePageSize)
+            else {
                 out += snap.committedPrefix + snap.rawInput
                 nativeImeClear()
                 current = nil

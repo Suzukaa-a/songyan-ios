@@ -3,7 +3,6 @@
 // Designed for static linking into songyan-ios (RimeKit) and songyan-android (libsongyan_rime.so).
 
 #include "songyan_lm.h"
-#include "songyan_omni_v10.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1690,7 +1689,6 @@ inline void apply_rope_vec(float* vec, uint32_t n_heads, uint32_t head_dim, cons
 }  // namespace
 
 struct sylm_model {
-  syv10_base_t* v10_base = nullptr;
   void* mmap_ptr = nullptr;
   size_t mmap_size = 0;
   Header hdr{};
@@ -1709,16 +1707,21 @@ struct sylm_model {
   std::vector<float> rope_cos;
   std::vector<float> rope_sin;
 
-  std::vector<std::string> id_to_bytes;
-  std::unordered_map<std::string, uint32_t> ascii_map;
-  std::unordered_map<std::string, uint32_t> unicode_map;
+  // Tokens live in the read-only model mapping for the entire session.
+  std::vector<std::string_view> id_to_bytes;
+  std::unordered_map<std::string_view, uint32_t> ascii_map;
+  // The Chinese vocabulary is read-only. A sorted list of token IDs avoids
+  // a heap allocation per character and keeps lookups on the mapped bytes.
+  std::vector<uint32_t> unicode_ids;
+  uint32_t unicode_id(std::string_view bytes) const {
+    auto it = std::lower_bound(unicode_ids.begin(), unicode_ids.end(), bytes,
+                               [&](uint32_t id, auto value) { return id_to_bytes[id] < value; });
+    return it != unicode_ids.end() && id_to_bytes[*it] == bytes ? *it : 0;
+  }
+
   size_t max_ascii_len = 1;
 
   ~sylm_model() {
-    if (v10_base) {
-      syv10_base_release(v10_base);
-      v10_base = nullptr;
-    }
 #if defined(_WIN32)
     if (mmap_ptr) {
       UnmapViewOfFile(mmap_ptr);
@@ -1745,7 +1748,7 @@ struct sylm_model {
         size_t limit = std::min(max_ascii_len, n - i);
         bool matched = false;
         for (size_t l = limit; l >= 2; --l) {
-          std::string key(reinterpret_cast<const char*>(raw + i), l);
+          std::string_view key(reinterpret_cast<const char*>(raw + i), l);
           auto it = ascii_map.find(key);
           if (it != ascii_map.end()) {
             out.push_back(it->second);
@@ -1765,10 +1768,9 @@ struct sylm_model {
         else if ((b0 & 0xF8) == 0xF0) seq_len = 4;
 
         if (i + seq_len <= n) {
-          std::string key(reinterpret_cast<const char*>(raw + i), seq_len);
-          auto it = unicode_map.find(key);
-          if (it != unicode_map.end()) {
-            out.push_back(it->second);
+          std::string_view key(reinterpret_cast<const char*>(raw + i), seq_len);
+          if (uint32_t id = unicode_id(key)) {
+            out.push_back(id);
             i += seq_len;
             continue;
           }
@@ -1791,6 +1793,57 @@ struct sylm_model {
   }
 };
 
+// Big temporary buffers must go away when dictation borrows the keyboard's
+// budget. Pages shared with long-lived UI objects otherwise stay dirty.
+#if defined(__APPLE__)
+template <class T>
+struct WorkspaceAllocator {
+  using value_type = T;
+  static constexpr size_t kPageThreshold = 16 * 1024;
+  WorkspaceAllocator() = default;
+  template <class U>
+  WorkspaceAllocator(const WorkspaceAllocator<U>&) noexcept {}
+
+  T* allocate(size_t n) {
+    if (n > SIZE_MAX / sizeof(T)) throw std::bad_alloc();
+    const size_t bytes = n * sizeof(T);
+    if (bytes < kPageThreshold) return std::allocator<T>{}.allocate(n);
+    void* p = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (p == MAP_FAILED) throw std::bad_alloc();
+    return static_cast<T*>(p);
+  }
+
+  void deallocate(T* p, size_t n) noexcept {
+    if (n * sizeof(T) < kPageThreshold) {
+      std::allocator<T>{}.deallocate(p, n);
+    } else {
+      munmap(p, n * sizeof(T));
+    }
+  }
+
+  bool operator==(const WorkspaceAllocator&) const noexcept = default;
+};
+template <class T>
+using Workspace = std::vector<T, WorkspaceAllocator<T>>;
+struct HistoryRelease {
+  size_t count = 0;
+  void operator()(uint16_t* p) const noexcept {
+    WorkspaceAllocator<uint16_t>{}.deallocate(p, count);
+  }
+};
+using HistoryRows = std::unique_ptr<uint16_t[], HistoryRelease>;
+static HistoryRows history_rows(size_t count) {
+  return HistoryRows(WorkspaceAllocator<uint16_t>{}.allocate(count), HistoryRelease{count});
+}
+#else
+template <class T>
+using Workspace = std::vector<T>;
+using HistoryRows = std::unique_ptr<uint16_t[]>;
+static HistoryRows history_rows(size_t count) {
+  return std::make_unique_for_overwrite<uint16_t[]>(count);
+}
+#endif
+
 struct sylm_session {
   const sylm_model* model = nullptr;
   sylm_cancel_fn should_cancel = nullptr;
@@ -1799,9 +1852,32 @@ struct sylm_session {
 
   // Prefill and trie expansion write every lane of a row before it can be read.
   // Touch only used rows so unused history and beam slots stay off the dirty-page budget.
-  std::unique_ptr<uint16_t[]> k_cache;
-  std::unique_ptr<uint16_t[]> v_cache;
-  std::unique_ptr<uint16_t[]> conv_hist;  // [n_layers * max_seq_len * d_model] if use_conv1d
+  HistoryRows k_cache;
+  HistoryRows v_cache;
+  // A convolution reads just the two preceding rows. Keep two blocks so
+  // ordinary backspaces reuse the prefix, even across a block boundary.
+  static constexpr uint32_t kConvRows = 8;
+  std::vector<HistoryRows> conv_hist;
+
+  uint16_t* conv_row(uint32_t layer, uint32_t pos) {
+    auto& block = conv_hist[pos / kConvRows];
+    const auto& h = model->hdr;
+    if (!block) block = history_rows(static_cast<size_t>(kConvRows) * h.n_layers * h.d_model);
+    return block.get() + (static_cast<size_t>(layer) * kConvRows + pos % kConvRows) * h.d_model;
+  }
+
+  bool can_resume_conv(size_t pos) const {
+    if (conv_hist.empty() || pos == 0) return true;
+    return conv_hist[(pos - 1) / kConvRows] && (pos == 1 || conv_hist[(pos - 2) / kConvRows]);
+  }
+
+  void retain_conv_tail() {
+    if (conv_hist.empty() || cached_ids.empty()) return;
+    const size_t last = (cached_ids.size() - 1) / kConvRows;
+    for (size_t i = 0; i < conv_hist.size(); ++i) {
+      if (i + 1 < last || i > last) conv_hist[i].reset();
+    }
+  }
   std::vector<uint32_t> cached_ids;
   // A cancelled prefill leaves the shared prefix's KV intact but has no final hidden state.
   std::vector<uint32_t> interrupted_prefix;
@@ -1822,21 +1898,19 @@ struct sylm_session {
 
   // Lazily-allocated batch scratch buffers for multi-token prefill & prefix-trie reranking.
   // Released on sylm_session_trim_memory() so iOS Keyboard Extension peak RAM stays bounded.
-  std::vector<float> b_x;
-  std::vector<float> b_xb;
-  std::vector<float> b_q;
-  std::vector<float> b_k;
-  std::vector<float> b_v;
-  std::vector<float> b_v0;
-  std::vector<float> b_attn;
-  std::vector<float> b_gate;
-  std::vector<float> b_up;
-  std::vector<int8_t> b_qx;
-  std::vector<int8_t> b_qx_pack;
-  std::vector<float> b_xs;
-  std::vector<uint16_t> b_conv;
-  std::vector<uint16_t> b_k16;
-  std::vector<uint16_t> b_v16;
+  Workspace<float> b_x;
+  Workspace<float> b_xb;
+  Workspace<float> b_q;
+  Workspace<float> b_k;
+  Workspace<float> b_v;
+  Workspace<float> b_v0;
+  Workspace<float> b_attn;
+  Workspace<float> b_gate;
+  Workspace<float> b_up;
+  Workspace<int8_t> b_qx;
+  Workspace<int8_t> b_qx_pack;
+  Workspace<float> b_xs;
+  Workspace<uint16_t> b_conv;
 
   struct TrieNode {
     uint32_t token_id;
@@ -1848,9 +1922,9 @@ struct sylm_session {
   struct BeamPool {
     uint32_t max_nodes = 0;
     std::vector<TrieNode> nodes;
-    std::unique_ptr<uint16_t[]> k_pool;     // [n_layers * max_nodes * kv_dim]
-    std::unique_ptr<uint16_t[]> v_pool;     // [n_layers * max_nodes * kv_dim]
-    std::unique_ptr<uint16_t[]> conv_pool;  // [n_layers * max_nodes * d_model] if use_conv1d
+    HistoryRows k_pool;     // [n_layers * max_nodes * kv_dim]
+    HistoryRows v_pool;     // [n_layers * max_nodes * kv_dim]
+    HistoryRows conv_pool;  // [n_layers * max_nodes * d_model] if use_conv1d
 
     void ensure_capacity(uint32_t need_nodes, uint32_t n_layers, uint32_t kv_dim, uint32_t d_model,
                          bool use_conv1d) {
@@ -1858,12 +1932,12 @@ struct sylm_session {
       max_nodes = need_nodes;
       nodes.clear();
       nodes.reserve(max_nodes);
-      k_pool = std::make_unique_for_overwrite<uint16_t[]>(
+      k_pool = history_rows(
           static_cast<size_t>(n_layers) * max_nodes * kv_dim);
-      v_pool = std::make_unique_for_overwrite<uint16_t[]>(
+      v_pool = history_rows(
           static_cast<size_t>(n_layers) * max_nodes * kv_dim);
       if (use_conv1d) {
-        conv_pool = std::make_unique_for_overwrite<uint16_t[]>(
+        conv_pool = history_rows(
             static_cast<size_t>(n_layers) * max_nodes * d_model);
       }
     }
@@ -1882,7 +1956,7 @@ struct sylm_session {
   static constexpr uint32_t kMaxCandCacheNodes = 256;
   BeamPool cand_pool;
   std::unordered_map<uint64_t, int32_t> cand_edge_to_node;
-  std::vector<float> cand_hiddens;
+  Workspace<float> cand_hiddens;
   bool cand_pool_valid = false;
 
   // Persistent Tier-3 beam pool + incremental <PY> prefix KV-cache + exact-query result cache.
@@ -1898,11 +1972,61 @@ struct sylm_session {
   // Reusable small beam pool for post-commit prediction (predict_next_impl).
   BeamPool pred_pool;
 
+  // The next stroke usually shares only a few paths with the previous one.
+  // Keep their existing results, in topological order, and reuse dead rows
+  // for new branches instead of filling the entire pool with old spellings.
+  static constexpr uint32_t kWarmPrefixRows = 64;
+
+  uint32_t compact_prefixes(uint32_t old_n, std::vector<std::vector<int32_t>>& paths) {
+    bool live[kMaxCandCacheNodes]{};
+    for (const auto& path : paths)
+      for (int32_t id : path)
+        if (id >= 0) live[id] = true;
+
+    const auto& h = model->hdr;
+    auto& pool = cand_pool;
+    uint32_t next = 0;
+    int32_t renumber[kMaxCandCacheNodes]{};
+    cand_edge_to_node.clear();
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < pool.nodes.size(); ++i) {
+      if (!live[i]) continue;
+      auto node = pool.nodes[i];
+      if (node.parent >= 0) node.parent = renumber[node.parent];
+      const auto key = (static_cast<uint64_t>(node.parent + 1) << 32) | node.token_id;
+      cand_edge_to_node.emplace(key, static_cast<int32_t>(next));
+      renumber[i] = static_cast<int32_t>(next);
+      pool.nodes[next] = node;
+      if (i < old_n) {
+        ++kept;
+        if (i != next) {
+          const auto move = [&](auto* rows, uint32_t width) {
+            std::copy_n(rows + i * width, width, rows + next * width);
+          };
+          move(cand_hiddens.data(), h.d_model);
+          for (uint32_t layer = 0; layer < h.n_layers; ++layer) {
+            const size_t offset = static_cast<size_t>(layer) * pool.max_nodes;
+            move(pool.k_pool.get() + offset * model->kv_dim, model->kv_dim);
+            move(pool.v_pool.get() + offset * model->kv_dim, model->kv_dim);
+            if (pool.conv_pool) move(pool.conv_pool.get() + offset * h.d_model, h.d_model);
+          }
+        }
+      }
+      ++next;
+    }
+    pool.nodes.resize(next);
+    for (auto& path : paths)
+      for (int32_t& id : path)
+        if (id >= 0) id = renumber[id];
+    return kept;
+  }
+
   void invalidate_ephemeral_caches() {
     cand_pool_valid = false;
-    cand_pool.nodes.clear();
+    // A new context cannot reuse private branches from the old phrase.
+    cand_pool.release();
+    Workspace<float>().swap(cand_hiddens);
     cand_edge_to_node.clear();
-    cand_hiddens.clear();
     tier3_cache_valid = false;
     tier3_cached_prompt_ids.clear();
     tier3_last_prompt_ids.clear();
@@ -1912,20 +2036,7 @@ struct sylm_session {
     tier3_last_topk = 0;
   }
 
-  syv10_session_t* v10_session = nullptr;
-
-  ~sylm_session() {
-    if (v10_session) {
-      syv10_session_free(v10_session);
-      v10_session = nullptr;
-    }
-  }
-
   explicit sylm_session(const sylm_model* m) : model(m) {
-    if (m->v10_base) {
-      v10_session = syv10_session_create(m->v10_base);
-      return;
-    }
     const auto& h = m->hdr;
     last_hidden.resize(h.d_model, 0.0f);
     x.resize(h.d_model);
@@ -1946,12 +2057,56 @@ struct sylm_session {
     const auto& h = model->hdr;
     if (!k_cache) {
       size_t kv_total = static_cast<size_t>(h.n_layers) * h.max_seq_len * model->kv_dim;
-      k_cache = std::make_unique_for_overwrite<uint16_t[]>(kv_total);
-      v_cache = std::make_unique_for_overwrite<uint16_t[]>(kv_total);
+      k_cache = history_rows(kv_total);
+      v_cache = history_rows(kv_total);
     }
-    if (model->use_conv1d && !conv_hist) {
-      conv_hist = std::make_unique_for_overwrite<uint16_t[]>(
-          static_cast<size_t>(h.n_layers) * h.max_seq_len * h.d_model);
+    if (model->use_conv1d && conv_hist.empty()) {
+      conv_hist.resize((h.max_seq_len + kConvRows - 1) / kConvRows);
+    }
+  }
+
+  // Prefilling a sentence and appending one token must accumulate in the
+  // same order. A different order can change quantization on the next layer.
+  void attend_context(uint32_t l, uint32_t pos, const float* query, const float* k_row,
+                      const float* v_row, float* out) {
+    const auto& h = model->hdr;
+    const uint32_t H = h.n_heads, KVH = h.n_kv_heads, HD = model->head_dim;
+    const uint32_t n_rep = H / KVH;
+    const float inv_sqrt_hd = 1.0f / std::sqrt(static_cast<float>(HD));
+    // Head-major KV cache layout: [layer][kv_head][pos][head_dim] so attention streams contiguous
+    // cache lines per head without jumping by KVD stride across other heads.
+    const size_t head_stride = static_cast<size_t>(h.max_seq_len) * HD;
+    const size_t layer_off = static_cast<size_t>(l) * KVH * head_stride;
+    for (uint32_t kvh = 0; kvh < KVH; ++kvh) {
+      const size_t off = layer_off + static_cast<size_t>(kvh) * head_stride + static_cast<size_t>(pos) * HD;
+      fp32_to_fp16_vec(k_row + static_cast<size_t>(kvh) * HD, k_cache.get() + off, HD);
+      fp32_to_fp16_vec(v_row + static_cast<size_t>(kvh) * HD, v_cache.get() + off, HD);
+    }
+
+    std::fill_n(out, h.d_model, 0.0f);
+    for (uint32_t head = 0; head < H; ++head) {
+      const float* qh = query + head * HD;
+      uint32_t kvh = head / n_rep;
+      const uint16_t* k_head = k_cache.get() + layer_off + static_cast<size_t>(kvh) * head_stride;
+      const uint16_t* v_head = v_cache.get() + layer_off + static_cast<size_t>(kvh) * head_stride;
+      float max_s = -1e30f;
+      for (uint32_t t = 0; t <= pos; ++t) {
+        float sc = dot_f32_f16(qh, k_head + static_cast<size_t>(t) * HD, HD) * inv_sqrt_hd;
+        attn_scores[t] = sc;
+        if (sc > max_s) max_s = sc;
+      }
+      float sum_exp = 0.0f;
+      for (uint32_t t = 0; t <= pos; ++t) {
+        float e = std::exp(attn_scores[t] - max_s);
+        attn_scores[t] = e;
+        sum_exp += e;
+      }
+      float inv_sum = 1.0f / sum_exp;
+      float* oh = out + head * HD;
+      for (uint32_t t = 0; t <= pos; ++t) {
+        float w = attn_scores[t] * inv_sum;
+        axpy_f32_f16(oh, w, v_head + static_cast<size_t>(t) * HD, HD);
+      }
     }
   }
 
@@ -1963,7 +2118,6 @@ struct sylm_session {
     const uint32_t KVH = h.n_kv_heads;
     const uint32_t HD = model->head_dim;
     const uint32_t KVD = model->kv_dim;
-    const uint32_t n_rep = H / KVH;
 
     // 1. Dequantize token embedding row (always INT8)
     const int8_t* erow = reinterpret_cast<const int8_t*>(model->tok_emb.data) +
@@ -1973,7 +2127,6 @@ struct sylm_session {
 
     const float* cos_row = model->rope_cos.data() + static_cast<size_t>(pos) * (HD / 2);
     const float* sin_row = model->rope_sin.data() + static_cast<size_t>(pos) * (HD / 2);
-    const float inv_sqrt_hd = 1.0f / std::sqrt(static_cast<float>(HD));
 
     // 2. Transformer layers
     for (uint32_t l = 0; l < h.n_layers; ++l) {
@@ -1983,11 +2136,10 @@ struct sylm_session {
 
       // Optional Causal Depthwise Conv1d (k=3) residual local n-gram mixer (FP16 history)
       if (model->use_conv1d) {
-        size_t conv_layer_off = static_cast<size_t>(l) * h.max_seq_len * D;
-        uint16_t* cur_c = conv_hist.get() + conv_layer_off + static_cast<size_t>(pos) * D;
+        uint16_t* cur_c = conv_row(l, pos);
         for (uint32_t d = 0; d < D; ++d) cur_c[d] = fp32_to_fp16(xb[d]);
-        const uint16_t* prev1 = (pos >= 1) ? (cur_c - D) : nullptr;
-        const uint16_t* prev2 = (pos >= 2) ? (cur_c - 2 * D) : nullptr;
+        const uint16_t* prev1 = (pos >= 1) ? conv_row(l, pos - 1) : nullptr;
+        const uint16_t* prev2 = (pos >= 2) ? conv_row(l, pos - 2) : nullptr;
         const float* cw = lw.local_conv;
         for (uint32_t d = 0; d < D; ++d) {
           float acc = cw[d * 3 + 2] * xb[d];
@@ -2028,42 +2180,7 @@ struct sylm_session {
       apply_rope_vec(q.data(), H, HD, cos_row, sin_row);
       apply_rope_vec(k.data(), KVH, HD, cos_row, sin_row);
 
-      // Head-major KV cache layout: [layer][kv_head][pos][head_dim] so attention streams contiguous
-      // cache lines per head without jumping by KVD stride across other heads.
-      const size_t head_stride = static_cast<size_t>(h.max_seq_len) * HD;
-      const size_t layer_off = static_cast<size_t>(l) * KVH * head_stride;
-      for (uint32_t kvh = 0; kvh < KVH; ++kvh) {
-        const size_t off = layer_off + static_cast<size_t>(kvh) * head_stride + static_cast<size_t>(pos) * HD;
-        fp32_to_fp16_vec(k.data() + static_cast<size_t>(kvh) * HD, k_cache.get() + off, HD);
-        fp32_to_fp16_vec(v.data() + static_cast<size_t>(kvh) * HD, v_cache.get() + off, HD);
-      }
-
-      std::fill(attn_out.begin(), attn_out.end(), 0.0f);
-      for (uint32_t head = 0; head < H; ++head) {
-        const float* qh = q.data() + head * HD;
-        uint32_t kvh = head / n_rep;
-        const uint16_t* k_head = k_cache.get() + layer_off + static_cast<size_t>(kvh) * head_stride;
-        const uint16_t* v_head = v_cache.get() + layer_off + static_cast<size_t>(kvh) * head_stride;
-        float max_s = -1e30f;
-        for (uint32_t t = 0; t <= pos; ++t) {
-          float sc = dot_f32_f16(qh, k_head + static_cast<size_t>(t) * HD, HD) * inv_sqrt_hd;
-          attn_scores[t] = sc;
-          if (sc > max_s) max_s = sc;
-        }
-        float sum_exp = 0.0f;
-        for (uint32_t t = 0; t <= pos; ++t) {
-          float e = std::exp(attn_scores[t] - max_s);
-          attn_scores[t] = e;
-          sum_exp += e;
-        }
-        float inv_sum = 1.0f / sum_exp;
-        float* oh = attn_out.data() + head * HD;
-        for (uint32_t t = 0; t <= pos; ++t) {
-          float w = attn_scores[t] * inv_sum;
-          axpy_f32_f16(oh, w, v_head + static_cast<size_t>(t) * HD, HD);
-        }
-      }
-
+      attend_context(l, pos, q.data(), k.data(), v.data(), attn_out.data());
       matvec_q(lw.wo, attn_out.data(), qx_scratch.data(), xb.data());
       for (uint32_t i = 0; i < D; ++i) x[i] += xb[i];
 
@@ -2085,24 +2202,9 @@ struct sylm_session {
     rms_norm(x.data(), model->final_norm, h.rms_norm_eps, D, out_hidden);
   }
 
-  // Batched forward over a prefix trie of N tokens extending cached_ids[0..base_pos-1].
-  // Nodes MUST be in topological order (parent < u). Reads every weight matrix ONCE per layer
-  // across all N nodes instead of N times, matching step_token numerically.
-  void forward_trie_batch(const TrieNode* nodes, uint32_t N, uint32_t base_pos,
-                          bool commit_to_cache, float* out_hiddens) {
-    if (N == 0) return;
-    ensure_caches();
-    const auto& h = model->hdr;
-    const uint32_t D = h.d_model;
-    const uint32_t H = h.n_heads;
-    const uint32_t KVH = h.n_kv_heads;
-    const uint32_t HD = model->head_dim;
-    const uint32_t KVD = model->kv_dim;
-    const uint32_t FF = h.d_ff;
-    const uint32_t n_rep = H / KVH;
+  void prepare_batch(uint32_t N) {
+    const uint32_t D = model->hdr.d_model, KVD = model->kv_dim, FF = model->hdr.d_ff;
     const uint32_t max_cols = std::max(D, FF);
-    const float inv_sqrt_hd = 1.0f / std::sqrt(static_cast<float>(HD));
-
     auto ensure_vec = [](auto& vec, size_t need) {
       if (vec.size() < need) vec.resize(need);
     };
@@ -2118,23 +2220,31 @@ struct sylm_session {
     ensure_vec(b_qx, static_cast<size_t>(N) * max_cols);
     ensure_vec(b_qx_pack, static_cast<size_t>(N) * max_cols);
     ensure_vec(b_xs, N);
-    if (model->use_conv1d) ensure_vec(b_conv, static_cast<size_t>(N) * D);
-    ensure_vec(b_k16, static_cast<size_t>(N) * KVD);
-    ensure_vec(b_v16, static_cast<size_t>(N) * KVD);
+  }
 
-    // 1. Dequantize token embeddings for all N nodes
+  void prefill(const uint32_t* ids, uint32_t N, uint32_t base_pos) {
+    if (N == 0) return;
+    ensure_caches();
+    const auto& h = model->hdr;
+    const uint32_t D = h.d_model;
+    const uint32_t H = h.n_heads;
+    const uint32_t KVH = h.n_kv_heads;
+    const uint32_t HD = model->head_dim;
+    const uint32_t KVD = model->kv_dim;
+    const uint32_t FF = h.d_ff;
+
+    prepare_batch(N);
+    if (model->use_conv1d) b_conv.resize(3 * D);
+
+    // Dequantize the input rows together for the linear context.
     for (uint32_t u = 0; u < N; ++u) {
-      uint32_t tid = nodes[u].token_id;
+      uint32_t tid = ids[u];
       const int8_t* erow =
           reinterpret_cast<const int8_t*>(model->tok_emb.data) + static_cast<size_t>(tid) * D;
       float escale = model->tok_emb.scales[tid];
       float* dst = b_x.data() + static_cast<size_t>(u) * D;
       for (uint32_t i = 0; i < D; ++i) dst[i] = static_cast<float>(erow[i]) * escale;
     }
-
-    // Precompute ancestor chain for each trie node once (at most max_seq_len entries)
-    std::vector<uint32_t> anc_nodes;
-    anc_nodes.reserve(h.max_seq_len);
 
     // 2. Transformer layers
     for (uint32_t l = 0; l < h.n_layers; ++l) {
@@ -2147,42 +2257,26 @@ struct sylm_session {
       }
 
       if (model->use_conv1d) {
-        size_t conv_layer_off = static_cast<size_t>(l) * h.max_seq_len * D;
-        const uint16_t* hist_base = conv_hist.get() + conv_layer_off;
-        for (uint32_t u = 0; u < N; ++u) {
-          const float* raw_xb = b_xb.data() + static_cast<size_t>(u) * D;
-          uint16_t* cur_c = b_conv.data() + static_cast<size_t>(u) * D;
-          for (uint32_t d = 0; d < D; ++d) cur_c[d] = fp32_to_fp16(raw_xb[d]);
-          if (commit_to_cache) {
-            std::memcpy(conv_hist.get() + conv_layer_off + static_cast<size_t>(nodes[u].pos) * D,
-                        cur_c, D * sizeof(uint16_t));
-          }
-        }
+        const uint32_t last_block = (base_pos + N - 1) / kConvRows;
         const float* cw = lw.local_conv;
+        const uint16_t* prev1 = base_pos > 0 ? conv_row(l, base_pos - 1) : nullptr;
+        const uint16_t* prev2 = base_pos > 1 ? conv_row(l, base_pos - 2) : nullptr;
         for (uint32_t u = 0; u < N; ++u) {
-          const uint32_t pos = nodes[u].pos;
-          const int32_t p1 = nodes[u].parent;
-          const uint16_t* prev1 = nullptr;
-          const uint16_t* prev2 = nullptr;
-          if (p1 >= 0) {
-            prev1 = b_conv.data() + static_cast<size_t>(p1) * D;
-            int32_t p2 = nodes[p1].parent;
-            if (p2 >= 0) {
-              prev2 = b_conv.data() + static_cast<size_t>(p2) * D;
-            } else if (pos >= 2) {
-              prev2 = hist_base + static_cast<size_t>(pos - 2) * D;
-            }
-          } else {
-            if (pos >= 1) prev1 = hist_base + static_cast<size_t>(pos - 1) * D;
-            if (pos >= 2) prev2 = hist_base + static_cast<size_t>(pos - 2) * D;
-          }
-          float* dst_xb = b_xb.data() + static_cast<size_t>(u) * D;
+          const uint32_t pos = base_pos + u;
+          auto* dst_xb = b_xb.data() + static_cast<size_t>(u) * D;
+          // Earlier positions are only needed by the next two tokens here.
+          auto* row = pos / kConvRows + 1 >= last_block
+                          ? conv_row(l, pos)
+                          : b_conv.data() + static_cast<size_t>(u % 3) * D;
+          fp32_to_fp16_vec(dst_xb, row, D);
           for (uint32_t d = 0; d < D; ++d) {
             float acc = cw[d * 3 + 2] * dst_xb[d];
             if (prev1) acc += cw[d * 3 + 1] * fp16_to_fp32(prev1[d]);
             if (prev2) acc += cw[d * 3 + 0] * fp16_to_fp32(prev2[d]);
             dst_xb[d] += acc;
           }
+          prev2 = prev1;
+          prev1 = row;
         }
       }
 
@@ -2206,8 +2300,6 @@ struct sylm_session {
         }
       }
 
-      const size_t head_stride = static_cast<size_t>(h.max_seq_len) * HD;
-      const size_t layer_off = static_cast<size_t>(l) * KVH * head_stride;
       for (uint32_t u = 0; u < N; ++u) {
         float* qu = b_q.data() + static_cast<size_t>(u) * D;
         float* ku = b_k.data() + static_cast<size_t>(u) * KVD;
@@ -2220,77 +2312,13 @@ struct sylm_session {
             rms_norm(ku + kvh * HD, lw.k_norm, h.rms_norm_eps, HD, ku + kvh * HD);
           }
         }
-        const uint32_t pos = nodes[u].pos;
+        const uint32_t pos = base_pos + u;
         const float* cos_row = model->rope_cos.data() + static_cast<size_t>(pos) * (HD / 2);
         const float* sin_row = model->rope_sin.data() + static_cast<size_t>(pos) * (HD / 2);
         apply_rope_vec(qu, H, HD, cos_row, sin_row);
         apply_rope_vec(ku, KVH, HD, cos_row, sin_row);
 
-        uint16_t* k16_dst = b_k16.data() + static_cast<size_t>(u) * KVD;
-        uint16_t* v16_dst = b_v16.data() + static_cast<size_t>(u) * KVD;
-        fp32_to_fp16_vec(ku, k16_dst, KVD);
-        fp32_to_fp16_vec(vu, v16_dst, KVD);
-        if (commit_to_cache) {
-          for (uint32_t kvh = 0; kvh < KVH; ++kvh) {
-            const size_t off =
-                layer_off + static_cast<size_t>(kvh) * head_stride + static_cast<size_t>(pos) * HD;
-            std::memcpy(k_cache.get() + off, k16_dst + static_cast<size_t>(kvh) * HD,
-                        HD * sizeof(uint16_t));
-            std::memcpy(v_cache.get() + off, v16_dst + static_cast<size_t>(kvh) * HD,
-                        HD * sizeof(uint16_t));
-          }
-        }
-      }
-
-      // Causal GQA attention per trie node over cached context [0..base_pos-1] + ancestor chain
-      std::fill(b_attn.begin(), b_attn.begin() + static_cast<size_t>(N) * D, 0.0f);
-      const uint16_t* kc_base = k_cache.get() + layer_off;
-      const uint16_t* vc_base = v_cache.get() + layer_off;
-      for (uint32_t u = 0; u < N; ++u) {
-        anc_nodes.clear();
-        for (int32_t cur = static_cast<int32_t>(u); cur >= 0; cur = nodes[cur].parent) {
-          anc_nodes.push_back(static_cast<uint32_t>(cur));
-        }
-        const uint32_t n_anc = static_cast<uint32_t>(anc_nodes.size());
-        const uint32_t tot_k = base_pos + n_anc;
-        const float* qu = b_q.data() + static_cast<size_t>(u) * D;
-        float* au = b_attn.data() + static_cast<size_t>(u) * D;
-
-        for (uint32_t head = 0; head < H; ++head) {
-          const float* qh = qu + head * HD;
-          const uint32_t kvh = head / n_rep;
-          const uint16_t* k_head = kc_base + static_cast<size_t>(kvh) * head_stride;
-          const uint16_t* v_head = vc_base + static_cast<size_t>(kvh) * head_stride;
-          float max_s = -1e30f;
-          for (uint32_t t = 0; t < base_pos; ++t) {
-            float sc = dot_f32_f16(qh, k_head + static_cast<size_t>(t) * HD, HD) * inv_sqrt_hd;
-            attn_scores[t] = sc;
-            if (sc > max_s) max_s = sc;
-          }
-          for (uint32_t a = 0; a < n_anc; ++a) {
-            const uint16_t* kh = b_k16.data() + static_cast<size_t>(anc_nodes[a]) * KVD + kvh * HD;
-            float sc = dot_f32_f16(qh, kh, HD) * inv_sqrt_hd;
-            attn_scores[base_pos + a] = sc;
-            if (sc > max_s) max_s = sc;
-          }
-          float sum_exp = 0.0f;
-          for (uint32_t t = 0; t < tot_k; ++t) {
-            float e = std::exp(attn_scores[t] - max_s);
-            attn_scores[t] = e;
-            sum_exp += e;
-          }
-          float inv_sum = 1.0f / sum_exp;
-          float* oh = au + head * HD;
-          for (uint32_t t = 0; t < base_pos; ++t) {
-            float w = attn_scores[t] * inv_sum;
-            axpy_f32_f16(oh, w, v_head + static_cast<size_t>(t) * HD, HD);
-          }
-          for (uint32_t a = 0; a < n_anc; ++a) {
-            float w = attn_scores[base_pos + a] * inv_sum;
-            const uint16_t* vh = b_v16.data() + static_cast<size_t>(anc_nodes[a]) * KVD + kvh * HD;
-            axpy_f32_f16(oh, w, vh, HD);
-          }
-        }
+        attend_context(l, pos, qu, ku, vu, b_attn.data() + static_cast<size_t>(u) * D);
       }
 
       quantize_batch(b_attn.data(), N, D, b_qx.data(), b_xs.data(), b_qx_pack.data());
@@ -2320,13 +2348,24 @@ struct sylm_session {
       for (size_t i = 0; i < tot_d; ++i) b_x[i] += b_xb[i];
     }
 
-    for (uint32_t u = 0; u < N; ++u) {
-      rms_norm(b_x.data() + static_cast<size_t>(u) * D, model->final_norm, h.rms_norm_eps, D,
-               out_hiddens + static_cast<size_t>(u) * D);
+    rms_norm(b_x.data() + static_cast<size_t>(N - 1) * D, model->final_norm,
+             h.rms_norm_eps, D, last_hidden.data());
+  }
+
+  // Parents always precede children, so processing consecutive groups
+  // bounds transient projection buffers without discarding shared prefixes.
+  static constexpr uint32_t kBatchRows = 16;
+
+  void step_pool_batch(BeamPool& pool, uint32_t start_idx, uint32_t N, uint32_t base_pos,
+                       float* out_hiddens) {
+    for (uint32_t off = 0; off < N; off += kBatchRows) {
+      step_pool_chunk(pool, start_idx + off, std::min(kBatchRows, N - off), base_pos,
+                      out_hiddens + static_cast<size_t>(off) * model->hdr.d_model);
+      if (cancelled()) return;
     }
   }
 
-  void step_pool_batch(BeamPool& pool, uint32_t start_idx, uint32_t N, uint32_t base_pos,
+  void step_pool_chunk(BeamPool& pool, uint32_t start_idx, uint32_t N, uint32_t base_pos,
                        float* out_hiddens) {
     if (N == 0) return;
     ensure_caches();
@@ -2338,25 +2377,10 @@ struct sylm_session {
     const uint32_t KVD = model->kv_dim;
     const uint32_t FF = h.d_ff;
     const uint32_t n_rep = H / KVH;
-    const uint32_t max_cols = std::max(D, FF);
     const float inv_sqrt_hd = 1.0f / std::sqrt(static_cast<float>(HD));
     const TrieNode* all_nodes = pool.nodes.data();
 
-    auto ensure_vec = [](auto& vec, size_t need) {
-      if (vec.size() < need) vec.resize(need);
-    };
-    ensure_vec(b_x, static_cast<size_t>(N) * D);
-    ensure_vec(b_xb, static_cast<size_t>(N) * D);
-    ensure_vec(b_q, static_cast<size_t>(N) * D);
-    ensure_vec(b_k, static_cast<size_t>(N) * KVD);
-    ensure_vec(b_v, static_cast<size_t>(N) * KVD);
-    if (model->use_value_residual) ensure_vec(b_v0, static_cast<size_t>(N) * KVD);
-    ensure_vec(b_attn, static_cast<size_t>(N) * D);
-    ensure_vec(b_gate, static_cast<size_t>(N) * FF);
-    ensure_vec(b_up, static_cast<size_t>(N) * FF);
-    ensure_vec(b_qx, static_cast<size_t>(N) * max_cols);
-    ensure_vec(b_qx_pack, static_cast<size_t>(N) * max_cols);
-    ensure_vec(b_xs, N);
+    prepare_batch(N);
 
     for (uint32_t u = 0; u < N; ++u) {
       uint32_t tid = all_nodes[start_idx + u].token_id;
@@ -2379,9 +2403,7 @@ struct sylm_session {
       }
 
       if (model->use_conv1d) {
-        const size_t hist_off = static_cast<size_t>(l) * h.max_seq_len * D;
         const size_t pool_conv_off = static_cast<size_t>(l) * pool.max_nodes * D;
-        const uint16_t* hist_base = conv_hist.get() + hist_off;
         uint16_t* pconv_base = pool.conv_pool.get() + pool_conv_off;
         for (uint32_t u = 0; u < N; ++u) {
           const float* raw_xb = b_xb.data() + static_cast<size_t>(u) * D;
@@ -2401,11 +2423,11 @@ struct sylm_session {
             if (p2 >= 0) {
               prev2 = pconv_base + static_cast<size_t>(p2) * D;
             } else if (pos >= 2) {
-              prev2 = hist_base + static_cast<size_t>(pos - 2) * D;
+              prev2 = conv_row(l, pos - 2);
             }
           } else {
-            if (pos >= 1) prev1 = hist_base + static_cast<size_t>(pos - 1) * D;
-            if (pos >= 2) prev2 = hist_base + static_cast<size_t>(pos - 2) * D;
+            if (pos >= 1) prev1 = conv_row(l, pos - 1);
+            if (pos >= 2) prev2 = conv_row(l, pos - 2);
           }
           float* dst_xb = b_xb.data() + static_cast<size_t>(u) * D;
           for (uint32_t d = 0; d < D; ++d) {
@@ -2474,6 +2496,8 @@ struct sylm_session {
              cur = all_nodes[cur].parent) {
           anc_nodes.push_back(static_cast<uint32_t>(cur));
         }
+        // Accumulate attention in causal order, as in the incremental path.
+        std::reverse(anc_nodes.begin(), anc_nodes.end());
         const uint32_t n_anc = static_cast<uint32_t>(anc_nodes.size());
         const uint32_t tot_k = base_pos + n_anc;
         const float* qu = b_q.data() + static_cast<size_t>(u) * D;
@@ -2609,35 +2633,12 @@ SYLM_API sylm_model_t* sylm_model_load_fd(int fd) {
   const size_t fsize = static_cast<size_t>(st.st_size);
   void* ptr = mmap(nullptr, fsize, PROT_READ, MAP_PRIVATE, fd, 0);
   if (ptr == MAP_FAILED) return nullptr;
-  if (std::memcmp(ptr, "SYBS", 4) == 0) {
-    munmap(ptr, fsize);
-    syv10_base_t* v10 = nullptr;
-    if (syv10_base_load_fd(fd, 0, fsize, SYV10_LOAD_DEFAULT, &v10) != SYV10_OK || !v10) {
-      return nullptr;
-    }
-    auto model = std::make_unique<sylm_model>();
-    model->v10_base = v10;
-    return model.release();
-  }
   return sylm_model_from_mmap_ptr(ptr, fsize);
 #endif
 }
 
 SYLM_API sylm_model_t* sylm_model_load_mmap(const char* path) {
   if (!path) return nullptr;
-  {
-    syv10_base_info_t info{};
-    if (syv10_inspect_file_mmap(path, &info) == SYV10_OK &&
-        std::memcmp(info.format_magic, "SYBS", 4) == 0) {
-      syv10_base_t* v10 = nullptr;
-      if (syv10_base_load_mmap(path, SYV10_LOAD_DEFAULT, &v10) != SYV10_OK || !v10) {
-        return nullptr;
-      }
-      auto model = std::make_unique<sylm_model>();
-      model->v10_base = v10;
-      return model.release();
-    }
-  }
   void* ptr = nullptr;
   size_t fsize = 0;
 #if defined(_WIN32)
@@ -2713,7 +2714,7 @@ static sylm_model_t* sylm_model_from_mmap_ptr(void* ptr, size_t fsize) {
   model->id_to_bytes.resize(h.vocab_size);
   for (uint32_t i = 0; i < h.vocab_size; ++i) {
     if (cur + lens[i] > h.tok_size) return nullptr;
-    std::string tok(reinterpret_cast<const char*>(tok_ptr + cur), lens[i]);
+    std::string_view tok(reinterpret_cast<const char*>(tok_ptr + cur), lens[i]);
     cur += lens[i];
     if (i >= kBaseVocabStart && !tok.empty()) {
       bool all_ascii = true;
@@ -2727,11 +2728,15 @@ static sylm_model_t* sylm_model_from_mmap_ptr(void* ptr, size_t fsize) {
         model->ascii_map[tok] = i;
         if (tok.size() > model->max_ascii_len) model->max_ascii_len = tok.size();
       } else {
-        model->unicode_map[tok] = i;
+        model->unicode_ids.push_back(i);
       }
     }
-    model->id_to_bytes[i] = std::move(tok);
+    model->id_to_bytes[i] = tok;
   }
+  std::sort(model->unicode_ids.begin(), model->unicode_ids.end(), [&](uint32_t a, uint32_t b) {
+    auto x = model->id_to_bytes[a], y = model->id_to_bytes[b];
+    return x != y ? x < y : a > b;
+  });
 
   size_t woff = h.weights_offset;
   auto take_bytes = [&](size_t bytes) -> const uint8_t* {
@@ -2830,24 +2835,11 @@ static sylm_model_t* sylm_model_from_mmap_ptr(void* ptr, size_t fsize) {
 
 extern "C" {
 
-SYV10_API const syv10_base_t* syv10_base_from_sylm_model(const sylm_model_t* model) {
-  return model ? model->v10_base : nullptr;
-}
-
-SYV10_API syv10_session_t* syv10_session_from_sylm_session(sylm_session_t* session) {
-  return session ? session->v10_session : nullptr;
-}
-
 SYLM_API void sylm_model_free(sylm_model_t* model) { delete model; }
 
 SYLM_API sylm_session_t* sylm_session_create(const sylm_model_t* model) {
   if (!model) return nullptr;
-  auto* sess = new sylm_session(model);
-  if (model->v10_base && !sess->v10_session) {
-    delete sess;
-    return nullptr;
-  }
-  return sess;
+  return new sylm_session(model);
 }
 
 SYLM_API void sylm_session_free(sylm_session_t* session) { delete session; }
@@ -2860,44 +2852,33 @@ SYLM_API void sylm_session_set_cancel_callback(
 
 SYLM_API void sylm_session_trim_memory(sylm_session_t* session) {
   if (!session) return;
-  if (session->v10_session) {
-    syv10_session_trim_memory(session->v10_session);
-    return;
-  }
   session->cached_ids.clear();
   session->interrupted_prefix.clear();
   session->k_cache.reset();
   session->v_cache.reset();
-  session->conv_hist.reset();
-  std::vector<float>().swap(session->b_x);
-  std::vector<float>().swap(session->b_xb);
-  std::vector<float>().swap(session->b_q);
-  std::vector<float>().swap(session->b_k);
-  std::vector<float>().swap(session->b_v);
-  std::vector<float>().swap(session->b_v0);
-  std::vector<float>().swap(session->b_attn);
-  std::vector<float>().swap(session->b_gate);
-  std::vector<float>().swap(session->b_up);
-  std::vector<int8_t>().swap(session->b_qx);
-  std::vector<int8_t>().swap(session->b_qx_pack);
-  std::vector<float>().swap(session->b_xs);
-  std::vector<uint16_t>().swap(session->b_conv);
-  std::vector<uint16_t>().swap(session->b_k16);
-  std::vector<uint16_t>().swap(session->b_v16);
+  session->conv_hist.clear();
+  Workspace<float>().swap(session->b_x);
+  Workspace<float>().swap(session->b_xb);
+  Workspace<float>().swap(session->b_q);
+  Workspace<float>().swap(session->b_k);
+  Workspace<float>().swap(session->b_v);
+  Workspace<float>().swap(session->b_v0);
+  Workspace<float>().swap(session->b_attn);
+  Workspace<float>().swap(session->b_gate);
+  Workspace<float>().swap(session->b_up);
+  Workspace<int8_t>().swap(session->b_qx);
+  Workspace<int8_t>().swap(session->b_qx_pack);
+  Workspace<float>().swap(session->b_xs);
+  Workspace<uint16_t>().swap(session->b_conv);
   session->invalidate_ephemeral_caches();
-  session->cand_pool.release();
   session->tier3_pool.release();
   session->pred_pool.release();
   std::unordered_map<uint64_t, int32_t>().swap(session->cand_edge_to_node);
-  std::vector<float>().swap(session->cand_hiddens);
 }
 
 SYLM_API int sylm_session_set_context(sylm_session_t* session, const char* utf8_text,
                                       size_t byte_len) {
   if (!session || !session->model) return -1;
-  if (session->v10_session) {
-    return syv10_session_set_context(session->v10_session, utf8_text, byte_len);
-  }
   std::string_view sv(utf8_text ? utf8_text : "", byte_len);
   auto ids = session->model->encode(sv, /*add_bos=*/true);
 
@@ -2960,10 +2941,9 @@ SYLM_API int sylm_session_set_context(sylm_session_t* session, const char* utf8_
                       static_cast<size_t>(HD) * sizeof(uint16_t));
         }
         if (session->model->use_conv1d) {
-          const size_t dst_c = (static_cast<size_t>(l) * h.max_seq_len + u) * D;
           const size_t src_c =
               (static_cast<size_t>(l) * max_nodes + static_cast<size_t>(nid)) * D;
-          std::memcpy(session->conv_hist.get() + dst_c,
+          std::memcpy(session->conv_row(l, static_cast<uint32_t>(u)),
                       session->cand_pool.conv_pool.get() + src_c,
                       static_cast<size_t>(D) * sizeof(uint16_t));
         }
@@ -2987,36 +2967,24 @@ SYLM_API int sylm_session_set_context(sylm_session_t* session, const char* utf8_
   session->invalidate_ephemeral_caches();
   if (transferred_final) {
     session->cached_ids = std::move(ids);
+    session->retain_conv_tail();
     return static_cast<int>(session->cached_ids.size());
   }
   if (common == ids.size() && common > 0) {
     common = ids.size() - 1;
   }
 
+  // An edit before the retained convolution history needs a fresh prefill.
+  if (!session->can_resume_conv(common)) common = 0;
   const size_t n_new = ids.size() - common;
   if (n_new == 1) {
     session->step_token(ids[common], static_cast<uint32_t>(common), session->last_hidden.data());
   } else {
-    const uint32_t D = session->model->hdr.d_model;
-    constexpr size_t kMaxChunk = 64;
-    std::vector<sylm_session::TrieNode> nodes;
-    std::vector<float> chunk_h;
-    for (size_t off = 0; off < n_new; off += kMaxChunk) {
-      const size_t cnt = std::min(kMaxChunk, n_new - off);
-      const uint32_t base_pos = static_cast<uint32_t>(common + off);
-      nodes.resize(cnt);
-      for (size_t u = 0; u < cnt; ++u) {
-        nodes[u] = {ids[base_pos + u], base_pos + static_cast<uint32_t>(u),
-                    (u == 0) ? -1 : static_cast<int32_t>(u - 1)};
-      }
-      chunk_h.resize(cnt * D);
-      session->forward_trie_batch(nodes.data(), static_cast<uint32_t>(cnt), base_pos,
-                                  /*commit_to_cache=*/true, chunk_h.data());
+    constexpr size_t chunk = sylm_session::kBatchRows;
+    for (size_t off = 0; off < n_new; off += chunk) {
+      const uint32_t pos = static_cast<uint32_t>(common + off);
+      session->prefill(ids.data() + pos, static_cast<uint32_t>(std::min(chunk, n_new - off)), pos);
       if (session->cancelled()) break;
-      if (off + cnt == n_new) {
-        std::memcpy(session->last_hidden.data(), chunk_h.data() + (cnt - 1) * D,
-                    D * sizeof(float));
-      }
     }
   }
   // Only the suffix can have been overwritten. Reusing the intact prefix
@@ -3028,16 +2996,13 @@ SYLM_API int sylm_session_set_context(sylm_session_t* session, const char* utf8_
     return -1;
   }
   session->cached_ids = std::move(ids);
+  session->retain_conv_tail();
   return static_cast<int>(session->cached_ids.size());
 }
 
 SYLM_API int sylm_score_candidates(sylm_session_t* session, const char* const* candidates_utf8,
                                    size_t candidate_count, float* out_scores, int length_norm) {
   if (!session || !session->model || !candidates_utf8 || !out_scores) return -1;
-  if (session->v10_session) {
-    return static_cast<int>(syv10_score_candidates(session->v10_session, candidates_utf8,
-                                                   candidate_count, out_scores, length_norm));
-  }
   if (candidate_count == 0) return 0;
   if (session->cached_ids.empty() && sylm_session_set_context(session, "", 0) < 0) return -1;
   const uint32_t base_pos = static_cast<uint32_t>(session->cached_ids.size());
@@ -3138,6 +3103,9 @@ SYLM_API int sylm_score_candidates(sylm_session_t* session, const char* const* c
 
   if (n_new >= 0) {
     if (n_new > 0) {
+      if (start_idx > 0 && session->cand_pool.nodes.size() > sylm_session::kWarmPrefixRows) {
+        start_idx = session->compact_prefixes(start_idx, cand_parents);
+      }
       const uint32_t total_n = static_cast<uint32_t>(session->cand_pool.nodes.size());
       session->cand_hiddens.resize(static_cast<size_t>(total_n) * D);
       session->step_pool_batch(session->cand_pool, start_idx, static_cast<uint32_t>(n_new),
@@ -3208,6 +3176,7 @@ SYLM_API int sylm_score_candidates(sylm_session_t* session, const char* const* c
     if (length_norm) total /= static_cast<float>(cids.size());
     out_scores[idx] = total;
   }
+  session->retain_conv_tail();
   return 0;
 }
 
@@ -3219,7 +3188,7 @@ inline bool is_ascii_word_char(unsigned char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
 }
 
-inline bool is_valid_utf8_ime_text(const std::string& s) {
+inline bool is_valid_utf8_ime_text(std::string_view s) {
   if (s.empty()) return false;
   const unsigned char* p = reinterpret_cast<const unsigned char*>(s.data());
   const size_t n = s.size();
@@ -3290,7 +3259,7 @@ int predict_next_impl(sylm_session_t* session, int beam_width, int max_steps, in
   if (!allow_ascii_word_continuation && !session->cached_ids.empty()) {
     uint32_t last_tid = session->cached_ids.back();
     if (last_tid < session->model->id_to_bytes.size()) {
-      const std::string& last_s = session->model->id_to_bytes[last_tid];
+      const std::string_view last_s = session->model->id_to_bytes[last_tid];
       if (!last_s.empty() && is_ascii_word_char(static_cast<unsigned char>(last_s.back()))) {
         block_step0_ascii_word = true;
       }
@@ -3313,7 +3282,7 @@ int predict_next_impl(sylm_session_t* session, int beam_width, int max_steps, in
       uint32_t b = tid - kByteOffset;
       if (b < 0x20 || b >= 0x7F) return true;
     }
-    const std::string& s = session->model->id_to_bytes[tid];
+    const std::string_view s = session->model->id_to_bytes[tid];
     if (!is_valid_utf8_ime_text(s)) return true;
     bool all_space = true;
     for (unsigned char c : s) {
@@ -3478,17 +3447,6 @@ extern "C" {
 
 SYLM_API int sylm_predict_next(sylm_session_t* session, int beam_width, int max_steps, int top_k,
                                sylm_prediction_t* out_preds) {
-  if (session && session->v10_session) {
-    if (!out_preds || top_k <= 0) return 0;
-    std::vector<syv10_prediction_t> tmp(static_cast<size_t>(top_k));
-    int n = syv10_predict_next(session->v10_session, beam_width, max_steps, top_k, tmp.data());
-    if (n <= 0) return 0;
-    for (int i = 0; i < n; ++i) {
-      std::memcpy(out_preds[i].text, tmp[i].text, sizeof(out_preds[i].text));
-      out_preds[i].score = tmp[i].score;
-    }
-    return n;
-  }
   return predict_next_impl(session, beam_width, max_steps, top_k, out_preds,
                            /*allow_ascii_word_continuation=*/false);
 }
@@ -3497,18 +3455,6 @@ SYLM_API int sylm_complete_prefix(sylm_session_t* session, const char* prefix_ut
                                   size_t prefix_len, int max_steps, int top_k,
                                   sylm_prediction_t* out_preds) {
   if (!session || !session->model || !prefix_utf8 || prefix_len == 0 || !out_preds) return 0;
-  if (session->v10_session) {
-    if (top_k <= 0) return 0;
-    std::vector<syv10_prediction_t> tmp(static_cast<size_t>(top_k));
-    int n = syv10_complete_prefix(session->v10_session, prefix_utf8, prefix_len, max_steps, top_k,
-                                  tmp.data());
-    if (n <= 0) return 0;
-    for (int i = 0; i < n; ++i) {
-      std::memcpy(out_preds[i].text, tmp[i].text, sizeof(out_preds[i].text));
-      out_preds[i].score = tmp[i].score;
-    }
-    return n;
-  }
   if (session->cached_ids.empty()) {
     sylm_session_set_context(session, "", 0);
   }
@@ -3527,6 +3473,7 @@ SYLM_API int sylm_complete_prefix(sylm_session_t* session, const char* prefix_ut
                             /*allow_ascii_word_continuation=*/true);
   session->cached_ids = std::move(saved_ids);
   session->last_hidden = std::move(saved_hidden);
+  session->retain_conv_tail();
   return n;
 }
 
@@ -3534,18 +3481,6 @@ SYLM_API int sylm_generate_from_pinyin(sylm_session_t* session, const char* cons
                                        const char* const* allowed_chars_utf8, size_t syllable_count,
                                        int beam_width, int top_k, sylm_hypothesis_t* out_hyps) {
   if (!session || !session->model || !syllables || !allowed_chars_utf8 || !out_hyps) return 0;
-  if (session->v10_session) {
-    if (syllable_count == 0 || top_k <= 0) return 0;
-    std::vector<syv10_hypothesis_t> tmp(static_cast<size_t>(top_k));
-    int n = syv10_generate_from_pinyin(session->v10_session, syllables, allowed_chars_utf8,
-                                       syllable_count, beam_width, top_k, tmp.data());
-    if (n <= 0) return 0;
-    for (int i = 0; i < n; ++i) {
-      std::memcpy(out_hyps[i].text, tmp[i].text, sizeof(out_hyps[i].text));
-      out_hyps[i].score = tmp[i].score;
-    }
-    return n;
-  }
   if (syllable_count == 0 || top_k <= 0) return 0;
   if (session->cached_ids.empty()) {
     sylm_session_set_context(session, "", 0);
@@ -3590,9 +3525,7 @@ SYLM_API int sylm_generate_from_pinyin(sylm_session_t* session, const char* cons
       else if ((b0 & 0xF0) == 0xE0) clen = 3;
       else if ((b0 & 0xF8) == 0xF0) clen = 4;
       if (i + clen <= n) {
-        std::string ch(raw + i, clen);
-        auto uit = m->unicode_map.find(ch);
-        if (uit != m->unicode_map.end()) dst.push_back(uit->second);
+        if (uint32_t id = m->unicode_id(std::string_view(raw + i, clen))) dst.push_back(id);
       }
       i += clen;
     }
@@ -3745,10 +3678,6 @@ SYLM_API int sylm_score_token_profile(sylm_session_t* session, const char* candi
   if (!session || !session->model || !candidate_utf8 || !out_char_scores || max_chars == 0) {
     return -1;
   }
-  if (session->v10_session) {
-    return syv10_score_token_profile(session->v10_session, candidate_utf8, out_char_scores,
-                                     max_chars);
-  }
   if (candidate_utf8[0] == '\0') return 0;
   if (session->cached_ids.empty()) {
     sylm_session_set_context(session, "", 0);
@@ -3773,7 +3702,7 @@ SYLM_API int sylm_score_token_profile(sylm_session_t* session, const char* candi
       size_t limit = std::min(m->max_ascii_len, nbytes - i);
       bool matched = false;
       for (size_t l = limit; l >= 2; --l) {
-        std::string key(reinterpret_cast<const char*>(raw + i), l);
+        std::string_view key(reinterpret_cast<const char*>(raw + i), l);
         auto it = m->ascii_map.find(key);
         if (it != m->ascii_map.end()) {
           tokens.push_back(it->second);
@@ -3797,10 +3726,9 @@ SYLM_API int sylm_score_token_profile(sylm_session_t* session, const char* candi
       else if ((b0 & 0xF0) == 0xE0) seq_len = 3;
       else if ((b0 & 0xF8) == 0xF0) seq_len = 4;
       if (i + seq_len <= nbytes) {
-        std::string key(reinterpret_cast<const char*>(raw + i), seq_len);
-        auto it = m->unicode_map.find(key);
-        if (it != m->unicode_map.end()) {
-          tokens.push_back(it->second);
+        std::string_view key(reinterpret_cast<const char*>(raw + i), seq_len);
+        if (uint32_t id = m->unicode_id(key)) {
+          tokens.push_back(id);
           char_tok_counts.push_back(1);
           i += seq_len;
           continue;
@@ -3903,19 +3831,6 @@ SYLM_API int sylm_patch_span(sylm_session_t* session, const char* prefix_utf8,
                              const char* suffix_utf8, int beam_width, int top_k,
                              sylm_hypothesis_t* out_hyps) {
   if (!session || !session->model || !allowed_chars_utf8 || !out_hyps) return 0;
-  if (session->v10_session) {
-    if (span_len == 0 || span_len > 6 || top_k <= 0) return 0;
-    std::vector<syv10_hypothesis_t> tmp(static_cast<size_t>(top_k));
-    int n = syv10_patch_span(session->v10_session, prefix_utf8, allowed_chars_utf8,
-                             allowed_penalties, span_len, suffix_utf8, beam_width, top_k,
-                             tmp.data());
-    if (n <= 0) return 0;
-    for (int i = 0; i < n; ++i) {
-      std::memcpy(out_hyps[i].text, tmp[i].text, sizeof(out_hyps[i].text));
-      out_hyps[i].score = tmp[i].score;
-    }
-    return n;
-  }
   if (span_len == 0 || span_len > 6 || top_k <= 0) return 0;
   if (session->cached_ids.empty()) {
     sylm_session_set_context(session, "", 0);
@@ -3961,13 +3876,11 @@ SYLM_API int sylm_patch_span(sylm_session_t* session, const char* prefix_utf8,
       else if ((b0 & 0xF0) == 0xE0) clen = 3;
       else if ((b0 & 0xF8) == 0xF0) clen = 4;
       if (i + clen <= n) {
-        std::string ch(raw + i, clen);
-        auto uit = m->unicode_map.find(ch);
-        if (uit != m->unicode_map.end()) {
+        if (uint32_t id = m->unicode_id(std::string_view(raw + i, clen))) {
           float pen = pens ? pens[cp_idx] : 0.0f;
-          auto bit = best_pen.find(uit->second);
+          auto bit = best_pen.find(id);
           if (bit == best_pen.end() || pen > bit->second) {
-            best_pen[uit->second] = pen;
+            best_pen[id] = pen;
           }
         }
       }

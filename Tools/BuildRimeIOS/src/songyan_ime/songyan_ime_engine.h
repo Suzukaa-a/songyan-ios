@@ -2,7 +2,7 @@
 // Unified 3-stage native Songyan IME engine:
 //   Stage 1: Pluggable frontend (26-key / 6 Double Pinyin / 9-key T9 / Jyutping) -> SyllableLattice
 //   Stage 2: Unified Beam Viterbi Lattice + UserDB + Native One-Breath CSW & English spans
-//   Stage 3: Direct v10 LM rescorer (with schema-aware allowed_packs) + OpenCC + lazy pagination
+//   Stage 3: On-device language model + OpenCC + lazy pagination
 #ifndef SONGYAN_IME_ENGINE_H_
 #define SONGYAN_IME_ENGINE_H_
 
@@ -20,20 +20,13 @@
 
 namespace songyan::ime {
 
-struct ImeGeneration {
-  const std::atomic<uint64_t>& current;
-  uint64_t expected;
-  bool stale() const { return current.load(std::memory_order_acquire) != expected; }
-};
-
 class IImeScorer {
  public:
   virtual ~IImeScorer() = default;
   // Only models calibrated on both original and approximate spellings may mix their scores.
   virtual bool SupportsSpellingRescore() const { return false; }
 
-  // Scores candidate sentences given left context and active schema language packs.
-  // `allowed_packs` enforces zero cross-language bleed (e.g. [cmn,en] vs [yue,en]).
+  // The schema limits which readings the spelling search may add.
   virtual void ScoreCandidates(std::string_view context_left,
                                uint8_t allowed_packs,
                                const std::vector<std::string_view>& candidates,
@@ -125,7 +118,7 @@ class ImeEngine {
 
   void SetLexicon(std::shared_ptr<IImeLexicon> lexicon);
   void SetScorer(std::shared_ptr<IImeScorer> scorer);
-  void SetContextLeft(std::string context_left);
+  const std::string& SetContextLeft(std::string context_left);
   void SetPrivacyGuard(bool enabled);
 
   // Editing actions (pure state transitions on immutable session buffer).
@@ -151,7 +144,7 @@ class ImeEngine {
   //     from the key-input thread to immediately cancel pending Stage 2 work.
   //   - GetSnapshotFast() runs Stage 1 ONLY (lattice + lexicon + UserDB + CSW,
   //     <0.5 ms p95, ZERO neural LM wait, lm_rescored=false).
-  //   - RescoreIfCurrent(expected_gen) runs Stage 2 (v10 LM) ONLY while
+  //   - RescoreIfCurrent(expected_gen) runs Stage 2 (neural LM) ONLY while
   //     CurrentGeneration() == expected_gen, aborting immediately if a newer key
   //     arrived before or during scoring (never overwrites a newer snapshot).
   //   - GetSnapshot() runs Stage 1 + Stage 2 synchronously (convenience/fallback).
@@ -180,6 +173,7 @@ class ImeEngine {
     bool exhausted = false;
   };
 
+  void ApplyPrivacy(bool enabled);
   void InvalidateDecode();
   void EnsureDecodedFast();
   void EnsureHomophonesLoaded(size_t target_count);
@@ -199,6 +193,7 @@ class ImeEngine {
 
   // Session state.
   std::string context_left_;
+  bool context_windowed_ = false;
   std::string raw_input_;
   size_t cursor_pos_ = 0;
   std::vector<TouchOffset> touch_trace_;

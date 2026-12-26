@@ -1,6 +1,6 @@
 // Original Songyan implementation; GPL-3.0-only (see repository LICENSE).
 // Live End-to-End test linking songyan_ime against real librime, real
-// songyan-pinyin schemas/dicts/OpenCC, and real v10 .sybase + .sypack weights.
+// songyan-pinyin schemas/dicts/OpenCC, and a real .sylm typing model.
 #include <algorithm>
 #include <atomic>
 #include <cassert>
@@ -22,7 +22,7 @@
 #include <rime/service.h>
 
 #include "songyan_ime_bridge.h"
-#include "songyan_omni_v10.h"
+#include "songyan_lm.h"
 
 namespace fs = std::filesystem;
 
@@ -39,13 +39,6 @@ std::string SongyanPinyinSchemaDir() {
 std::string OpenccShareDir() {
   return EnvOrDefault("SONGYAN_OPENCC_SHARE_DIR", ".local/engine/prefix/share/opencc");
 }
-std::string V10BasePath() {
-  return EnvOrDefault("SONGYAN_V10_BASE_PATH", "songyan_v10_s.sybase");
-}
-std::string V10YuePackPath() {
-  return EnvOrDefault("SONGYAN_V10_YUE_PACK_PATH", "pack_yue.sypack");
-}
-
 void WriteTextFile(const fs::path& path, const std::string& content) {
   fs::create_directories(path.parent_path());
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
@@ -240,40 +233,18 @@ int main(int argc, char** argv) {
   const RimeSessionId rime_sid = api->create_session();
   assert(rime_sid != 0);
 
-  // 2. Load real v10_s .sybase + mount real pack_yue.sypack.
-  const std::string base_path = V10BasePath();
-  const std::string yue_path = V10YuePackPath();
-  syv10_base_t* v10_base = nullptr;
-  assert(syv10_base_load_mmap(base_path.c_str(), SYV10_LOAD_DEFAULT, &v10_base) == SYV10_OK);
-  syv10_pack_t* yue_pack = nullptr;
-  assert(syv10_pack_load_mmap(yue_path.c_str(), SYV10_LOAD_DEFAULT, &yue_pack) == SYV10_OK);
-  syv10_session_t* v10_sess = syv10_session_create(v10_base);
-  assert(v10_sess != nullptr);
-  assert(syv10_session_set_num_threads(v10_sess, 4) == SYV10_OK);
-
-  // Verify 0.00000000 Mandarin bleed with pack_yue mounted + allowed_packs=["cmn","en"].
-  const char* bleed_cands[] = {"火锅", "货过"};
-  float pre_scores[2] = {};
-  float post_scores[2] = {};
-  assert(syv10_session_set_context(v10_sess, "今晚吃", std::strlen("今晚吃")) >= 0);
-  assert(syv10_score_candidates(v10_sess, bleed_cands, 2, pre_scores, 0) == SYV10_OK);
-  assert(syv10_session_mount_pack(v10_sess, yue_pack) == SYV10_OK);
-  const char* cmn_only[] = {"cmn", "en"};
-  assert(syv10_session_set_allowed_packs(v10_sess, cmn_only, 2) == SYV10_OK);
-  assert(syv10_session_set_context(v10_sess, "今晚吃", std::strlen("今晚吃")) >= 0);
-  assert(syv10_score_candidates(v10_sess, bleed_cands, 2, post_scores, 0) == SYV10_OK);
-  const float max_bleed =
-      std::max(std::abs(pre_scores[0] - post_scores[0]), std::abs(pre_scores[1] - post_scores[1]));
-  std::printf("[LIVE] v10 pack_yue Mandarin max_bleed=%.8f (pre=%.4f,%.4f post=%.4f,%.4f)\n",
-              max_bleed, pre_scores[0], pre_scores[1], post_scores[0], post_scores[1]);
-  assert(max_bleed == 0.0f);
+  const std::string weights = EnvOrDefault("SONGYAN_SYLM", "");
+  auto* model = sylm_model_load_mmap(weights.c_str());
+  assert(model);
+  auto* session = sylm_session_create(model);
+  assert(session);
 
   SyImeEngine* eng = syime_create_in_memory();
   assert(eng != nullptr);
-  assert(syime_attach_v10_session(eng, v10_sess) == 1);
+  assert(syime_attach_sylm_session(eng, session) == 1);
 
   // ---------------------------------------------------------------------------
-  // E2E 1: Live User T9 Bug (#86) `436943642` on REAL RIME tables + REAL v10!
+  // E2E 1: Live User T9 Bug (#86) `436943642` on REAL RIME tables + REAL LM!
   // ---------------------------------------------------------------------------
   assert(api->select_schema(rime_sid, "songyan_pinyin") == True);
   assert(syime_bind_rime_session(eng, rime_sid, /*is_t9_layout=*/1) == 1);
@@ -314,10 +285,10 @@ int main(int argc, char** argv) {
   assert(FindSnapCand(s3, "不") >= 0);
   assert(FindSnapCand(s3, "常") >= 0);
   syime_snapshot_free(&s3);
-  std::printf("[PASS] LiveE2E_1_T9Bug436943642_RealRimeAndV10\n");
+  std::printf("[PASS] LiveE2E_1_T9Bug436943642_RealRimeAndLM\n");
 
   // ---------------------------------------------------------------------------
-  // E2E 2: 26-Key Full Pinyin + Typo + Live v10 Context Rerank + PredictNext
+  // E2E 2: 26-Key Full Pinyin + Typo + Live LM Context Rerank + PredictNext
   // ---------------------------------------------------------------------------
   assert(syime_bind_rime_session(eng, rime_sid, /*is_t9_layout=*/0) == 1);
   syime_set_context_left(eng, "今晚吃");
@@ -325,7 +296,7 @@ int main(int argc, char** argv) {
   SyImeSnapshot sh{};
   assert(syime_get_snapshot(eng, 0, 16, &sh) == 1);
   assert(sh.candidate_count >= 2);
-  // Real v10_s .sybase MUST lift `火锅` (dict weight 80k) above `货过` (dict weight 250k)!
+  // Context should outweigh the higher dictionary frequency of the homophone.
   assert(std::strcmp(sh.candidates[0].text, "火锅") == 0);
   assert(sh.allowed_packs == (SYIME_PACK_CMN | SYIME_PACK_EN));
   syime_snapshot_free(&sh);
@@ -344,11 +315,11 @@ int main(int argc, char** argv) {
   assert(FindSnapCand(st, "今天") >= 0);
   syime_snapshot_free(&st);
 
-  // Live v10 next-word prediction.
+  // Live LM next-word prediction.
   char pred_buf[512] = {};
   const int npreds = syime_predict_next(eng, 4, pred_buf, sizeof(pred_buf));
   assert(npreds > 0 && pred_buf[0] != '\0');
-  std::printf("[PASS] LiveE2E_2_Pinyin26_Typo_V10Rerank_Predict (preds=%d)\n", npreds);
+  std::printf("[PASS] LiveE2E_2_Pinyin26_Typo_LMRerank_Predict (preds=%d)\n", npreds);
 
   // ---------------------------------------------------------------------------
   // E2E 3: Xiaohe Double Pinyin (`songyan_flypy`) on REAL RIME tables
@@ -383,7 +354,7 @@ int main(int argc, char** argv) {
   std::printf("[PASS] LiveE2E_4_Jyutping_Real26kDict_RealPackYue\n");
 
   // ---------------------------------------------------------------------------
-  // E2E 5: One-Breath CSW on REAL 40k `songyan_en.dict.yaml` + REAL v10!
+  // E2E 5: One-Breath CSW on REAL 40k `songyan_en.dict.yaml` + REAL LM!
   // ---------------------------------------------------------------------------
   assert(api->select_schema(rime_sid, "songyan_pinyin") == True);
   assert(syime_bind_rime_session(eng, rime_sid, 0) == 1);
@@ -416,7 +387,7 @@ int main(int argc, char** argv) {
   assert(syime_get_snapshot(eng, 0, 16, &scsw) == 1);
   assert(FindSnapCand(scsw, "开个meeting") >= 0);
   syime_snapshot_free(&scsw);
-  std::printf("[PASS] LiveE2E_5_OneBreathCSW_RealSongyanEnAndV10\n");
+  std::printf("[PASS] LiveE2E_5_OneBreathCSW_RealSongyanEnAndLM\n");
 
   // ---------------------------------------------------------------------------
   // E2E 6: OpenCC s2t on REAL OpenCC .ocd2 + Canonical UserDB Provenance
@@ -513,10 +484,10 @@ int main(int argc, char** argv) {
     hint_reader.join();
   }
   assert(syime_current_generation(eng) > gen_before_rebind);
-  assert(syime_attach_v10_session(eng, v10_sess) == 1);
+  assert(syime_attach_sylm_session(eng, session) == 1);
   syime_set_context_left(eng, "今晚吃");
 
-  // 9a. Rapid burst typing: Stage 1 fast snapshot NEVER waits on v10 (p95 < 1.0 ms).
+  // 9a. Rapid burst typing: Stage 1 fast snapshot NEVER waits on LM (p95 < 1.0 ms).
   std::vector<double> stage1_ms;
   uint64_t prev_gen = syime_current_generation(eng);
   const std::string burst = "huoguo";
@@ -544,7 +515,7 @@ int main(int argc, char** argv) {
               stage1_ms.size(), s1_p50, s1_p95);
   assert(s1_p95 < 1.0);
 
-  // 9b. Stale Stage 2 call aborts immediately in <0.05 ms (0 ms wasted on v10).
+  // 9b. Stale Stage 2 call aborts immediately in <0.05 ms (0 ms wasted on LM).
   {
     SyImeSnapshot aborted{};
     const auto t0 = std::chrono::steady_clock::now();
@@ -557,7 +528,7 @@ int main(int argc, char** argv) {
   }
 
   // 9c. Multi-threaded mid-rescore cancellation: concurrent keystroke thread bumps
-  // generation hint while Stage 2 is running -> stale v10 result MUST be dropped!
+  // generation hint while Stage 2 is running -> stale LM result MUST be dropped!
   {
     syime_clear(eng);
     FeedKeys(eng, "huoguo");
@@ -609,16 +580,16 @@ int main(int argc, char** argv) {
   std::printf("[PASS] LiveE2E_9_TwoStage_RapidBurst_And_StaleGenerationCancellation\n");
 
   // ---------------------------------------------------------------------------
-  // E2E 10: Real-RIME + Real-v10 End-to-End Latency Benchmark (lexicon-only & v10)
+  // E2E 10: Real-RIME + Real-LM End-to-End Latency Benchmark (lexicon-only & LM)
   // ---------------------------------------------------------------------------
   auto run_bench = [&](const char* label, const char* schema, int is_t9,
-                       bool with_v10, const std::vector<std::string>& seqs) {
+                       bool with_lm, const std::vector<std::string>& seqs) {
     assert(api->select_schema(rime_sid, schema) == True);
     assert(syime_bind_rime_session(eng, rime_sid, is_t9) == 1);
-    assert(syime_attach_v10_session(eng, with_v10 ? static_cast<void*>(v10_sess) : nullptr) == 1);
+    assert(syime_attach_sylm_session(eng, with_lm ? static_cast<void*>(session) : nullptr) == 1);
     syime_set_context_left(eng, "");
     std::vector<double> ms_samples;
-    for (int rep = 0; rep < (with_v10 ? 4 : 15); ++rep) {
+    for (int rep = 0; rep < (with_lm ? 4 : 15); ++rep) {
       for (const auto& seq : seqs) {
         syime_clear(eng);
         for (char c : seq) {
@@ -643,16 +614,15 @@ int main(int argc, char** argv) {
   run_bench("RealRime Pinyin26 (no-LM)", "songyan_pinyin", 0, false, {"jintiantianqibucuo", "wobajavadaimapushdaogithub"});
   run_bench("RealRime Xiaohe (no-LM)", "songyan_flypy", 0, false, {"ulpb", "vsgo"});
   run_bench("RealRime Jyutping26k (no-LM)", "songyan_jyutping", 0, false, {"neisikzofaanmei", "ngodeiheoijamcaa"});
-  run_bench("RealRime+v10s T9", "songyan_pinyin", 1, true, {"436943642", "94664486"});
-  run_bench("RealRime+v10s Pinyin26+CSW", "songyan_pinyin", 0, true, {"huoguo", "kaigemeetingliaoapi"});
-  run_bench("RealRime+v10s+Yue Jyutping", "songyan_jyutping", 0, true, {"neisikzofaanmei"});
+  run_bench("RealRime+LM T9", "songyan_pinyin", 1, true, {"436943642", "94664486"});
+  run_bench("RealRime+LM Pinyin26+CSW", "songyan_pinyin", 0, true, {"huoguo", "kaigemeetingliaoapi"});
+  run_bench("RealRime+LM+Yue Jyutping", "songyan_jyutping", 0, true, {"neisikzofaanmei"});
 
   syime_destroy(eng);
-  syv10_session_free(v10_sess);
-  syv10_pack_release(yue_pack);
-  syv10_base_release(v10_base);
+  sylm_session_free(session);
+  sylm_model_free(model);
   api->destroy_session(rime_sid);
   api->finalize();
-  std::printf("ALL 10 LIVE RIME + V10 SONGYAN_IME E2E TESTS PASSED.\n");
+  std::printf("ALL 10 LIVE RIME + LM SONGYAN_IME E2E TESTS PASSED.\n");
   return 0;
 }

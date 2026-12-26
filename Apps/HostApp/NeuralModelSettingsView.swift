@@ -3,7 +3,7 @@ import RimeBridge
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings > 语言模型: import, select, and delete on-device SongyanLM models and language packs.
+/// Settings > 语言模型: import, select, and delete on-device SongyanLM models.
 struct NeuralModelSettingsView: View {
     private static func friendlyName(for displayName: String) -> String {
         switch displayName.lowercased() {
@@ -16,24 +16,8 @@ struct NeuralModelSettingsView: View {
         }
     }
 
-    private static func localizedPackLanguage(_ code: String) -> String {
-        switch code.lowercased() {
-        case "cmn":
-            return String(localized: "普通话")
-        case "yue":
-            return String(localized: "粤语")
-        case "ja":
-            return String(localized: "日语")
-        case "en":
-            return String(localized: "英语")
-        default:
-            return code
-        }
-    }
-
     @ObservedObject private var center = SchemeImportCenter.shared
     @State private var settings = SongyanLMRuntime.Settings()
-    @State private var packLanguageCodes: [String: String] = [:]
     @State private var showingImporter = false
     @State private var applying = false
     @State private var notice: String?
@@ -97,36 +81,6 @@ struct NeuralModelSettingsView: View {
                 Text("正在使用")
             }
 
-            if !settings.packs.isEmpty {
-                Section {
-                    ForEach(settings.packs) { pack in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(pack.displayName)
-                                    .foregroundStyle(.primary)
-                                Text(packSubtitle(for: pack))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button(role: .destructive) {
-                                removePack(pack)
-                            } label: {
-                                Image(systemName: "trash")
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel(String(localized: "删除"))
-                            .disabled(busy)
-                        }
-                    }
-                    .onDelete(perform: deletePacks)
-                } header: {
-                    Text(String(localized: "语言包"))
-                } footer: {
-                    Text(String(localized: "启用兼容的语言模型后会自动使用已导入的语言包。"))
-                }
-            }
-
             Section {
                 Toggle(
                     String(localized: "上屏联想预测"),
@@ -141,7 +95,7 @@ struct NeuralModelSettingsView: View {
             }
 
             Section {
-                Button(String(localized: "导入语言模型或语言包")) {
+                Button(String(localized: "导入语言模型")) {
                     showingImporter = true
                 }
                 .accessibilityIdentifier("neural-model.import-file")
@@ -171,29 +125,10 @@ struct NeuralModelSettingsView: View {
     private func reload() {
         let dir = directory
         Task {
-            let loaded = await Task.detached(priority: .userInitiated) {
-                () -> (SongyanLMRuntime.Settings, [String: String]) in
-                let loadedSettings = SongyanLMRuntime.loadSettings(in: dir)
-                var codes: [String: String] = [:]
-                for pack in loadedSettings.packs {
-                    let fileURL = dir.appendingPathComponent(pack.name)
-                    if let packName = SongyanLMRuntime.inspectModelFile(at: fileURL)?.packName, !packName.isEmpty {
-                        codes[pack.name] = packName
-                    }
-                }
-                return (loadedSettings, codes)
+            settings = await Task.detached(priority: .userInitiated) {
+                SongyanLMRuntime.loadSettings(in: dir)
             }.value
-            settings = loaded.0
-            packLanguageCodes = loaded.1
         }
-    }
-
-    private func packSubtitle(for pack: SongyanLMRuntime.StoredModel) -> String {
-        let sizeText = ByteCountFormatter.string(fromByteCount: pack.size, countStyle: .file)
-        if let code = packLanguageCodes[pack.name], !code.isEmpty {
-            return "\(Self.localizedPackLanguage(code)) · \(sizeText)"
-        }
-        return sizeText
     }
 
     private func selectModel(_ name: String?) {
@@ -279,66 +214,26 @@ struct NeuralModelSettingsView: View {
         }
     }
 
-    private func deletePacks(at offsets: IndexSet) {
-        let removed = offsets.map { settings.packs[$0] }
-        for item in removed {
-            removePack(item)
-        }
-    }
-
-    private func removePack(_ pack: SongyanLMRuntime.StoredModel) {
-        guard !busy else { return }
-        do {
-            settings = try SongyanLMRuntime.removePack(named: pack.name, in: directory)
-            packLanguageCodes.removeValue(forKey: pack.name)
-            errorMessage = nil
-        } catch {
-            errorMessage = String(localized: "删除语言包失败，请重试。")
-        }
-    }
-
     private func handleImport(_ result: Result<[URL], Error>) {
         guard case .success(let urls) = result, let picked = urls.first else { return }
         let scoped = picked.startAccessingSecurityScopedResource()
         defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
         do {
-            let kind = try storeModelFile(from: picked, displayName: picked.lastPathComponent)
-            if kind == .v10Pack {
-                notice = String(localized: "语言包已导入，启用兼容的语言模型后会自动生效。")
-            } else {
-                notice = String(localized: "模型已导入，轻点列表中的模型即可启用。")
-            }
+            try storeModelFile(from: picked, displayName: picked.lastPathComponent)
+            notice = String(localized: "模型已导入，轻点列表中的模型即可启用。")
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    /// Validates and stores a `.sylm`, `.sybase`, or `.sypack` file without triggering a Rime redeploy.
-    private func storeModelFile(from source: URL, displayName: String) throws -> SongyanLMRuntime.ModelKind {
-        guard let info = SongyanLMRuntime.inspectModelFile(at: source),
-            info.kind == .legacyV9 || info.kind == .v10Base || info.kind == .v10Pack
-        else {
+    private func storeModelFile(from source: URL, displayName: String) throws {
+        guard SongyanLMRuntime.validateModelFile(at: source) else {
             throw NSError(
                 domain: "SongyanLM", code: 1,
-                userInfo: [NSLocalizedDescriptionKey: String(localized: "所选文件不是可用的语言模型或语言包。")])
+                userInfo: [NSLocalizedDescriptionKey: String(localized: "无法读取语言模型，请选择 .sylm 文件。")])
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let ext = SongyanLMRuntime.fileExtension(for: info.kind)
-        if info.kind == .v10Pack {
-            let rawPack = info.packName ?? ""
-            let safePack = rawPack.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
-            let prefix = safePack.isEmpty ? "pack" : "pack-\(safePack)"
-            let storedName = "songyan-\(prefix)-\(UUID().uuidString.prefix(8)).\(ext)"
-            let stored = try SongyanLMRuntime.storePack(
-                from: source, canonicalFileName: storedName, displayName: displayName, in: directory)
-            settings = SongyanLMRuntime.loadSettings(in: directory)
-            if let packName = info.packName, !packName.isEmpty {
-                packLanguageCodes[stored.name] = packName
-            }
-            errorMessage = nil
-            return .v10Pack
-        }
-        let storedName = "songyan-lm-\(UUID().uuidString.prefix(8)).\(ext)"
+        let storedName = "songyan-lm-\(UUID().uuidString.prefix(8)).sylm"
         let dest = directory.appendingPathComponent(storedName)
         if FileManager.default.fileExists(atPath: dest.path) {
             try FileManager.default.removeItem(at: dest)
@@ -356,6 +251,5 @@ struct NeuralModelSettingsView: View {
         try SongyanLMRuntime.saveSettings(next, in: directory)
         settings = next
         errorMessage = nil
-        return info.kind
     }
 }

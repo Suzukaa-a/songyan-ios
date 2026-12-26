@@ -491,21 +491,12 @@ final class SongyanPinyinSettingsTests: XCTestCase {
 
     func testManagedModelInventoryAndUpgradePendingDetection() {
         typealias Tier = SongyanPinyinSettings.PerformanceTier
-
-        let packSpec = Tier.RequiredModelFile(
-            fileName: "songyan_v10_yue.sypack",
-            kind: .languagePack,
-            url: Tier.modelBaseURL.appendingPathComponent("songyan_v10_yue.sypack"),
-            approxBytes: 12_000_000)
-        XCTAssertEqual(packSpec.kind, .languagePack)
-
         XCTAssertTrue(Tier.isManagedNeuralFileName("songyan_lm_18m_q4.sylm"))
         XCTAssertTrue(Tier.isManagedNeuralFileName("SONGYAN_LM_30M_Q4.SYLM"))
         XCTAssertTrue(Tier.isManagedNeuralFileName("songyan_lm_50m_q4.sylm"))
         XCTAssertTrue(Tier.isManagedGrammarFileName("songyan_gram_12m.sygr"))
         XCTAssertTrue(Tier.isManagedFileName("songyan_lm_18m_q4.sylm"))
-        XCTAssertFalse(Tier.isManagedFileName("user_custom_model.sybase"))
-        XCTAssertFalse(Tier.isManagedFileName("custom_pack_yue.sypack"))
+        XCTAssertFalse(Tier.isManagedFileName("user_custom_model.sylm"))
 
         XCTAssertEqual(
             Tier.light.supersededManagedNeuralFileNames,
@@ -521,32 +512,8 @@ final class SongyanPinyinSettingsTests: XCTestCase {
         XCTAssertFalse(Tier.off.hasManagedUpgradePending(activeModelName: "songyan_lm_18m_q4.sylm"))
         // Matching active file on `.light` has no pending upgrade.
         XCTAssertFalse(Tier.light.hasManagedUpgradePending(activeModelName: "songyan_lm_18m_q4.sylm"))
-        // Legacy v9 `.sylm` while target spec is v10 `.sybase` triggers upgrade detection.
-        XCTAssertTrue(
-            Tier.hasManagedUpgradePending(
-                activeModelName: "songyan_lm_18m_q4.sylm",
-                targetModelFileName: "songyan_v10_s.sybase",
-                requiredPackFileNames: [],
-                installedPackNames: []))
-        // Missing required `.sypack` triggers upgrade detection even when base model matches.
-        XCTAssertTrue(
-            Tier.hasManagedUpgradePending(
-                activeModelName: "songyan_v10_s.sybase",
-                targetModelFileName: "songyan_v10_s.sybase",
-                requiredPackFileNames: ["songyan_v10_yue.sypack"],
-                installedPackNames: []))
-        XCTAssertFalse(
-            Tier.hasManagedUpgradePending(
-                activeModelName: "songyan_v10_s.sybase",
-                targetModelFileName: "songyan_v10_s.sybase",
-                requiredPackFileNames: ["songyan_v10_yue.sypack"],
-                installedPackNames: ["songyan_v10_yue.sypack"]))
-        // Custom user-imported model is never treated as a stale managed file.
-        XCTAssertFalse(
-            Tier.hasManagedUpgradePending(
-                activeModelName: "my_custom_v10.sybase",
-                targetModelFileName: "songyan_v10_s.sybase",
-                requiredPackFileNames: [],
-                installedPackNames: []))
+        XCTAssertTrue(Tier.light.hasManagedUpgradePending(activeModelName: "songyan_lm_30m_q4.sylm"))
+        XCTAssertTrue(Tier.balance.hasManagedUpgradePending(activeModelName: nil))
+        XCTAssertFalse(Tier.balance.hasManagedUpgradePending(activeModelName: "user.sylm"))
     }
 }

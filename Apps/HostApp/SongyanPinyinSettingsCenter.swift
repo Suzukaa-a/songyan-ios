@@ -105,8 +105,6 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         await migrateRetiredFuzzyIfNeeded(item.active)
     }
 
-    /// Re-reads downloaded managed model footprint and checks whether the active tier has a
-    /// pending managed upgrade (for example, from legacy v9 `.sylm` to v10 `.sybase` + `.sypack`).
     func refreshManagedModelStorage() async {
         let currentPackageID = packageID
         let currentTier = saved.performanceTier
@@ -120,11 +118,7 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                 additionalDirectories: extraDirs,
                 managedFileNames: SongyanPinyinSettings.PerformanceTier.allKnownManagedFileNames)
             let lmSettings = SongyanLMRuntime.loadSettings(in: neuralDir)
-            let packNames = lmSettings.packs.flatMap { [$0.name, $0.displayName] }
-            let pending = currentTier.hasManagedUpgradePending(
-                activeModelName: lmSettings.activeModel,
-                installedPackNames: packNames)
-            return (bytes, pending)
+            return (bytes, currentTier.hasManagedUpgradePending(activeModelName: lmSettings.activeModel))
         }.value
         managedModelsBytes = result.0
         upgradeAvailable = result.1
@@ -461,18 +455,6 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                     try await Task.detached(priority: .userInitiated) {
                         try Self.storeNeuralModel(from: tempFile, canonicalFileName: file.fileName)
                     }.value
-                case .languagePack:
-                    let valid = await Task.detached(priority: .userInitiated) {
-                        SongyanLMRuntime.validatePackFile(at: tempFile)
-                    }.value
-                    guard valid else {
-                        throw TierTransferError.invalidModel(
-                            String(localized: "下载的语言包文件无效，请重试。"))
-                    }
-                    try await Task.detached(priority: .userInitiated) {
-                        _ = try SongyanLMRuntime.storePack(
-                            from: tempFile, canonicalFileName: file.fileName, in: RimePaths.neuralModelsDirectory())
-                    }.value
                 }
                 completedApprox += file.approxBytes
                 downloadProgress = min(Double(completedApprox) / Double(totalApprox), 1)
@@ -661,10 +643,7 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
             SongyanPinyinSettings.PerformanceTier.lm30mFileName:
             return String(localized: "松烟语言模型")
         default:
-            if lower.hasSuffix(".sypack") {
-                return String(localized: "松烟语言包")
-            }
-            if lower.hasSuffix(".sybase") || lower.hasSuffix(".sylm") {
+            if lower.hasSuffix(".sylm") {
                 return String(localized: "松烟语言模型")
             }
             return fileName
@@ -729,11 +708,6 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                         continue
                     }
                     missing.append(file)
-                case .languagePack:
-                    if Self.findStoredLanguagePack(fileName: file.fileName, in: neuralDir) != nil {
-                        continue
-                    }
-                    missing.append(file)
                 }
             }
             return LocalModelInspection(
@@ -760,24 +734,6 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         return nil
     }
 
-    private nonisolated static func findStoredLanguagePack(fileName: String, in dir: URL) -> URL? {
-        let lower = fileName.lowercased()
-        let settings = SongyanLMRuntime.loadSettings(in: dir)
-        if let existing = settings.packs.first(where: {
-            $0.displayName.lowercased() == lower || $0.name.lowercased() == lower
-        }) {
-            let candidate = dir.appendingPathComponent(existing.name)
-            if SongyanLMRuntime.validatePackFile(at: candidate) {
-                return candidate
-            }
-        }
-        let direct = dir.appendingPathComponent(fileName)
-        if SongyanLMRuntime.validatePackFile(at: direct) {
-            return direct
-        }
-        return nil
-    }
-
     @discardableResult
     private nonisolated static func pruneSupersededManagedModels(
         for tier: SongyanPinyinSettings.PerformanceTier,
@@ -787,8 +743,6 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
             in: dir,
             managedModelFileNames: SongyanPinyinSettings.PerformanceTier.knownManagedNeuralFileNames,
             keepingModelFileNames: tier.requiredFileNames(for: .languageModel),
-            managedPackFileNames: SongyanPinyinSettings.PerformanceTier.knownManagedPackFileNames,
-            keepingPackFileNames: tier.requiredFileNames(for: .languagePack),
             managedGrammarFileNames: SongyanPinyinSettings.PerformanceTier.knownManagedGrammarFileNames,
             keepingGrammarFileNames: tier.requiredFileNames(for: .grammar))
     }

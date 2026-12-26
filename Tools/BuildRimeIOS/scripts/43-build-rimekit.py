@@ -189,11 +189,6 @@ def build_plugins_and_link(out, env, boost, jobs):
              "-march=armv8.2-a+dotprod", PATH_MAP, "-c", "-I", songyan_lm_dir,
              "-target", target, "-isysroot", sdk, songyan_lm_dir / "sylm_engine.cc", "-o", sylm_obj], env, log)
         objs.append(sylm_obj)
-        syv10_obj = objects / "songyan_omni_v10.o"
-        run([clangxx, "-std=c++20", "-O3", "-DNDEBUG", "-fapplication-extension", "-fvisibility=hidden",
-             "-march=armv8.2-a+dotprod+fp16", PATH_MAP, "-c", "-I", songyan_lm_dir,
-             "-target", target, "-isysroot", sdk, songyan_lm_dir / "songyan_omni_v10.cpp", "-o", syv10_obj], env, log)
-        objs.append(syv10_obj)
         sygr_obj = objects / "sygr_engine.o"
         run([clangxx, "-std=c++20", "-O3", "-DNDEBUG", "-fapplication-extension", "-fvisibility=hidden",
              PATH_MAP, "-c", "-I", songyan_lm_dir,
@@ -205,14 +200,14 @@ def build_plugins_and_link(out, env, boost, jobs):
         objs.append(lm_rime_obj)
         songyan_ime_dir = TOOLS / "src/songyan_ime"
         ime_lexicon_obj = objects / "songyan_ime_lexicon.o"
-        run([*cxx, "-DSONGYAN_IME_WITH_RIME=1", "-DSONGYAN_IME_WITH_V10=1",
+        run([*cxx, "-DSONGYAN_IME_WITH_RIME=1", "-DSONGYAN_IME_WITH_SYLM=1",
              "-I", songyan_ime_dir, "-I", songyan_lm_dir,
              songyan_ime_dir / "songyan_ime_lexicon.cc", "-o", ime_lexicon_obj], env, log)
         objs.append(ime_lexicon_obj)
-        for name in ("songyan_ime_lattice", "songyan_ime_engine", "songyan_ime_bridge", "songyan_ime_v10_scorer"):
+        for name in ("songyan_ime_lattice", "songyan_ime_engine", "songyan_ime_bridge", "songyan_ime_scorer"):
             ime_obj = objects / (name + ".o")
             run([clangxx, "-std=c++20", "-O3", "-DNDEBUG", "-fapplication-extension", "-fvisibility=hidden",
-                 "-DSONGYAN_IME_WITH_RIME=1", "-DSONGYAN_IME_WITH_V10=1", PATH_MAP, "-c",
+                 "-DSONGYAN_IME_WITH_RIME=1", "-DSONGYAN_IME_WITH_SYLM=1", PATH_MAP, "-c",
                  "-I", songyan_ime_dir, "-I", songyan_lm_dir, "-target", target, "-isysroot", sdk,
                  songyan_ime_dir / (name + ".cc"), "-o", ime_obj], env, log)
             objs.append(ime_obj)

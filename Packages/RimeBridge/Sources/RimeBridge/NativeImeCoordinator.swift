@@ -65,7 +65,7 @@ public struct NativeImeRailItem: Equatable, Sendable {
     }
 }
 
-/// Immutable UI snapshot produced by either Stage 1 (fast lattice/lexicon) or Stage 2 (v10 neural rescore).
+/// Immutable UI snapshot produced by either Stage 1 (fast lattice/lexicon) or Stage 2 (neural rescore).
 public struct NativeImeSnapshot: Equatable, Sendable {
     public let generation: UInt64
     public let lmRescored: Bool
@@ -83,6 +83,15 @@ public struct NativeImeSnapshot: Equatable, Sendable {
 
     public var isComposing: Bool {
         !rawInput.isEmpty || !preedit.isEmpty || !committedPrefix.isEmpty
+    }
+
+    // A rescore can finish on the engine queue before its page reaches the screen.
+    // The score and position may change, but the choice must consume the same keys.
+    func index(of shown: NativeImeCandidate) -> Int? {
+        candidates.firstIndex {
+            $0.spanStart == shown.spanStart && $0.spanEnd == shown.spanEnd
+                && $0.text == shown.text && $0.canonicalSyllables == shown.canonicalSyllables
+        }
     }
 
     public static let empty = NativeImeSnapshot(

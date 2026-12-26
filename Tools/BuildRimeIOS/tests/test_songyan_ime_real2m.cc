@@ -21,7 +21,6 @@
 #include "songyan_ime_bridge.h"
 #include "songyan_ime_syllables.h"
 #include "songyan_lm.h"
-#include "songyan_omni_v10.h"
 
 namespace fs = std::filesystem;
 
@@ -83,6 +82,38 @@ SyImeSnapshot TypeAndFastSnap(SyImeEngine* eng, std::string_view keys, size_t li
   return snap;
 }
 
+// Repeatedly correcting a sentence without committing must score the same
+// choices as entering the final spelling in a fresh keyboard.
+void CheckRevisedSentence(sylm_model_t* model) {
+  auto* editing = sylm_session_create(model);
+  auto* fresh = sylm_session_create(model);
+  const char* context = "今天下班以后";
+  for (auto* s : {editing, fresh})
+    assert(sylm_session_set_context(s, context, std::strlen(context)) > 0);
+
+  const char* changes[] = {"我想先去", "我们一起去", "要不要去", "去附近的", "请你带我去",
+                           "我打算去", "我得赶去", "还是一起去", "我先去", "大家都去"};
+  const char* places[] = {"楼下的机厅玩", "商场里买东西", "公园跑步", "公司拿资料",
+                          "车站接朋友", "地铁站坐车", "银行取钱", "学校接孩子"};
+  float score[8]{};
+  for (auto* prefix : changes) {
+    std::string input[8];
+    const char* words[8];
+    for (int i = 0; i < 8; ++i) {
+      input[i] = std::string(prefix) + places[i];
+      words[i] = input[i].c_str();
+    }
+    assert(sylm_score_candidates(editing, words, 8, score, 0) == 0);
+  }
+  const char* final[] = {"大家都去公园跑步", "大家都去地铁站坐车", "要不要去附近的机厅玩"};
+  float truth[3]{};
+  assert(sylm_score_candidates(editing, final, 3, score, 0) == 0);
+  assert(sylm_score_candidates(fresh, final, 3, truth, 0) == 0);
+  for (int i = 0; i < 3; ++i) assert(std::abs(score[i] - truth[i]) < 0.001f);
+  sylm_session_free(editing);
+  sylm_session_free(fresh);
+}
+
 void CheckInterruptedPrediction(sylm_model_t* model) {
   auto* reference = sylm_session_create(model);
   auto* resumed = sylm_session_create(model);
@@ -111,6 +142,21 @@ void CheckInterruptedPrediction(sylm_model_t* model) {
   assert(sylm_score_candidates(reference, words, 3, expected, 0) == 0);
   assert(sylm_score_candidates(resumed, words, 3, scores, 0) == 0);
   for (int i = 0; i < 3; ++i) assert(std::abs(expected[i] - scores[i]) < 0.001f);
+  // Backspacing through a long draft must show the same suggestions as
+  // reopening the editor at the identical cursor position.
+  const std::string prefix = "今天下班以后我们准备先去超市买点水果，路过地铁站时想起来还有一份文件落在公司，";
+  const std::string draft = prefix + "打算回去取一下再去附近那家新开的商场逛逛，顺便看看楼上的游戏机厅"
+                                     "还有没有上次一起玩过的那台机器";
+  for (const auto* tail : {"打", "打算", "打算回去取一下再"}) {
+    const std::string before_cursor = prefix + tail;
+    sylm_session_trim_memory(reference);
+    assert(sylm_session_set_context(reference, before_cursor.data(), before_cursor.size()) > 0);
+    assert(sylm_session_set_context(resumed, draft.data(), draft.size()) > 0);
+    assert(sylm_session_set_context(resumed, before_cursor.data(), before_cursor.size()) > 0);
+    const int next = sylm_predict_next(reference, 4, 2, 8, a);
+    assert(next > 0 && sylm_predict_next(resumed, 4, 2, 8, b) == next);
+    for (int i = 0; i < next; ++i) assert(std::strcmp(a[i].text, b[i].text) == 0);
+  }
   sylm_session_free(resumed);
   sylm_session_free(reference);
 }
@@ -125,8 +171,6 @@ int main() {
     return 1;
   }
   const std::string prebuilt_dir = res_dir + "/build";
-  const std::string v10_base = EnvOrDefault("SONGYAN_V10_BASE", "");
-  const std::string v10_pack = EnvOrDefault("SONGYAN_V10_PACK", "");
   const std::string sylm = EnvOrDefault("SONGYAN_SYLM", "");
 
   if (!fs::exists(prebuilt_dir + "/songyan_pinyin.table.bin")) {
@@ -135,10 +179,10 @@ int main() {
     return 1;
   }
 
-  const fs::path usr_dir = fs::temp_directory_path() / "songyan_ime_real2m_usr";
-  std::error_code ec;
-  fs::remove_all(usr_dir, ec);
-  fs::create_directories(usr_dir, ec);
+  auto folder = (fs::temp_directory_path() / "songyan_ime.XXXXXX").string();
+  const char* tmp = mkdtemp(folder.data());
+  assert(tmp != nullptr);
+  const fs::path usr_dir(tmp);
 
   RimeApi* api = rime_get_api();
   RimeTraits traits{};
@@ -158,28 +202,15 @@ int main() {
   SyImeEngine* eng = syime_create_in_memory();
   assert(eng != nullptr);
 
-  // Optional real v10_m.sybase + pack_yue.sypack attachment.
-  syv10_base_t* v10_base_handle = nullptr;
-  syv10_pack_t* v10_pack_handle = nullptr;
-  syv10_session_t* v10_sess = nullptr;
   sylm_model_t* model = nullptr;
   sylm_session_t* session = nullptr;
   if (!sylm.empty()) {
     model = sylm_model_load_mmap(sylm.c_str());
     assert(model);
     CheckInterruptedPrediction(model);
+    CheckRevisedSentence(model);
     session = sylm_session_create(model);
     assert(session && syime_attach_sylm_session(eng, session) == 1);
-  } else if (fs::exists(v10_base)) {
-    assert(syv10_base_load_mmap(v10_base.c_str(), SYV10_LOAD_DEFAULT, &v10_base_handle) == SYV10_OK);
-    v10_sess = syv10_session_create(v10_base_handle);
-    assert(v10_sess != nullptr);
-    assert(syv10_session_set_num_threads(v10_sess, 4) == SYV10_OK);
-    if (fs::exists(v10_pack)) {
-      assert(syv10_pack_load_mmap(v10_pack.c_str(), SYV10_LOAD_DEFAULT, &v10_pack_handle) == SYV10_OK);
-      assert(syv10_session_mount_pack(v10_sess, v10_pack_handle) == SYV10_OK);
-    }
-    assert(syime_attach_v10_session(eng, v10_sess) == 1);
   }
 
   // =========================================================================
@@ -187,6 +218,73 @@ int main() {
   // =========================================================================
   assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/1) == 1);
   {
+    if (session) {
+      // A cancelled dictation releases the shared KV workspace without
+      // changing the editor text. The very next key must still see the prefix.
+      syime_set_context_left(eng, "楼下有家游戏");
+      auto choices = [&] {
+        auto fast = TypeAndFastSnap(eng, "548464");
+        SyImeSnapshot ranked{};
+        assert(syime_rescore_if_current(eng, fast.generation, 0, 24, &ranked) == 1);
+        assert(FindRail(ranked, "ji") >= 0);
+        assert(FindCand(ranked, "机厅") >= 0);
+        std::vector<std::string> words;
+        for (size_t i = 0; i < ranked.candidate_count; ++i) {
+          words.emplace_back(ranked.candidates[i].text);
+        }
+        syime_snapshot_free(&fast);
+        syime_snapshot_free(&ranked);
+        return words;
+      };
+      const auto before = choices();
+      assert(!before.empty() && before.front() != "living");
+      sylm_session_trim_memory(session);
+      assert(choices() == before);
+      syime_set_context_left(eng, "");
+
+      if (fs::exists(res_dir + "/dicts/songyan_spelling.syki")) {
+        // Both an adjacent-key error and a real brand can look like an
+        // English word inside a Chinese sentence on the initial pass.
+        auto first_choice = [&](const char* keys, const char* expected) {
+          auto fast = TypeAndFastSnap(eng, keys);
+          SyImeSnapshot ranked{};
+          assert(syime_rescore_if_current(eng, fast.generation, 0, 24, &ranked) == 1);
+          assert(FindCand(ranked, expected) == 0);
+          syime_snapshot_free(&ranked);
+          syime_snapshot_free(&fast);
+        };
+        first_choice("943434482882442653", "这个就不太好了");
+        first_choice("649688823", "你YouTube");
+
+        // A lower score must not send a visible whole phrase behind pages of
+        // unscored completions, or push the first single characters off screen.
+        const std::string keys = "926948342696234";
+        auto fast = TypeAndFastSnap(eng, keys);
+        assert(FindCand(fast, "赞助点我呗") >= 0);
+        SyImeSnapshot ranked{};
+        assert(syime_rescore_if_current(eng, fast.generation, 0, 24, &ranked) == 1);
+        for (size_t i = 0; i < fast.candidate_count; ++i) {
+          if (fast.candidates[i].span_end == keys.size()) continue;
+          assert(i < ranked.candidate_count);
+          assert(std::string_view(ranked.candidates[i].text) == fast.candidates[i].text);
+        }
+        int index = FindCand(ranked, "赞助点我呗");
+        assert(index >= 0);
+        const auto offset = size_t(index) / 6 * 6;
+        SyImeSnapshot page{};
+        assert(syime_get_snapshot_fast(eng, offset, 6, &page) == 1);
+        assert(FindCand(page, "赞助点我呗") == index % 6);
+        assert(syime_select_candidate(eng, size_t(index)) == 1);
+        SyImeSnapshot result{};
+        assert(syime_get_snapshot_fast(eng, 0, 6, &result) == 1);
+        assert(std::string_view(result.commit_text) == "赞助点我呗");
+        syime_snapshot_free(&result);
+        syime_snapshot_free(&page);
+        syime_snapshot_free(&ranked);
+        syime_snapshot_free(&fast);
+        syime_set_context_left(eng, "");
+      }
+    }
     auto s = TypeAndFastSnap(eng, "548464");
     assert(FindRail(s, "ji") >= 0);
     syime_snapshot_free(&s);
@@ -464,7 +562,6 @@ int main() {
   // GROUP C: 26-Key Full Pinyin (Scenarios 25-36)
   // =========================================================================
   assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/0) == 1);
-  if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
 
   {
     auto s = TypeAndFastSnap(eng, "nihao");
@@ -515,10 +612,10 @@ int main() {
     assert(FindCand(s, "你也用Claude吗") == 0);
     assert(std::string_view(s.preedit) == "ni ye yong claude ma");
     assert(std::string_view(s.candidates[0].canonical_syllables) == "ni ye yong claude ma");
-    if (v10_sess) {
+    if (session) {
       SyImeSnapshot s2{};
       assert(syime_rescore_if_current(eng, s.generation, 0, 24, &s2) == 1);
-      PrintSummary(31, "26:niyeyongclaudema(v10)", s2);
+      PrintSummary(31, "26:niyeyongclaudema(LM)", s2);
       assert(FindCand(s2, "你也用Claude吗") == 0);
       syime_snapshot_free(&s2);
     }
@@ -548,10 +645,10 @@ int main() {
     const int idx1 = FindCand(s, "我把Java代码push到GitHub");
     assert(idx1 >= 0 && idx1 <= 4);
     assert(std::string_view(s.preedit).find("java") != std::string_view::npos);
-    if (v10_sess) {
+    if (session) {
       SyImeSnapshot s2{};
       assert(syime_rescore_if_current(eng, s.generation, 0, 24, &s2) == 1);
-      PrintSummary(32, "26:wobajava(v10m-s2)", s2);
+      PrintSummary(32, "26:wobajava(LM-s2)", s2);
       assert(FindCand(s2, "我把Java代码push到GitHub") == 0);
       syime_snapshot_free(&s2);
     }
@@ -594,7 +691,6 @@ int main() {
   // =========================================================================
   assert(api->select_schema(sid, "songyan_flypy"));
   assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/0) == 1);
-  if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
 
   {
     auto s = TypeAndFastSnap(eng, "nihc");
@@ -629,11 +725,10 @@ int main() {
 
   // =========================================================================
   // GROUP E: Parity — Date/Time/RMB, Emoji, OpenCC Live Refresh, UserDB/Delete,
-  // CSW Toggle, MoveCursor, v10 Stage 2 Rescore & Latency (Scenarios 42-52)
+  // CSW Toggle, MoveCursor, LM Stage 2 Rescore & Latency (Scenarios 42-52)
   // =========================================================================
   assert(api->select_schema(sid, "songyan_pinyin"));
   assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/0) == 1);
-  if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
 
   {
     auto s = TypeAndFastSnap(eng, "rq");
@@ -741,7 +836,6 @@ int main() {
     syime_snapshot_free(&s);
     std::printf("[49] Parity:csw-off-guard   PASS\n");
     assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 0) == 1);
-    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
   }
 
   // Scenario 50: Mid-string MoveCursor + insert + Backspace
@@ -759,8 +853,8 @@ int main() {
     std::printf("[50] Parity:move-cursor     PASS\n");
   }
 
-  // Scenario 51: Stage 2 real v10_m.sybase rescore + next-word prediction
-  if (v10_sess) {
+  // Scenario 51: Stage 2 real LM rescore + next-word prediction
+  if (session) {
     syime_clear(eng);
     syime_set_context_left(eng, "今天天气不错，");
     for (char c : std::string_view("woxiangquchifan")) syime_input_key(eng, c, 0, 0);
@@ -768,18 +862,18 @@ int main() {
     assert(syime_get_snapshot_fast(eng, 0, 12, &s1) == 1);
     const uint64_t gen = s1.generation;
     assert(syime_rescore_if_current(eng, gen, 0, 12, &s2) == 1);
-    PrintSummary(51, "V10m:stage2-rescore", s2);
+    PrintSummary(51, "LM:stage2-rescore", s2);
     assert(s2.lm_rescored == 1);
     assert(FindCand(s2, "我想去吃饭") == 0);
     assert(syime_select_candidate(eng, 0) == 1);
     char pred_buf[1024]{};
     const int pcnt = syime_predict_next(eng, 6, pred_buf, sizeof(pred_buf));
-    std::printf("  [V10m predict_next] count=%d preds='%s'\n", pcnt, pred_buf);
+    std::printf("  [LM predict_next] count=%d preds='%s'\n", pcnt, pred_buf);
     assert(pcnt > 0);
     syime_snapshot_free(&s1);
     syime_snapshot_free(&s2);
   } else {
-    std::printf("[51] V10m:skipped (model not present)\n");
+    std::printf("[51] LM:skipped (model not present)\n");
   }
 
   // Scenario 52: Stage 1 warm latency benchmark on REAL 2.29M dict (T9 + 26-key)
@@ -824,7 +918,6 @@ int main() {
   {
     assert(api->select_schema(sid, "songyan_pinyin"));
     assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 0) == 1);
-    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
     const char* contexts[] = {"", "我", "你", "他", "我们"};
     for (const char* ctx : contexts) {
       syime_set_context_left(eng, ctx);
@@ -859,7 +952,6 @@ int main() {
   {
     assert(api->select_schema(sid, "songyan_pinyin"));
     assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 0) == 1);
-    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
     size_t prefix_checked = 0;
     size_t full_ok = 0;
     size_t full_zero = 0;
@@ -933,7 +1025,6 @@ int main() {
   // Scenario 56: ALL 416 Mandarin syllables on 9-key T9 (0 preedit length mismatches) + `4242426`.
   {
     assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/1) == 1);
-    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
     for (size_t i = 0; i < songyan::ime::kMandarinSyllableCount; ++i) {
       const std::string_view dg = songyan::ime::kMandarinSyllables[i].digits;
       syime_clear(eng);
@@ -977,7 +1068,6 @@ int main() {
       rows.push_back({line.substr(0, t1), line.substr(t1 + 1, t2 - t1 - 1), line.substr(t2 + 1)});
     }
     assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 0) == 1);
-    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
     size_t rime_ok = 0, ime26_s1 = 0, ime26_s2 = 0;
     std::vector<double> lat26;
     for (const auto& r : rows) {
@@ -1012,7 +1102,6 @@ int main() {
     std::sort(lat26.begin(), lat26.end());
 
     assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 1) == 1);
-    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
     size_t t9_ok = 0;
     std::vector<double> lat9;
     for (const auto& r : rows) {
@@ -1034,8 +1123,8 @@ int main() {
     assert(ime26_s2 > rime_ok);
     assert(t9_ok * 100 >= rows.size() * 40);
     std::printf(
-        "[57] Bench200 (N=%zu): 26k librime=%zu S1=%zu S2+v10=%zu (p50=%.2fms p95=%.2fms) | "
-        "T9 S2+v10=%zu (p50=%.2fms p95=%.2fms) 0 preedit mismatch PASS\n",
+        "[57] Bench200 (N=%zu): 26k librime=%zu S1=%zu S2+LM=%zu (p50=%.2fms p95=%.2fms) | "
+        "T9 S2+LM=%zu (p50=%.2fms p95=%.2fms) 0 preedit mismatch PASS\n",
         rows.size(), rime_ok, ime26_s1, ime26_s2, lat26[lat26.size() / 2],
         lat26[lat26.size() * 95 / 100], t9_ok, lat9[lat9.size() / 2],
         lat9[lat9.size() * 95 / 100]);
@@ -1046,7 +1135,6 @@ int main() {
   // Scenario 58: Long CSW brand sentences, clean compositional phrases, and 26-key typo recovery.
   {
     assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 0) == 1);
-    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
 
     const std::pair<const char*, const char*> csw_brands_26k[] = {
         {"niyoutubezhanghaoshisha", "你YouTube账号是啥"},
@@ -1079,7 +1167,7 @@ int main() {
     }
 
     // Realistic thumb-edge jitter (|dx|=0.44) must never mutate clean CSW Chinese syllables,
-    // and suffix diversity keeps `简历` alive through Stage-2 v10_m rescoring.
+    // and suffix diversity keeps `简历` alive through Stage-2 LM rescoring.
     for (float dx : {0.0f, 0.44f, -0.44f}) {
       syime_clear(eng);
       for (char c : std::string_view("niyongchatgptbangnigaiguojianlima")) {
@@ -1226,7 +1314,6 @@ int main() {
 
     // T9 long brand sentences (YouTube, Google, Twitter, Instagram, iPhone, Telegram win #0).
     assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/1) == 1);
-    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
     const std::pair<const char*, const char*> csw_brands_t9[] = {
         {"649688823", "你YouTube"},
         {"64466453", "你Google"},
@@ -1280,7 +1367,6 @@ int main() {
       rows.push_back({split, line.substr(t1 + 1, t2 - t1 - 1), target});
     }
     assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 0) == 1);
-    if (v10_sess) assert(syime_attach_v10_session(eng, v10_sess) == 1);
     size_t s1_ok = 0, s2_ok = 0, top5_ok = 0, collapsed = 0;
     std::vector<double> lat_ms;
     lat_ms.reserve(rows.size());
@@ -1306,7 +1392,7 @@ int main() {
     }
     std::sort(lat_ms.begin(), lat_ms.end());
     std::printf(
-        "[59] BenchNoisy (N=%zu): S1=%zu S2+v10=%zu (%.1f%%) Top5=%zu (%.1f%%) "
+        "[59] BenchNoisy (N=%zu): S1=%zu S2+LM=%zu (%.1f%%) Top5=%zu (%.1f%%) "
         "collapsed=%zu (p50=%.2fms p95=%.2fms) 0 preedit mismatch\n",
         rows.size(), s1_ok, s2_ok,
         100.0 * static_cast<double>(s2_ok) / static_cast<double>(rows.size()), top5_ok,
@@ -1318,18 +1404,11 @@ int main() {
     std::printf("[59] BenchNoisy:skipped (SONGYAN_BENCH_NOISY_TSV not set)\n");
   }
 
-  if (v10_sess) {
-    syime_attach_v10_session(eng, nullptr);
-    syv10_session_free(v10_sess);
-  }
-  if (v10_pack_handle) syv10_pack_free(v10_pack_handle);
-  if (v10_base_handle) syv10_base_free(v10_base_handle);
   syime_destroy(eng);
   if (session) sylm_session_free(session);
   if (model) sylm_model_free(model);
   api->destroy_session(sid);
   api->finalize();
-  fs::remove_all(usr_dir, ec);
-  std::printf("\nALL 59 REAL-2.29M-DICT EXHAUSTIVE GAUNTLET SCENARIOS PASSED!\n");
+  std::printf("\nCompleted live dictionary checks.\n");
   return 0;
 }
