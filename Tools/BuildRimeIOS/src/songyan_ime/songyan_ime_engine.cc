@@ -64,6 +64,20 @@ struct SylChain {
   bool has_non_exact = false;
 };
 
+// Only the Latin spelling may differ. Both sides of the word must still
+// read the same when a name and a lowercase word share a digit code.
+bool IsT9NameVariant(std::string_view name, std::string_view lower) {
+  if (name.size() != lower.size()) return false;
+  bool named = false;
+  for (size_t i = 0; i < name.size(); ++i) {
+    if (name[i] == lower[i]) continue;
+    const char digit = LetterToT9Digit(name[i]);
+    if (!digit || digit != LetterToT9Digit(lower[i])) return false;
+    if (name[i] >= 'A' && name[i] <= 'Z') named = true;
+  }
+  return named;
+}
+
 bool MatchesT9Keys(std::string_view raw, const std::vector<uint16_t>& ids) {
   size_t pos = 0;
   for (auto id : ids) {
@@ -2469,9 +2483,20 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
     // a digit run. Keep a real brand or acronym even if it costs more tokens.
     const bool named = std::any_of(protected_text.begin(), protected_text.end(),
                                    [](char c) { return c >= 'A' && c <= 'Z'; });
-    if (pos > batch.begin() + priority &&
-        (!mixed_digits || named || pos->score + 6.f > batch[priority].score))
-      std::rotate(batch.begin() + priority, pos, pos + 1);
+    if (pos != batch.end() && pos > batch.begin() + priority) {
+      if (!mixed_digits || named || pos->score + 6.f > batch[priority].score) {
+        std::rotate(batch.begin() + priority, pos, pos + 1);
+      } else {
+        // A rejected lowercase collision should not hide the original name.
+        // Leave the leading Chinese interpretation in place.
+        const auto& initial = primary_candidates_[slots.front()];
+        if (!initial.is_typo_repaired && IsT9NameVariant(initial.canonical_text, pos->canonical_text)) {
+          auto name = std::find_if(batch.begin() + 1, batch.end(),
+                                   [&](const auto& c) { return c.text == initial.text; });
+          if (name != batch.end()) std::rotate(batch.begin() + 1, name, name + 1);
+        }
+      }
+    }
   }
   // Prefixes and special triggers stay in their original slots. No visible
   // state changes until both passes have finished for the same generation.

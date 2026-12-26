@@ -464,6 +464,23 @@ int main() {
         assert(FindCand(term, "余电上网") >= 0);
         syime_snapshot_free(&term);
 
+        // CORS and boss share a digit code. Rejecting the lowercase reading
+        // must leave the original name selectable on the first page.
+        {
+          const auto keys = songyan::ime::LettersToT9Digits("shanchucors");
+          auto fast = TypeAndFastSnap(eng, keys);
+          SyImeSnapshot mixed{};
+          assert(syime_rescore_if_current(eng, fast.generation, 0, 5, &mixed));
+          const int index = FindCand(mixed, "删除CORS");
+          assert(index >= 0 && syime_select_candidate(eng, size_t(index)));
+          syime_snapshot_free(&mixed);
+          syime_snapshot_free(&fast);
+          assert(syime_get_snapshot_fast(eng, 0, 5, &mixed));
+          assert(std::string_view(mixed.commit_text) == "删除CORS");
+          syime_snapshot_free(&mixed);
+          syime_set_context_left(eng, "");
+        }
+
         // Choosing a prefix must still allow a neighbor-key repair in the suffix.
         auto partial = TypeAndFastSnap(eng, "943434482882442653");
         const int prefix = FindCand(partial, "这个");

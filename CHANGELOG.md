@@ -19,6 +19,7 @@
 
 ### 改进
 
+- 九键输入中英文时，更容易找到与其他英文单词同码的缩写和名称。
 - 全拼输入长词时，最后一个音节更容易识别完整。
 - 用松烟拼音时，常选的同音词会排得更靠前。
 - 合并键输入中英文时出词更快，选中错键纠正的整词后不再留下多余字母。
@@ -128,6 +129,7 @@
 
 ### Improved
 
+- On the 9-key layout, names and abbreviations that share a key sequence with another English word are easier to find.
 - Full Pinyin now recognizes the last syllable of long words more reliably.
 - Songyan Pinyin gives higher priority to homophones you choose repeatedly.
 - Mixed Chinese and English suggestions appear faster on compact layouts. Selecting a corrected word now clears the whole spelling.
