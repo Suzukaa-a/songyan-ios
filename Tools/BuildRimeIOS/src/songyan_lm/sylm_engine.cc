@@ -1959,6 +1959,18 @@ struct sylm_session {
   Workspace<float> cand_hiddens;
   bool cand_pool_valid = false;
 
+  // Backspace can revisit an entire list after its KV rows have been evicted.
+  // Only remember model scores. The decoder reapplies spelling and recency priors.
+  static constexpr size_t kRecentBatches = 16;
+  static constexpr size_t kRankedWords = 20;
+  static constexpr size_t kBatchKeyLimit = 384;
+  struct RankedBatch {
+    std::vector<uint32_t> key;
+    float scores[kRankedWords];
+  };
+  std::vector<RankedBatch> recent_batches;
+  size_t next_batch = 0;
+
   // Persistent Tier-3 beam pool + incremental <PY> prefix KV-cache + exact-query result cache.
   BeamPool tier3_pool;
   std::vector<uint32_t> tier3_cached_prompt_ids;
@@ -2022,6 +2034,8 @@ struct sylm_session {
   }
 
   void invalidate_ephemeral_caches() {
+    recent_batches.clear();
+    next_batch = 0;
     cand_pool_valid = false;
     // A new context cannot reuse private branches from the old phrase.
     cand_pool.release();
@@ -2871,6 +2885,7 @@ SYLM_API void sylm_session_trim_memory(sylm_session_t* session) {
   Workspace<float>().swap(session->b_xs);
   Workspace<uint16_t>().swap(session->b_conv);
   session->invalidate_ephemeral_caches();
+  std::vector<sylm_session::RankedBatch>().swap(session->recent_batches);
   session->tier3_pool.release();
   session->pred_pool.release();
   std::unordered_map<uint64_t, int32_t>().swap(session->cand_edge_to_node);
@@ -3043,6 +3058,28 @@ SYLM_API int sylm_score_candidates(sylm_session_t* session, const char* const* c
     return 0;
   }
 
+  std::vector<uint32_t> key;
+  if (candidate_count <= sylm_session::kRankedWords) {
+    size_t size = 1 + candidate_count;
+    for (const auto& ids : encoded) size += ids.size();
+    if (size <= sylm_session::kBatchKeyLimit) {
+      // Preserve boundaries and ordering even if the concatenated tokens match.
+      key.reserve(size);
+      key.push_back(length_norm != 0);
+      for (const auto& ids : encoded) {
+        key.push_back(static_cast<uint32_t>(ids.size()));
+        key.insert(key.end(), ids.begin(), ids.end());
+      }
+      for (const auto& result : session->recent_batches) {
+        if (result.key == key) {
+          if (session->cancelled()) return -1;
+          std::copy_n(result.scores, candidate_count, out_scores);
+          return 0;
+        }
+      }
+    }
+  }
+
   session->cand_pool.ensure_capacity(kCap, hdr.n_layers, session->model->kv_dim, D,
                                      session->model->use_conv1d);
   if (!session->cand_pool_valid) {
@@ -3132,6 +3169,15 @@ SYLM_API int sylm_score_candidates(sylm_session_t* session, const char* const* c
       }
       if (length_norm) total /= static_cast<float>(cids.size());
       out_scores[c] = total;
+    }
+    if (n_new > 0 && !key.empty()) {
+      auto& recent = session->recent_batches;
+      if (recent.empty()) recent.reserve(sylm_session::kRecentBatches);
+      if (recent.size() < sylm_session::kRecentBatches) recent.emplace_back();
+      auto& result = recent[session->next_batch];
+      session->next_batch = (session->next_batch + 1) % sylm_session::kRecentBatches;
+      result.key = std::move(key);
+      std::copy_n(out_scores, candidate_count, result.scores);
     }
     return 0;
   }

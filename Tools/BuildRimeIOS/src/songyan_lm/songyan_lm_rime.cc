@@ -257,9 +257,6 @@ void ApplyContextProperty(rime::Context* ctx, const std::string& prop,
   } else if (prop == "songyan_lm.enabled") {
     const bool en = ParseBoolProperty(ctx->get_property(prop), true);
     sylm_rime_set_enabled(en ? 1 : 0);
-    if (!en) {
-      sylm_rime_trim_memory();
-    }
   } else if (prop == "songyan_lm.prediction") {
     const bool pred = ParseBoolProperty(ctx->get_property(prop), true);
     sylm_rime_set_prediction_enabled(pred ? 1 : 0);
@@ -2979,9 +2976,8 @@ SYLM_API void sylm_rime_set_enabled(int enabled) {
   state().enabled.store(enabled != 0, std::memory_order_release);
   if (!enabled) {
     state().tier3_trigger_armed.store(false, std::memory_order_release);
-    state().last_predictions.clear();
-    state().context_utf8.clear();
-    ClearSessionPersonalization(state());
+    // The native keyboard can disable scoring without changing a Rime property.
+    sylm_rime_trim_memory();
   }
 }
 

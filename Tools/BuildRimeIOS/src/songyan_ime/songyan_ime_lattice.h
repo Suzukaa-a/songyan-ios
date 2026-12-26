@@ -40,6 +40,16 @@ struct LatticeEdge {
   float penalty = 0.0f;
 };
 
+struct FuzzyReading {
+  std::string spelling;
+  uint16_t id;
+  uint32_t flags;
+};
+
+const std::vector<FuzzyReading>& LookupFuzzyReadings(
+    const std::string& code, InputMode mode,
+    DoublePinyinLayout layout = DoublePinyinLayout::kXiaohe);
+
 struct RailOption {
   uint16_t syllable_id = 0;
   std::string spelling;

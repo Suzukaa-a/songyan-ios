@@ -8,6 +8,7 @@
 #include <ctime>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <unordered_set>
 
 namespace songyan::ime {
@@ -42,6 +43,7 @@ struct BeamNode {
   bool has_upper_acronym = false;
   bool has_user_word = false;
   bool has_typo = false;
+  bool phonetic_repair = false;
   uint16_t word_count = 0;
 };
 
@@ -288,8 +290,80 @@ std::string FormatSyllablesPreedit(InputMode mode, const std::vector<uint16_t>& 
   return out;
 }
 
+// A nonstandard initial can split into individually valid syllables, such
+// as "fu an jing" for "huan jing". Require a common dictionary word with
+// one unchanged syllable instead of adding fuzzy edges to the whole beam.
+std::optional<BeamNode> PhoneticWord(const std::string& raw, SyllableLattice& lattice,
+                                     const IImeLexicon& lexicon, float threshold,
+                                     bool fragmented, size_t locked_prefix) {
+  const auto mode = lattice.mode;
+  const auto n = raw.size();
+  std::optional<BeamNode> result;
+  LatticeEdge repaired;
+  std::vector<LexiconEntry> hits;
+  auto check = [&](size_t split, bool first) {
+    const auto input = first ? raw.substr(0, split) : raw.substr(split);
+    for (const auto& alt : LookupFuzzyReadings(input, mode)) {
+      if (!(alt.flags == kFuzzyZhZ || alt.flags == kFuzzyChC ||
+            alt.flags == kFuzzyShS || alt.flags == kFuzzyFH)) continue;
+      const bool dropped_h = mode == InputMode::kPinyin26 && fragmented && n >= 6 &&
+                             alt.flags != kFuzzyFH && alt.spelling[1] != 'h';
+      if (!dropped_h && LookupMandarinId(alt.spelling) != kInvalidSyllableId) continue;
+      for (const auto& e : lattice.edges[first ? split : 0]) {
+        if (!e.is_exact || e.end != (first ? n : split)) continue;
+        const uint16_t ids[] = {first ? alt.id : e.syllable_id, first ? e.syllable_id : alt.id};
+        lexicon.LookupWords(mode, ids, 2, 1, hits);
+        if (hits.empty() || hits.front().log_prob <= threshold) continue;
+        const auto& hit = hits.front();
+        threshold = hit.log_prob;
+        auto& candidate = result.emplace();
+        candidate.canonical_text = hit.text;
+        candidate.display_text = lexicon.ConvertScript(hit.text);
+        candidate.syllable_ids.assign(ids, ids + 2);
+        candidate.syl_pos_ids = {{0, ids[0]}, {static_cast<uint16_t>(split), ids[1]}};
+        if (mode == InputMode::kT9NineKey) {
+          const std::string exact(SyllableSpelling(mode, e.syllable_id));
+          candidate.display_tokens = {first ? alt.spelling : exact, first ? exact : alt.spelling};
+        } else {
+          candidate.display_tokens = {raw.substr(0, split), raw.substr(split)};
+        }
+        candidate.score = hit.log_prob - 1.f;
+        candidate.has_cjk = true;
+        candidate.has_typo = true;
+        candidate.phonetic_repair = true;
+        candidate.word_count = 1;
+        repaired.start = static_cast<uint16_t>(first ? 0 : split);
+        repaired.end = static_cast<uint16_t>(first ? split : n);
+        repaired.syllable_id = alt.id;
+        repaired.is_fuzzy = true;
+      }
+    }
+  };
+  for (size_t split = 2; split <= kMaxSyllableKeys && split + 2 <= n; ++split) {
+    if (n - split > kMaxSyllableKeys) continue;
+    if (locked_prefix && split != locked_prefix) continue;
+    if (!locked_prefix) check(split, true);
+    check(split, false);
+  }
+  if (result) lattice.edges[repaired.start].push_back(repaired);
+  return result;
+}
+
+// A fuzzy reading consumes the keys for "zuang" even though the dictionary
+// records "zhuang". Keep the spelling aligned with the user's digits.
+std::string_view T9Spelling(uint16_t id, std::string_view digits, uint32_t flags) {
+  const auto& syllable = kMandarinSyllables[id];
+  if (std::string_view(syllable.digits).substr(0, digits.size()) != digits) {
+    for (const auto& reading : LookupFuzzyReadings(std::string(digits), InputMode::kT9NineKey)) {
+      if (reading.id == id && (!flags || (reading.flags & flags) == reading.flags))
+        return reading.spelling;
+    }
+  }
+  return std::string_view(syllable.spelling).substr(0, digits.size());
+}
+
 // Even without a full dictionary hit the phonetic path still belongs to the user.
-std::string T9Reading(const SyllableLattice& lattice, std::string_view raw) {
+std::string T9Reading(const SyllableLattice& lattice, std::string_view raw, uint32_t flags) {
   std::string text;
   for (size_t pos = 0; pos < raw.size();) {
     if (raw[pos] < '2' || raw[pos] > '9') {
@@ -299,12 +373,12 @@ std::string T9Reading(const SyllableLattice& lattice, std::string_view raw) {
     if (!text.empty() && text.back() != '\'') text += ' ';
     const LatticeEdge* best = nullptr;
     for (const auto& edge : lattice.edges[pos]) {
-      if (edge.is_typo || edge.is_fuzzy || !lattice.can_reach_end[edge.end]) continue;
+      if (edge.is_typo || !lattice.can_reach_end[edge.end]) continue;
       if (!best || edge.end > best->end || (edge.end == best->end && edge.penalty < best->penalty))
         best = &edge;
     }
     if (best) {
-      text.append(SyllableSpelling(lattice.mode, best->syllable_id).substr(0, best->end - pos));
+      text.append(T9Spelling(best->syllable_id, raw.substr(pos, best->end - pos), flags));
       pos = best->end;
     } else {
       constexpr std::string_view initials = "adgjmptw";
@@ -880,8 +954,13 @@ void ImeEngine::DecodeViterbiAndCsw() {
             if (is_t9_cur) {
               // On 9-key T9, trim displayed syllable to exact digit span length so preedit
               // never hallucinates more letters than digits typed (`4` -> `h`, `242` -> `bia`).
-              const std::string_view sp = SyllableSpelling(config_.mode, ch.ids[si]);
-              nxt.display_tokens.emplace_back(sp.substr(0, std::min(sp.size(), span_len)));
+              if (config_.fuzzy_flags || !locks_.empty()) {
+                const auto digits = std::string_view(raw_input_).substr(span_start, span_len);
+                nxt.display_tokens.emplace_back(T9Spelling(ch.ids[si], digits, config_.fuzzy_flags));
+              } else {
+                const auto spelling = SyllableSpelling(config_.mode, ch.ids[si]);
+                nxt.display_tokens.emplace_back(spelling.substr(0, span_len));
+              }
             } else if (is_dp_cur) {
               // On Double Pinyin, show canonical syllable for complete 2-key pairs and raw
               // typed letter for a trailing odd 1-key prefix (`g` -> `g`, never `ge`).
@@ -1641,6 +1720,24 @@ void ImeEngine::DecodeViterbiAndCsw() {
     }
   }
 
+  // Only weak, unconfirmed input needs another dictionary probe. Never
+  // promote a pronunciation change over a user word or a Latin reading.
+  if (config_.enable_typo && !config_.fuzzy_flags && n >= 5 &&
+      (locks_.empty() || (locks_.size() == 1 && locks_.front().start == 0)) &&
+      n <= 2 * kMaxSyllableKeys && !lattice_.is_jianpin_abbrev &&
+      (config_.mode == InputMode::kT9NineKey || config_.mode == InputMode::kPinyin26) &&
+      raw_input_.find_first_not_of(config_.mode == InputMode::kT9NineKey
+                                       ? "23456789" : "abcdefghijklmnopqrstuvwxyz") == std::string::npos) {
+    const auto best = std::max_element(dp[n].begin(), dp[n].end(),
+                                       [](const auto& a, const auto& b) { return a.score < b.score; });
+    if (best == dp[n].end() || (best->score < -12.f && !best->has_english && !best->has_user_word)) {
+      const float threshold = best == dp[n].end() ? -11.f : std::max(-11.f, best->score + 4.f);
+      if (auto repair = PhoneticWord(raw_input_, lattice_, *lexicon_, threshold,
+                                     best != dp[n].end() && best->word_count > 1, LockFrontier()))
+        push_beam(dp[n], std::move(*repair));
+    }
+  }
+
   // A common lowercase English word can share all its digits with a single
   // Chinese dictionary entry. Keep the English alternative, but give priority
   // to an exact multi-syllable reading. Proper names and mixed input keep their rank.
@@ -1698,6 +1795,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
     c.is_csw = (node.has_english && node.has_cjk);
     c.is_user_word = node.has_user_word;
     c.is_typo_repaired = node.has_typo;
+    c.is_phonetic_repair = node.phonetic_repair;
     full_span_cands.push_back(std::move(c));
   }
 
@@ -2095,7 +2193,12 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
     // reading length. Extra syllables on ambiguous keys must earn their place.
     const float prior = i < originals ? c.score - best : -4.5f;
     const auto it = spelling_for(c);
-    const float spelling = it == matches.end() ? -1.8f : 3.f - 3.f * it->edit;
+    // An independently verified phonetic repair already has dictionary
+    // support for one edit. A missing entry in the short list of keyboard
+    // neighbors must not penalize it a second time.
+    const float spelling = c.is_phonetic_repair ? 0.f
+                           : it == matches.end() ? -1.8f : 3.f - 3.f * it->edit;
+    const auto spelling_rank = c.is_phonetic_repair ? 0 : it - matches.begin();
     auto length = han_length(c.canonical_text);
     if (ambiguous_length) length = std::min(length, base_length);
     float stability = 0;
@@ -2112,7 +2215,7 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
       }
     }
     c.score = scores[i] + 4.f * float(length) + .3f * prior + spelling - stability -
-              std::log1p(float(it - matches.begin()));
+              std::log1p(float(spelling_rank));
   }
   std::stable_sort(batch.begin(), batch.end(),
                    [](const auto& a, const auto& b) { return a.score > b.score; });
@@ -2216,14 +2319,14 @@ void ImeEngine::RefreshPreeditAndRail() {
       const auto display = std::find_if(primary_candidates_.begin(), primary_candidates_.end(),
                                         [&](const ImeCandidate& c) {
         return c.span_start == 0 && c.span_end == raw_input_.size() &&
-               !c.display_syllables.empty() && !c.is_typo_repaired &&
+               !c.display_syllables.empty() &&
                LettersToT9Digits(c.display_syllables) == digits;
       });
       if (display != primary_candidates_.end()) {
         preedit_.append(display->display_syllables);
         top1_frontier_syl = display->frontier_syllable_id;
       } else {
-        preedit_.append(T9Reading(lattice_, raw_input_));
+        preedit_.append(T9Reading(lattice_, raw_input_, config_.fuzzy_flags));
       }
     } else if (!primary_candidates_.empty()) {
       const auto& top = primary_candidates_[0];

@@ -435,6 +435,31 @@ void Test4_T9All11FuzzyPresets() {
   eng.Clear();
   eng.InputString("526546");  // lan jin -> nan jing (`南京`)
   assert(FindCand(eng.GetSnapshot(0, 32), "南京") >= 0);
+  // Fuzzy initials also cover spellings outside the standard inventory.
+  // Do not require a typo setting or silently change the digits on screen.
+  lex->AddWord(InputMode::kPinyin26, {"zhuang", "xiu"}, "装修", -3.0f);
+  lex->AddWord(InputMode::kPinyin26, {"hua", "yuan"}, "花园", -3.0f);
+  cfg.enable_typo = false;
+  for (auto mode : {InputMode::kT9NineKey, InputMode::kPinyin26, InputMode::kDoublePinyin}) {
+    cfg.mode = mode;
+    auto check = [&](const char* keys, const char* chord, const char* word, uint32_t flag) {
+      eng.Clear();
+      cfg.fuzzy_flags = kFuzzyNone;
+      eng.SetConfig(cfg);
+      const auto input = mode == InputMode::kDoublePinyin ? std::string(chord)
+                         : mode == InputMode::kT9NineKey ? LettersToT9Digits(keys)
+                                                        : std::string(keys);
+      eng.InputString(input);
+      assert(FindCand(eng.GetSnapshotFast(), word) < 0);
+      cfg.fuzzy_flags = flag;
+      eng.SetConfig(cfg);
+      const auto result = eng.GetSnapshotFast();
+      assert(FindCand(result, word) == 0);
+      if (mode == InputMode::kT9NineKey) assert(LettersToT9Digits(result.preedit) == input);
+    };
+    check("zuangxiu", "zlxq", "装修", kFuzzyZhZ);
+    check("fuayuan", "fxyr", "花园", kFuzzyFH);
+  }
   std::printf("[PASS] Test4_T9All11FuzzyPresets\n");
 }
 

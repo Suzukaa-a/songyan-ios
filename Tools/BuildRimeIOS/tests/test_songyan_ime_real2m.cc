@@ -96,6 +96,9 @@ void CheckRevisedSentence(sylm_model_t* model) {
   const char* places[] = {"楼下的机厅玩", "商场里买东西", "公园跑步", "公司拿资料",
                           "车站接朋友", "地铁站坐车", "银行取钱", "学校接孩子"};
   float score[8]{};
+  const char* original[] = {"今晚去机厅", "今晚去大厅", "今天去机厅"};
+  float first[3]{};
+  assert(sylm_score_candidates(editing, original, 3, first, 0) == 0);
   for (auto* prefix : changes) {
     std::string input[8];
     const char* words[8];
@@ -105,10 +108,27 @@ void CheckRevisedSentence(sylm_model_t* model) {
     }
     assert(sylm_score_candidates(editing, words, 8, score, 0) == 0);
   }
+  // Returning to the original spelling must reproduce the first scores,
+  // even if intervening edits reclaimed its candidate prefixes.
+  assert(sylm_score_candidates(editing, original, 3, score, 0) == 0);
+  for (int i = 0; i < 3; ++i) assert(score[i] == first[i]);
+  sylm_session_set_cancel_callback(editing, [](const void*) { return 1; }, nullptr);
+  assert(sylm_score_candidates(editing, original, 3, score, 0) != 0);
+  sylm_session_set_cancel_callback(editing, nullptr, nullptr);
+  const char* reversed[] = {original[2], original[1], original[0]};
+  assert(sylm_score_candidates(editing, reversed, 3, score, 1) == 0);
+  for (int i = 0; i < 3; ++i) assert(std::abs(score[i] * 5 - first[2 - i]) < 0.001f);
+
   const char* final[] = {"大家都去公园跑步", "大家都去地铁站坐车", "要不要去附近的机厅玩"};
   float truth[3]{};
   assert(sylm_score_candidates(editing, final, 3, score, 0) == 0);
   assert(sylm_score_candidates(fresh, final, 3, truth, 0) == 0);
+  for (int i = 0; i < 3; ++i) assert(std::abs(score[i] - truth[i]) < 0.001f);
+  const char* next = "附近新开了一家";
+  for (auto* s : {editing, fresh})
+    assert(sylm_session_set_context(s, next, std::strlen(next)) > 0);
+  assert(sylm_score_candidates(fresh, original, 3, truth, 0) == 0);
+  assert(sylm_score_candidates(editing, original, 3, score, 0) == 0);
   for (int i = 0; i < 3; ++i) assert(std::abs(score[i] - truth[i]) < 0.001f);
   sylm_session_free(editing);
   sylm_session_free(fresh);
@@ -297,6 +317,32 @@ int main() {
     assert(FindCand(s, "机厅") >= 0);
     syime_snapshot_free(&s);
     syime_clear(eng);
+  }
+
+  {
+    // Both sides of the split can contain a nonstandard initial. A lock on
+    // the first reading must leave the second selectable.
+    auto s = TypeAndFastSnap(eng, "3426382");
+    assert(FindCand(s, "电话") == 0);
+    assert(FindRail(s, "dian") >= 0);
+    syime_snapshot_free(&s);
+    assert(syime_lock_syllable(eng, "dian", 0, 4));
+    assert(syime_get_snapshot_fast(eng, 0, 24, &s));
+    assert(FindRail(s, "hua") >= 0);
+    syime_snapshot_free(&s);
+    assert(syime_lock_syllable(eng, "hua", 4, 7));
+    assert(syime_get_snapshot_fast(eng, 0, 24, &s));
+    assert(FindCand(s, "电话") >= 0);
+    assert(std::string_view(s.preedit) == "dian fua");
+    syime_snapshot_free(&s);
+
+    s = TypeAndFastSnap(eng, "38265464");
+    assert(FindCand(s, "环境") == 0);
+    assert(FindRail(s, "huan") >= 0);
+    syime_snapshot_free(&s);
+    s = TypeAndFastSnap(eng, "982693");
+    assert(FindCand(s, "选择") == 0);
+    syime_snapshot_free(&s);
   }
 
   auto t_cold0 = std::chrono::steady_clock::now();
@@ -564,6 +610,13 @@ int main() {
   assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/0) == 1);
 
   {
+    for (auto pair : {std::pair{"zuangxiu", "装修"}, std::pair{"suangfang", "双方"},
+                      std::pair{"fuayuan", "花园"}, std::pair{"fuanjing", "环境"},
+                      std::pair{"lihao", "利好"}}) {
+      auto typed = TypeAndFastSnap(eng, pair.first);
+      assert(FindCand(typed, pair.second) == 0);
+      syime_snapshot_free(&typed);
+    }
     auto s = TypeAndFastSnap(eng, "nihao");
     PrintSummary(25, "26:nihao", s);
     assert(FindCand(s, "你好") == 0);

@@ -84,6 +84,7 @@ struct ImeCandidate {
   bool is_csw = false;
   bool is_user_word = false;
   bool is_typo_repaired = false;
+  bool is_phonetic_repair = false;
   bool is_special = false;               // Date/time/emoji/custom-phrase non-sentence trigger.
 };
 
