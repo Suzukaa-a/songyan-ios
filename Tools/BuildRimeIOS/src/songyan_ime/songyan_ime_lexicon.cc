@@ -377,9 +377,8 @@ class RimeTableLexicon final : public IImeLexicon {
                    rime::Context* context,
                    InputMode mode,
                    DoublePinyinLayout layout,
-                   const void* sygr_model_ptr,
                    const std::string& fallback_source_schema_id = {})
-      : mode_(mode), sygr_model_(sygr_model_ptr) {
+      : mode_(mode) {
     if (!schema) return;
 
     // 1. Primary Dictionary (zero-copy mmap tables shared with librime).
@@ -686,35 +685,73 @@ class RimeTableLexicon final : public IImeLexicon {
   }
 
   void LookupAbbrevPhrases(InputMode mode,
-                           std::string_view raw_code,
-                           size_t max_results,
-                           std::vector<LexiconEntry>& out) const override {
-    out.clear();
+                            std::string_view raw_code,
+                            size_t max_results,
+                            std::vector<AbbrevPhrase>& words) const override {
+    words.clear();
     if (!valid_ || !dict_ || !dict_->prism() || raw_code.empty() || max_results == 0) return;
-    if (IsJyutpingMode(mode) != IsJyutpingMode(mode_)) return;
-    if (mode != InputMode::kPinyin26) return;
+    if (mode != InputMode::kPinyin26 || IsJyutpingMode(mode_)) return;
 
     rime::Syllabifier syllabifier("'", /*enable_completion=*/false, /*strict_spelling=*/false);
     rime::SyllableGraph graph;
     syllabifier.BuildSyllableGraph(std::string(raw_code), *dict_->prism(), &graph);
     if (graph.interpreted_length != raw_code.size()) return;
 
-    auto collector = dict_->Lookup(graph, 0, nullptr, /*predict_word=*/false, 0.0);
-    if (!collector) return;
-    auto it = collector->find(raw_code.size());
-    if (it == collector->end()) return;
-
-    auto& dit = it->second;
-    std::unordered_set<std::string> seen;
-    while (!dit.exhausted() && out.size() < max_results) {
-      if (auto e = dit.Peek()) {
-        if (!e->text.empty() && seen.insert(e->text).second) {
-          const float raw_w = static_cast<float>(e->weight);
-          const float lp = (raw_w <= 0.0f) ? raw_w : (raw_w - base_norm_);
-          out.push_back({e->text, lp, false, 0});
+    // An abbreviation is ambiguous even when the text is not. Take the
+    // dictionary's matching code instead of reverse-converting the characters.
+    auto collect = [&](const auto& lookup, bool personal, std::vector<AbbrevPhrase>& out) {
+      if (!lookup) return;
+      auto it = lookup->find(raw_code.size());
+      if (it == lookup->end()) return;
+      auto& entries = it->second;
+      std::unordered_set<std::string> seen;
+      const size_t limit = personal ? std::min<size_t>(4, max_results) : max_results;
+      while (!entries.exhausted() && out.size() < limit) {
+        auto entry = entries.Peek();
+        entries.Next();
+        if (!entry || entry->text.empty() || (personal && entry->commit_count <= 0) ||
+            !seen.insert(entry->text).second)
+          continue;
+        AbbrevPhrase hit;
+        hit.text = entry->text;
+        hit.is_user_word = personal;
+        if (personal) {
+          hit.commit_count = static_cast<uint32_t>(entry->commit_count);
+          hit.log_prob = ComputeOovUserLogProb(hit.commit_count, 0, base_norm_);
+        } else {
+          const float raw = static_cast<float>(entry->weight);
+          hit.log_prob = raw <= 0.f ? raw : raw - base_norm_;
         }
+        hit.syllable_ids.reserve(entry->code.size());
+        for (auto id : entry->code) {
+          auto ours = LookupMandarinId(dict_->primary_table()->GetSyllableById(id));
+          if (ours == kInvalidSyllableId) {
+            hit.syllable_ids.clear();
+            break;
+          }
+          hit.syllable_ids.push_back(ours);
+        }
+        out.push_back(std::move(hit));
       }
-      dit.Next();
+    };
+    collect(dict_->Lookup(graph, 0, nullptr, /*predict_word=*/false, 0.0), false, words);
+    if (!user_dict_ || !user_dict_->loaded()) return;
+    std::vector<AbbrevPhrase> learned;
+    collect(user_dict_->Lookup(graph, 0, raw_code.size()), true, learned);
+    // Many unrelated phrases share the same initials. A newly learned word
+    // without a dictionary prior competes with the tail of the list.
+    const size_t known = words.size();
+    for (auto& hit : learned) {
+      auto end = words.begin() + known;
+      auto same = std::find_if(words.begin(), end,
+                               [&](const auto& w) { return w.text == hit.text; });
+      if (same != end) {
+        hit.log_prob = same->log_prob;
+        *same = std::move(hit);
+      } else {
+        if (known) hit.log_prob = words[known - 1].log_prob;
+        words.push_back(std::move(hit));
+      }
     }
   }
 
@@ -779,8 +816,10 @@ class RimeTableLexicon final : public IImeLexicon {
   }
 
   std::vector<SpellingMatch> LookupSpellings(std::string_view raw, const std::string& left,
-                                             const ImeGeneration& generation) const override {
+                                             const ImeGeneration& generation,
+                                             bool use_grammar) const override {
     if (!spelling_) return {};
+    if (!use_grammar) return spelling_->Match(raw, generation);
     // A schema change can replace the mapped grammar after this lexicon is bound.
 #ifdef SONGYAN_IME_WITH_SYLM
     if (auto* grammar = sylm_rime_current_grammar()) {
@@ -804,23 +843,6 @@ class RimeTableLexicon final : public IImeLexicon {
     }
 #endif
     return spelling_->Match(raw, generation);
-  }
-
-  float LookupBigram(std::string_view prev_word,
-                     std::string_view cur_word) const override {
-#ifdef SONGYAN_IME_WITH_SYLM
-    if (sygr_model_ && !prev_word.empty() && !cur_word.empty()) {
-      std::string p(prev_word);
-      std::string c(cur_word);
-      const double q = sygr_query(static_cast<const SygrModel*>(sygr_model_), p.c_str(), c.c_str(), 0);
-      // Offset default -4.0 edge penalty so bigram boost is centered around 0.
-      return static_cast<float>(std::clamp(q + 4.0, -3.0, 3.0));
-    }
-#else
-    (void)prev_word;
-    (void)cur_word;
-#endif
-    return 0.0f;
   }
 
   void RecordCommit(InputMode mode,
@@ -1098,7 +1120,6 @@ class RimeTableLexicon final : public IImeLexicon {
   }
 
   InputMode mode_ = InputMode::kPinyin26;
-  const void* sygr_model_ = nullptr;
   std::unique_ptr<SpellingIndex> spelling_;
   std::unique_ptr<rime::Dictionary> dict_;
   std::unique_ptr<rime::Dictionary> en_dict_;
@@ -1184,8 +1205,7 @@ bool ReadRimeSessionOptions(uintptr_t rime_session_id,
 std::shared_ptr<IImeLexicon> CreateRimeTableLexiconForSession(
     uintptr_t rime_session_id,
     bool is_t9_layout,
-    RimeSessionBindingInfo* out_info,
-    const void* sygr_model_ptr) {
+    RimeSessionBindingInfo* out_info) {
   if (out_info) *out_info = RimeSessionBindingInfo{};
   auto session = rime::Service::instance().GetSession(rime_session_id);
   if (!session || !session->schema()) return nullptr;
@@ -1210,7 +1230,7 @@ std::shared_ptr<IImeLexicon> CreateRimeTableLexiconForSession(
   if (!route.handled) return nullptr;  // Fail closed to librime for non-Songyan schemas.
 
   auto lex =
-      std::make_shared<RimeTableLexicon>(schema, ctx, route.mode, route.dp_layout, sygr_model_ptr,
+      std::make_shared<RimeTableLexicon>(schema, ctx, route.mode, route.dp_layout,
                                          effective_schema_id);
   if (!lex->IsValid()) return nullptr;
 

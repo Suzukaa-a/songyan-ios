@@ -110,7 +110,7 @@ int32_t syime_bind_rime_session(SyImeEngine* engine,
   if (!engine || !engine->engine) return 0;
   songyan::ime::RimeSessionBindingInfo info;
   auto rime_lex = songyan::ime::CreateRimeTableLexiconForSession(
-      rime_session_id, is_t9_layout != 0, &info, nullptr);
+      rime_session_id, is_t9_layout != 0, &info);
   if (!rime_lex || !info.valid) return 0;
 
   // Keep engine->engine immutable for SyImeEngine*'s entire lifetime so lock-free

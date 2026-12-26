@@ -1366,7 +1366,10 @@ std::vector<RailOption> ComputeRailOptions(
                               : lattice.can_reach_end;
   auto selectable = [&](const LatticeEdge& e) {
     // Reachability at a separator already includes the following segment.
-    return !e.is_typo && (!reachable[boundary_pos] || reachable[e.end]);
+    // A mixed candidate can complete the suffix via the English dictionary.
+    // The pinyin-only reachability table cannot see that continuation.
+    const bool displayed = nine_key && e.is_exact && e.syllable_id == top1_syllable_id;
+    return !e.is_typo && (displayed || !reachable[boundary_pos] || reachable[e.end]);
   };
   bool only_initials = nine_key;
   bool has_multi_exact = false;

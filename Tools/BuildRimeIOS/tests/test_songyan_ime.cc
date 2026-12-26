@@ -547,6 +547,29 @@ void Test6_NeuralRescorerAndNextWordPredict() {
   assert(private_window.empty());
   eng.SetPrivacyGuard(false);
   assert(eng.PredictNextWords(4).empty());
+
+  // The editor only knows 今晚. Selecting 吃 in the same composition
+  // should give the remaining 486486 the same context as a separate commit.
+  lex->AddWord(InputMode::kPinyin26, {"chi"}, "吃", -1.5f);
+  eng.SetContextLeft("今晚");
+  eng.InputString("244486486");
+  const int eat = FindCand(eng.GetSnapshot(0, 32), "吃");
+  assert(eat >= 0 && eng.SelectCandidate(eat));
+  const auto suffix = eng.GetSnapshot(0, 16);
+  assert(suffix.committed_prefix == "吃" && suffix.raw_input == "486486");
+  assert(FindCand(suffix, "火锅") == 0);
+  eng.SetPrivacyGuard(true);
+  assert(FindCand(eng.GetSnapshot(0, 16), "货过") == 0);
+  eng.SetPrivacyGuard(false);
+  eng.SetContextLeft("今晚");
+  assert(eng.MoveCursor(0) && eng.Backspace());
+  const auto undone = eng.GetSnapshot(0, 32);
+  assert(undone.committed_prefix.empty() && undone.raw_input == "244486486");
+  const int again = FindCand(undone, "吃");
+  assert(again >= 0 && eng.SelectCandidate(again));
+  assert(FindCand(eng.GetSnapshot(0, 16), "火锅") == 0);
+  std::string committed;
+  assert(eng.SelectCandidate(0, &committed) && committed == "吃火锅");
   std::printf("[PASS] Test6_NeuralRescorerAndNextWordPredict\n");
 }
 

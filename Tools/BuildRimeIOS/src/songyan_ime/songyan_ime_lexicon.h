@@ -31,12 +31,22 @@ struct LexiconEntry {
   uint32_t commit_count = 0;
 };
 
+// A prism lookup covers many readings. Keep the selected reading with the
+// word so that a shortcut and its full spelling share one learning record.
+struct AbbrevPhrase : LexiconEntry {
+  std::vector<uint16_t> syllable_ids;
+};
+
 struct EnglishEntry {
   std::string text;       // Display form (e.g. "GitHub", "Docker", "meeting").
   std::string lower;      // Lowercase lookup key.
   float log_prob = -10.0f;
   bool exact_match = false;
 };
+
+// Below sentence length, the keyboard can offer an indexed word without
+// fitting a sentence or touching cold grammar pages on every keystroke.
+inline constexpr size_t kMinSentenceSpellingKeys = 7;
 
 struct SpellingMatch {
   std::string text;
@@ -55,7 +65,7 @@ class IImeLexicon {
 
   // Older schemes have no syllable index and continue using the original lattice.
   virtual std::vector<SpellingMatch> LookupSpellings(std::string_view, const std::string&,
-                                                     const ImeGeneration&) const {
+                                                     const ImeGeneration&, bool) const {
     return {};
   }
 
@@ -87,7 +97,7 @@ class IImeLexicon {
   virtual void LookupAbbrevPhrases(InputMode mode,
                                    std::string_view raw_code,
                                    size_t max_results,
-                                   std::vector<LexiconEntry>& out) const {
+                                   std::vector<AbbrevPhrase>& out) const {
     (void)mode;
     (void)raw_code;
     (void)max_results;
@@ -103,8 +113,7 @@ class IImeLexicon {
                              std::vector<EnglishEntry>& out) const = 0;
 
   // Returns bigram log-probability boost for `prev_word -> cur_word` (0 if none).
-  virtual float LookupBigram(std::string_view prev_word,
-                             std::string_view cur_word) const = 0;
+  virtual float LookupBigram(std::string_view, std::string_view) const { return 0.f; }
 
   // Records a committed phrase into user learning (strictly NO-OP if privacy_guard).
   virtual void RecordCommit(InputMode mode,
@@ -253,14 +262,13 @@ bool ReadRimeSessionOptions(uintptr_t rime_session_id,
 
 // Phase 1/2 zero-copy adapter over a live rime::Session (`rime::Service::instance()
 // .GetSession(rime_session_id)`): binds primary `rime::Dictionary` tables,
-// `rime::UserDictionary`, `songyan_en` dictionary, OpenCC converter, and optional
-// `.sygr` grammar model. Returns nullptr (fail closed) if the active schema is not
-// a Songyan recipe schema or fails to load its primary table.
+// `rime::UserDictionary`, `songyan_en` dictionary and OpenCC converter. The grammar
+// is resolved at lookup time because it may change after binding. Returns nullptr
+// for unsupported schemas or a missing primary table.
 std::shared_ptr<IImeLexicon> CreateRimeTableLexiconForSession(
     uintptr_t rime_session_id,
     bool is_t9_layout,
-    RimeSessionBindingInfo* out_info = nullptr,
-    const void* sygr_model_ptr = nullptr);
+    RimeSessionBindingInfo* out_info = nullptr);
 #endif
 
 }  // namespace songyan::ime

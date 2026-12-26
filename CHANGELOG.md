@@ -19,6 +19,9 @@
 
 ### 改进
 
+- 开启智能模型后，双拼漏按一个键或九键按到相邻键时，更容易找到想打的词。
+- 分段选词后，后面的字也会根据刚选的词排序，漏按键时能继续纠错。
+- 用简拼选过的词，改用全拼也能优先找到。
 - 用 14 键或 18 键打拼音时，按错相邻键、漏按或颠倒顺序也能找到更多候选词。
 - 用 14 键或 18 键打双拼时，两个字母按反了，候选栏会保留原词，也会列出纠正后的词。
 - 九键输入多音节词时，更容易找到「扫一扫」这类词。
@@ -65,6 +68,8 @@
 
 ### 修复
 
+- 修复九键中英混输时，部分读音看得见却选不到的问题。
+- 修复分段选词后，整句话有时会记在第一个字的读音下的问题。
 - 修复九键选用双拼时按全拼匹配、找不到目标词的问题。
 - 修复部分模糊音拼不出整词、九键选定读音后找不到下一音节的问题。
 - 修复松烟拼音调整候选顺序时，点选或按空格偶尔会选错词的问题。
@@ -116,6 +121,9 @@
 
 ### Improved
 
+- With the smart model on, words are easier to find after a missed key in double pinyin or a tap on an adjacent key on the 9-key keyboard.
+- When you select part of a phrase, the keyboard uses it to rank the next words and still corrects missed keys.
+- Words you select with pinyin initials also rank higher when you type the full spelling.
 - Pinyin on the 14-key and 18-key layouts finds more matches after a neighboring key tap, a missed key, or a pair of swapped keys.
 - On the 14-key and 18-key layouts, Double Pinyin suggests corrections for reversed letters while keeping the original matches.
 - The 9-key layout finds more words with several syllables, including 扫一扫.
@@ -162,6 +170,8 @@
 
 ### Fixed
 
+- Fixed an issue where some displayed readings could not be selected when mixing Chinese and English on the 9-key keyboard.
+- Fixed an issue where selecting a phrase in parts could teach the keyboard to suggest the whole phrase for its first syllable.
 - Fixed the 9-key keyboard interpreting Double Pinyin as Full Pinyin and missing the intended words.
 - Fixed missing words with fuzzy Pinyin and missing syllables after choosing a reading on the 9-key keyboard.
 - Fixed Songyan Pinyin sometimes inserting the wrong word when tapping a candidate or pressing Space as the list changed.

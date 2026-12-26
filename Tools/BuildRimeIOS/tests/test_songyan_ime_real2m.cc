@@ -339,6 +339,26 @@ int main() {
   // =========================================================================
   assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/1) == 1);
   {
+    // The English suffix completes the keys after ta, even though only
+    // the longer tai has a continuation in the pinyin lattice.
+    auto s = TypeAndFastSnap(eng, "82474663");
+    assert(FindRail(s, "ta") >= 0 && FindRail(s, "tai") >= 0);
+    syime_snapshot_free(&s);
+    assert(syime_get_snapshot(eng, 0, 24, &s) == 1);
+    const int index = FindRail(s, "ta");
+    assert(index >= 0 && FindRail(s, "tai") >= 0);
+    const auto& ta = s.rail_options[index];
+    assert(syime_lock_syllable(eng, ta.spelling, ta.span_start, ta.span_end) == 1);
+    syime_snapshot_free(&s);
+    assert(syime_get_snapshot(eng, 0, 24, &s) == 1);
+    assert(FindCand(s, "他iPhone") >= 0);
+    syime_snapshot_free(&s);
+    assert(syime_unlock_last(eng) == 1);
+    assert(syime_get_snapshot(eng, 0, 24, &s) == 1);
+    assert(FindRail(s, "ta") >= 0 && FindRail(s, "tai") >= 0);
+    syime_snapshot_free(&s);
+  }
+  {
     if (session) {
       // A cancelled dictation releases the shared KV workspace without
       // changing the editor text. The very next key must still see the prefix.
@@ -366,6 +386,46 @@ int main() {
       if (fs::exists(res_dir + "/dicts/songyan_spelling.syki")) {
         // Both an adjacent-key error and a real brand can look like an
         // English word inside a Chinese sentence on the initial pass.
+        // Choosing a prefix must still allow a neighbor-key repair in the suffix.
+        auto partial = TypeAndFastSnap(eng, "943434482882442653");
+        const int prefix = FindCand(partial, "这个");
+        assert(prefix >= 0 && syime_select_candidate(eng, size_t(prefix)));
+        auto refresh_suffix = [&] {
+          syime_snapshot_free(&partial);
+          assert(syime_get_snapshot(eng, 0, 24, &partial));
+        };
+        refresh_suffix();
+        assert(std::string_view(partial.committed_prefix) == "这个");
+        assert(FindCand(partial, "就不太好了") == 0);
+        assert(FindCand(partial, "Git不太好了") >= 0);
+
+        // Editing the suffix should suspend automatic repair, even before
+        // the next key is typed. Moving back to the end restores it.
+        assert(syime_move_cursor(eng, 1));
+        refresh_suffix();
+        assert(FindCand(partial, "就不太好了") < 0);
+        const size_t end = std::string_view(partial.raw_input).size();
+        assert(syime_move_cursor(eng, end));
+        refresh_suffix();
+        assert(FindCand(partial, "就不太好了") == 0);
+
+        assert(syime_move_cursor(eng, 1) && syime_backspace(eng));
+        assert(syime_input_key(eng, '5', 0, 0));
+        assert(syime_move_cursor(eng, end));
+        refresh_suffix();
+        const int liu = FindRail(partial, "liu");
+        assert(liu >= 0);
+        const auto& choice = partial.rail_options[liu];
+        assert(syime_lock_syllable(eng, choice.spelling, choice.span_start, choice.span_end));
+        refresh_suffix();
+        assert(std::string_view(partial.committed_prefix) == "这个");
+        assert(FindCand(partial, "就不太好了") < 0);
+        assert(syime_unlock_last(eng));
+        refresh_suffix();
+        assert(FindCand(partial, "就不太好了") == 0);
+        syime_snapshot_free(&partial);
+        syime_clear(eng);
+
         auto first_choice = [&](const char* keys, const char* expected) {
           auto fast = TypeAndFastSnap(eng, keys);
           SyImeSnapshot ranked{};
@@ -376,6 +436,8 @@ int main() {
         };
         first_choice("943434482882442653", "这个就不太好了");
         first_choice("649688823", "你YouTube");
+        first_choice("64466453", "你Google");
+        first_choice("824825426", "他化疗");
         // Crossing 96 digits used to drop the reading for 地铁站接 entirely.
         const auto long_keys = songyan::ime::LettersToT9Digits(
             "womenmingtianzaoshangxianbashoutoudeshiqingchulihao"
@@ -897,6 +959,40 @@ int main() {
     assert(FindCand(s, "你也用Claude吗") == 0);
     syime_snapshot_free(&s);
   }
+  if (session && fs::exists(res_dir + "/dicts/songyan_spelling.syki")) {
+    // The same short code can be a missing key in a Chinese word or an
+    // intended English insertion. Verify both with the deferred scorer.
+    auto rank = [&](const char* keys) {
+      auto fast = TypeAndFastSnap(eng, keys);
+      SyImeSnapshot result{};
+      assert(syime_rescore_if_current(eng, fast.generation, 0, 24, &result) == 1);
+      syime_snapshot_free(&fast);
+      return result;
+    };
+    auto swapped = rank("dtipvj");
+    assert(FindCand(swapped, "地铁站") == 0);
+    syime_snapshot_free(&swapped);
+    auto mixed = rank("fagebuggwwo");
+    assert(FindCand(mixed, "发个bug给我") == 0);
+    syime_snapshot_free(&mixed);
+
+    // Backspacing leaves "dip" in the English dictionary, but the Chinese
+    // repair must remain selectable and consume the complete composition.
+    auto longer = rank("dipvjx");
+    syime_snapshot_free(&longer);
+    assert(syime_backspace(eng) == 1);
+    SyImeSnapshot repaired{};
+    assert(syime_get_snapshot(eng, 0, 5, &repaired) == 1);
+    const int slot = FindCand(repaired, "地铁站");
+    assert(slot >= 0 && syime_select_candidate(eng, size_t(slot)) == 1);
+    syime_snapshot_free(&repaired);
+    SyImeSnapshot result{};
+    assert(syime_get_snapshot_fast(eng, 0, 5, &result) == 1);
+    assert(std::string_view(result.commit_text) == "地铁站");
+    assert(std::string_view(result.raw_input).empty());
+    syime_snapshot_free(&result);
+    syime_set_context_left(eng, "");
+  }
 
   // =========================================================================
   // GROUP E: Parity — Date/Time/RMB, Emoji, OpenCC Live Refresh, UserDB/Delete,
@@ -991,6 +1087,40 @@ int main() {
     }
     syime_snapshot_free(&s);
     std::printf("[48] Parity:userdb-delete   PASS\n");
+  }
+
+  {
+    // Initials and full spelling should learn and forget the same reading.
+    auto find = [&](const char* keys, const char* word, bool learned) {
+      auto s = TypeAndFastSnap(eng, keys);
+      const int idx = FindCand(s, word);
+      assert(idx >= 0 && bool(s.candidates[idx].is_user_word) == learned);
+      syime_snapshot_free(&s);
+      return size_t(idx);
+    };
+    syime_set_privacy(eng, 1);
+    assert(syime_select_candidate(eng, find("sjh", "手机号", false)) == 1);
+    syime_set_privacy(eng, 0);
+    find("shoujihao", "手机号", false);
+    assert(syime_select_candidate(eng, find("sjh", "手机号", false)) == 1);
+    find("shoujihao", "手机号", true);
+    assert(syime_delete_candidate(eng, find("sjh", "手机号", true)) == 1);
+    find("shoujihao", "手机号", false);
+
+    // A confirmed prefix must not absorb the entire phrase under its own
+    // reading when the following word was entered using initials.
+    assert(syime_select_candidate(eng, find("kandsj", "看", false)) == 1);
+    SyImeSnapshot suffix{};
+    assert(syime_get_snapshot_fast(eng, 0, 24, &suffix) == 1);
+    const int index = FindCand(suffix, "电视剧");
+    assert(index >= 0 && syime_select_candidate(eng, size_t(index)) == 1);
+    syime_snapshot_free(&suffix);
+    auto prefix = TypeAndFastSnap(eng, "kan");
+    assert(FindCand(prefix, "看电视剧") < 0);
+    syime_snapshot_free(&prefix);
+    find("kandianshiju", "看电视剧", true);
+    assert(syime_delete_candidate(eng, find("kdsj", "看电视剧", true)) == 1);
+    syime_set_context_left(eng, "");
   }
 
   // Scenario 49: Respect `enable_csw = false` toggle

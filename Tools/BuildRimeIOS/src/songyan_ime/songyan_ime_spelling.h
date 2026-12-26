@@ -209,9 +209,8 @@ class SpellingIndex {
   }
   template <class Generation>
   void expand(std::vector<CandidateStep>& paths, std::string_view raw,
-              const Generation& generation, bool swaps_only) const {
+              const Generation& generation, bool swaps_only, float limit) const {
     const size_t n = raw.size();
-    const float limit = fold.empty() ? 2.1f : 1.f;
     paths[n].suffix = 0;
     for (int start = int(n) - 1; start >= 0; --start) {
       if (generation.stale()) return;
@@ -258,14 +257,16 @@ class SpellingIndex {
     size_t n = raw.size();
     // Bound the lattice before allocation, allowing up to 64 full-length syllables.
     if (n < 3 || n > 64 * kMaxSyllableKeys) return {};
+    const bool single_word = swaps_only || (fold.empty() && n < kMinSentenceSpellingKeys);
+    const float limit = single_word || !fold.empty() ? 1.f : 2.1f;
     std::vector<CandidateStep> paths(n + 1);
-    expand(paths, raw, generation, swaps_only);
-    if (generation.stale() || paths[0].suffix > 2.1f) return {};
+    expand(paths, raw, generation, swaps_only, limit);
+    if (generation.stale() || paths[0].suffix > limit) return {};
     // A valid digit string already has many readings. Two speculative
     // corrections can exhaust the visit budget before reaching the last key.
     // Keep one neighboring edit, or the full budget for an invalid spelling.
     const bool needs_repair = paths[0].suffix > 0.f;
-    const float max_edit = !fold.empty() || (numeric && !needs_repair) ? 1.f : 2.1f;
+    const float max_edit = numeric && !needs_repair ? 1.f : limit;
     // Only ambiguous keys and broken spellings need extra context before
     // pruning. Exact alphabetic readings benefit more from their word prior.
     const bool ambiguous = numeric || !fold.empty() || needs_repair;
@@ -300,9 +301,9 @@ class SpellingIndex {
     constexpr size_t max_visits = 180000;
     paths[0].best.push_back({});
     std::array<uint16_t, 12> ids{};
-    // On otherwise valid double pinyin, require a single dictionary entry
-    // spanning the whole input. Partial words would overwhelm exact readings.
-    const size_t starts = swaps_only ? 1 : n;
+    // Short corrections need one multi-syllable entry covering all the keys.
+    // Free combinations of single characters swamp the existing choices.
+    const size_t starts = single_word ? 1 : n;
     for (size_t start = 0; start < starts; ++start) {
       if (start) rank(paths[start].best);
       if (generation.stale()) return {};
@@ -332,7 +333,7 @@ class SpellingIndex {
           auto& right = paths[end].best;
           uint32_t offset = nodes[child].offset, stop = nodes[child + 1].offset;
           if (stop > size || stop < offset || stop - offset > 12 * (3 + 4 * length)) continue;
-          while (offset < stop && (!swaps_only || (end == n && cost > 0.f))) {
+          while (offset < stop && (!single_word || (end == n && cost > 0.f && length >= 2))) {
             if (stop - offset < 3) break;
             int16_t val;
             std::memcpy(&val, words + offset, 2);
