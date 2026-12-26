@@ -13,6 +13,7 @@
 #include <cstring>
 #include <memory>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "songyan_ime_lexicon.h"
@@ -83,6 +84,7 @@ class SpellingIndex {
   std::vector<Letter> alphabet;
   uint32_t count = 0, size = 0;
   bool numeric = false;
+  bool is_double_pinyin = false;
   static constexpr size_t kMaxFoldedKeys = 40;
   std::string fold;
   std::array<uint32_t, 26> neighbors{};
@@ -94,6 +96,10 @@ class SpellingIndex {
   ~SpellingIndex() {
     if (mapping != MAP_FAILED) munmap(mapping, bytes);
   }
+  bool CanSwapPairs(std::string_view raw) const {
+    return is_double_pinyin && !fold.empty() && raw.size() <= 10 && raw.size() % 2 == 0;
+  }
+
   // Project both the spelling and the touch neighborhood onto physical keys.
   void Fold(const std::string& keys) {
     fold = keys;
@@ -125,6 +131,7 @@ class SpellingIndex {
   }
 
   bool Open(const char* path, InputMode mode, DoublePinyinLayout layout) {
+    is_double_pinyin = (mode == InputMode::kDoublePinyin);
     const int fd = open(path, O_RDONLY);
     if (fd < 0) return false;
     struct stat st{};
@@ -202,7 +209,7 @@ class SpellingIndex {
   }
   template <class Generation>
   void expand(std::vector<CandidateStep>& paths, std::string_view raw,
-              const Generation& generation) const {
+              const Generation& generation, bool swaps_only) const {
     const size_t n = raw.size();
     const float limit = fold.empty() ? 2.1f : 1.f;
     paths[n].suffix = 0;
@@ -213,10 +220,13 @@ class SpellingIndex {
         auto& code = entry.keys;
         const size_t k = code.size();
         for (size_t len = std::max<size_t>(1, k - 1); len <= k + 1 && start + len <= n; ++len) {
+          if (swaps_only && len != k) continue;
           auto& end = paths[start + len];
           if (end.suffix + (len != k) > limit) continue;
           auto cost = EditCost(raw.substr(start, len), code);
           if (cost < 0 || cost + end.suffix > limit) continue;
+          if (swaps_only && cost > 0.f &&
+              (len != 2 || raw[start] != code[1] || raw[start + 1] != code[0])) continue;
           path.arcs.push_back({entry.id, uint16_t(start + len), cost});
           path.suffix = std::min(path.suffix, cost + end.suffix);
         }
@@ -240,15 +250,16 @@ class SpellingIndex {
   }
 
  public:
-  template <class Generation>
+  template <class Generation, class Prepare = std::nullptr_t>
   std::vector<SpellingMatch> Match(
       std::string_view raw, const Generation& generation,
-      const std::function<float(const std::string&)>& grammar = {}) const {
+      const std::function<float(const std::string&)>& grammar = {}, bool swaps_only = false,
+      Prepare prepare = nullptr) const {
     size_t n = raw.size();
     // Bound the lattice before allocation, allowing up to 64 full-length syllables.
     if (n < 3 || n > 64 * kMaxSyllableKeys) return {};
     std::vector<CandidateStep> paths(n + 1);
-    expand(paths, raw, generation);
+    expand(paths, raw, generation, swaps_only);
     if (generation.stale() || paths[0].suffix > 2.1f) return {};
     // A valid digit string already has many readings. Two speculative
     // corrections can exhaust the visit budget before reaching the last key.
@@ -260,10 +271,19 @@ class SpellingIndex {
     const bool ambiguous = numeric || !fold.empty() || needs_repair;
     // A valid compact spelling only needs alternatives beneath the original choices.
     const bool suggestions_only = !fold.empty() && !needs_repair;
-    const size_t width = grammar && !suggestions_only ? (ambiguous ? 36 : 20) : 12;
+    constexpr size_t max_width = 36;
+    const size_t width = grammar && !suggestions_only ? (ambiguous ? max_width : 20) : 12;
     const size_t survivors = suggestions_only ? 6 : (ambiguous ? 14 : 10);
     auto rank = [&](std::vector<SpellingMatch>& choices) {
       if (!grammar) return;
+      if constexpr (!std::is_same_v<Prepare, std::nullptr_t>) {
+        if (choices.empty() || generation.stale()) return;
+        // Every beam entry will be scored. Give the kernel a head start before
+        // the first lookup blocks on a cold grammar page.
+        std::array<const char*, max_width> words;
+        for (size_t i = 0; i < choices.size(); ++i) words[i] = choices[i].text.c_str();
+        prepare(words.data(), choices.size());
+      }
       for (auto& c : choices) {
         if (generation.stale()) return;
         const float context = grammar(c.text);
@@ -280,7 +300,10 @@ class SpellingIndex {
     constexpr size_t max_visits = 180000;
     paths[0].best.push_back({});
     std::array<uint16_t, 12> ids{};
-    for (size_t start = 0; start < n; ++start) {
+    // On otherwise valid double pinyin, require a single dictionary entry
+    // spanning the whole input. Partial words would overwhelm exact readings.
+    const size_t starts = swaps_only ? 1 : n;
+    for (size_t start = 0; start < starts; ++start) {
       if (start) rank(paths[start].best);
       if (generation.stale()) return {};
       const auto& left = paths[start].best;
@@ -309,7 +332,7 @@ class SpellingIndex {
           auto& right = paths[end].best;
           uint32_t offset = nodes[child].offset, stop = nodes[child + 1].offset;
           if (stop > size || stop < offset || stop - offset > 12 * (3 + 4 * length)) continue;
-          while (offset < stop) {
+          while (offset < stop && (!swaps_only || (end == n && cost > 0.f))) {
             if (stop - offset < 3) break;
             int16_t val;
             std::memcpy(&val, words + offset, 2);

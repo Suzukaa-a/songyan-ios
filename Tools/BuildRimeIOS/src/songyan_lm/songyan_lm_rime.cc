@@ -725,15 +725,28 @@ class SongyanLmFilter : public rime::Filter {
 
     rime::CandidateList broken_repairs;
     rime::CandidateList compact_suggestions;
+    bool swaps_only = false;
     if (can_compact_repair && !HasTopExactEnglishMatch(pool, cur_input.size())) {
       const bool broken = compact_->HasBrokenFoldedSpelling(cur_input);
-      RepairCompactInput(cur_input, pool, broken, broken ? broken_repairs : compact_suggestions);
+      RepairCompactInput(cur_input, pool, broken,
+                         broken ? broken_repairs : compact_suggestions, swaps_only);
     }
     // A valid alternate reading is never sufficient evidence to displace
     // the user's original choice, even if the grammar prefers a correction.
     auto finish = [&](rime::CandidateList& ranked) {
       if (!compact_suggestions.empty()) {
-        const auto position = std::min<size_t>(2, ranked.size());
+        size_t position = std::min<size_t>(swaps_only ? 3 : 2, ranked.size());
+        if (swaps_only) {
+          // A swapped pair often spells a different word. Keep complete
+          // phrases ahead of the alternative and put it before prefixes.
+          while (position < ranked.size()) {
+            const auto& cand = ranked[position];
+            const auto real = rime::Candidate::GetGenuineCandidate(cand);
+            if (cand->start() != 0 || cand->end() != cur_input.size() ||
+                !real || real->type() != "phrase") break;
+            ++position;
+          }
+        }
         for (auto it = compact_suggestions.rbegin(); it != compact_suggestions.rend(); ++it) {
           if (std::none_of(ranked.begin(), ranked.end(),
                            [&](const auto& c) { return c->text() == (*it)->text(); }))
@@ -1225,7 +1238,7 @@ class SongyanLmFilter : public rime::Filter {
  private:
   void RepairCompactInput(const std::string& raw,
                           const rime::CandidateList& pool, bool broken,
-                          rime::CandidateList& repairs) {
+                          rime::CandidateList& repairs, bool& swaps_only) {
     auto& st = state();
     struct Pending {
       const std::atomic<int>& keys;
@@ -1237,15 +1250,18 @@ class SongyanLmFilter : public rime::Filter {
     if (ctx->get_option("zht") || ctx->get_option("zh_tw") || ctx->get_option("zh_hk")) return;
     if (!pool.empty()) {
       auto head = rime::Candidate::GetGenuineCandidate(pool[0]);
-      if (head && (head->type() == "user_phrase" || head->type() == "hotword" ||
-                   (!broken && head->type() != "sentence"))) return;
+      if (head && (head->type() == "user_phrase" || head->type() == "hotword")) return;
+      if (head && !broken && head->type() != "sentence") {
+        if (head->type() != "phrase" || !compact_->CanSwapPairs(raw)) return;
+        swaps_only = true;
+      }
     }
     const auto* gram = schema_uses_sygr_ ? st.grammar : nullptr;
     std::function<float(const std::string&)> grammar;
-    if (gram) grammar = [&](const std::string& text) {
+    if (gram && !swaps_only) grammar = [&](const std::string& text) {
       return float(sygr_query(gram, st.context_utf8.c_str(), text.c_str(), 0) + 4.0);
     };
-    auto choices = compact_->Match(raw, pending, grammar);
+    auto choices = compact_->Match(raw, pending, grammar, swaps_only);
     if (choices.empty() || choices[0].edit == 0) return;
     if (broken && choices.size() > 1 && st.session && !pending.stale()) {
       if (choices.size() > 6) choices.resize(6);

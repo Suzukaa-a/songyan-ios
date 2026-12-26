@@ -225,32 +225,53 @@ void CheckMergedKeySelection(RimeApi* api, const fs::path& build) {
     assert(api->schema_open(id.c_str(), &cfg));
     const char* source = api->config_get_cstring(&cfg, "keyboard_adapter/source_schema");
     const bool pinyin = source && std::strcmp(source, "songyan_pinyin") == 0;
+    const bool pairs = source && (std::strcmp(source, "songyan_flypy") == 0 ||
+                                  std::strcmp(source, "songyan_double_pinyin") == 0 ||
+                                  std::strcmp(source, "songyan_mspy") == 0);
     api->config_close(&cfg);
-    if (!pinyin) continue;
+    if (!pinyin && !pairs) continue;
     const auto sid = api->create_session();
     assert(sid && api->select_schema(sid, id.c_str()));
     api->set_option(sid, "ascii_mode", False);
     api->set_option(sid, "_no_learning", True);
-    auto select = [&](std::string_view input, std::string_view expected, bool retype = false) {
+    auto select = [&](std::string_view input, std::string_view expected, bool retype = false,
+                      std::string_view exact = {}) {
       for (const char key : input) assert(api->process_key(sid, key, 0));
       if (retype) {
         assert(api->process_key(sid, 0xff08, 0));  // Backspace
         assert(api->process_key(sid, 'b', 0));
       }
-      assert(api->select_candidate(sid, 0));
+      RimeContext ctx{};
+      RIME_STRUCT_INIT(RimeContext, ctx);
+      assert(api->get_context(sid, &ctx));
+      const int count = std::min(exact.empty() ? 1 : 5, ctx.menu.num_candidates);
+      int slot = 0;
+      bool saw_exact = exact.empty();
+      while (slot < count && expected != ctx.menu.candidates[slot].text) {
+        if (exact == ctx.menu.candidates[slot].text) saw_exact = true;
+        ++slot;
+      }
+      api->free_context(&ctx);
+      assert(saw_exact && slot < count);
+      assert(api->select_candidate(sid, slot));
       RimeCommit commit{};
       RIME_STRUCT_INIT(RimeCommit, commit);
       assert(api->get_commit(sid, &commit));
       assert(commit.text && expected == commit.text);
       api->free_commit(&commit);
     };
-    select(is14 ? "cgumem" : "xhumwm", "出门");
-    select(is14 ? "gcumeb" : "hxumwb", "出门");
-    select(is14 ? "tbgzgu" : "rbfzhi", "通知");
-    select(is14 ? "cgumem" : "xhumwm", "出门", true);
+    if (pairs) {
+      // The transposition of the initial pair is also valid input.
+      const auto keys = is14 ? "audmqu" : "sismqi";
+      select(keys, "充电器", false, "四点起");
+    } else {
+      select(is14 ? "cgumem" : "xhumwm", "出门");
+      select(is14 ? "gcumeb" : "hxumwb", "出门");
+      select(is14 ? "tbgzgu" : "rbfzhi", "通知");
+      select(is14 ? "cgumem" : "xhumwm", "出门", true);
+    }
     api->destroy_session(sid);
-    std::printf("Merged %d-key: adjacent, swap, omission, backspace and commit PASS\n",
-                is14 ? 14 : 18);
+    std::printf("Merged %s: selection and commit PASS\n", id.c_str());
   }
 }
 

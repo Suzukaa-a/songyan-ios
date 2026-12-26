@@ -784,7 +784,7 @@ class RimeTableLexicon final : public IImeLexicon {
     // A schema change can replace the mapped grammar after this lexicon is bound.
 #ifdef SONGYAN_IME_WITH_SYLM
     if (auto* grammar = sylm_rime_current_grammar()) {
-      return spelling_->Match(raw, generation, [grammar, &left](const std::string& text) {
+      auto score = [grammar, &left](const std::string& text) {
         // The neural reranker cannot recover a reading lost during prefix pruning.
         // A new phrase can start without punctuation, so keep some sentence-initial
         // weight. Remove the single boundary penalty from the whole prefix.
@@ -792,7 +792,15 @@ class RimeTableLexicon final : public IImeLexicon {
         if (left.empty()) return static_cast<float>(fresh + 4.0);
         const double continued = sygr_query(grammar, left.c_str(), text.c_str(), 0);
         return static_cast<float>(fresh + .8 * (continued - fresh) + 4.0);
-      });
+      };
+#ifdef __ANDROID__
+      auto prepare = [grammar, &left](const char* const* words, size_t count) {
+        sygr_prefetch_prefix(grammar, left.c_str(), words, count);
+      };
+      return spelling_->Match(raw, generation, score, false, prepare);
+#else
+      return spelling_->Match(raw, generation, score);
+#endif
     }
 #endif
     return spelling_->Match(raw, generation);

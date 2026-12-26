@@ -4,7 +4,13 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <utility>
 #include <vector>
+
+#ifdef __ANDROID__
+#include <bitset>
+#include <mutex>
+#endif
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -31,6 +37,13 @@ constexpr uint32_t kClauseStartCp = static_cast<uint32_t>('^');
 // Hard security caps to reject malformed / adversarial .sygr files
 constexpr size_t kMaxFileBytes = 512ULL * 1024ULL * 1024ULL;  // 512 MB
 constexpr uint64_t kMaxTableEntries = 50ULL * 1000ULL * 1000ULL;
+
+#ifdef __ANDROID__
+// Align to both 4 and 16 KiB pages. Smaller hints suppress the kernel's
+// neighboring reads and move cold faults to the next few words.
+constexpr size_t kHintBytes = 128 * 1024;
+constexpr size_t kMaxHints = 48 * 1024 * 1024 / kHintBytes;
+#endif
 
 #pragma pack(push, 1)
 struct SygrHeader {
@@ -142,11 +155,15 @@ struct BucketedTable {
     return true;
   }
 
-  const EntryT* find(uint64_t h) const {
-    if (!entries || count == 0) return nullptr;
+  std::pair<uint32_t, uint32_t> range(uint64_t h) const {
+    if (!count) return {0, 0};
     const uint32_t b = static_cast<uint32_t>(h >> (64 - kBucketBits));
-    uint32_t lo = read_u32_unaligned(buckets + b * sizeof(uint32_t));
-    uint32_t hi = read_u32_unaligned(buckets + (b + 1) * sizeof(uint32_t));
+    return {read_u32_unaligned(buckets + b * sizeof(uint32_t)),
+            read_u32_unaligned(buckets + (b + 1) * sizeof(uint32_t))};
+  }
+
+  const EntryT* find(uint64_t h) const {
+    auto [lo, hi] = range(h);
     while (lo < hi) {
       const uint32_t mid = lo + ((hi - lo) >> 1);
       const uint64_t mh = entries[mid].hash;
@@ -177,6 +194,11 @@ struct SygrModel {
   BucketedTable<EntryWithBackoff> orders[3];  // char 1..3-gram (with backoff)
   BucketedTable<EntryLeaf> order4;            // char 4-gram leaf
   BucketedTable<EntryLeaf> typos;             // signed negative typo penalties
+#ifdef __ANDROID__
+  mutable std::mutex hint_mutex;
+  mutable std::bitset<kMaxFileBytes / kHintBytes> hinted;
+  mutable size_t hints_left = 0;
+#endif
 };
 
 namespace {
@@ -202,6 +224,30 @@ inline bool is_clause_punct(uint32_t cp) {
       return true;
     default:
       return false;
+  }
+}
+
+void set_context(std::vector<uint32_t>& seq, const char* context) {
+  thread_local std::vector<uint32_t> ctx_cps;
+  seq.clear();
+  if (context && *context) {
+    ctx_cps.clear();
+    utf8_to_codepoints(context, ctx_cps);
+    size_t start = ctx_cps.size();
+    bool hit_punct = false;
+    while (start > 0 && (ctx_cps.size() - start) < kMaxOrder) {
+      if (is_clause_punct(ctx_cps[start - 1])) {
+        hit_punct = true;
+        break;
+      }
+      --start;
+    }
+    if (hit_punct || start == 0) {
+      seq.push_back(kClauseStartCp);
+    }
+    seq.insert(seq.end(), ctx_cps.begin() + static_cast<ptrdiff_t>(start), ctx_cps.end());
+  } else {
+    seq.push_back(kClauseStartCp);
   }
 }
 
@@ -260,6 +306,11 @@ static SygrModel* sygr_model_validate(SygrModel* m) {
     return nullptr;
   }
 
+#ifdef __ANDROID__
+  // A small grammar can fit within the byte cap and would keep planning
+  // prefixes long after all of its useful pages are warm.
+  m->hints_left = std::min(kMaxHints, m->file_size / (3 * kHintBytes));
+#endif
   return m;
 }
 
@@ -344,33 +395,61 @@ void sygr_model_free(SygrModel* m) {
   delete m;
 }
 
+#ifdef __ANDROID__
+void sygr_prefetch_prefix(const SygrModel* m, const char* context,
+                          const char* const* words, size_t count) {
+  if (!m || m->fd < 0 || !count) return;
+  // Hints are disposable. Never delay a reader waiting on another batch.
+  std::unique_lock<std::mutex> lock(m->hint_mutex, std::try_to_lock);
+  if (!lock || !m->hints_left) return;
+
+  auto hint = [&](const auto& table, uint64_t hash) {
+    const auto [lo, hi] = table.range(hash);
+    if (lo == hi) return;
+    const size_t first = (reinterpret_cast<const uint8_t*>(table.entries + lo) - m->data) / kHintBytes;
+    const size_t last = (reinterpret_cast<const uint8_t*>(table.entries + hi) - m->data - 1) / kHintBytes;
+    // A skewed bucket in an imported model must not consume the whole budget.
+    if (last > first + 3) return;
+    for (size_t block = first; block <= last && m->hints_left; ++block) {
+      if (m->hinted[block]) continue;
+      m->hinted.set(block);
+      --m->hints_left;
+      const size_t offset = block * kHintBytes;
+      posix_fadvise(m->fd, offset, std::min(kHintBytes, m->file_size - offset), POSIX_FADV_WILLNEED);
+    }
+  };
+  std::vector<uint32_t> seq;
+  auto suffixes = [&](size_t end, size_t order) {
+    for (size_t n = 1; n <= std::min(order, end) && m->hints_left; ++n) {
+      const uint64_t hash = hash_codepoints(seq.data() + end - n, n);
+      if (n == kMaxOrder) hint(m->order4, hash);
+      else hint(m->orders[n - 1], hash);
+    }
+  };
+  auto plan = [&](const char* left) {
+    set_context(seq, left);
+    const size_t prefix = seq.size();
+    // The preceding suffixes supply backoff weights for the first character.
+    suffixes(prefix, kMaxOrder - 1);
+    for (size_t i = 0; i < count && m->hints_left; ++i) {
+      seq.resize(prefix);
+      utf8_to_codepoints(words[i], seq);
+      for (size_t end = prefix + 1; end <= seq.size() && m->hints_left; ++end)
+        suffixes(end, kMaxOrder);
+    }
+  };
+  plan(nullptr);
+  if (m->hints_left && context && *context) plan(context);
+}
+#endif
+
 double sygr_query(const SygrModel* m, const char* context, const char* word, int is_rear) {
   if (!m || !word || !*word) return 0.0;
 
   // Reused per thread: librime and the plugin call this thousands of times per keystroke on the
   // engine thread, so per-call vector allocation dominated short queries.
   thread_local std::vector<uint32_t> seq;
-  thread_local std::vector<uint32_t> ctx_cps;
-  seq.clear();
-  if (context && *context) {
-    ctx_cps.clear();
-    utf8_to_codepoints(context, ctx_cps);
-    size_t start = ctx_cps.size();
-    bool hit_punct = false;
-    while (start > 0 && (ctx_cps.size() - start) < 4) {
-      if (is_clause_punct(ctx_cps[start - 1])) {
-        hit_punct = true;
-        break;
-      }
-      --start;
-    }
-    if (hit_punct || start == 0) {
-      seq.push_back(kClauseStartCp);
-    }
-    seq.insert(seq.end(), ctx_cps.begin() + static_cast<ptrdiff_t>(start), ctx_cps.end());
-  } else {
-    seq.push_back(kClauseStartCp);
-  }
+  set_context(seq, context);
   const size_t ctx_len = seq.size();
   utf8_to_codepoints(word, seq);
   const size_t total_len = seq.size();

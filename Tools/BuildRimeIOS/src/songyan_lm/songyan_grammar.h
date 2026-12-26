@@ -23,6 +23,13 @@ void sygr_model_free(SygrModel* model);
  * Compatible with librime::Grammar::Query(context, word, is_rear). */
 double sygr_query(const SygrModel* model, const char* context, const char* word, int is_rear);
 
+#ifdef __ANDROID__
+/* Best-effort read-ahead for sentence-initial and contextual prefix scores.
+ * The mapped file and candidate strings stay read-only. */
+void sygr_prefetch_prefix(const SygrModel* model, const char* context,
+                          const char* const* words, size_t count);
+#endif
+
 /* Model stats for diagnostics. */
 typedef struct SygrStats {
   uint32_t version;

@@ -20,6 +20,7 @@
 ### 改进
 
 - 用 14 键或 18 键打拼音时，按错相邻键、漏按或颠倒顺序也能找到更多候选词。
+- 用 14 键或 18 键打双拼时，两个字母按反了，候选栏会保留原词，也会列出纠正后的词。
 - 九键输入多音节词时，更容易找到「扫一扫」这类词。
 - 用全拼输入长句时，首选词更准确，九键候选刷新更快。
 - 开启智能模型后，退格再输入相同的拼音，候选词出现得更快。
@@ -116,6 +117,7 @@
 ### Improved
 
 - Pinyin on the 14-key and 18-key layouts finds more matches after a neighboring key tap, a missed key, or a pair of swapped keys.
+- On the 14-key and 18-key layouts, Double Pinyin suggests corrections for reversed letters while keeping the original matches.
 - The 9-key layout finds more words with several syllables, including 扫一扫.
 - Full Pinyin picks better matches for long sentences, and suggestions refresh faster on the 9-key keyboard.
 - With the smart model on, suggestions appear faster when you backspace and retype the same Pinyin.
