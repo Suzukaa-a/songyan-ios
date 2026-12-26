@@ -207,23 +207,33 @@ class SpellingIndex {
       std::string_view raw, const ImeGeneration& generation,
       const std::function<float(const std::string&)>& grammar = {}) const {
     size_t n = raw.size();
-    if (n < 3 || n > 96) return {};
+    // Bound the lattice before allocation, allowing up to 64 full-length syllables.
+    if (n < 3 || n > 64 * kMaxSyllableKeys) return {};
     std::vector<CandidateStep> paths(n + 1);
     expand(paths, raw, generation);
     if (generation.stale() || paths[0].suffix > 2.1f) return {};
-    // Gather a wider set of incoming words, then let character context
-    // decide which prefixes get to continue. Each score includes the whole
-    // prefix exactly once regardless of which word boundaries produced it.
-    const size_t width = grammar ? 20 : 12;
+    // A valid digit string already has many readings. Two speculative
+    // corrections can exhaust the visit budget before reaching the last key.
+    // Keep one neighboring edit, or the full budget for an invalid spelling.
+    const bool needs_repair = paths[0].suffix > 0.f;
+    const float max_edit = numeric && !needs_repair ? 1.f : 2.1f;
+    // Only ambiguous keys and broken spellings need extra context before
+    // pruning. Exact alphabetic readings benefit more from their word prior.
+    const bool ambiguous = numeric || needs_repair;
+    const size_t width = grammar ? (ambiguous ? 36 : 20) : 12;
+    const size_t survivors = ambiguous ? 14 : 10;
     auto rank = [&](std::vector<SpellingMatch>& choices) {
       if (!grammar) return;
       for (auto& c : choices) {
         if (generation.stale()) return;
-        c.logp = .6f * c.lexical_logp + .4f * grammar(c.text);
+        const float context = grammar(c.text);
+        c.logp = ambiguous ? .35f * c.lexical_logp + .65f * context
+                           : .6f * c.lexical_logp + .4f * context;
+        if (numeric) c.logp -= 2.f * c.edit;
       }
       std::stable_sort(choices.begin(), choices.end(),
                        [](const auto& x, const auto& y) { return x.score() > y.score(); });
-      if (choices.size() > 10) choices.resize(10);
+      if (choices.size() > survivors) choices.resize(survivors);
     };
     // Bound work for very ambiguous digits and imported dictionaries.
     size_t visits = 0;
@@ -235,9 +245,9 @@ class SpellingIndex {
       if (generation.stale()) return {};
       const auto& left = paths[start].best;
       if (left.empty()) continue;
-      const float budget = 2.1f - std::min_element(left.begin(), left.end(), [](auto& x, auto& y) {
-                                    return x.edit < y.edit;
-                                  })->edit;
+      const auto cheapest = std::min_element(left.begin(), left.end(),
+          [](const auto& a, const auto& b) { return a.edit < b.edit; });
+      const float budget = max_edit - cheapest->edit;
       auto walk = [&](auto&& self, uint32_t parent, size_t pos, size_t depth, float edit) -> void {
         if (nodes[parent].first == nodes[parent + 1].first) return;
         for (auto& arc : paths[pos].arcs) {
@@ -276,7 +286,7 @@ class SpellingIndex {
             for (const auto& prefix : left) {
               const float value = prefix.score() + lp - 6.f * cost;
               if (right.size() == width && value <= right.back().score()) break;
-              if (prefix.edit + cost + paths[end].suffix > 2.1f) continue;
+              if (prefix.edit + cost + paths[end].suffix > max_edit) continue;
               auto same = std::find_if(right.begin(), right.end(), [&](const auto& r) {
                 return r.text.size() == prefix.text.size() + piece.size() &&
                        !r.text.compare(0, prefix.text.size(), prefix.text) &&

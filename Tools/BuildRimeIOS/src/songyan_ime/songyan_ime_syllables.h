@@ -75,44 +75,47 @@ inline SchemaRoute RouteSongyanSchema(std::string_view schema_id, bool is_t9_lay
     route.allowed_packs = kPackCmn | kPackEn;
     return route;
   }
+  // A double-pinyin telephone pair encodes an initial and a final. The
+  // generated prism preserves that mapping; the Mandarin digit trie cannot.
+  if (is_t9_layout) return route;
   if (schema_id == "songyan_flypy") {
     route.handled = true;
-    route.mode = is_t9_layout ? InputMode::kT9NineKey : InputMode::kDoublePinyin;
+    route.mode = InputMode::kDoublePinyin;
     route.dp_layout = DoublePinyinLayout::kXiaohe;
     route.allowed_packs = kPackCmn | kPackEn;
     return route;
   }
   if (schema_id == "songyan_double_pinyin") {
     route.handled = true;
-    route.mode = is_t9_layout ? InputMode::kT9NineKey : InputMode::kDoublePinyin;
+    route.mode = InputMode::kDoublePinyin;
     route.dp_layout = DoublePinyinLayout::kZiranma;
     route.allowed_packs = kPackCmn | kPackEn;
     return route;
   }
   if (schema_id == "songyan_mspy") {
     route.handled = true;
-    route.mode = is_t9_layout ? InputMode::kT9NineKey : InputMode::kDoublePinyin;
+    route.mode = InputMode::kDoublePinyin;
     route.dp_layout = DoublePinyinLayout::kMicrosoft;
     route.allowed_packs = kPackCmn | kPackEn;
     return route;
   }
   if (schema_id == "songyan_abc") {
     route.handled = true;
-    route.mode = is_t9_layout ? InputMode::kT9NineKey : InputMode::kDoublePinyin;
+    route.mode = InputMode::kDoublePinyin;
     route.dp_layout = DoublePinyinLayout::kAbc;
     route.allowed_packs = kPackCmn | kPackEn;
     return route;
   }
   if (schema_id == "songyan_sogou") {
     route.handled = true;
-    route.mode = is_t9_layout ? InputMode::kT9NineKey : InputMode::kDoublePinyin;
+    route.mode = InputMode::kDoublePinyin;
     route.dp_layout = DoublePinyinLayout::kSogou;
     route.allowed_packs = kPackCmn | kPackEn;
     return route;
   }
   if (schema_id == "songyan_ziguang") {
     route.handled = true;
-    route.mode = is_t9_layout ? InputMode::kT9NineKey : InputMode::kDoublePinyin;
+    route.mode = InputMode::kDoublePinyin;
     route.dp_layout = DoublePinyinLayout::kZiguang;
     route.allowed_packs = kPackCmn | kPackEn;
     return route;

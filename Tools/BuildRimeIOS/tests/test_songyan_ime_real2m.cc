@@ -134,6 +134,35 @@ void CheckRevisedSentence(sylm_model_t* model) {
   sylm_session_free(fresh);
 }
 
+// Long readings with different initial words must keep the same scores
+// whether they fit together in one prefix cache or arrive in separate pages.
+void CheckDivergentSentences(sylm_model_t* model) {
+  auto* all = sylm_session_create(model);
+  auto* pages = sylm_session_create(model);
+  const std::string context = "明天";
+  for (auto* session : {all, pages})
+    assert(sylm_session_set_context(session, context.data(), context.size()) > 0);
+  std::vector<std::string> sentences;
+  for (auto* who : {"我", "你", "他", "她", "咱们", "大家", "同学", "朋友",
+                    "老师", "邻居", "哥哥", "妹妹", "爸爸", "妈妈"}) {
+    sentences.push_back(std::string(who) +
+        "打算下班以后先去一趟超市买点水果再到地铁站接从外地过来参加婚礼的亲戚");
+  }
+  std::vector<const char*> words;
+  for (auto& s : sentences) words.push_back(s.c_str());
+  words.push_back(words.front());
+  std::vector<float> scores(words.size()), reference(words.size());
+  for (int normalized : {0, 1}) {
+    assert(sylm_score_candidates(all, words.data(), words.size(), scores.data(), normalized) == 0);
+    for (size_t i = 0; i < words.size(); i += 3)
+      assert(sylm_score_candidates(pages, words.data() + i, 3, reference.data() + i, normalized) == 0);
+    for (size_t i = 0; i < words.size(); ++i)
+      assert(std::abs(scores[i] - reference[i]) < 0.001f);
+  }
+  sylm_session_free(pages);
+  sylm_session_free(all);
+}
+
 void CheckInterruptedPrediction(sylm_model_t* model) {
   auto* reference = sylm_session_create(model);
   auto* resumed = sylm_session_create(model);
@@ -229,6 +258,7 @@ int main() {
     assert(model);
     CheckInterruptedPrediction(model);
     CheckRevisedSentence(model);
+    CheckDivergentSentences(model);
     session = sylm_session_create(model);
     assert(session && syime_attach_sylm_session(eng, session) == 1);
   }
@@ -275,6 +305,12 @@ int main() {
         };
         first_choice("943434482882442653", "这个就不太好了");
         first_choice("649688823", "你YouTube");
+        // Crossing 96 digits used to drop the reading for 地铁站接 entirely.
+        const auto long_keys = songyan::ime::LettersToT9Digits(
+            "womenmingtianzaoshangxianbashoutoudeshiqingchulihao"
+            "ranhoudaoditiezhanjiecongwaidiguolaicanjiahunlideqinqi");
+        first_choice(long_keys.c_str(),
+                     "我们明天早上先把手头的事情处理好然后到地铁站接从外地过来参加婚礼的亲戚");
 
         // A lower score must not send a visible whole phrase behind pages of
         // unscored completions, or push the first single characters off screen.

@@ -987,6 +987,11 @@ void Test15_FailClosedThirdPartySchemaBypass() {
   assert(syime_route_schema("songyan_abc", 0, &r) == 1 && r.dp_layout == SYIME_DP_ABC);
   assert(syime_route_schema("songyan_sogou", 0, &r) == 1 && r.dp_layout == SYIME_DP_SOGOU);
   assert(syime_route_schema("songyan_ziguang", 0, &r) == 1 && r.dp_layout == SYIME_DP_ZIGUANG);
+  // A double-pinyin pair maps to two taps even if its spelled-out reading is longer.
+  for (const auto* source : {"songyan_flypy", "songyan_double_pinyin", "songyan_mspy",
+                             "songyan_abc", "songyan_sogou", "songyan_ziguang"}) {
+    assert(syime_route_schema(source, 1, &r) == 0 && r.handled == 0);
+  }
   assert(syime_route_schema("songyan_jyutping", 0, &r) == 1 && r.mode == SYIME_MODE_JYUTPING &&
          r.allowed_packs == (SYIME_PACK_YUE | SYIME_PACK_CMN | SYIME_PACK_EN));
 

@@ -2154,6 +2154,10 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
   // dictionary word requires more evidence than choosing a continuation.
   // Longer phrases already have context within the same composition.
   const bool short_input = no_context && base_length <= 5;
+  // The unchanged Latin span is not a pinyin abbreviation. Honor the
+  // dictionary's short-phrase prior for the surrounding Han characters too.
+  const bool short_mixed = first.is_csw && !first.is_typo_repaired && base_length <= 5 &&
+                           context_left_.empty() && config_.mode != InputMode::kT9NineKey;
   auto spelling_for = [&](const ImeCandidate& c) {
     return std::find_if(matches.cbegin(), matches.cend(),
                         [&](const auto& m) { return m.text == c.canonical_text; });
@@ -2184,9 +2188,18 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
                            !ambiguous_length && !c.is_english && !c.is_csw;
       const auto length = han_length(c.canonical_text);
       const bool longer = repairs && length == base_length + 1;
+      const float word_gap = best - c.score;
       c.score += config_.lm_weight * (scores[i] + (longer ? 2.5f : 0.f));
-      if (i && short_input && length == base_length && !c.is_csw)
-        c.score -= first.syllable_ids.empty() || lattice_.is_jianpin_abbrev ? .2f : 1.1f;
+      if (i && length == base_length && (short_mixed || (short_input && !c.is_csw))) {
+        // On initials, let the LM break near-ties while keeping a clear
+        // dictionary preference. Two T9 syllables have many valid readings.
+        if (short_mixed)
+          c.score -= std::log(2.f);
+        else if (first.syllable_ids.empty() || lattice_.is_jianpin_abbrev)
+          c.score -= std::clamp(word_gap, .2f, 1.1f);
+        else
+          c.score -= config_.mode == InputMode::kT9NineKey && length <= 2 ? std::log(4.f) : 1.1f;
+      }
       continue;
     }
     // Correct the short-sequence bias in v9's log likelihood up to the original
@@ -2222,7 +2235,11 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
   if (mixed_digits) {
     auto pos = std::find_if(batch.begin(), batch.end(),
                             [&](const auto& c) { return c.text == protected_text; });
-    if (pos > batch.begin() + priority)
+    // Frequent lowercase English words can accidentally match the middle of
+    // a digit run. Keep a real brand or acronym even if it costs more tokens.
+    const bool named = std::any_of(protected_text.begin(), protected_text.end(),
+                                   [](char c) { return c >= 'A' && c <= 'Z'; });
+    if (pos > batch.begin() + priority && (named || pos->score + 6.f > batch[priority].score))
       std::rotate(batch.begin() + priority, pos, pos + 1);
   }
   // Prefixes and special triggers stay in their original slots. No visible

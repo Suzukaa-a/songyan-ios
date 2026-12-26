@@ -19,6 +19,7 @@
 
 ### 改进
 
+- 用全拼输入长句时，首选词更准确，九键候选刷新更快。
 - 开启智能模型后，退格再输入相同的拼音，候选词出现得更快。
 - 松烟拼音连续输入时，候选出现得更快。搭配新版词库和智能模型，全拼、双拼和九键更容易找回按错的词。
 - 开启智能模型后，键盘显示候选词和联想时占用的内存更少。
@@ -61,6 +62,7 @@
 
 ### 修复
 
+- 修复九键选用双拼时按全拼匹配、找不到目标词的问题。
 - 修复部分模糊音拼不出整词、九键选定读音后找不到下一音节的问题。
 - 修复松烟拼音调整候选顺序时，点选或按空格偶尔会选错词的问题。
 - 修复松烟拼音输入大写英文后首选跳成中文的问题。
@@ -111,6 +113,7 @@
 
 ### Improved
 
+- Full Pinyin picks better matches for long sentences, and suggestions refresh faster on the 9-key keyboard.
 - With the smart model on, suggestions appear faster when you backspace and retype the same Pinyin.
 - Songyan Pinyin shows candidates faster as you type. With the updated dictionary and a language model, it also recovers more typos in full Pinyin, double Pinyin and nine-key input.
 - The keyboard uses less memory for candidates and predictions when a smart model is on.
@@ -153,6 +156,7 @@
 
 ### Fixed
 
+- Fixed the 9-key keyboard interpreting Double Pinyin as Full Pinyin and missing the intended words.
 - Fixed missing words with fuzzy Pinyin and missing syllables after choosing a reading on the 9-key keyboard.
 - Fixed Songyan Pinyin sometimes inserting the wrong word when tapping a candidate or pressing Space as the list changed.
 - Fixed capitalized English words switching to Chinese in Songyan Pinyin.

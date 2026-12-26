@@ -3015,25 +3015,10 @@ SYLM_API int sylm_session_set_context(sylm_session_t* session, const char* utf8_
   return static_cast<int>(session->cached_ids.size());
 }
 
-SYLM_API int sylm_score_candidates(sylm_session_t* session, const char* const* candidates_utf8,
-                                   size_t candidate_count, float* out_scores, int length_norm) {
-  if (!session || !session->model || !candidates_utf8 || !out_scores) return -1;
-  if (candidate_count == 0) return 0;
-  if (session->cached_ids.empty() && sylm_session_set_context(session, "", 0) < 0) return -1;
+static int score_encoded_candidates(sylm_session_t* session, const std::vector<uint32_t>* encoded,
+                                    size_t candidate_count, float* out_scores, int length_norm) {
   const uint32_t base_pos = static_cast<uint32_t>(session->cached_ids.size());
-  const uint32_t max_seq = session->model->hdr.max_seq_len;
-  const uint32_t avail = (max_seq > base_pos) ? (max_seq - base_pos) : 1;
   const uint32_t D = session->model->hdr.d_model;
-
-  std::vector<std::vector<uint32_t>> encoded(candidate_count);
-  for (size_t c = 0; c < candidate_count; ++c) {
-    const char* cstr = candidates_utf8[c];
-    if (cstr && cstr[0] != '\0') {
-      encoded[c] = session->model->encode(cstr, /*add_bos=*/false);
-      if (encoded[c].size() > avail) encoded[c].resize(avail);
-    }
-  }
-
   // Cross-keystroke persistent candidate prefix-trie KV-cache:
   // Reuses KV/Conv1d/hidden states for prefixes already computed on earlier keystrokes under
   // the same left context, forwarding ONLY newly appended suffix nodes in one batched GEMM.
@@ -3061,12 +3046,13 @@ SYLM_API int sylm_score_candidates(sylm_session_t* session, const char* const* c
   std::vector<uint32_t> key;
   if (candidate_count <= sylm_session::kRankedWords) {
     size_t size = 1 + candidate_count;
-    for (const auto& ids : encoded) size += ids.size();
+    for (size_t i = 0; i < candidate_count; ++i) size += encoded[i].size();
     if (size <= sylm_session::kBatchKeyLimit) {
       // Preserve boundaries and ordering even if the concatenated tokens match.
       key.reserve(size);
       key.push_back(length_norm != 0);
-      for (const auto& ids : encoded) {
+      for (size_t i = 0; i < candidate_count; ++i) {
+        const auto& ids = encoded[i];
         key.push_back(static_cast<uint32_t>(ids.size()));
         key.insert(key.end(), ids.begin(), ids.end());
       }
@@ -3182,48 +3168,48 @@ SYLM_API int sylm_score_candidates(sylm_session_t* session, const char* const* c
     return 0;
   }
 
-  // Fallback for oversized candidate batches (>kMaxTrieBatch unique trie nodes): bounded-RAM DFS.
-  std::vector<size_t> order(candidate_count);
-  for (size_t c = 0; c < candidate_count; ++c) order[c] = c;
-  std::sort(order.begin(), order.end(),
-            [&](size_t a, size_t b) { return encoded[a] < encoded[b]; });
-
-  std::vector<uint32_t> cached_prefix;
-  std::vector<std::vector<float>> prefix_hiddens;
-  prefix_hiddens.push_back(session->last_hidden);
-
-  for (size_t idx : order) {
-    const auto& cids = encoded[idx];
-    if (cids.empty()) {
-      out_scores[idx] = -1e9f;
-      continue;
-    }
-    const size_t need_prefix = cids.size() - 1;
-    size_t lcp = 0;
-    size_t max_lcp = std::min(need_prefix, cached_prefix.size());
-    while (lcp < max_lcp && cids[lcp] == cached_prefix[lcp]) {
-      ++lcp;
-    }
-
-    cached_prefix.resize(lcp);
-    prefix_hiddens.resize(lcp + 1);
-    for (size_t j = lcp; j < need_prefix; ++j) {
-      std::vector<float> h_next(D);
-      session->step_token(cids[j], base_pos + static_cast<uint32_t>(j), h_next.data());
-      if (session->cancelled()) return -1;
-      cached_prefix.push_back(cids[j]);
-      prefix_hiddens.push_back(std::move(h_next));
-    }
-
-    float total = 0.0f;
-    for (size_t j = 0; j < cids.size(); ++j) {
-      total += session->score_single_token_sn(prefix_hiddens[j].data(), cids[j]);
-    }
-    if (length_norm) total /= static_cast<float>(cids.size());
-    out_scores[idx] = total;
+  // Divergent long sentences can exhaust the trie even with an empty cache.
+  // Keep the same KV budget and batch both halves without tokenizing them again.
+  if (candidate_count > 1) {
+    const size_t mid = candidate_count / 2;
+    if (score_encoded_candidates(session, encoded, mid, out_scores, length_norm) != 0 ||
+        session->cancelled()) return -1;
+    return score_encoded_candidates(session, encoded + mid, candidate_count - mid,
+                                    out_scores + mid, length_norm);
   }
+
+  // A single candidate longer than the pool only needs the previous hidden state.
+  const auto& ids = encoded[0];
+  float total = session->score_single_token_sn(session->last_hidden.data(), ids.front());
+  std::vector<float> hidden(D);
+  for (size_t j = 1; j < ids.size(); ++j) {
+    session->step_token(ids[j - 1], base_pos + static_cast<uint32_t>(j - 1), hidden.data());
+    if (session->cancelled()) return -1;
+    total += session->score_single_token_sn(hidden.data(), ids[j]);
+  }
+  out_scores[0] = length_norm ? total / static_cast<float>(ids.size()) : total;
   session->retain_conv_tail();
   return 0;
+}
+
+SYLM_API int sylm_score_candidates(sylm_session_t* session, const char* const* candidates_utf8,
+                                   size_t candidate_count, float* out_scores, int length_norm) {
+  if (!session || !session->model || !candidates_utf8 || !out_scores) return -1;
+  if (candidate_count == 0) return 0;
+  if (session->cached_ids.empty() && sylm_session_set_context(session, "", 0) < 0) return -1;
+  const uint32_t base_pos = static_cast<uint32_t>(session->cached_ids.size());
+  const uint32_t max_seq = session->model->hdr.max_seq_len;
+  const uint32_t avail = (max_seq > base_pos) ? (max_seq - base_pos) : 1;
+
+  std::vector<std::vector<uint32_t>> encoded(candidate_count);
+  for (size_t c = 0; c < candidate_count; ++c) {
+    const char* cstr = candidates_utf8[c];
+    if (cstr && cstr[0] != '\0') {
+      encoded[c] = session->model->encode(cstr, /*add_bos=*/false);
+      if (encoded[c].size() > avail) encoded[c].resize(avail);
+    }
+  }
+  return score_encoded_candidates(session, encoded.data(), candidate_count, out_scores, length_norm);
 }
 
 }  // extern "C"

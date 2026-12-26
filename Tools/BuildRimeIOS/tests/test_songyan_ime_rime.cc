@@ -325,6 +325,7 @@ int main(int argc, char** argv) {
   // E2E 3: Xiaohe Double Pinyin (`songyan_flypy`) on REAL RIME tables
   // ---------------------------------------------------------------------------
   assert(api->select_schema(rime_sid, "songyan_flypy") == True);
+  assert(syime_bind_rime_session(eng, rime_sid, /*is_t9_layout=*/1) == 0);
   assert(syime_bind_rime_session(eng, rime_sid, 0) == 1);
   FeedKeys(eng, "ulpb");
   SyImeSnapshot sdp{};
