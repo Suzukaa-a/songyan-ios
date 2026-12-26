@@ -22,6 +22,9 @@
 #include "songyan_ime_bridge.h"
 #include "songyan_ime_syllables.h"
 #include "songyan_lm.h"
+#ifdef SONGYAN_IME_WITH_SYLM
+#include "songyan_lm_rime.h"
+#endif
 
 namespace fs = std::filesystem;
 
@@ -235,8 +238,8 @@ void CheckMergedKeySelection(RimeApi* api, const fs::path& build) {
     assert(sid && api->select_schema(sid, id.c_str()));
     api->set_option(sid, "ascii_mode", False);
     api->set_option(sid, "_no_learning", True);
-    auto select = [&](std::string_view input, std::string_view expected, bool retype = false,
-                      std::string_view exact = {}) {
+    auto select = [&](std::string_view input, std::string_view expected, int max_rank = 1,
+                      std::string_view exact = {}, bool retype = false) {
       for (const char key : input) assert(api->process_key(sid, key, 0));
       if (retype) {
         assert(api->process_key(sid, 0xff08, 0));  // Backspace
@@ -245,7 +248,7 @@ void CheckMergedKeySelection(RimeApi* api, const fs::path& build) {
       RimeContext ctx{};
       RIME_STRUCT_INIT(RimeContext, ctx);
       assert(api->get_context(sid, &ctx));
-      const int count = std::min(exact.empty() ? 1 : 5, ctx.menu.num_candidates);
+      const int count = std::min(max_rank, ctx.menu.num_candidates);
       int slot = 0;
       bool saw_exact = exact.empty();
       while (slot < count && expected != ctx.menu.candidates[slot].text) {
@@ -264,12 +267,12 @@ void CheckMergedKeySelection(RimeApi* api, const fs::path& build) {
     if (pairs) {
       // The transposition of the initial pair is also valid input.
       const auto keys = is14 ? "audmqu" : "sismqi";
-      select(keys, "充电器", false, "四点起");
+      select(keys, "充电器", 5, "四点起");
     } else {
       select(is14 ? "cgumem" : "xhumwm", "出门");
       select(is14 ? "gcumeb" : "hxumwb", "出门");
       select(is14 ? "tbgzgu" : "rbfzhi", "通知");
-      select(is14 ? "cgumem" : "xhumwm", "出门", true);
+      select(is14 ? "cgumem" : "xhumwm", "出门", 1, {}, true);
     }
     if (api->find_module("lua")) {
       // The English segment breaks pure pinyin. A correction assembled from
@@ -282,8 +285,18 @@ void CheckMergedKeySelection(RimeApi* api, const fs::path& build) {
         // A real single-word correction still wins. On an ambiguous spelling,
         // both the intended mixed phrase and the Chinese repair remain usable.
         select(is14 ? "jogble" : "zuijibws", is14 ? "空了" : "最近的");
-        select(is14 ? "eabgajua" : "wifisw", is14 ? "让大家" : "我国的", false,
+        select(is14 ? "eabgajua" : "wifisw", is14 ? "让大家" : "我国的", 5,
                is14 ? "让Skia" : "WiFi的");
+#ifdef SONGYAN_IME_WITH_SYLM
+        if (!is14) {
+          // A partial phrase can look identical to the full typo repair.
+          // Selecting the complete candidate must consume the last key too.
+          const auto sylm = EnvOrDefault("SONGYAN_SYLM", "");
+          if (!sylm.empty()) assert(sylm_rime_load_model(sylm.c_str()) == 0);
+          select("shisify", "史蒂夫", 5);
+          if (!sylm.empty()) sylm_rime_unload_model();
+        }
+#endif
       }
     }
     api->destroy_session(sid);

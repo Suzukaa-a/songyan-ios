@@ -19,6 +19,7 @@
 
 ### 改进
 
+- 合并键输入中英文时出词更快，选中错键纠正的整词后不再留下多余字母。
 - 更新松烟拼音词库后，14 键、18 键和九键双拼都能连着输入中文和英文。
 - 开启智能模型和错键纠正后，拼混平翘舌或前后鼻音时，候选栏会推荐读音相近的词。
 - 用九键、全拼或双拼输入时，导入词库里的生僻词更容易排到前面。
@@ -124,6 +125,7 @@
 
 ### Improved
 
+- Mixed Chinese and English suggestions appear faster on compact layouts. Selecting a corrected word now clears the whole spelling.
 - Update the Songyan Pinyin dictionary to type Chinese and English together on 14-key and 18-key layouts and on the 9-key Double Pinyin layout.
 - With the smart model and typo correction on, the keyboard suggests similar readings when you mix up sounds like z and zh or in and ing.
 - Uncommon words from imported dictionaries rank higher on the 9-key keyboard and in full and double pinyin.

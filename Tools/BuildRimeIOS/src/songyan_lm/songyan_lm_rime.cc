@@ -405,6 +405,11 @@ bool IsAuxCandidateType(const std::string& type) {
          type == "echo" || type == "prediction";
 }
 
+bool IsFullMixedPhrase(const rime::an<rime::Candidate>& candidate, size_t input_len) {
+  return candidate && candidate->type() == "songyan_csw" &&
+         candidate->start() == 0 && candidate->end() == input_len;
+}
+
 bool IsAsciiEnglishWord(const std::string& s) {
   if (s.empty()) return false;
   bool has_alpha = false;
@@ -621,8 +626,8 @@ class SongyanLmFilter : public rime::Filter {
       SyncInitialProperties(ctx);
       // The same dictionary runs on older clients that cannot keep Chinese
       // corrections alongside mixed phrases. Rime clears '_' on schema changes.
-      if (!compact_source.empty())
-        ctx->set_property("_songyan_compact_csw", "1");
+      compact_csw_ = !compact_source.empty();
+      if (compact_csw_) ctx->set_property("_songyan_compact_csw", "1");
       commit_conn_ = ctx->commit_notifier().connect([this](rime::Context* c) {
         prev_input_.clear();
         shrink_streak_ = 0;
@@ -883,11 +888,13 @@ class SongyanLmFilter : public rime::Filter {
       std::vector<size_t> indices;
     };
     std::vector<SpanGroup> groups;
+    bool mixed_lead = false;
     for (size_t i = 0; i < pool.size(); ++i) {
       size_t s = pool[i]->start();
       size_t e = pool[i]->end();
       bool aux = IsAuxCandidateType(pool[i]->type());
       auto genuine = rime::Candidate::GetGenuineCandidate(pool[i]);
+      if (i == 0 && compact_csw_) mixed_lead = IsFullMixedPhrase(genuine, cur_input.size());
       bool is_sent = (genuine && genuine->type() == "sentence");
       size_t clen = CountUtf8Codepoints(pool[i]->text());
       bool placed = false;
@@ -928,16 +935,18 @@ class SongyanLmFilter : public rime::Filter {
         continue;
       }
 
+      // Score the Chinese alternatives, but don't expand fallback sentences
+      // that would reinterpret the English span as Chinese syllables.
       const bool tier3_eligible =
           tier3_active && !tier3_ran && !rapid_deleting && !is_incomplete_trailing &&
-          !g.indices.empty() &&
+          !(mixed_lead && g.is_sentence) && !g.indices.empty() &&
           (g.is_sentence || (tier3_surgical_ && is_primary_span)) &&
           g.char_len >= static_cast<size_t>(tier3_min_chars_) &&
           g.char_len <= static_cast<size_t>(tier3_max_chars_);
 
       // Sentences never split into correction tiers, so this also gates tier 0 below.
       const bool lattice_eligible =
-          g.is_sentence && is_primary_span && !rapid_deleting && !is_incomplete_trailing &&
+          !mixed_lead && g.is_sentence && is_primary_span && !rapid_deleting && !is_incomplete_trailing &&
           st.grammar != nullptr && !g.indices.empty() && g.indices.size() <= 2 &&
           g.char_len >= kLatticeMinChars && g.char_len <= kLatticeMaxChars;
 
@@ -1269,8 +1278,7 @@ class SongyanLmFilter : public rime::Filter {
     bool mixed = false;
     for (const auto& c : pool) {
       auto head = rime::Candidate::GetGenuineCandidate(c);
-      if (head && head->type() == "songyan_csw" &&
-          head->start() == 0 && head->end() == raw.size()) {
+      if (IsFullMixedPhrase(head, raw.size())) {
         mixed = true;
         continue;
       }
@@ -1312,8 +1320,16 @@ class SongyanLmFilter : public rime::Filter {
     if (pending.stale()) return;
     for (const auto& c : choices) {
       if (c.edit != 1 || c.ids.size() < 2) continue;
+      if (repairs.size() == 2) {
+        // A prefix with the same text would otherwise leave a stray key
+        // after selection. Keep one more confirmed whole-word correction.
+        if (!prefer_repair || !mixed) break;
+        if (c.tail_offset || std::none_of(pool.begin(), pool.end(), [&](const auto& entry) {
+              return entry->start() == 0 && entry->end() < raw.size() && entry->text() == c.text;
+            })) continue;
+      }
       repairs.push_back(rime::New<rime::SimpleCandidate>("songyan_lm_typo_repair", 0, raw.size(), c.text));
-      if (repairs.size() == 2) break;
+      if (repairs.size() == 3) break;
     }
   }
 
@@ -2717,6 +2733,7 @@ class SongyanLmFilter : public rime::Filter {
   songyan_lm::RepairLexicon repair_lexicon_;
   bool syl_index_built_ = false;
   std::unique_ptr<songyan::ime::SpellingIndex> compact_;
+  bool compact_csw_ = false;
   std::string schema_id_;
   Layout layout_ = Layout::kOther;
   size_t seg_start_ = 0;
