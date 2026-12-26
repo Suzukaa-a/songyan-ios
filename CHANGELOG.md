@@ -19,6 +19,7 @@
 
 ### 改进
 
+- 开启智能模型和错键纠正后，拼混平翘舌或前后鼻音时，候选栏会推荐读音相近的词。
 - 用九键、全拼或双拼输入时，导入词库里的生僻词更容易排到前面。
 - 开启智能模型后，双拼漏按一个键或九键按到相邻键时，更容易找到想打的词。
 - 分段选词后，后面的字也会根据刚选的词排序，漏按键时能继续纠错。
@@ -122,6 +123,7 @@
 
 ### Improved
 
+- With the smart model and typo correction on, the keyboard suggests similar readings when you mix up sounds like z and zh or in and ing.
 - Uncommon words from imported dictionaries rank higher on the 9-key keyboard and in full and double pinyin.
 - With the smart model on, words are easier to find after a missed key in double pinyin or a tap on an adjacent key on the 9-key keyboard.
 - When you select part of a phrase, the keyboard uses it to rank the next words and still corrects missed keys.

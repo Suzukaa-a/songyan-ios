@@ -332,6 +332,22 @@ int main() {
     CheckDivergentSentences(model);
     session = sylm_session_create(model);
     assert(session && syime_attach_sylm_session(eng, session) == 1);
+
+    assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/0) == 1);
+    // A weaker pronunciation may add a choice, while a rare exact word
+    // such as 配子 must still precede the alternative 配置.
+    struct Reading { const char* keys; const char* exact; const char* alternative; };
+    for (auto input : {Reading{"xinnei", "心内", "心累"}, Reading{"peizi", "配子", "配置"}}) {
+      auto fast = TypeAndFastSnap(eng, input.keys);
+      SyImeSnapshot ranked{};
+      assert(syime_rescore_if_current(eng, fast.generation, 0, 24, &ranked));
+      const int original = FindCand(ranked, input.exact);
+      assert(original >= 0 && original < 5);
+      assert(FindCand(ranked, input.alternative) > original);
+      syime_snapshot_free(&ranked);
+      syime_snapshot_free(&fast);
+    }
+    syime_clear(eng);
   }
 
   // =========================================================================

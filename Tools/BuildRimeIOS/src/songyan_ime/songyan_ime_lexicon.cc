@@ -505,7 +505,7 @@ class RimeTableLexicon final : public IImeLexicon {
       code.push_back(rid);
     }
 
-    const size_t max_scan = (len > 3) ? 128 : 48;
+    const size_t max_scan = (len > 3) ? 128 : kShortPhraseScanLimit;
     for (const auto& table : dict_->tables()) {
       if (!table || !table->IsOpen()) continue;
       rime::TableAccessor acc =

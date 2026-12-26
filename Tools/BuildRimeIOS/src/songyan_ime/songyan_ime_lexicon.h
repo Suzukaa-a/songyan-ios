@@ -24,6 +24,8 @@ struct ImeGeneration {
   bool stale() const { return current.load(std::memory_order_acquire) != expected; }
 };
 
+inline constexpr size_t kShortPhraseScanLimit = 48;
+
 struct LexiconEntry {
   std::string text;
   float log_prob = -10.0f;

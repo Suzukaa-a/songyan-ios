@@ -31,6 +31,8 @@ constexpr float kCswBridgeBonus = 0.35f;
 constexpr float kCswShortPenalty = -2.50f;
 constexpr float kFrequentT9English = -5.8f;
 constexpr float kSpellingEvidence = 3.f;
+constexpr float kMinPhoneticLogProb = -11.f;
+constexpr float kPhoneticPenalty = 1.f;
 
 struct BeamNode {
   std::string canonical_text;
@@ -304,12 +306,15 @@ std::string FormatSyllablesPreedit(InputMode mode, const std::vector<uint16_t>& 
   return out;
 }
 
+enum class PhoneticSearch { kBroken, kFragmented, kAlternative };
+
 // A nonstandard initial can split into individually valid syllables, such
 // as "fu an jing" for "huan jing". Require a common dictionary word with
 // one unchanged syllable instead of adding fuzzy edges to the whole beam.
 std::optional<BeamNode> PhoneticWord(const std::string& raw, SyllableLattice& lattice,
                                      const IImeLexicon& lexicon, float threshold,
-                                     bool fragmented, size_t locked_prefix) {
+                                     PhoneticSearch search, size_t locked_prefix,
+                                     DoublePinyinLayout layout = DoublePinyinLayout::kXiaohe) {
   const auto mode = lattice.mode;
   const auto n = raw.size();
   std::optional<BeamNode> result;
@@ -317,12 +322,19 @@ std::optional<BeamNode> PhoneticWord(const std::string& raw, SyllableLattice& la
   std::vector<LexiconEntry> hits;
   auto check = [&](size_t split, bool first) {
     const auto input = first ? raw.substr(0, split) : raw.substr(split);
-    for (const auto& alt : LookupFuzzyReadings(input, mode)) {
-      if (!(alt.flags == kFuzzyZhZ || alt.flags == kFuzzyChC ||
-            alt.flags == kFuzzyShS || alt.flags == kFuzzyFH)) continue;
-      const bool dropped_h = mode == InputMode::kPinyin26 && fragmented && n >= 6 &&
-                             alt.flags != kFuzzyFH && alt.spelling[1] != 'h';
-      if (!dropped_h && LookupMandarinId(alt.spelling) != kInvalidSyllableId) continue;
+    for (const auto& alt : LookupFuzzyReadings(input, mode, layout)) {
+      if (search == PhoneticSearch::kAlternative) {
+        // An intact reading may suggest one sound change, never a combination.
+        constexpr auto allowed = kFuzzyNL | kFuzzyZhZ | kFuzzyChC | kFuzzyShS | kFuzzyFH |
+                                 kFuzzyInIng | kFuzzyAnAng | kFuzzyEnEng;
+        if (!(alt.flags & allowed) || (alt.flags & (alt.flags - 1))) continue;
+      } else {
+        if (!(alt.flags == kFuzzyZhZ || alt.flags == kFuzzyChC ||
+              alt.flags == kFuzzyShS || alt.flags == kFuzzyFH)) continue;
+        const bool dropped_h = mode == InputMode::kPinyin26 && search == PhoneticSearch::kFragmented &&
+                               n >= 6 && alt.flags != kFuzzyFH && alt.spelling[1] != 'h';
+        if (!dropped_h && LookupMandarinId(alt.spelling) != kInvalidSyllableId) continue;
+      }
       for (const auto& e : lattice.edges[first ? split : 0]) {
         if (!e.is_exact || e.end != (first ? n : split)) continue;
         const uint16_t ids[] = {first ? alt.id : e.syllable_id, first ? e.syllable_id : alt.id};
@@ -334,6 +346,8 @@ std::optional<BeamNode> PhoneticWord(const std::string& raw, SyllableLattice& la
         candidate.canonical_text = hit.text;
         candidate.display_text = lexicon.ConvertScript(hit.text);
         candidate.syllable_ids.assign(ids, ids + 2);
+        candidate.score = hit.log_prob - kPhoneticPenalty;
+        if (search == PhoneticSearch::kAlternative) continue;
         candidate.syl_pos_ids = {{0, ids[0]}, {static_cast<uint16_t>(split), ids[1]}};
         if (mode == InputMode::kT9NineKey) {
           const std::string exact(SyllableSpelling(mode, e.syllable_id));
@@ -341,7 +355,6 @@ std::optional<BeamNode> PhoneticWord(const std::string& raw, SyllableLattice& la
         } else {
           candidate.display_tokens = {raw.substr(0, split), raw.substr(split)};
         }
-        candidate.score = hit.log_prob - 1.f;
         candidate.has_cjk = true;
         candidate.has_typo = true;
         candidate.phonetic_repair = true;
@@ -359,8 +372,74 @@ std::optional<BeamNode> PhoneticWord(const std::string& raw, SyllableLattice& la
     if (!locked_prefix) check(split, true);
     check(split, false);
   }
-  if (result) lattice.edges[repaired.start].push_back(repaired);
+  if (result && search != PhoneticSearch::kAlternative)
+    lattice.edges[repaired.start].push_back(repaired);
   return result;
+}
+
+// The user may have typed a valid but different pronunciation. Offer a
+// dictionary-backed alternative after ranking, without changing the reading
+// rail or spending a model slot on a speculative correction.
+void SuggestPhoneticWord(const std::string& raw, SyllableLattice& lattice,
+                         const IImeLexicon& lexicon, DoublePinyinLayout layout,
+                         std::vector<ImeCandidate>& candidates) {
+  constexpr size_t kKeep = 4;
+  const auto ordinary = [&](const ImeCandidate& c) {
+    return !c.is_special && !c.is_user_word && !c.is_english && !c.is_csw &&
+           c.span_start == 0 && c.span_end == raw.size();
+  };
+  const auto& lead = candidates.front();
+  if (!ordinary(lead) || lead.syllable_ids.size() != 2) return;
+  auto repair = PhoneticWord(raw, lattice, lexicon, kMinPhoneticLogProb,
+                             PhoneticSearch::kAlternative, 0, layout);
+  if (!repair) return;
+  auto existing = std::find_if(candidates.begin(), candidates.end(), [&](const auto& c) {
+    return c.text == repair->display_text || c.canonical_text == repair->canonical_text;
+  });
+  const size_t limit = existing - candidates.begin();
+  if (existing != candidates.end() &&
+      (limit <= kKeep || !ordinary(*existing) || existing->is_exact_word)) return;
+
+  // Compare dictionary frequencies, never the model scores of different
+  // tokenizations. A competing exact reading also counts as evidence.
+  std::vector<LexiconEntry> words;
+  for (size_t i = 0; i < std::min(kKeep, candidates.size()); ++i) {
+    const auto& c = candidates[i];
+    if (!ordinary(c) || c.is_typo_repaired || c.syllable_ids.size() != 2 ||
+        (i && (!c.is_exact_word || c.syllable_ids == lead.syllable_ids))) continue;
+    lexicon.LookupWords(lattice.mode, c.syllable_ids.data(), 2, 1, words);
+    if (!words.empty() &&
+        repair->score + kPhoneticPenalty <= words.front().log_prob + kSpellingEvidence) return;
+  }
+
+  ImeCandidate option;
+  if (existing != candidates.end()) {
+    option = std::move(*existing);
+  } else {
+    option.text = std::move(repair->display_text);
+    option.canonical_text = std::move(repair->canonical_text);
+    option.syllable_ids = std::move(repair->syllable_ids);
+    option.frontier_syllable_id = option.syllable_ids.front();
+    option.span_end = static_cast<uint16_t>(raw.size());
+    option.score = repair->score;
+    option.is_sentence = option.is_typo_repaired = option.is_phonetic_repair = true;
+    option.display_syllables = FormatSyllablesPreedit(lattice.mode, option.syllable_ids);
+  }
+  for (size_t i = kKeep; i < limit; ++i) {
+    auto& c = candidates[i];
+    if (!ordinary(c) || c.is_exact_word) continue;
+    // Rare words may reach the first page as two characters even though
+    // the dictionary contains the complete word under the same reading.
+    if (i == kKeep && !c.is_typo_repaired && c.syllable_ids.size() == 2) {
+      lexicon.LookupWords(lattice.mode, c.syllable_ids.data(), 2, kShortPhraseScanLimit, words);
+      if (std::any_of(words.begin(), words.end(), [&](const auto& word) {
+            return word.text == c.canonical_text;
+          })) continue;
+    }
+    std::swap(c, option);
+  }
+  if (existing == candidates.end()) candidates.push_back(std::move(option));
+  else *existing = std::move(option);
 }
 
 // A fuzzy reading consumes the keys for "zuang" even though the dictionary
@@ -1762,9 +1841,11 @@ void ImeEngine::DecodeViterbiAndCsw() {
     const auto best = std::max_element(dp[n].begin(), dp[n].end(),
                                        [](const auto& a, const auto& b) { return a.score < b.score; });
     if (best == dp[n].end() || (best->score < -12.f && !best->has_english && !best->has_user_word)) {
-      const float threshold = best == dp[n].end() ? -11.f : std::max(-11.f, best->score + 4.f);
-      if (auto repair = PhoneticWord(raw_input_, lattice_, *lexicon_, threshold,
-                                     best != dp[n].end() && best->word_count > 1, LockFrontier()))
+      const float threshold = best == dp[n].end() ? kMinPhoneticLogProb
+                                                 : std::max(kMinPhoneticLogProb, best->score + 4.f);
+      const auto search = best != dp[n].end() && best->word_count > 1
+                              ? PhoneticSearch::kFragmented : PhoneticSearch::kBroken;
+      if (auto repair = PhoneticWord(raw_input_, lattice_, *lexicon_, threshold, search, LockFrontier()))
         push_beam(dp[n], std::move(*repair));
     }
   }
@@ -2097,6 +2178,7 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
   const bool odd_pair = paired && raw_input_.size() % 2 != 0;
   const bool short_word = raw_input_.size() < kMinSentenceSpellingKeys;
   bool alternatives_only = false;
+  bool suggest_phonetic = false;
   if (config_.enable_typo && scorer_->SupportsSpellingRescore() && lexicon_ &&
       (config_.allowed_packs & kPackCmn) && !IsJyutpingMode(config_.mode) &&
       raw_input_.size() >= (paired ? 3 : 4) && cursor_pos_ == raw_input_.size() &&
@@ -2107,6 +2189,10 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
                (paired && config_.dp_layout == DoublePinyinLayout::kMicrosoft && c == ';');
       })) {
     const auto* top = slots.empty() ? nullptr : &primary_candidates_[slots.front()];
+    suggest_phonetic = top && !top->is_user_word && !top->is_english && !top->is_csw &&
+                       config_.lm_weight > 0 && !config_.fuzzy_flags && !config_.privacy_guard &&
+                       confirmed_.empty() && (paired ? raw_input_.size() == 4
+                                                    : raw_input_.size() <= 2 * kMaxSyllableKeys);
     // A missing key can turn part of a double-pinyin word into an English
     // token. Keep real mixed text intact while offering the Chinese repair.
     const bool mixed_pairs = odd_pair && top && top->is_csw;
@@ -2209,6 +2295,8 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
       }
       primary_candidates_.push_back(std::move(*it));
     }
+    if (suggest_phonetic)
+      SuggestPhoneticWord(raw_input_, lattice_, *lexicon_, config_.dp_layout, primary_candidates_);
     lm_rescored_ = true;
     return true;
   };

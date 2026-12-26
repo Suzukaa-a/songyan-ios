@@ -182,6 +182,8 @@ class MockLMScorer final : public IImeScorer {
  public:
   mutable uint8_t last_allowed_packs = 0;
   mutable std::string last_context;
+  bool spelling_rescore = false;
+  bool SupportsSpellingRescore() const override { return spelling_rescore; }
 
   void ScoreCandidates(std::string_view context_left,
                        uint8_t allowed_packs,
@@ -471,6 +473,61 @@ void Test4_T9All11FuzzyPresets() {
     check("fuayuan", "fxyr", "花园", kFuzzyFH);
   }
   std::printf("[PASS] Test4_T9All11FuzzyPresets\n");
+}
+
+// A valid li hao keeps its own choices even when ni hao is far more
+// frequent. Pinning li must remove the alternative immediately.
+void TestPhoneticAlternatives() {
+  auto scorer = std::make_shared<MockLMScorer>();
+  scorer->spelling_rescore = true;
+  struct Case { const char* schema; std::string_view keys; bool digits; };
+  for (auto input : {Case{"songyan_pinyin", "lihao", false},
+                     Case{"songyan_pinyin", "54426", true},
+                     Case{"songyan_flypy", "lihc", false},
+                     Case{"songyan_double_pinyin", "lihk", false},
+                     Case{"songyan_mspy", "lihk", false}}) {
+    auto lex = std::make_shared<InMemoryImeLexicon>();
+    ImeEngine eng(lex);
+    assert(eng.ConfigureForSchema(input.schema, input.digits));
+    const auto mode = eng.Config().mode;
+    lex->AddWord(mode, {"li"}, "李", -4.f);
+    lex->AddWord(mode, {"li"}, "离", -5.f);
+    lex->AddWord(mode, {"hao"}, "好", -4.f);
+    lex->AddWord(mode, {"li", "hao"}, "李浩", -10.f);
+    lex->AddWord(mode, {"ni", "hao"}, "你好", -4.f);
+    assert(eng.InputString(input.keys));
+    const auto original = eng.GetSnapshot();
+    assert(FindCand(original, "李浩") >= 0 && FindCand(original, "你好") < 0);
+    eng.SetScorer(scorer);
+    const auto ranked = eng.GetSnapshot();
+    assert(ranked.preedit == original.preedit);
+    for (size_t i = 0; i < std::min<size_t>(4, original.candidates.size()); ++i)
+      assert(ranked.candidates[i].text == original.candidates[i].text);
+    assert(FindCand(ranked, "你好") > 0);
+    if (input.digits) {
+      assert(eng.LockSyllable("li", 0, 2));
+      assert(FindCand(eng.GetSnapshot(), "你好") < 0);
+      assert(eng.UnlockLast());
+    }
+    auto cfg = eng.Config();
+    cfg.enable_typo = false;
+    eng.SetConfig(cfg);
+    assert(FindCand(eng.GetSnapshot(), "你好") < 0);
+    cfg.enable_typo = true;
+    eng.SetConfig(cfg);
+    eng.SetPrivacyGuard(true);
+    assert(FindCand(eng.GetSnapshot(), "你好") < 0);
+    eng.SetPrivacyGuard(false);
+    assert(eng.Backspace() && eng.InputKey(input.keys.back()));
+    const int pick = FindCand(eng.GetSnapshot(), "你好");
+    std::string commit;
+    assert(pick > 0 && eng.SelectCandidate(pick, &commit) && commit == "你好");
+    assert(!eng.IsComposing());
+    lex->AddWord(mode, {"li", "hao"}, "利好", -2.f);
+    assert(eng.InputString(input.keys));
+    assert(FindCand(eng.GetSnapshot(), "你好") < 0);
+  }
+  std::printf("[PASS] TestPhoneticAlternatives\n");
 }
 
 // -----------------------------------------------------------------------------
@@ -1319,6 +1376,7 @@ int main() {
   Test2_T9MultiPrefixChainedLock();
   Test3_T9BackspaceAndCursorTorture();
   Test4_T9All11FuzzyPresets();
+  TestPhoneticAlternatives();
   Test5_UnboundedHomophonePagination();
   Test6_NeuralRescorerAndNextWordPredict();
   Test7_T9FoldedEnglishAndCSW();
@@ -1335,6 +1393,6 @@ int main() {
   Test17_T9SeparatorPreeditAndDoublePinyinEnPrefix();
   Test18_UserCommitNeverHijacksUnrelatedT9Phrases();
   Test19_T9LongSentenceZeroKeystrokeCollapse();
-  std::printf("ALL 20 SONGYAN_IME TESTS PASSED.\n");
+  std::printf("ALL SONGYAN_IME TESTS PASSED.\n");
   return 0;
 }
