@@ -87,6 +87,71 @@ SyImeSnapshot TypeAndFastSnap(SyImeEngine* eng, std::string_view keys, size_t li
   return snap;
 }
 
+// Initials also match common sentence fragments. A frequent whole term
+// should be selectable on the first page after the model reorders them.
+void CheckAbbreviatedTermSelection(SyImeEngine* eng) {
+  for (const auto& [keys, term] : std::initializer_list<std::pair<const char*, const char*>>{
+           {"yzm", "验证码"}, {"hxl", "候选栏"}}) {
+    auto fast = TypeAndFastSnap(eng, keys, 5);
+    SyImeSnapshot ranked{};
+    assert(syime_rescore_if_current(eng, fast.generation, 0, 5, &ranked));
+    const int index = FindCand(ranked, term);
+    assert(index >= 0 && syime_select_candidate(eng, size_t(index)));
+    syime_snapshot_free(&fast);
+    syime_snapshot_free(&ranked);
+
+    SyImeSnapshot result{};
+    assert(syime_get_snapshot_fast(eng, 0, 5, &result));
+    assert(std::string_view(result.commit_text) == term);
+    assert(std::string_view(result.raw_input).empty());
+    syime_snapshot_free(&result);
+    syime_set_context_left(eng, "");
+  }
+}
+
+// Eight initials can take more than eight keystrokes.
+void CheckLongInitialWord(SyImeEngine* eng) {
+  syime_set_context_left(eng, "");
+  auto typed = TypeAndFastSnap(eng, "zhdzhydsh", 5);
+  const int index = FindCand(typed, "值得注意的是");
+  assert(index >= 0);
+  assert(std::string_view(typed.preedit) == "zh d zh y d sh");
+  assert(syime_select_candidate(eng, size_t(index)));
+  syime_snapshot_free(&typed);
+
+  SyImeSnapshot result{};
+  assert(syime_get_snapshot_fast(eng, 0, 5, &result));
+  assert(std::string_view(result.commit_text) == "值得注意的是");
+  assert(std::string_view(result.raw_input).empty());
+  syime_snapshot_free(&result);
+  syime_set_context_left(eng, "");
+}
+
+// Recover a sentence that has no whole-phrase entry for these initials.
+void CheckInitialSentence(SyImeEngine* eng) {
+  const auto grammar = EnvOrDefault("SONGYAN_SYGR", "");
+  if (grammar.empty()) return;
+  assert(sylm_rime_load_grammar(grammar.c_str()) == 0);
+  syime_set_context_left(eng, "");
+  auto fast = TypeAndFastSnap(eng, "jttqzhbc", 5);
+  SyImeSnapshot ranked{};
+  assert(syime_rescore_if_current(eng, fast.generation, 0, 5, &ranked));
+  const int index = FindCand(ranked, "今天天气真不错");
+  assert(index >= 0);
+  assert(std::string_view(ranked.raw_input) == "jttqzhbc");
+  assert(syime_select_candidate(eng, size_t(index)));
+  syime_snapshot_free(&fast);
+  syime_snapshot_free(&ranked);
+
+  SyImeSnapshot result{};
+  assert(syime_get_snapshot_fast(eng, 0, 5, &result));
+  assert(std::string_view(result.commit_text) == "今天天气真不错");
+  assert(std::string_view(result.raw_input).empty());
+  syime_snapshot_free(&result);
+  syime_set_context_left(eng, "");
+  sylm_rime_unload_grammar();
+}
+
 void CheckPartialReadingLock(SyImeEngine* eng) {
   auto s = TypeAndFastSnap(eng, "6464264");
   for (const auto* reading : {"min", "hang"}) {
@@ -419,6 +484,8 @@ int main() {
     assert(session && syime_attach_sylm_session(eng, session) == 1);
 
     assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/0) == 1);
+    CheckAbbreviatedTermSelection(eng);
+
     // Reopening the dictionary after forgetting a word must not restore
     // its old preference on the very next selection.
     auto locate = [&] {
@@ -519,21 +586,37 @@ int main() {
         assert(FindCand(term, "余电上网") >= 0);
         syime_snapshot_free(&term);
 
-        // CORS and boss share a digit code. Rejecting the lowercase reading
-        // must leave the original name selectable on the first page.
-        {
-          const auto keys = songyan::ime::LettersToT9Digits("shanchucors");
+        // The first page must keep a name selectable after a lowercase
+        // collision, a stronger Chinese repair or a long Chinese suffix.
+        struct MixedChoice { const char* spelling; const char* text; };
+        for (const auto& input : {MixedChoice{"shanchucors", "删除CORS"},
+                                  MixedChoice{"zhegegitbutaihaole", "这个Git不太好了"},
+                                  MixedChoice{"zhetaijiqidecpuyizhizaimanzai", "这台机器的CPU一直在满载"}}) {
+          const auto keys = songyan::ime::LettersToT9Digits(input.spelling);
           auto fast = TypeAndFastSnap(eng, keys);
           SyImeSnapshot mixed{};
           assert(syime_rescore_if_current(eng, fast.generation, 0, 5, &mixed));
-          const int index = FindCand(mixed, "删除CORS");
+          const int index = FindCand(mixed, input.text);
           assert(index >= 0 && syime_select_candidate(eng, size_t(index)));
           syime_snapshot_free(&mixed);
           syime_snapshot_free(&fast);
           assert(syime_get_snapshot_fast(eng, 0, 5, &mixed));
-          assert(std::string_view(mixed.commit_text) == "删除CORS");
+          assert(std::string_view(mixed.commit_text) == input.text);
+          assert(std::string_view(mixed.raw_input).empty());
           syime_snapshot_free(&mixed);
           syime_set_context_left(eng, "");
+        }
+
+        // GPT and GPU fold to the same keys. Continuing into 帮忙 must
+        // not push the already visible GPT reading out of the first 24.
+        syime_clear(eng);
+        for (const auto* part : {"tamenshuokeyiyonggpt", "bangm"}) {
+          for (char key : songyan::ime::LettersToT9Digits(part))
+            assert(syime_input_key(eng, key, 0.0f, 0.0f));
+          SyImeSnapshot ranked{};
+          assert(syime_get_snapshot(eng, 0, 24, &ranked));
+          assert(FindCandContains(ranked, "他们说可以用GPT") >= 0);
+          syime_snapshot_free(&ranked);
         }
 
         // Choosing a prefix must still allow a neighbor-key repair in the suffix.
@@ -942,6 +1025,8 @@ int main() {
   // GROUP C: 26-Key Full Pinyin (Scenarios 25-36)
   // =========================================================================
   assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/0) == 1);
+  CheckLongInitialWord(eng);
+  if (session) CheckInitialSentence(eng);
 
   {
     for (auto pair : {std::pair{"zuangxiu", "装修"}, std::pair{"suangfang", "双方"},

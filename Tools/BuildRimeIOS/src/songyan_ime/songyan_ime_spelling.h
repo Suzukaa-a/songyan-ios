@@ -253,14 +253,29 @@ class SpellingIndex {
   std::vector<SpellingMatch> Match(
       std::string_view raw, const Generation& generation,
       const std::function<float(const std::string&)>& grammar = {}, bool swaps_only = false,
-      Prepare prepare = nullptr) const {
+      Prepare prepare = nullptr, bool initials = false) const {
     size_t n = raw.size();
     // Bound the lattice before allocation, allowing up to 64 full-length syllables.
     if (n < 3 || n > 64 * kMaxSyllableKeys) return {};
     const bool single_word = swaps_only || (fold.empty() && n < kMinSentenceSpellingKeys);
     const float limit = single_word || !fold.empty() ? 1.f : 2.1f;
     std::vector<CandidateStep> paths(n + 1);
-    expand(paths, raw, generation, swaps_only, limit);
+    if (initials) {
+      // A missing vowel here is deliberate. Match initials directly, then
+      // rank prefixes with the same grammar beam as other ambiguous codes.
+      for (auto& path : paths) path.suffix = 0;
+      for (size_t i = 0; i < n; ++i) {
+        const bool digraph = i + 1 < n && raw[i + 1] == 'h';
+        for (const auto& entry : alphabet) {
+          if (entry.keys.front() != raw[i]) continue;
+          if (digraph && entry.keys.size() > 1 && entry.keys[1] == 'h')
+            paths[i].arcs.push_back({entry.id, uint16_t(i + 2), 0});
+          paths[i].arcs.push_back({entry.id, uint16_t(i + 1), 0});
+        }
+      }
+    } else {
+      expand(paths, raw, generation, swaps_only, limit);
+    }
     if (generation.stale() || paths[0].suffix > limit) return {};
     // A valid digit string already has many readings. Two speculative
     // corrections can exhaust the visit budget before reaching the last key.
@@ -269,7 +284,7 @@ class SpellingIndex {
     const float max_edit = numeric && !needs_repair ? 1.f : limit;
     // Only ambiguous keys and broken spellings need extra context before
     // pruning. Exact alphabetic readings benefit more from their word prior.
-    const bool ambiguous = numeric || !fold.empty() || needs_repair;
+    const bool ambiguous = initials || numeric || !fold.empty() || needs_repair;
     // A valid compact spelling only needs alternatives beneath the original choices.
     const bool suggestions_only = !fold.empty() && !needs_repair;
     constexpr size_t max_width = 36;
@@ -313,14 +328,33 @@ class SpellingIndex {
           [](const auto& a, const auto& b) { return a.edit < b.edit; });
       const float budget = max_edit - cheapest->edit;
       auto walk = [&](auto&& self, uint32_t parent, size_t pos, size_t depth, float edit) -> void {
-        if (nodes[parent].first == nodes[parent + 1].first) return;
+        auto cursor = nodes[parent].first;
+        const auto stop = nodes[parent + 1].first;
+        if (cursor == stop) return;
+        // Only the initials above emit arcs in syllable ID order. Intersect
+        // them with the sorted children instead of rescanning each subtree.
+        if (initials) {
+          const auto& arcs = paths[pos].arcs;
+          if (cursor <= parent || stop > count || stop < cursor || stop - cursor > names.size() ||
+              arcs.empty() || nodes[cursor].id > arcs.back().id || nodes[stop - 1].id < arcs.front().id)
+            return;
+          if (stop - cursor > 16) {
+            cursor = std::lower_bound(nodes + cursor, nodes + stop, arcs.front().id,
+                                      [](const Node& node, uint16_t id) { return node.id < id; }) - nodes;
+          }
+        }
         for (auto& arc : paths[pos].arcs) {
           const float cost = edit + arc.edit;
           if (cost > budget || (edit && arc.edit)) break;
           const auto end = arc.end;
           if (cost + paths[end].suffix > budget) continue;
           if (++visits > max_visits || ((visits & 255) == 0 && generation.stale())) return;
-          uint32_t child = next(parent, arc.id);
+          if (initials) {
+            while (cursor < stop && nodes[cursor].id < arc.id) ++cursor;
+            if (cursor == stop) return;
+            if (nodes[cursor].id != arc.id) continue;
+          }
+          uint32_t child = initials ? cursor : next(parent, arc.id);
           if (!child) continue;
           ids[depth] = names[arc.id];
           size_t length = depth + 1;

@@ -50,6 +50,8 @@ struct EnglishEntry {
 // fitting a sentence or touching cold grammar pages on every keystroke.
 inline constexpr size_t kMinSentenceSpellingKeys = 7;
 
+enum class SpellingSearch { kWord, kSentence, kInitials };
+
 struct SpellingMatch {
   std::string text;
   std::vector<uint16_t> ids;
@@ -67,7 +69,7 @@ class IImeLexicon {
 
   // Older schemes have no syllable index and continue using the original lattice.
   virtual std::vector<SpellingMatch> LookupSpellings(std::string_view, const std::string&,
-                                                     const ImeGeneration&, bool) const {
+                                                     const ImeGeneration&, SpellingSearch) const {
     return {};
   }
 

@@ -829,9 +829,9 @@ class RimeTableLexicon final : public IImeLexicon {
 
   std::vector<SpellingMatch> LookupSpellings(std::string_view raw, const std::string& left,
                                              const ImeGeneration& generation,
-                                             bool use_grammar) const override {
+                                             SpellingSearch search) const override {
     if (!spelling_) return {};
-    if (!use_grammar) return spelling_->Match(raw, generation);
+    if (search == SpellingSearch::kWord) return spelling_->Match(raw, generation);
     // A schema change can replace the mapped grammar after this lexicon is bound.
 #ifdef SONGYAN_IME_WITH_SYLM
     if (auto* grammar = sylm_rime_current_grammar()) {
@@ -848,12 +848,14 @@ class RimeTableLexicon final : public IImeLexicon {
       auto prepare = [grammar, &left](const char* const* words, size_t count) {
         sygr_prefetch_prefix(grammar, left.c_str(), words, count);
       };
-      return spelling_->Match(raw, generation, score, false, prepare);
 #else
-      return spelling_->Match(raw, generation, score);
+      constexpr auto prepare = nullptr;
 #endif
+      return spelling_->Match(raw, generation, score, false, prepare,
+                              search == SpellingSearch::kInitials);
     }
 #endif
+    if (search == SpellingSearch::kInitials) return {};
     return spelling_->Match(raw, generation);
   }
 

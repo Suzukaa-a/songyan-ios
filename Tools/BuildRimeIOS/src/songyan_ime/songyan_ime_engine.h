@@ -87,6 +87,7 @@ struct ImeCandidate {
   bool is_phonetic_repair = false;
   bool is_exact_word = false;
   bool is_special = false;               // Date/time/emoji/custom-phrase non-sentence trigger.
+  bool is_continued_name = false;        // One exact T9 name followed by Chinese.
 };
 
 struct ImeSnapshot {
@@ -206,6 +207,7 @@ class ImeEngine {
   // Cached decode state (rebuilt lazily on demand).
   bool dirty_ = true;
   bool lm_rescored_ = false;
+  bool has_initial_word_ = false;
   SyllableLattice lattice_;
   std::vector<ImeCandidate> primary_candidates_;
   std::vector<ImeCandidate> paged_homophones_;
