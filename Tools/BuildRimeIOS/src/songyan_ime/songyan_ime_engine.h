@@ -88,6 +88,7 @@ struct ImeCandidate {
   bool is_exact_word = false;
   bool is_special = false;               // Date/time/emoji/custom-phrase non-sentence trigger.
   bool is_continued_name = false;        // One exact T9 name followed by Chinese.
+  uint8_t preferred_t9_rank = 0;         // One-based lexical rank before personalization.
 };
 
 struct ImeSnapshot {

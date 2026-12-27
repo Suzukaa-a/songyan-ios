@@ -21,6 +21,7 @@
 
 - 14 键或 18 键打「不知道」等词时，最后一个字只打声母也能优先选到整词。
 - 用 26 键打简拼，句首更容易选到「电视剧」等常用词。
+- 九键输入时，多次选过的词会优先显示。锁定读音后，候选会跟着读音变化。
 - 九键输入完整拼音时，「巧合」等词更容易排在前面。
 - 用 14 键或 18 键打长句时，候选词更新更快。
 - 用 26 键打简拼时，含 zh、ch、sh 的长词也能整词选中。
@@ -142,6 +143,7 @@
 
 - On the 14- and 18-key layouts, typing just the last initial of a phrase like 不知道 can bring the whole phrase to the top.
 - Pinyin initials on the 26-key layout favor standalone words like 电视剧 at the start of a sentence.
+- On the 9-key layout, words you pick often move to the front. Selecting a reading still takes priority.
 - Fully spelled words such as 巧合 rank higher on the 9-key layout.
 - Candidates update faster when typing long sentences on the 14- and 18-key layouts.
 - On the 26-key layout, long Pinyin abbreviations with zh, ch or sh can now bring up the whole word.

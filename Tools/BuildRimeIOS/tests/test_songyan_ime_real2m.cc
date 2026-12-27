@@ -2011,6 +2011,32 @@ int main() {
     std::printf("[59] BenchNoisy:skipped (SONGYAN_BENCH_NOISY_TSV not set)\n");
   }
 
+  // An English collision must not hide a learned reading. A deliberate
+  // choice on the rail, a change of preference, and forgetting still win.
+  assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 1));
+  auto rank = [&](const char* target, const char* lock = nullptr) {
+    syime_set_context_left(eng, "");
+    auto fast = TypeAndFastSnap(eng, "548464");
+    syime_snapshot_free(&fast);
+    if (lock) assert(syime_lock_syllable(eng, lock, 0, 2));
+    SyImeSnapshot choices{};
+    assert(syime_get_snapshot(eng, 0, 24, &choices));
+    const int found = FindCand(choices, target);
+    syime_snapshot_free(&choices);
+    assert(found >= 0);
+    return found;
+  };
+  for (int i = 0; i < 3; ++i) assert(syime_select_candidate(eng, rank("机厅", "ji")));
+  assert(rank("机厅") == 0);
+  assert(rank("力挺") == 1);
+  assert(rank("力挺", "li") == 0);
+  for (int i = 0; i < 3; ++i) assert(syime_select_candidate(eng, rank("力挺")));
+  assert(rank("力挺") == 0);
+  assert(syime_delete_candidate(eng, rank("力挺")));
+  assert(rank("机厅") == 0);
+  assert(syime_delete_candidate(eng, rank("机厅")));
+  assert(rank("力挺") == 0);
+
   syime_destroy(eng);
   if (session) sylm_session_free(session);
   if (model) sylm_model_free(model);

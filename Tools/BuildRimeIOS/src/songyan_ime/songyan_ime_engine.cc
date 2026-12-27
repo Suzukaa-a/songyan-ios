@@ -1041,6 +1041,13 @@ void ImeEngine::DecodeViterbiAndCsw() {
     return false;
   };
 
+  // Compare whole-word choices before equivalent paths merge in the beam.
+  // A more frequent split into separate characters carries no word count.
+  const bool use_t9_history = config_.mode == InputMode::kT9NineKey &&
+      !config_.privacy_guard && context_left_.empty() && confirmed_.empty() && locks_.empty();
+  LexiconEntry preference;
+  uint32_t runner_up_uses = 0;
+
   // Also collect prefix multi-syllable words starting at 0 for partial selection.
   std::vector<ImeCandidate> prefix_words;
 
@@ -1080,6 +1087,19 @@ void ImeEngine::DecodeViterbiAndCsw() {
     const bool is_dp_cur = (config_.mode == InputMode::kDoublePinyin);
     for (const auto& ch : chains) {
       lexicon_->LookupUserWords(config_.mode, ch.ids.data(), ch.len, 4, user_hits);
+      if (use_t9_history && !user_hits.empty() && pos == 0 && ch.end == n &&
+          ch.len >= 2 && !ch.has_non_exact && !ch.has_typo && ch.penalty == 0.f) {
+        for (const auto& hit : user_hits) {
+          if (hit.text == preference.text) {
+            preference.commit_count = std::max(preference.commit_count, hit.commit_count);
+          } else if (hit.commit_count > preference.commit_count) {
+            runner_up_uses = preference.commit_count;
+            preference = hit;
+          } else {
+            runner_up_uses = std::max(runner_up_uses, hit.commit_count);
+          }
+        }
+      }
       // Fetch deeper homophone sets for exact full-span 1-2 syllable inputs (`wocao`, `bian`)
       // so legitimate full-span words (`握草`, `卧草`, `我糙`) are never truncated before ranking.
       const size_t dict_lim =
@@ -2141,6 +2161,21 @@ void ImeEngine::DecodeViterbiAndCsw() {
     }
   }
 
+  // A repeated choice can lead the fast result without changing which
+  // alternatives enter the model. Explicit readings and mixed text win.
+  if (preference.commit_count >= 3 && preference.commit_count / 2 >= runner_up_uses &&
+      !full_span_cands.empty() && !full_span_cands.front().is_english &&
+      !full_span_cands.front().is_csw && primary_candidates_.empty()) {
+    const auto end = full_span_cands.begin() + std::min(full_span_cands.size(), kPrimaryBudget);
+    auto pick = std::find_if(full_span_cands.begin(), end, [&](const auto& word) {
+      return word.canonical_text == preference.text && MatchesT9Keys(raw_input_, word.syllable_ids);
+    });
+    if (pick != end) {
+      pick->preferred_t9_rank = static_cast<uint8_t>(pick - full_span_cands.begin() + 1);
+      std::rotate(full_span_cands.begin(), pick, pick + 1);
+    }
+  }
+
   // Page-1 ordering (aligned with standard Chinese IME / librime):
   //   - For 1-2 syllable inputs (`wocao`, `bian`, `danshi`, `xianzai`, `zhege`): emit ALL
   //     full-span candidates (up to 12) BEFORE shorter-span single chars / prefix words so
@@ -2247,6 +2282,10 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
     if (!c.is_special && c.span_start == 0 && c.span_end == raw_input_.size()) slots.push_back(i);
   }
 
+  // Score the original lexical order. Otherwise the prior for the leading
+  // entry would also change the order of unrelated words on the same keys.
+  const auto preferred = slots.empty() ? 0 : primary_candidates_[slots.front()].preferred_t9_rank;
+  if (preferred) std::rotate(slots.begin(), slots.begin() + 1, slots.begin() + preferred);
   if (!slots.empty() && config_.mode != InputMode::kT9NineKey) {
     const auto& first = primary_candidates_[slots.front()];
     // Capitalization is an explicit choice. A multi-token name shouldn't
@@ -2480,7 +2519,9 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
   std::string protected_text;
   size_t priority = 0;
   float mixed_lead = 0.f;
-  if (mixed_digits) {
+  if (preferred) {
+    protected_text = primary_candidates_.front().text;
+  } else if (mixed_digits) {
     size_t winner = 0;
     auto original_score = [&](size_t i) { return batch[i].score + config_.lm_weight * scores[i]; };
     float runner_up = -std::numeric_limits<float>::infinity();
