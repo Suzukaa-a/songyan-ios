@@ -1,0 +1,128 @@
+diff --git a/src/rime/dict/table.cc b/src/rime/dict/table.cc
+--- a/src/rime/dict/table.cc
++++ b/src/rime/dict/table.cc
+@@ -565,65 +565,77 @@
+   return query.Access(-1);
+ }
+
+-// log(0.05) ≈ -3.0
+-const double kPenaltyForAmbiguousSyllable = -2.995732274;
+-
+ bool Table::Query(const SyllableGraph& syll_graph,
+                   size_t start_pos,
+                   TableQueryResult* result) {
+   if (!result || !index_ || start_pos >= syll_graph.interpreted_length)
+     return false;
+   result->clear();
+-  std::queue<pair<size_t, TableQuery>> q;
+-  TableQuery initial_state(index_);
+-  q.push({start_pos, initial_state});
++  // A folded key may lead to many branches. Queue only the fixed-size
++  // index path and running totals. Longer codes live in the tail index.
++  struct Cursor {
++    size_t pos;
++    table::PhraseIndex* index = nullptr;
++    size_t depth = 0;
++    SyllableId code[Code::kIndexCodeMaxLength]{};
++    double credibility = 0;
++    double quality = 0;
++  };
++  std::queue<Cursor> q;
++  q.push({start_pos});
++  Code path;
++  path.reserve(Code::kIndexCodeMaxLength);
+   while (!q.empty()) {
+-    size_t current_pos = q.front().first;
+-    TableQuery query(q.front().second);
++    auto cursor = q.front();
+     q.pop();
+-    auto index = syll_graph.indices.find(current_pos);
+-    if (index == syll_graph.indices.end()) {
++    auto index = syll_graph.indices.find(cursor.pos);
++    if (index == syll_graph.indices.end())
+       continue;
+-    }
+-    if (query.level() == Code::kIndexCodeMaxLength) {
+-      TableAccessor accessor(query.Access(-1));
+-      if (!accessor.exhausted()) {
+-        (*result)[current_pos].push_back(accessor);
++    path.assign(cursor.code, cursor.code + cursor.depth);
++    if (cursor.depth == Code::kIndexCodeMaxLength) {
++      auto& tail = cursor.index->tail();
++      if (tail.size)
++        (*result)[cursor.pos].emplace_back(path, &tail, cursor.credibility,
++                                           cursor.quality);
++      continue;
++    }
++    for (const auto& [id, spellings] : index->second) {
++      const List<table::Entry>* words;
++      table::PhraseIndex* next;
++      if (cursor.depth == 0) {
++        if (id < 0 || id >= static_cast<SyllableId>(index_->size))
++          continue;
++        auto& node = index_->at[id];
++        words = &node.entries;
++        next = node.next_level.get();
++      } else {
++        auto& trunk = cursor.index->trunk();
++        auto* node = find_node(trunk.begin(), trunk.end(), id);
++        if (node == trunk.end())
++          continue;
++        words = &node->entries;
++        next = node->next_level.get();
+       }
+-      continue;
+-    }
+-    for (const auto& spellings : index->second) {
+-      SyllableId syll_id = spellings.first;
+-      for (auto props : spellings.second) {
+-        size_t end_pos = props->end_pos;
+-
+-        double penalty = 0.0;
+-        if (false) {
+-          size_t last_pos = query.last_pos();
+-          if (props->ambiguous_source_positions.count(last_pos)) {
+-            penalty = kPenaltyForAmbiguousSyllable;
+-            DLOG(INFO) << "conditional penalty applied: ambiguous path ["
+-                       << last_pos << ", " << end_pos << ")";
+-          }
+-        }
+-        double next_credibility = props->credibility + penalty;
+-
+-        // 全碼匹配長度積分
+-        bool is_normal_spelling = props->type == kNormalSpelling;
+-        double delta_quality_len =
+-            (is_normal_spelling ? 1.0 : 0.0) * (end_pos - current_pos);
+-        TableAccessor accessor =
+-            query.Access(syll_id, next_credibility, delta_quality_len);
+-        if (!accessor.exhausted()) {
+-          (*result)[end_pos].push_back(accessor);
+-        }
+-        if (end_pos < syll_graph.interpreted_length &&
+-            query.Advance(syll_id, next_credibility, delta_quality_len,
+-                          current_pos)) {
+-          q.push({end_pos, query});
+-          query.Backdate();
++      path.push_back(id);
++      cursor.code[cursor.depth] = id;
++      for (const auto* props : spellings) {
++        const auto end = props->end_pos;
++        const double credibility = cursor.credibility + props->credibility;
++        const double quality = cursor.quality +
++            (props->type == kNormalSpelling ? end - cursor.pos : 0);
++        if (words->size && words->at)
++          (*result)[end].emplace_back(path, words, credibility, quality);
++        if (next && end < syll_graph.interpreted_length) {
++          q.push(cursor);
++          auto& child = q.back();
++          child.pos = end;
++          child.index = next;
++          ++child.depth;
++          child.credibility = credibility;
++          child.quality = quality;
+         }
+       }
++      path.pop_back();
+     }
+   }
+   return !result->empty();

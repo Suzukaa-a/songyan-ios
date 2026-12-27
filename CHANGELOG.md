@@ -19,6 +19,7 @@
 
 ### 改进
 
+- 用 14 键或 18 键打长句时，候选词更新更快。
 - 用 26 键打简拼时，含 zh、ch、sh 的长词也能整词选中。
 - 开启智能模型后，打简拼更容易选到「验证码」等常用词，搭配语法模型还能用简拼输入长句。
 - 九键输入英文名称后接着打拼音，更容易选到完整的中英文句子。
@@ -135,6 +136,7 @@
 
 ### Improved
 
+- Candidates update faster when typing long sentences on the 14- and 18-key layouts.
 - On the 26-key layout, long Pinyin abbreviations with zh, ch or sh can now bring up the whole word.
 - With the smart model on, initials bring up common terms such as 验证码 more reliably. A grammar model also helps with longer phrases.
 - On the 9-key layout, typing Pinyin after an English name is more likely to bring up the complete phrase.
