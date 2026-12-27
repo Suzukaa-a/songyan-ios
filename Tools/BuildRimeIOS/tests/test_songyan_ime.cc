@@ -348,6 +348,35 @@ void Test2_T9MultiPrefixChainedLock() {
   std::printf("[PASS] Test2_T9MultiPrefixChainedLock\n");
 }
 
+void TestT9PartialChoiceKeepsLaterReadings() {
+  auto lex = BuildRichLexicon();
+  lex->AddWord(InputMode::kPinyin26, {"gang"}, "刚", -0.5f);
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", true));
+  assert(eng.InputString("74'42642"));
+  assert(eng.LockSyllable("si", 0, 2));
+  assert(eng.LockSyllable("hang", 3, 7));
+  assert(eng.LockSyllable("a", 7, 8));
+  auto choose = [&](std::string_view text) {
+    const int index = FindCand(eng.GetSnapshot(), text);
+    assert(index >= 0 && eng.SelectCandidate(index));
+  };
+  choose("四");
+  // The separator is consumed with the first character. Undoing the last
+  // reading must leave hang locked and the trailing key available to relock.
+  assert(eng.Backspace());
+  auto tail = eng.GetSnapshot();
+  assert(tail.raw_input == "42642" && tail.committed_prefix == "四");
+  assert(HasRailSpelling(tail, "a") && FindCand(tail, "刚") < 0);
+  assert(eng.LockSyllable("a", 4, 5));
+  choose("行");
+  auto last = eng.GetSnapshot();
+  assert(last.committed_prefix == "四行" && last.raw_input == "2");
+  assert(last.rail_locked.size() == 1 && last.rail_locked.front().spelling == "a");
+  choose("啊");
+  assert(eng.GetSnapshot().commit_text == "四行啊");
+}
+
 // -----------------------------------------------------------------------------
 // Test 3: T9 Backspace & Partial-Confirm & Mid-String Cursor Torture
 // -----------------------------------------------------------------------------
@@ -1430,6 +1459,7 @@ int main() {
   Test0_LiveUserT9Bug_436943642();
   Test1_T9HighCollisionRecall();
   Test2_T9MultiPrefixChainedLock();
+  TestT9PartialChoiceKeepsLaterReadings();
   Test3_T9BackspaceAndCursorTorture();
   Test4_T9All11FuzzyPresets();
   TestPhoneticAlternatives();

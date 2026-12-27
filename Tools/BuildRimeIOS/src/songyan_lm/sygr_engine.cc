@@ -194,6 +194,22 @@ struct SygrModel {
   BucketedTable<EntryWithBackoff> orders[3];  // char 1..3-gram (with backoff)
   BucketedTable<EntryLeaf> order4;            // char 4-gram leaf
   BucketedTable<EntryLeaf> typos;             // signed negative typo penalties
+#if defined(__APPLE__) || defined(__ANDROID__)
+  // Only Poet on the Rime thread uses these hints. Retain one bit per file
+  // page, never a word, a context or a pointer into the candidate list.
+  struct GraphHints {
+    std::vector<bool> issued;
+    size_t count = 0;
+    bool sampled = false;
+    bool done = false;
+
+    void finish() {
+      done = true;
+      std::vector<bool>().swap(issued);
+    }
+  };
+  mutable GraphHints graph;
+#endif
 #ifdef __ANDROID__
   mutable std::mutex hint_mutex;
   mutable std::bitset<kMaxFileBytes / kHintBytes> hinted;
@@ -227,8 +243,8 @@ inline bool is_clause_punct(uint32_t cp) {
   }
 }
 
-void set_context(std::vector<uint32_t>& seq, const char* context) {
-  thread_local std::vector<uint32_t> ctx_cps;
+void set_context(std::vector<uint32_t>& seq, const char* context,
+                 std::vector<uint32_t>& ctx_cps) {
   seq.clear();
   if (context && *context) {
     ctx_cps.clear();
@@ -249,6 +265,11 @@ void set_context(std::vector<uint32_t>& seq, const char* context) {
   } else {
     seq.push_back(kClauseStartCp);
   }
+}
+
+void set_context(std::vector<uint32_t>& seq, const char* context) {
+  thread_local std::vector<uint32_t> ctx_cps;
+  set_context(seq, context, ctx_cps);
 }
 
 // Recursive Modified Kneser-Ney backoff log P(cp_cur | history) for char 1..4-gram
@@ -280,6 +301,104 @@ float mkn_char_logp(const SygrModel* m, const uint32_t* seq, size_t pos) {
 }
 
 }  // namespace
+
+#if defined(__APPLE__) || defined(__ANDROID__)
+bool sygr_wants_graph_prefetch(const SygrModel* m) {
+  return m && m->fd >= 0 && !m->graph.done;
+}
+
+void sygr_prefetch_graph(const SygrModel* m, const std::vector<std::string>& contexts,
+                         const std::vector<const std::string*>& words) {
+  if (!sygr_wants_graph_prefetch(m)) return;
+  auto& graph = m->graph;
+  const size_t page_size = static_cast<size_t>(getpagesize());
+  const size_t page_count = (m->file_size + page_size - 1) / page_size;
+  if (graph.issued.empty()) graph.issued.resize(page_count);
+
+  // Bound work at one reachable graph node. A cold sentence may need several
+  // such nodes; stop planning once almost all pages have been requested.
+  constexpr size_t kMaxBatchBytes = 32 * 1024 * 1024;
+  const size_t limit = std::min(kMaxBatchBytes / page_size, page_count - graph.count);
+  std::vector<uint32_t> pages;
+  auto hint = [&](const auto& table, uint64_t hash) {
+    const auto [lo, hi] = table.range(hash);
+    if (lo == hi) return;
+    // Binary search starts at the midpoint. The next 32 hash bits estimate
+    // the landing page in a sorted bucket, especially useful on 4 KiB devices.
+    const auto fraction = static_cast<uint32_t>(hash >> 16);
+    const uint32_t rank = (uint64_t(hi - lo) * fraction) >> 32;
+    for (uint32_t index : {lo + ((hi - lo) >> 1), lo + rank}) {
+      const auto offset = reinterpret_cast<const uint8_t*>(table.entries + index) - m->data;
+      const size_t page = offset / page_size;
+      if (graph.issued[page] || pages.size() == limit) continue;
+      graph.issued[page] = true;
+      pages.push_back(static_cast<uint32_t>(page));
+    }
+  };
+  std::vector<uint32_t> seq, context_cps;
+  auto suffixes = [&](size_t end, size_t order) {
+    // The unigram table is small. The expensive misses are higher orders.
+    for (size_t n = 2; n <= std::min(order, end); ++n) {
+      const auto hash = hash_codepoints(seq.data() + end - n, n);
+      if (n == kMaxOrder) hint(m->order4, hash);
+      else hint(m->orders[n - 1], hash);
+    }
+  };
+  for (const auto& context : contexts) {
+    set_context(seq, context.c_str(), context_cps);
+    const size_t prefix = seq.size();
+    suffixes(prefix, kMaxOrder - 1);
+    for (const auto* word : words) {
+      if (pages.size() == limit) break;
+      seq.resize(prefix);
+      utf8_to_codepoints(word->c_str(), seq);
+      for (size_t end = prefix + 1; end <= seq.size() && pages.size() < limit; ++end)
+        suffixes(end, kMaxOrder);
+    }
+    if (pages.size() == limit) break;
+  }
+  if (pages.empty()) return;
+
+  // A fresh mapping often shares the previous keyboard's warm file cache.
+  // Sample only pages in this batch, without fetching any file contents.
+  constexpr size_t kSamples = 24;
+  if (!graph.sampled && pages.size() >= kSamples) {
+    graph.sampled = true;
+    size_t warm = 0;
+    for (size_t i = 0; i < kSamples; ++i) {
+      const size_t page = pages[i * pages.size() / kSamples];
+#ifdef __APPLE__
+      char resident = 0;
+#else
+      unsigned char resident = 0;
+#endif
+      auto* addr = const_cast<uint8_t*>(m->data + page * page_size);
+      if (mincore(addr, page_size, &resident) == 0 && (resident & 1)) ++warm;
+    }
+    if (warm >= kSamples - 1) {
+      graph.finish();
+      return;
+    }
+  }
+
+  std::sort(pages.begin(), pages.end());
+  for (size_t i = 0; i < pages.size();) {
+    const size_t offset = pages[i] * page_size;
+    size_t next = i + 1;
+    while (next < pages.size() && pages[next] == pages[next - 1] + 1) ++next;
+    const size_t length = std::min((next - i) * page_size, m->file_size - offset);
+#ifdef __APPLE__
+    struct radvisory advice{static_cast<off_t>(offset), static_cast<int>(length)};
+    fcntl(m->fd, F_RDADVISE, &advice);
+#else
+    posix_fadvise(m->fd, offset, length, POSIX_FADV_WILLNEED);
+#endif
+    i = next;
+  }
+  graph.count += pages.size();
+  if (graph.count >= page_count * 7 / 8) graph.finish();
+}
+#endif
 
 static SygrModel* sygr_model_validate(SygrModel* m) {
   std::memcpy(&m->hdr, m->data, sizeof(SygrHeader));

@@ -1,0 +1,62 @@
+diff --git a/src/rime/gear/grammar.h b/src/rime/gear/grammar.h
+--- a/src/rime/gear/grammar.h
++++ b/src/rime/gear/grammar.h
+@@ -5,5 +5,16 @@
+ #include <rime/component.h>
+
++#define RIME_GRAMMAR_HAS_GRAPH_PREFETCH 1
++
+ namespace rime {
++
++// Optional I/O hints for a reachable node. Grammar and its vtable stay intact.
++class GrammarGraphPrefetch {
++ public:
++  virtual ~GrammarGraphPrefetch() = default;
++  virtual bool WantsGraphPrefetch() const = 0;
++  virtual void PrefetchGraph(const vector<string>& contexts,
++                             const vector<const string*>& words) const = 0;
++};
+
+ class Config;
+diff --git a/src/rime/gear/poet.cc b/src/rime/gear/poet.cc
+--- a/src/rime/gear/poet.cc
++++ b/src/rime/gear/poet.cc
+@@ -266,4 +266,5 @@
+   map<int, State> states;
+   states[0].push_back(Line::kEmpty);
++  auto* hints = dynamic_cast<GrammarGraphPrefetch*>(grammar_.get());
+   for (const auto& sv : graph) {
+     size_t start_pos = sv.first;
+@@ -272,4 +273,32 @@
+
+     const auto& source_state = states[start_pos];
++    if (hints && hints->WantsGraphPrefetch()) {
++      // Bound speculation even for a scheme with a very wide beam. Scoring
++      // below always examines the original graph, in its original order.
++      constexpr size_t kMaxContexts = 32;
++      constexpr size_t kMaxWords = 256;
++      vector<const string*> words;
++      for (const auto& ev : sv.second) {
++        if (start_pos == 0 && ev.first == total_length)
++          continue;
++        for (const auto& entry : ev.second) {
++          words.push_back(&entry->text);
++          if (words.size() == kMaxWords)
++            break;
++        }
++        if (words.size() == kMaxWords)
++          break;
++      }
++      if (!words.empty()) {
++        vector<string> contexts;
++        contexts.reserve(std::min(kMaxContexts, source_state.size()));
++        for (const auto& line : source_state) {
++          contexts.push_back(line.empty() ? preceding_text : line.context());
++          if (contexts.size() == kMaxContexts)
++            break;
++        }
++        hints->PrefetchGraph(contexts, words);
++      }
++    }
+     for (const auto& ev : sv.second) {
+       size_t end_pos = ev.first;

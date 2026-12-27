@@ -19,6 +19,7 @@
 
 ### 改进
 
+- 使用语法模型时，刚打开键盘输入第一句话更流畅。
 - 九键输入中英文时，更容易找到与其他英文单词同码的缩写和名称。
 - 全拼输入长词时，最后一个音节更容易识别完整。
 - 用松烟拼音时，常选的同音词会排得更靠前。
@@ -75,6 +76,7 @@
 
 ### 修复
 
+- 九键选好多个读音后，分段选字会保留后面的读音。
 - 忘记一个词后，再选一次不会恢复以前的选词偏好。
 - 修复九键中英混输时，部分读音看得见却选不到的问题。
 - 修复分段选词后，整句话有时会记在第一个字的读音下的问题。
@@ -129,6 +131,7 @@
 
 ### Improved
 
+- Typing the first sentence is smoother when a grammar model is enabled.
 - On the 9-key layout, names and abbreviations that share a key sequence with another English word are easier to find.
 - Full Pinyin now recognizes the last syllable of long words more reliably.
 - Songyan Pinyin gives higher priority to homophones you choose repeatedly.
@@ -185,6 +188,7 @@
 
 ### Fixed
 
+- On the 9-key keyboard, choosing part of a phrase keeps the readings you picked for the rest.
 - Picking a forgotten word once no longer restores its old ranking.
 - Fixed an issue where some displayed readings could not be selected when mixing Chinese and English on the 9-key keyboard.
 - Fixed an issue where selecting a phrase in parts could teach the keyboard to suggest the whole phrase for its first syllable.

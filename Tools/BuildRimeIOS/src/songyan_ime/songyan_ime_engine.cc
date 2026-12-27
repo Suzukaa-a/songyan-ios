@@ -2781,7 +2781,17 @@ bool ImeEngine::SelectCandidate(size_t candidate_index, std::string* out_committ
 
   raw_input_.erase(0, rem_start);
   cursor_pos_ = raw_input_.size();
-  locks_.clear();
+  // A partial choice consumes only its own readings. Rebase later locks
+  // past both the selected keys and any following syllable separators.
+  const auto remaining = std::find_if(locks_.begin(), locks_.end(),
+                                      [rem_start](const PrefixLock& lock) {
+                                        return lock.start >= rem_start;
+                                      });
+  locks_.erase(locks_.begin(), remaining);
+  for (auto& lock : locks_) {
+    lock.start -= rem_start;
+    lock.end -= rem_start;
+  }
   touch_trace_.clear();
   last_commit_text_.clear();
   InvalidateDecode();

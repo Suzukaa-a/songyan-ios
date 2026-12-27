@@ -1,6 +1,7 @@
 // Original Songyan implementation; GPL-3.0-only (see repository LICENSE).
 // Integration test with compiled songyan-pinyin tables and optional on-device weights.
 // Set SONGYAN_SYLM to exercise the same v9 scoring path as the keyboard.
+// Set SONGYAN_SYGR to check cold and repeated merged-key sentence selection.
 // Link librime-lua with the deployed adapters to exercise mixed-language commits.
 #include <algorithm>
 #include <cassert>
@@ -84,6 +85,31 @@ SyImeSnapshot TypeAndFastSnap(SyImeEngine* eng, std::string_view keys, size_t li
   SyImeSnapshot snap{};
   assert(syime_get_snapshot_fast(eng, 0, limit, &snap) == 1);
   return snap;
+}
+
+void CheckPartialReadingLock(SyImeEngine* eng) {
+  auto s = TypeAndFastSnap(eng, "6464264");
+  for (const auto* reading : {"min", "hang"}) {
+    const int index = FindRail(s, reading);
+    assert(index >= 0);
+    const auto& option = s.rail_options[index];
+    assert(syime_lock_syllable(eng, option.spelling, option.span_start, option.span_end));
+    syime_snapshot_free(&s);
+    assert(syime_get_snapshot(eng, 0, 24, &s));
+  }
+  auto choose = [&](std::string_view word) {
+    const int index = FindCand(s, word);
+    assert(index >= 0 && syime_select_candidate(eng, index));
+    syime_snapshot_free(&s);
+    assert(syime_get_snapshot(eng, 0, 24, &s));
+  };
+  choose("民");
+  assert(std::string_view(s.raw_input) == "4264" && std::string_view(s.preedit) == "民 hang");
+  assert(FindCand(s, "刚") < 0);
+  choose("航");
+  assert(std::string_view(s.commit_text) == "民航");
+  syime_snapshot_free(&s);
+  syime_set_context_left(eng, "");
 }
 
 // Repeatedly correcting a sentence without committing must score the same
@@ -288,6 +314,34 @@ void CheckMergedKeySelection(RimeApi* api, const fs::path& build) {
         select(is14 ? "eabgajua" : "wifisw", is14 ? "让大家" : "我国的", 5,
                is14 ? "让Skia" : "WiFi的");
 #ifdef SONGYAN_IME_WITH_SYLM
+        const auto grammar = EnvOrDefault("SONGYAN_SYGR", "");
+        if (!grammar.empty()) {
+          // The middle of this input fans out into thousands of grammar
+          // queries. A warm mapping must display the same choices at every key.
+          const char* keys = is14 ? "qodeauetag" : "wiswairraf";
+          auto replay = [&] {
+            std::vector<std::vector<std::string>> menus;
+            for (char key : std::string_view(keys)) {
+              assert(api->process_key(sid, key, 0));
+              RimeContext ctx{};
+              RIME_STRUCT_INIT(RimeContext, ctx);
+              assert(api->get_context(sid, &ctx));
+              auto& menu = menus.emplace_back();
+              for (int j = 0; j < ctx.menu.num_candidates; ++j)
+                menu.emplace_back(ctx.menu.candidates[j].text);
+              api->free_context(&ctx);
+            }
+            api->clear_composition(sid);
+            return menus;
+          };
+          assert(sylm_rime_load_grammar(grammar.c_str()) == 0);
+          const auto cold = replay();
+          assert(replay() == cold);
+          assert(sylm_rime_load_grammar(grammar.c_str()) == 0);
+          assert(replay() == cold);
+          select(keys, "我的AirTag");
+          sylm_rime_unload_grammar();
+        }
         if (!is14) {
           // A partial phrase can look identical to the full typo repair.
           // Selecting the complete candidate must consume the last key too.
@@ -407,6 +461,7 @@ int main() {
   // GROUP A: 9-Key T9 Everyday & Anti-Hijack (Scenarios 01-16)
   // =========================================================================
   assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/1) == 1);
+  CheckPartialReadingLock(eng);
   {
     // The English suffix completes the keys after ta, even though only
     // the longer tai has a continuation in the pinyin lattice.

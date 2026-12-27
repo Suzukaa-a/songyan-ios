@@ -2990,7 +2990,11 @@ class SongyanLmPredictTranslator : public rime::Translator {
 //   - Optional `songyan_grammar/no_model_edge_penalty` (double in [-30, 0]) overrides the
 //     per-edge constant beta when no grammar model is loaded; if unset, falls back to
 //     librime::Grammar::Evaluate's neutral penalty (-13.815510557964274).
+#if defined(RIME_GRAMMAR_HAS_GRAPH_PREFETCH) && (defined(__APPLE__) || defined(__ANDROID__))
+class SongyanGrammarComponent : public rime::Grammar, public rime::GrammarGraphPrefetch {
+#else
 class SongyanGrammarComponent : public rime::Grammar {
+#endif
  public:
   explicit SongyanGrammarComponent(rime::Config* config) {
     auto& st = state();
@@ -3050,6 +3054,18 @@ class SongyanGrammarComponent : public rime::Grammar {
     // even if another input method left a .sygr model loaded in process state.
     use_sygr_ = false;
   }
+
+#if defined(RIME_GRAMMAR_HAS_GRAPH_PREFETCH) && (defined(__APPLE__) || defined(__ANDROID__))
+  bool WantsGraphPrefetch() const override {
+    return use_sygr_ && state().enabled.load(std::memory_order_acquire) &&
+           sygr_wants_graph_prefetch(state().grammar);
+  }
+
+  void PrefetchGraph(const std::vector<std::string>& contexts,
+                     const std::vector<const std::string*>& words) const override {
+    sygr_prefetch_graph(state().grammar, contexts, words);
+  }
+#endif
 
   double Query(const std::string& context, const std::string& word, bool is_rear) override {
     if (octagram_delegate_) {

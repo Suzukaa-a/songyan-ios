@@ -43,6 +43,16 @@ void sygr_model_stats(const SygrModel* model, SygrStats* out_stats);
 
 #ifdef __cplusplus
 }
+#if defined(__APPLE__) || defined(__ANDROID__)
+#include <string>
+#include <vector>
+
+// Called only from the serial Rime thread. Input strings are borrowed for one
+// graph node and must never be retained with the mapped grammar.
+bool sygr_wants_graph_prefetch(const SygrModel* model);
+void sygr_prefetch_graph(const SygrModel* model, const std::vector<std::string>& contexts,
+                         const std::vector<const std::string*>& words);
+#endif
 #endif
 
 #endif  /* SONGYAN_GRAMMAR_H_ */
