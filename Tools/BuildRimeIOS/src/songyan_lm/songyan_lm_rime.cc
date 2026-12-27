@@ -1260,8 +1260,35 @@ class SongyanLmFilter : public rime::Filter {
   }
 
  private:
+  // The user's last tap can be a deliberate initial after a complete word.
+  // Compare that dictionary continuation only with its own shorter repair.
+  size_t CompactContinuationStem(const std::string& raw, const rime::CandidateList& pool,
+                                 const std::vector<songyan::ime::SpellingMatch>& choices) {
+    if (pool.empty() || pool.front()->end() != raw.size()) return choices.size();
+    const auto& word = pool.front()->text();
+    for (size_t i = 0; i < choices.size(); ++i) {
+      const auto& c = choices[i];
+      if (c.tail_offset || c.ids.size() < 2 || word.compare(0, c.text.size(), c.text) != 0 ||
+          CountUtf8Codepoints(word) != c.ids.size() + 1) continue;
+      // The recent-phrase map is bounded, even in a long editing session.
+      const auto& st = state();
+      if (st.last_committed_text == c.text || st.session_phrase_counts.count(c.text) ||
+          !compact_->HasDistinctTrailingKey(raw))
+        break;
+      const auto phrase = std::dynamic_pointer_cast<rime::Phrase>(
+          rime::Candidate::GetGenuineCandidate(pool.front()));
+      if (phrase && phrase->type() == "phrase" &&
+          phrase->spans().PreviousStop(raw.size()) + 1 == raw.size() &&
+          std::none_of(pool.begin(), pool.end(), [&](const auto& p) {
+            return p->type() == "user_phrase" && p->text() == c.text;
+          })) return i;
+      break;
+    }
+    return choices.size();
+  }
+
   void RepairCompactInput(const std::string& raw,
-                          const rime::CandidateList& pool, bool broken,
+                          rime::CandidateList& pool, bool broken,
                           rime::CandidateList& leading, rime::CandidateList& suggestions,
                           bool& swaps_only) {
     auto& st = state();
@@ -1302,22 +1329,48 @@ class SongyanLmFilter : public rime::Filter {
         broken && (!mixed || std::any_of(choices.begin(), choices.end(),
                                          [](const auto& c) { return c.tail_offset == 0; }));
     auto& repairs = prefer_repair ? leading : suggestions;
+    auto clipped = pool.end();
+    std::string preferred_stem;
     if (prefer_repair && choices.size() > 1 && st.session && !pending.stale()) {
       if (choices.size() > 6) choices.resize(6);
       std::vector<const char*> texts;
       for (const auto& c : choices) texts.push_back(c.text.c_str());
-      std::vector<float> scores(choices.size());
+      const auto stem = mixed ? choices.size() : CompactContinuationStem(raw, pool, choices);
+      if (stem < choices.size()) texts.push_back(pool.front()->text().c_str());
+      std::vector<float> scores(texts.size());
       if (sylm_score_candidates(st.session, texts.data(), texts.size(), scores.data(), 0) != 0) return;
+      // Reuse the repair length prior and the margin for displacing the first choice.
+      constexpr float kLengthPrior = 4.f;
+      if (stem < choices.size() && scores.back() + kLengthPrior > scores[stem] + kLatticePromoteMargin)
+        preferred_stem = choices[stem].text;
+      // The first abbreviated prefix may also be a whole-word correction.
+      // Reranking can move it below the two leading repairs. Keep its place
+      // without stranding the last key or swallowing a new syllable.
+      const auto prefix = std::find_if(pool.begin(), pool.end(), [&](const auto& entry) {
+        return entry->end() < raw.size();
+      });
+      if (!mixed && prefix != pool.end() && (*prefix)->start() == 0 &&
+          (*prefix)->end() + 1 == raw.size() &&
+          ((*prefix)->type() == "phrase" || (*prefix)->type() == "user_phrase") &&
+          std::any_of(choices.begin(), choices.begin() + 2, [&](const auto& c) {
+            return c.text == (*prefix)->text() && c.edit == 1 && compact_->CompletesFoldedFinal(raw, c);
+          }) && compact_->HasBrokenFoldedSpelling(std::string_view(raw).substr(0, (*prefix)->end())))
+        clipped = prefix;
       // All repairs use one edit. Compare using the same length correction
       // and lexical prior as the native spelling reranker.
       for (size_t i = 0; i < choices.size(); ++i) {
         auto& c = choices[i];
-        c.logp = scores[i] + 4.f * float(c.ids.size()) + .3f * c.logp;
+        c.logp = scores[i] + kLengthPrior * float(c.ids.size()) + .3f * c.logp;
       }
       std::stable_sort(choices.begin(), choices.end(),
                        [](const auto& a, const auto& b) { return a.score() > b.score(); });
     }
     if (pending.stale()) return;
+    if (clipped != pool.end()) {
+      auto complete = rime::New<rime::ShadowCandidate>(*clipped, "songyan_lm_typo_repair");
+      complete->set_end(raw.size());
+      *clipped = std::move(complete);
+    }
     for (const auto& c : choices) {
       if (c.edit != 1 || c.ids.size() < 2) continue;
       if (repairs.size() == 2) {
@@ -1330,6 +1383,12 @@ class SongyanLmFilter : public rime::Filter {
       }
       repairs.push_back(rime::New<rime::SimpleCandidate>("songyan_lm_typo_repair", 0, raw.size(), c.text));
       if (repairs.size() == 3) break;
+    }
+    if (!preferred_stem.empty() && !leading.empty() && leading.front()->text() == preferred_stem) {
+      if (leading.size() == 2 && leading[1]->text() == pool.front()->text())
+        std::swap(leading[0], leading[1]);
+      else
+        leading.insert(leading.begin(), pool.front());
     }
   }
 

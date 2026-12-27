@@ -100,6 +100,29 @@ class SpellingIndex {
     return is_double_pinyin && !fold.empty() && raw.size() <= 10 && raw.size() % 2 == 0;
   }
 
+  // Keep repeated taps and hits on neighboring keys eligible for removal.
+  bool HasDistinctTrailingKey(std::string_view raw) const {
+    if (is_double_pinyin) return false;
+    const char from = raw[raw.size() - 2], to = raw.back();
+    return from != to && !(neighbors[from - 'a'] & (1u << (to - 'a'))) &&
+           !HasBrokenFoldedSpelling(raw.substr(0, raw.size() - 1));
+  }
+
+  // An omitted key must be inside the last syllable. Earlier syllables
+  // must be fully spelled, so an extra key after a complete word stays live.
+  bool CompletesFoldedFinal(std::string_view raw, const SpellingMatch& word) const {
+    if (is_double_pinyin || fold.empty() || word.tail_offset || word.ids.size() < 2) return false;
+    for (size_t i = 0; i + 1 < word.ids.size(); ++i) {
+      for (char c : SyllableSpelling(InputMode::kPinyin26, word.ids[i])) {
+        if (raw.empty() || raw.front() != fold[c - 'a']) return false;
+        raw.remove_prefix(1);
+      }
+    }
+    const auto last = SyllableSpelling(InputMode::kPinyin26, word.ids.back());
+    return raw.size() >= 2 && last.size() == raw.size() + 1 &&
+           raw.front() == fold[last.front() - 'a'] && raw.back() == fold[last.back() - 'a'];
+  }
+
   // Project both the spelling and the touch neighborhood onto physical keys.
   void Fold(const std::string& keys) {
     fold = keys;

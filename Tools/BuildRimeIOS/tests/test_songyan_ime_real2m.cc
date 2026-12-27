@@ -335,8 +335,8 @@ void CheckMergedKeySelection(RimeApi* api, const fs::path& build) {
     assert(sid && api->select_schema(sid, id.c_str()));
     api->set_option(sid, "ascii_mode", False);
     api->set_option(sid, "_no_learning", True);
-    auto select = [&](std::string_view input, std::string_view expected, int max_rank = 1,
-                      std::string_view exact = {}, bool retype = false) {
+    auto pick = [&](std::string_view input, std::string_view expected, int max_rank,
+                    std::string_view exact = {}, bool retype = false) {
       for (const char key : input) assert(api->process_key(sid, key, 0));
       if (retype) {
         assert(api->process_key(sid, 0xff08, 0));  // Backspace
@@ -355,11 +355,18 @@ void CheckMergedKeySelection(RimeApi* api, const fs::path& build) {
       api->free_context(&ctx);
       assert(saw_exact && slot < count);
       assert(api->select_candidate(sid, slot));
+    };
+    auto committed = [&](std::string_view expected) {
       RimeCommit commit{};
       RIME_STRUCT_INIT(RimeCommit, commit);
       assert(api->get_commit(sid, &commit));
       assert(commit.text && expected == commit.text);
       api->free_commit(&commit);
+    };
+    auto select = [&](std::string_view input, std::string_view expected, int max_rank = 1,
+                      std::string_view exact = {}, bool retype = false) {
+      pick(input, expected, max_rank, exact, retype);
+      committed(expected);
     };
     if (pairs) {
       // The transposition of the initial pair is also valid input.
@@ -419,6 +426,28 @@ void CheckMergedKeySelection(RimeApi* api, const fs::path& build) {
           const auto sylm = EnvOrDefault("SONGYAN_SYLM", "");
           if (!sylm.empty()) assert(sylm_rime_load_model(sylm.c_str()) == 0);
           select("shisify", "史蒂夫", 5);
+          if (!sylm.empty() && !grammar.empty()) {
+            assert(sylm_rime_load_grammar(grammar.c_str()) == 0);
+            // A missing vowel in ni hao leaves the same text as an abbreviation.
+            // An explicit boundary or complete final starts a separate syllable.
+            sylm_rime_set_context("", 0);
+            select("bihi", "你好", 5);
+            for (const auto* input : {"bihaii", "bih'i"}) {
+              sylm_rime_set_context("", 0);
+              pick(input, "你好", 9);
+              assert(api->select_candidate(sid, 0));
+              committed("你好哦");
+            }
+            // A deliberate final initial can complete a strong term. Keep
+            // the shorter repair selectable and remove accidental double taps.
+            sylm_rime_set_context("", 0);
+            select("buzhis", "不知", 2, "不知道");
+            sylm_rime_set_context("", 0);
+            select("yiuqis", "尤其是");
+            sylm_rime_set_context("", 0);
+            select("wababb", "晚安");
+            sylm_rime_unload_grammar();
+          }
           if (!sylm.empty()) sylm_rime_unload_model();
         }
 #endif
@@ -1830,6 +1859,8 @@ int main() {
         {"sjh", "手机号"},
         {"yhk", "银行卡"},
         {"dsj", "电视剧"},
+        {"lbq", "了不起"},
+        {"deshijian", "的时间"},
         {"denver", "的女儿"},
         {"Denver", "Denver"},
     };
@@ -1841,6 +1872,18 @@ int main() {
       assert(s.preedit && strip_spaces(s.preedit) == kv.first);
       assert(FindCand(s, kv.second) == 0);
       syime_snapshot_free(&s);
+    }
+
+    if (session) {
+      syime_clear(eng);
+      syime_set_context_left(eng, "今天开会");
+      for (char key : std::string_view("dsj")) syime_input_key(eng, key, 0, 0);
+      SyImeSnapshot s{};
+      assert(syime_get_snapshot(eng, 0, 8, &s) == 1);
+      assert(FindCand(s, "的时间") == 0);
+      syime_snapshot_free(&s);
+      syime_clear(eng);
+      syime_set_context_left(eng, "");
     }
 
     // Systemic Bug #1: 1-2 syllable words must emit full-span candidates BEFORE shorter prefixes.

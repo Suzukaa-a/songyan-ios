@@ -19,6 +19,9 @@
 
 ### 改进
 
+- 14 键或 18 键打「不知道」等词时，最后一个字只打声母也能优先选到整词。
+- 用 26 键打简拼，句首更容易选到「电视剧」等常用词。
+- 九键输入完整拼音时，「巧合」等词更容易排在前面。
 - 用 14 键或 18 键打长句时，候选词更新更快。
 - 用 26 键打简拼时，含 zh、ch、sh 的长词也能整词选中。
 - 开启智能模型后，打简拼更容易选到「验证码」等常用词，搭配语法模型还能用简拼输入长句。
@@ -80,6 +83,7 @@
 
 ### 修复
 
+- 用 18 键打「你好」时，漏按 a 也能一次选中整词，末尾不再多留一个键。
 - 选过「今天」后，再用简拼打「今天天气真不错」也能选到整句。
 - 九键选好多个读音后，分段选字会保留后面的读音。
 - 忘记一个词后，再选一次不会恢复以前的选词偏好。
@@ -136,6 +140,9 @@
 
 ### Improved
 
+- On the 14- and 18-key layouts, typing just the last initial of a phrase like 不知道 can bring the whole phrase to the top.
+- Pinyin initials on the 26-key layout favor standalone words like 电视剧 at the start of a sentence.
+- Fully spelled words such as 巧合 rank higher on the 9-key layout.
 - Candidates update faster when typing long sentences on the 14- and 18-key layouts.
 - On the 26-key layout, long Pinyin abbreviations with zh, ch or sh can now bring up the whole word.
 - With the smart model on, initials bring up common terms such as 验证码 more reliably. A grammar model also helps with longer phrases.
@@ -197,6 +204,7 @@
 
 ### Fixed
 
+- On the 18-key layout, choosing 你好 after missing the a in nihao no longer leaves an extra key.
 - Picking a word such as 今天 no longer hides longer phrases that start with it when you type their initials.
 - On the 9-key keyboard, choosing part of a phrase keeps the readings you picked for the rest.
 - Picking a forgotten word once no longer restores its old ranking.

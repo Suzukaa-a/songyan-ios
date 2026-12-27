@@ -99,6 +99,32 @@ size_t InitialCount(std::string_view raw) {
   return count <= 8 ? count : 0;
 }
 
+// A clipped chat fragment and an independent utterance can share the same
+// initials. Distinguish attached particles from lexical readings such as liao.
+bool StartsWithParticle(const ImeCandidate& c) {
+  const auto head = SyllableSpelling(InputMode::kPinyin26, c.syllable_ids.front());
+  const auto& text = c.canonical_text;
+  return (head == "de" && text.starts_with("的")) || (head == "le" && text.starts_with("了")) ||
+         (head == "zhe" && text.starts_with("着")) || (head == "ma" && text.starts_with("吗")) ||
+         (head == "ne" && text.starts_with("呢")) || (head == "ba" && text.starts_with("吧"));
+}
+
+// Only abbreviate the final two syllables. A partial final, a corrected
+// prefix or a different segmentation should keep its normal score.
+bool EndsInInitialPair(std::string_view raw, const std::vector<uint16_t>& ids) {
+  if (ids.size() < 3) return false;
+  for (size_t i = 0; i < ids.size(); ++i) {
+    auto spelling = SyllableSpelling(InputMode::kPinyin26, ids[i]);
+    if (i + 2 >= ids.size()) {
+      if (spelling.size() < 2) return false;
+      spelling = spelling.substr(0, 1);
+    }
+    if (!raw.starts_with(spelling)) return false;
+    raw.remove_prefix(spelling.size());
+  }
+  return raw.empty();
+}
+
 bool MatchesT9Keys(std::string_view raw, const std::vector<uint16_t>& ids) {
   size_t pos = 0;
   for (auto id : ids) {
@@ -2427,6 +2453,14 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
   // dictionary word requires more evidence than choosing a continuation.
   // Longer phrases already have context within the same composition.
   const bool short_input = no_context && base_length <= 5;
+  constexpr float kShortMargin = 1.1f;
+  const auto initial_margin = [=](float gap) {
+    return std::clamp(gap, .2f, kShortMargin);
+  };
+  const bool complete_pair = no_context && config_.mode == InputMode::kT9NineKey &&
+                             first.syllable_ids.size() == 2 && first.is_exact_word &&
+                             !first.is_user_word && locks_.empty() && confirmed_.empty() &&
+                             !config_.privacy_guard && config_.lm_weight > 0;
   // The unchanged Latin span is not a pinyin abbreviation. Honor the
   // dictionary's short-phrase prior for the surrounding Han characters too.
   const bool short_mixed = first.is_csw && !first.is_typo_repaired && base_length <= 5 &&
@@ -2499,15 +2533,25 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
       const bool longer = repairs && length == base_length + 1;
       const float word_gap = best - c.score;
       c.score += config_.lm_weight * (scores[i] + (longer ? 2.5f : 0.f));
+      if (i && complete_pair && c.syllable_ids.size() == 2 && !c.is_exact_word &&
+          !c.is_english && !c.is_csw && !c.is_user_word && !c.is_typo_repaired) {
+        // A single final digit can stand for dozens of syllables. Give a
+        // fully spelled word more weight unless both finals agree.
+        const std::string_view head = kMandarinSyllables[c.syllable_ids.front()].digits;
+        if (head.size() + 1 == raw_input_.size() && raw_input_.starts_with(head) &&
+            first.syllable_ids.back() != c.syllable_ids.back() &&
+            SyllableSpelling(config_.mode, c.syllable_ids.back()).size() > 1)
+          c.score -= std::log(2.f);
+      }
       if (i && length == base_length && (short_mixed || (short_input && !c.is_csw))) {
         // On initials, let the LM break near-ties while keeping a clear
         // dictionary preference. Two T9 syllables have many valid readings.
         if (short_mixed)
           c.score -= std::log(2.f);
         else if (first.syllable_ids.empty() || lattice_.is_jianpin_abbrev)
-          c.score -= std::clamp(word_gap, .2f, 1.1f);
+          c.score -= initial_margin(word_gap);
         else
-          c.score -= config_.mode == InputMode::kT9NineKey && length <= 2 ? std::log(4.f) : 1.1f;
+          c.score -= config_.mode == InputMode::kT9NineKey && length <= 2 ? std::log(4.f) : kShortMargin;
       }
       continue;
     }
@@ -2542,8 +2586,7 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
   }
   std::stable_sort(batch.begin(), batch.end(),
                    [](const auto& a, const auto& b) { return a.score > b.score; });
-  // Let repeated choices break a close tie between exact homophones only.
-  // Context, abbreviations, prefixes and spelling repairs keep their normal ranking.
+  // At the start of a field, let repeated choices break a tie between exact homophones.
   if (!expanded && no_context && !config_.privacy_guard && config_.lm_weight > 0 &&
       config_.mode != InputMode::kT9NineKey && locks_.empty() && originals > 1 &&
       slots[0] == 0 && slots[1] == 1) {
@@ -2564,6 +2607,33 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
       if (chosen >= 3 && chosen / 2 >= other) {
         alt.score += std::log(std::min(8.f, static_cast<float>(chosen) / other));
         if (alt.score > winner.score) std::swap(alt, winner);
+      }
+    } else if (config_.mode == InputMode::kPinyin26 && config_.enable_abbrev &&
+               cursor_pos_ == raw_input_.size() && confirmed_.empty() && raw_input_.size() >= 3 &&
+               !winner.is_user_word && !alt.is_user_word && !winner.is_csw && !alt.is_csw &&
+               !winner.is_english && !alt.is_english && !winner.is_typo_repaired && !alt.is_typo_repaired) {
+      // Resolve only the first pair, keeping both readings directly accessible.
+      if (lattice_.is_jianpin_abbrev && winner.syllable_ids.size() == raw_input_.size() &&
+          alt.syllable_ids.size() == raw_input_.size() && winner.score - alt.score < std::log(4.f) &&
+          StartsWithParticle(winner) && !StartsWithParticle(alt)) {
+        std::swap(winner, alt);
+      } else if (short_input && !lattice_.is_jianpin_abbrev &&
+                 winner.score - alt.score < .5f * kShortMargin &&
+                 EndsInInitialPair(raw_input_, primary_candidates_.front().syllable_ids)) {
+        // The prefix is fully typed. Split the difference between the
+        // full-spelling margin and the prior used for a run of initials.
+        const auto adjustment = [&](const ImeCandidate& c) {
+          if (c.syllable_ids.size() != primary_candidates_.front().syllable_ids.size() ||
+              !EndsInInitialPair(raw_input_, c.syllable_ids)) return 0.f;
+          for (size_t i = 1; i < originals; ++i) {
+            const auto& original = primary_candidates_[slots[i]];
+            if (original.text == c.text)
+              return .5f * (kShortMargin - initial_margin(best - original.score));
+          }
+          return 0.f;
+        };
+        if (alt.score + adjustment(alt) > winner.score + adjustment(winner))
+          std::swap(winner, alt);
       }
     }
   }
