@@ -4,6 +4,7 @@
 
 ### 新增
 
+- 用松烟粤拼校对听写时，点按汉字可以按粤语读音选词。
 - 「输入选项」新增「上屏后提示撤销」（默认关闭）：开启后中文词句上屏时候选栏会短暂显示「撤销」按钮，轻点即可撤回刚才上屏的内容并恢复原拼音重新选词（密码框不显示）。
 - 「输入选项」新增「上滑删除键清空输入」（默认关闭）：打字时在删除键上向上滑即可清空尚未上屏的内容。
 - 「键盘外观」新增「粘贴外观 JSON」导入和「复制 JSON」导出，可以直接粘贴分享的外观文本。
@@ -19,6 +20,9 @@
 
 ### 改进
 
+- 用九键打长句时，智能模型会根据整句区分按键相同的词。
+- 用九键打长句时，中间漏按一个键，也更容易选到想打的整句。
+- 用 26 键全拼或双拼打长句时，智能模型更少把句中的词拆错。
 - 用九键接着前文打长句时，候选词更新更快。
 - 连打长句时，智能模型更少把打对的拼音当成错键。
 - 连着输入一句话时，智能模型更容易分清「缺人」和「确认」这样的同音词。
@@ -132,6 +136,7 @@
 
 ### New
 
+- Tap a Chinese word while reviewing dictation in Songyan Jyutping to see alternatives with the same Cantonese reading.
 - Added "Post-commit undo" in Input Options (off by default): when enabled, committing a multi-character Chinese composition briefly shows an "Undo" button in the candidate bar to revert the text and restore the original spelling (hidden in password fields).
 - Added "Swipe up on Delete to clear input" in Input options (off by default): swipe up on Delete while composing to discard uncommitted input.
 - Added "Paste appearance JSON" import and "Copy JSON" export in Keyboard appearance so shared appearance JSON can be imported directly from the clipboard.
@@ -147,6 +152,9 @@
 
 ### Improved
 
+- On the 9-key layout, the smart model uses the whole sentence to tell apart words typed with the same keys.
+- On the 9-key layout, it's easier to find the full sentence you meant to type after missing a key.
+- The smart model makes fewer word-splitting mistakes in long sentences typed with 26-key Pinyin or Double Pinyin.
 - On the 9-key layout, suggestions update faster when you continue a long sentence.
 - The smart model is less likely to autocorrect valid Pinyin when you type a long sentence.
 - The smart model uses the rest of the sentence to better distinguish homophones such as 缺人 and 确认.

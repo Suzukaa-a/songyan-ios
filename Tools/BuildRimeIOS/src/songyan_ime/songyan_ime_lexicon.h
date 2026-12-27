@@ -50,7 +50,14 @@ struct EnglishEntry {
 // fitting a sentence or touching cold grammar pages on every keystroke.
 inline constexpr size_t kMinSentenceSpellingKeys = 7;
 
-enum class SpellingSearch { kWord, kSentence, kInitials };
+// Add at most two exact readings. Reserve four more T9 spelling slots only
+// when the entire grammar beam favours a repair over literal readings.
+inline constexpr size_t kMinExactSentenceKeys = 20;
+inline constexpr size_t kSpellingChoices = 8;
+inline constexpr size_t kExactChoices = 2;
+inline constexpr size_t kT9RepairChoices = 4;
+
+enum class SpellingSearch { kWord, kSentence, kInitials, kSentenceWithExact };
 
 struct SpellingMatch {
   std::string text;
@@ -61,6 +68,16 @@ struct SpellingMatch {
   size_t tail_offset = 0;  // Byte offset of the last dictionary entry.
   double grammar_sum = 0;  // Before blending with dictionary weights or charging for edits.
   float score() const { return logp - 6.f * edit; }
+};
+
+inline constexpr size_t kMaxT9ReviewSyllables = 64;
+
+struct T9Alternative {
+  std::string text;
+  std::vector<uint16_t> ids;
+  bool single;
+  float grammar_delta;
+  float priority;
 };
 
 // UTF-16 offsets within the draft window supplied by the caller.
@@ -77,6 +94,12 @@ class IImeLexicon {
   virtual ~IImeLexicon() = default;
 
   virtual std::vector<VoiceChoice> VoiceChoices(std::string_view, int32_t, int32_t, int32_t) {
+    return {};
+  }
+
+  virtual std::vector<T9Alternative> T9Alternatives(
+      std::string_view, const std::string&, const std::vector<uint16_t>&,
+      const std::vector<float>&, const ImeGeneration&) const {
     return {};
   }
 

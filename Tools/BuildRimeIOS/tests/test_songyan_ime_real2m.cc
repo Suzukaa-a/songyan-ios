@@ -645,6 +645,13 @@ int main() {
     // its preceding words, even when the first page contains one result.
     CheckExactTerm(eng, "94294687262222948623422946624339438627842694",
                    "下周三爸爸准备把新买的衣服拿去干洗");
+    // The same keys spell 那几件 and 那里叫. Let 快递 disambiguate them.
+    CheckExactTerm(eng, "329269438664342648296548226365686254542658243432474264524",
+                   "打完这通电话我就把门口那几件快递带上来");
+    // Omitting the 7 in gong-si also permits a literal reading. Let the
+    // model compare the repaired phrase against that competing sentence.
+    CheckExactTerm(eng, "643264664494468942622438664324345348",
+                   "你到公司以后先把合同发给客户");
     // Without the preceding date, shangwuhuiyi defaults to 商务会议.
     CheckExactTerm(eng, "742649848494", "上午会议", "本周五");
   }
@@ -1151,6 +1158,10 @@ int main() {
     CheckExactTerm(eng, "goupiaojizhinalixuyaogaijin", "购票机制哪里需要改进");
     // The grammar supplies the better contextual homophone for the same keys.
     CheckExactTerm(eng, "shenbianqueshiquerenlecaibaoming", "身边确实缺人了才报名");
+    // Scoring only the most frequent pieces used to drop the complete
+    // reading of 堵人嘴 before the model could compare it with 读认知.
+    CheckExactTerm(eng, "zaitamenkanlaizhejuhuajiushiyonglaidurenzuide",
+                   "在他们看来这句话就是用来堵人嘴的");
     // Check the longer reading before selecting the bare term teaches it.
     CheckExactTerm(eng, "xinmaideerjiashierjidaole", "新买的耳夹式耳机到了");
     CheckExactTerm(eng, "erjiashierji", "耳夹式耳机");

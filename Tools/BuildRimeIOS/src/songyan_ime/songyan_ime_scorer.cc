@@ -57,6 +57,17 @@ class SylmImeScorer final : public IImeScorer {
     }
   }
 
+  std::vector<float> CharacterScores(const std::string& text,
+                                      const ImeGeneration& generation) const override {
+    ScopedCancellation cancellation(sylm_, generation);
+    if (!SyncContext({}) || generation.stale()) return {};
+    std::vector<float> result(kMaxT9ReviewSyllables);
+    const int n = sylm_score_token_profile(sylm_, text.c_str(), result.data(), result.size());
+    if (n <= 0 || generation.stale()) return {};
+    result.resize(n);
+    return result;
+  }
+
   void PredictNext(std::string_view context_left,
                    uint8_t /*allowed_packs*/,
                    size_t max_results,

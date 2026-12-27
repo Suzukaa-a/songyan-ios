@@ -13,11 +13,11 @@
   "slices": {
     "ios-arm64": {
       "archive": "ios-arm64/libRimeKit.a",
-      "sha256": "44c254f3a4b3f8c4de819598ccea575126ecd79065dfa193f050cce81afd2b87"
+      "sha256": "7e4eee74384006c2b17bdfe821addea3721ca616a607902c75b072e43932c4f4"
     },
     "ios-arm64-simulator": {
       "archive": "ios-arm64-simulator/libRimeKit.a",
-      "sha256": "8f147ec4bd27dab35b4664ff45a5f3b8e2cdb809675088b152267b450975b10f"
+      "sha256": "472ba5376cfc13a642b86a8e985bb833e93fd29d75767b04cd0705782dde41a6"
     }
   }
 }

@@ -421,11 +421,9 @@ class RimeTableLexicon final : public IImeLexicon {
 
     if (!dict_ || !dict_->loaded() || !dict_->primary_table()) return;
 
-    if (!IsJyutpingMode(mode_)) {
-      // Voice review needs the deployed dictionary even for layouts without a spelling index.
-      if (auto* factory = rime::ReverseLookupDictionary::Require("reverse_lookup_dictionary"))
-        reverse_.reset(factory->Create(rime::Ticket(schema, "translator")));
-    }
+    // Voice review reads the active scheme's pronunciations, including Jyutping.
+    if (auto* factory = rime::ReverseLookupDictionary::Require("reverse_lookup_dictionary"))
+      reverse_.reset(factory->Create(rime::Ticket(schema, "translator")));
     if (!review_only && !IsJyutpingMode(mode_)) {
       const auto& deployer = rime::Service::instance().deployer();
       for (const auto& root : {deployer.user_data_dir, deployer.shared_data_dir}) {
@@ -468,6 +466,7 @@ class RimeTableLexicon final : public IImeLexicon {
     base_norm_ = max_w + 1.5f;
 
     if (review_only) {
+      InitOpencc(schema->config(), context);
       valid_ = reverse_ != nullptr;
       return;
     }
@@ -886,6 +885,13 @@ class RimeTableLexicon final : public IImeLexicon {
     };
     std::vector<Option> options;
     auto offer = [&](size_t at, size_t count, std::string_view word, float prior) {
+      // Compare the displayed forms so a tap doesn't rewrite the surrounding script.
+      std::string converted;
+      if (opencc_) {
+        converted = ConvertScript(word);
+        if (!SpellingIndex::IsHanWord(converted, count)) return;
+        word = converted;
+      }
       // Different dictionary phrases can describe the same change. Keep the
       // smallest changed span so surrounding edits stay independently undoable.
       size_t from = at + count, to = at;
@@ -1053,6 +1059,22 @@ class RimeTableLexicon final : public IImeLexicon {
     return result;
   }
 
+  std::vector<T9Alternative> T9Alternatives(
+      std::string_view raw, const std::string& text, const std::vector<uint16_t>& ids,
+      const std::vector<float>& scores, const ImeGeneration& generation) const override {
+#ifdef SONGYAN_IME_WITH_SYLM
+    // The mapped grammar belongs to the current scheme, not to this lexicon.
+    auto* model = sylm_rime_current_grammar();
+    if (spelling_ && model) {
+      return spelling_->T9Alternatives(raw, text, ids, scores, generation,
+                                     [model](const std::string& left, const std::string& word) {
+                                       return sygr_query(model, left.c_str(), word.c_str(), 0);
+                                     });
+    }
+#endif
+    return {};
+  }
+
   std::vector<SpellingMatch> LookupSpellings(std::string_view raw, const std::string& left,
                                              const ImeGeneration& generation,
                                              SpellingSearch search) const override {
@@ -1113,12 +1135,11 @@ class RimeTableLexicon final : public IImeLexicon {
 #else
       constexpr auto prepare = nullptr;
 #endif
-      return spelling_->Match(raw, generation, {}, false, prepare,
-                              search == SpellingSearch::kInitials, score_tail);
+      return spelling_->Match(raw, generation, {}, false, prepare, search, score_tail);
     }
 #endif
     if (search == SpellingSearch::kInitials) return {};
-    return spelling_->Match(raw, generation);
+    return spelling_->Match(raw, generation, {}, false, nullptr, search);
   }
 
   void RecordCommit(InputMode mode,
@@ -1536,9 +1557,7 @@ std::shared_ptr<IImeLexicon> ResolveVoiceLexicon(uintptr_t rime_session_id,
   std::string source = schema->schema_id();
   auto* config = schema->config();
   std::string dictionary;
-  if (!config || !config->GetString("translator/dictionary", &dictionary) ||
-      dictionary != "songyan_pinyin")
-    return nullptr;
+  if (!config || !config->GetString("translator/dictionary", &dictionary)) return nullptr;
   if (source.compare(0, 9, "keyboard_") == 0) {
     const auto suffix = source.substr(source.rfind('_'));
     std::string adapter;
@@ -1548,7 +1567,9 @@ std::shared_ptr<IImeLexicon> ResolveVoiceLexicon(uintptr_t rime_session_id,
       return nullptr;
   }
   const auto route = RouteSongyanSchema(source);
-  if (!route.handled || IsJyutpingMode(route.mode)) return nullptr;
+  if (!route.handled ||
+      dictionary != (IsJyutpingMode(route.mode) ? "songyan_jyutping" : "songyan_pinyin"))
+    return nullptr;
   if (bound && source == bound_schema) return bound;
   return std::make_shared<RimeTableLexicon>(schema, session->context(), route.mode,
                                             route.dp_layout, source, /*review_only=*/true);

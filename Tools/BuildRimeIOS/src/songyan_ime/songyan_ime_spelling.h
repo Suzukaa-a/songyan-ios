@@ -296,11 +296,114 @@ class SpellingIndex {
   }
 
  public:
+  // Walk only dictionary words that fit the original start and end keys.
+  // Within a word the same digits can still split into different readings.
+  template <class Query>
+  std::vector<T9Alternative> T9Alternatives(std::string_view raw, const std::string& text,
+                                            const std::vector<uint16_t>& ids,
+                                            const std::vector<float>& scores,
+                                            const ImeGeneration& generation, Query query) const {
+    constexpr size_t kMaxWord = 4, kPerReading = 3, kLimit = 40;
+    const size_t count = ids.size();
+    if (!numeric || scores.size() != count || !IsHanWord(text, count)) return {};
+    std::vector<size_t> bytes(count + 1), keys(count + 1);
+    for (size_t i = 0; i < count; ++i) {
+      bytes[i + 1] = bytes[i] + (static_cast<uint8_t>(text[bytes[i]]) == 0xf0 ? 4 : 3);
+      keys[i + 1] = keys[i] + SyllableSpelling(InputMode::kPinyin26, ids[i]).size();
+    }
+    if (keys.back() != raw.size()) return {};
+
+    // Repeated starts share exact arcs. Building the correction graph here
+    // would also enumerate deletions and swaps for every key in the sentence.
+    struct Arc { uint16_t id, end; };
+    std::vector<std::vector<Arc>> graph(raw.size());
+    std::vector<uint8_t> ready(raw.size());
+    auto outgoing = [&](size_t start) -> const std::vector<Arc>& {
+      auto& arcs = graph[start];
+      if (!ready[start]) {
+        ready[start] = true;
+        for (const auto& a : alphabet) {
+          if (raw[start] == a.keys.front() && raw.substr(start, a.keys.size()) == a.keys)
+            arcs.push_back({a.id, static_cast<uint16_t>(start + a.keys.size())});
+        }
+      }
+      return arcs;
+    };
+
+    std::vector<T9Alternative> best;
+    best.reserve(kLimit);
+    std::array<uint16_t, kMaxWord> chosen;
+    for (size_t i = 0; i < count; ++i) {
+      if (generation.stale()) return {};
+      const size_t start = bytes[i > 3 ? i - 3 : 0];
+      const auto before = text.substr(start, bytes[i] - start);
+      std::array<std::string, kMaxWord> tail;
+      std::array<double, kMaxWord> old{};
+      std::array<float, kMaxWord> surprise{};
+      std::array<bool, kMaxWord> scored{};
+      auto walk = [&](auto&& self, uint32_t parent, size_t pos, size_t depth) -> void {
+        const size_t length = depth + 1, j = i + length;
+        for (const auto& arc : outgoing(pos)) {
+          if (arc.end > keys[std::min(count, i + kMaxWord)]) continue;
+          const auto node = next(parent, arc.id);
+          if (!node) continue;
+          chosen[depth] = names[arc.id];
+          if (arc.end == keys[j]) {
+            const auto current = std::string_view(text).substr(bytes[i], bytes[j] - bytes[i]);
+            size_t rank = 0;
+            VisitWords(node, length, [&](std::string_view word, int16_t weight) {
+              const bool more = ++rank < kPerReading;
+              if (word == current) return more;
+              // A four-character grammar changes the replacement and the
+              // next three probabilities. The remaining suffix cancels.
+              if (!scored[depth]) {
+                const size_t end = bytes[std::min(count, j + 3)];
+                tail[depth] = text.substr(bytes[j], end - bytes[j]);
+                old[depth] = query(before, text.substr(bytes[i], end - bytes[i]));
+                surprise[depth] = -*std::min_element(scores.begin() + i,
+                                                      scores.begin() + std::min(count, j + 2));
+                scored[depth] = true;
+              }
+              const float change = query(before, std::string(word) + tail[depth]) - old[depth];
+              // Keep words near an unlikely character. Lexical frequency
+              // only budgets the shortlist, not the final model decision.
+              const float priority = change + .2f * (weight / 256.f + 2.f) + .6f * surprise[depth];
+              if (priority < -4.f || (best.size() == kLimit && priority <= best.back().priority))
+                return more;
+              auto phrase = text;
+              phrase.replace(bytes[i], current.size(), word);
+              auto same = std::find_if(best.begin(), best.end(),
+                                       [&](const auto& a) { return a.text == phrase; });
+              if (same != best.end()) {
+                if (same->priority >= priority) return more;
+                best.erase(same);
+              }
+              auto reading = ids;
+              std::copy_n(chosen.begin(), length, reading.begin() + i);
+              if (best.size() == kLimit) best.pop_back();
+              auto at = std::lower_bound(best.begin(), best.end(), priority,
+                                         [](const auto& a, float b) { return a.priority > b; });
+              best.insert(at, {std::move(phrase), std::move(reading), length == 1, change, priority});
+              return more;
+            });
+          }
+          if (length < kMaxWord && j < count && arc.end < raw.size())
+            self(self, node, arc.end, length);
+        }
+      };
+      walk(walk, 0, keys[i], 0);
+    }
+    return best;
+  }
+
   template <class Generation, class Prepare = std::nullptr_t, class Delta = std::nullptr_t>
   std::vector<SpellingMatch> Match(
       std::string_view raw, const Generation& generation,
       const std::function<float(const std::string&)>& grammar = {}, bool swaps_only = false,
-      Prepare prepare = nullptr, bool initials = false, Delta score_tail = nullptr) const {
+      Prepare prepare = nullptr, SpellingSearch search = SpellingSearch::kSentence,
+      Delta score_tail = nullptr) const {
+    const bool initials = search == SpellingSearch::kInitials;
+    const bool exact_letters = search == SpellingSearch::kSentenceWithExact;
     size_t n = raw.size();
     // Bound the lattice before allocation, allowing up to 64 full-length syllables.
     if (n < 3 || n > 64 * kMaxSyllableKeys) return {};
@@ -372,15 +475,16 @@ class SpellingIndex {
     paths[0].best.push_back({});
     std::array<uint16_t, 12> ids{};
     // Word frequency alone can prune the right sentence before its final
-    // word meets the grammar. Track a small set of complete T9 readings
+    // word meets the grammar. Track a small set of complete readings
     // scored at each word boundary. They never consume the repair beam.
     constexpr size_t kExactWidth = 4;
     struct ExactPath {
       SpellingMatch match;
       float score;
     };
-    const bool track_exact =
-        incremental && numeric && n >= 20 && !needs_repair && !initials && !single_word;
+    const bool long_digits =
+        incremental && numeric && n >= kMinExactSentenceKeys && !initials && !single_word;
+    const bool track_exact = incremental && (long_digits || exact_letters) && !needs_repair;
     std::vector<std::vector<ExactPath>> exact(track_exact ? n + 1 : 0);
     if (track_exact) exact[0].push_back({{}, 0.f});
     auto extend_exact = [&](auto& incoming, uint32_t child, size_t length, size_t end) {
@@ -393,8 +497,10 @@ class SpellingIndex {
           // scale for this proposal only. log(weight / 1e8) plus the
           // default SYGR edge prior is approximately
           // 1.35 * (lp + 3.2 - .35 * (length - 1)) - log(10) - 4.
+          // Letter schemes use the stronger -8 boundary penalty, which
+          // favours intact words over splits into common single characters.
           // The ordinary scorer still receives the original lexical lp.
-          const float word_score = 1.35f * lp - 1.51f - .4725f * float(length);
+          const float word_score = 1.35f * lp - (numeric ? 1.51f : 5.51f) - .4725f * float(length);
           for (auto& path : incoming) {
             const float prior = path.score + word_score;
             if (out.size() == kExactWidth && out.back().score >= prior) break;
@@ -409,8 +515,13 @@ class SpellingIndex {
             if (out.size() == kExactWidth && out.back().score >= score) continue;
             auto text = prefix;
             text.append(piece);
-            auto same = std::find_if(out.begin(), out.end(),
-                                     [&](const auto& p) { return p.match.text == text; });
+            // A letter sequence has fewer readings. Leave room for
+            // different word endings while extending a partial sentence.
+            auto same = std::find_if(out.begin(), out.end(), [&](const auto& p) {
+              if (exact_letters && end < n)
+                return std::string_view(p.match.text).substr(p.match.tail_offset) == piece;
+              return p.match.text == text;
+            });
             if (same != out.end()) {
               if (same->score >= score) continue;
               out.erase(same);
@@ -421,7 +532,8 @@ class SpellingIndex {
                                           [](const auto& p, float v) { return p.score > v; });
             const float lexical = path.match.lexical_logp + lp;
             const double sum = path.match.grammar_sum + delta;
-            const float blended = .35f * lexical + .65f * float(sum);
+            const float blended = ambiguous ? .35f * lexical + .65f * float(sum)
+                                            : .6f * lexical + .4f * float(sum);
             out.insert(where, ExactPath{{std::move(text), std::move(spell), blended, 0.f,
                                          lexical, offset, sum}, score});
             if (out.size() > kExactWidth) out.pop_back();
@@ -524,18 +636,28 @@ class SpellingIndex {
       if (visits > max_visits) return {};
     }
     rank(paths.back().best);
-    // Reserve the original eight places for the ordinary T9 beam,
-    // including corrections. Only distinct exact readings get extra slots.
     auto& finalists = paths.back().best;
-    if (numeric && finalists.size() > 8) finalists.resize(8);
-    if (track_exact) {
-      for (size_t j = 0; j < std::min<size_t>(2, exact[n].size()); ++j) {
+    // Keep the ordinary choices first. If the whole beam favours a
+    // correction, allow four more repairs after the exact readings.
+    // Leave enough distinct entries even if both exact readings duplicate
+    // words from that reserve under another pronunciation.
+    const bool repairs = long_digits &&
+        finalists.size() >= kSpellingChoices + kExactChoices + kT9RepairChoices &&
+        std::all_of(finalists.begin(), finalists.end(), [](const auto& m) { return m.edit > 0.f; });
+    size_t direct = std::min(kSpellingChoices, finalists.size());
+    if (exact_letters || (numeric && !repairs)) finalists.resize(direct);
+    if (track_exact && (!exact_letters || direct == kSpellingChoices)) {
+      for (size_t j = 0; j < std::min(kExactChoices, exact[n].size()); ++j) {
         auto& candidate = exact[n][j].match;
-        if (std::none_of(finalists.begin(), finalists.end(),
-                         [&](const auto& entry) { return entry.text == candidate.text; }))
-          finalists.push_back(std::move(candidate));
+        auto same = std::find_if(finalists.begin(), finalists.end(),
+                                 [&](const auto& entry) { return entry.text == candidate.text; });
+        if (same < finalists.begin() + direct) continue;
+        if (same != finalists.end()) finalists.erase(same);
+        finalists.insert(finalists.begin() + direct, std::move(candidate));
+        ++direct;
       }
     }
+    if (repairs) finalists.resize(direct + kT9RepairChoices);
     return std::move(paths.back().best);
   }
 };

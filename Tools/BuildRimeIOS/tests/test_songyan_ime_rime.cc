@@ -359,6 +359,9 @@ int main(int argc, char** argv) {
   assert(api->select_schema(rime_sid, "songyan_jyutping") == True);
   assert(syime_bind_rime_session(eng, rime_sid, 0) == 1);
   syime_set_context_left(eng, "");
+  char* yue_choices = syime_copy_voice_choices_json(eng, rime_sid, "我哋去飲查", 4, 5, 8);
+  assert(yue_choices && std::string_view(yue_choices).find("飲茶") != std::string_view::npos);
+  std::free(yue_choices);
   FeedKeys(eng, "neisikzofaanmei");
   SyImeSnapshot syue{};
   assert(syime_get_snapshot(eng, 0, 16, &syue) == 1);
@@ -371,6 +374,11 @@ int main(int argc, char** argv) {
   assert(syime_get_snapshot(eng, 0, 16, &syue) == 1);
   assert(FindSnapCand(syue, "我哋去飲茶") == 0);
   syime_snapshot_free(&syue);
+  api->set_option(rime_sid, "simplification", True);
+  char* simplified = syime_copy_voice_choices_json(nullptr, rime_sid, "我哋去饮查", 4, 5, 8);
+  assert(simplified && std::string_view(simplified).find("饮茶") != std::string_view::npos);
+  std::free(simplified);
+  api->set_option(rime_sid, "simplification", False);
   std::printf("[PASS] LiveE2E_4_Jyutping_Real26kDict_RealPackYue\n");
 
   // ---------------------------------------------------------------------------
@@ -414,6 +422,9 @@ int main(int argc, char** argv) {
   // ---------------------------------------------------------------------------
   api->set_option(rime_sid, "zht", True);
   assert(syime_bind_rime_session(eng, rime_sid, 0) == 1);
+  char* traditional = syime_copy_voice_choices_json(eng, rime_sid, "叶太玻璃", 1, 2, 8);
+  assert(traditional && std::string_view(traditional).find("液態") != std::string_view::npos);
+  std::free(traditional);
   FeedKeys(eng, "zhongguo");
   SyImeSnapshot soc{};
   assert(syime_get_snapshot(eng, 0, 16, &soc) == 1);

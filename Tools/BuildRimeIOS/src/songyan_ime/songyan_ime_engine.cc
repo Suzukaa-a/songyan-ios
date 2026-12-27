@@ -2277,6 +2277,124 @@ void ImeEngine::DecodeViterbiAndCsw() {
   }
 }
 
+// The first pass can prune the right word before its last syllable. Try
+// one replacement anchored in an exact T9 sentence. No other key layout,
+// private request, selected reading or learned phrase reaches this pass.
+void ImeEngine::RevisitT9Sentence(std::vector<ImeCandidate>& batch, std::vector<size_t>& slots,
+                                  const ImeGeneration& generation) {
+  const auto& lead = batch.front();
+  const auto& text = lead.canonical_text;
+  if (lead.is_special || lead.is_continued_name || lead.is_phonetic_repair ||
+      lead.syllable_ids.size() < 6 || lead.syllable_ids.size() > kMaxT9ReviewSyllables ||
+      !MatchesFullSpelling(raw_input_, lead, config_.mode)) return;
+
+  auto profile = scorer_->CharacterScores(text, generation);
+  if (profile.empty() || generation.stale()) return;
+  auto options = lexicon_->T9Alternatives(raw_input_, text, lead.syllable_ids, profile, generation);
+  if (options.empty() || generation.stale()) return;
+
+  // Ending at the first different character uses the original prefix KV
+  // cache. Distinct words that start the same way share this comparison.
+  auto through = [](std::string_view value, size_t at) {
+    ++at;
+    while (at < value.size() && (static_cast<uint8_t>(value[at]) & 0xc0) == 0x80) ++at;
+    return value.substr(0, at);
+  };
+  std::vector<std::string_view> prefixes;
+  std::vector<std::pair<size_t, size_t>> indices;
+  prefixes.reserve(2 * options.size());
+  indices.reserve(options.size());
+  auto index = [&](std::string_view prefix) {
+    auto it = std::find(prefixes.begin(), prefixes.end(), prefix);
+    const size_t i = it - prefixes.begin();
+    if (it == prefixes.end()) prefixes.push_back(prefix);
+    return i;
+  };
+  for (const auto& option : options) {
+    const auto at = std::mismatch(text.begin(), text.end(), option.text.begin(),
+                                  option.text.end()).first - text.begin();
+    const size_t old = index(through(text, at));
+    indices.emplace_back(old, index(through(option.text, at)));
+  }
+  std::vector<float> parts;
+  scorer_->ScoreCandidates({}, config_.allowed_packs, prefixes, parts, generation);
+  if (parts.size() != prefixes.size() || generation.stale()) return;
+
+  // A single substituted character needs a clearer lead: it has no
+  // neighbouring syllable in the dictionary to support its reading.
+  constexpr float kMargin = 1.35f;
+  float estimate = 0;
+  size_t winner = options.size();
+  for (size_t i = 0; i < options.size(); ++i) {
+    const auto [a, b] = indices[i];
+    const float score = parts[b] - parts[a] + .5f * options[i].grammar_delta;
+    if (score > estimate) {
+      estimate = score;
+      winner = i;
+    }
+  }
+  if (winner == options.size()) return;
+  auto& pick = options[winner];
+  if (pick.single && estimate < kMargin) return;
+  const auto display = lexicon_->ConvertScript(pick.text);
+  if (display == lead.text) return;
+
+  const auto [a, b] = indices[winner];
+  float delta = parts[b] - parts[a];
+  if (prefixes[a].size() != text.size()) {
+    std::vector<float> full;
+    const auto score = [&](std::string_view original, std::string_view changed) {
+      scorer_->ScoreCandidates({}, config_.allowed_packs, {original, changed}, full, generation);
+      if (full.size() != 2 || generation.stale()) return false;
+      delta = full[1] - full[0];
+      return true;
+    };
+    // A poor continuation can reject an option early. It must still win
+    // over the complete sentence before it can change what the user sees.
+    auto preview = [&](std::string_view phrase, size_t from) {
+      for (size_t i = 0; i < 4 && from < phrase.size(); ++i) from = through(phrase, from).size();
+      return phrase.substr(0, from);
+    };
+    const auto old = preview(text, prefixes[a].size());
+    const auto changed = preview(pick.text, prefixes[b].size());
+    if (!score(old, changed)) return;
+    if (old.size() < text.size()) {
+      if (delta + .25f * pick.grammar_delta < 0 || !score(text, pick.text)) return;
+    }
+  }
+  const float margin = delta + .25f * pick.grammar_delta;
+  if (margin <= kMargin) return;
+
+  // Reuse an existing selectable item together with its learning metadata.
+  auto same = [&](const auto& c) { return c.text == display; };
+  auto known = std::find_if(batch.begin(), batch.end(), same);
+  if (known != batch.end()) {
+    if (!known->is_special && !known->is_csw && !known->is_english &&
+        !known->is_typo_repaired && !known->is_continued_name)
+      std::rotate(batch.begin(), known, known + 1);
+    return;
+  }
+  auto visible = std::find_if(primary_candidates_.begin(), primary_candidates_.end(), same);
+  if (visible != primary_candidates_.end()) {
+    if (visible->is_special || visible->is_english || visible->is_csw ||
+        visible->is_typo_repaired || visible->is_user_word || visible->is_continued_name ||
+        visible->span_start || visible->span_end != raw_input_.size()) return;
+    slots.push_back(visible - primary_candidates_.begin());
+    batch.insert(batch.begin(), *visible);
+    return;
+  }
+  ImeCandidate c;
+  c.text = display;
+  c.canonical_text = std::move(pick.text);
+  c.syllable_ids = std::move(pick.ids);
+  c.frontier_syllable_id = c.syllable_ids.front();
+  c.span_end = static_cast<uint16_t>(raw_input_.size());
+  c.display_syllables = FormatSyllablesPreedit(config_.mode, c.syllable_ids);
+  c.score = lead.score + margin;
+  c.is_sentence = true;
+  batch.insert(batch.begin(), std::move(c));
+}
+
 bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
   if (CurrentGeneration() != expected_generation) return false;
   if (!scorer_) {
@@ -2356,6 +2474,7 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
                         InitialCount(raw_input_) >= kMinSentenceSpellingKeys;
   bool alternatives_only = false;
   bool suggest_phonetic = false;
+  bool exact_letters = false;
   if ((config_.enable_typo || initials) && scorer_->SupportsSpellingRescore() && lexicon_ &&
       (config_.allowed_packs & kPackCmn) && !IsJyutpingMode(config_.mode) &&
       raw_input_.size() >= (paired ? 3 : 4) && cursor_pos_ == raw_input_.size() &&
@@ -2377,9 +2496,20 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
                                 top->syllable_ids.size() == 1;
     if (!top || ((initials || !top->is_user_word) && !top->is_english && !single_reading &&
                  (!top->is_csw || config_.mode == InputMode::kT9NineKey || mixed_pairs))) {
-      const auto search = initials ? SpellingSearch::kInitials
-                                   : (short_word || mixed_pairs) ? SpellingSearch::kWord
-                                                                : SpellingSearch::kSentence;
+      // A complete spelling can still split a word in the middle of a
+      // sentence. Only look for extra segmentations for plain Chinese text.
+      exact_letters = !initials && raw_input_.size() >= kMinExactSentenceKeys &&
+                      (paired || config_.mode == InputMode::kPinyin26) &&
+                      context.empty() && !config_.privacy_guard && config_.lm_weight > 0 &&
+                      !config_.fuzzy_flags && confirmed_.empty() && slots.size() >= kPrimaryBudget &&
+                      std::none_of(slots.begin(), slots.begin() + kPrimaryBudget, [&](size_t slot) {
+                        const auto& c = primary_candidates_[slot];
+                        return c.is_user_word || c.is_english || c.is_csw || c.is_exact_word;
+                      });
+      auto search = SpellingSearch::kSentence;
+      if (initials) search = SpellingSearch::kInitials;
+      else if (short_word || mixed_pairs) search = SpellingSearch::kWord;
+      else if (exact_letters) search = SpellingSearch::kSentenceWithExact;
       matches = lexicon_->LookupSpellings(raw_input_, context,
                                           {generation_, expected_generation}, search);
       if (CurrentGeneration() != expected_generation) return false;
@@ -2405,7 +2535,41 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
   // Mixed-language input already fills the batch with original choices.
   const bool exact_digits = config_.mode == InputMode::kT9NineKey && !slots.empty() &&
                             !primary_candidates_[slots.front()].is_csw;
-  const size_t spelling_budget = (initials || exact_digits) ? 10 : 8;
+  const bool continued = slots.size() > kPrimaryBudget &&
+                         primary_candidates_[slots[kPrimaryBudget]].is_continued_name;
+  size_t spelling_budget = initials ? 10 : kSpellingChoices + (exact_digits ? kExactChoices : 0);
+  size_t primary_budget = kPrimaryBudget;
+  if (exact_letters && matches.size() > kSpellingChoices) {
+    // A new segmentation must preserve the beginning that all of the
+    // fast candidates agree on, including names missing from the index.
+    std::string_view prefix = primary_candidates_[slots.front()].canonical_text;
+    for (size_t i = 1; i < kPrimaryBudget && !prefix.empty(); ++i) {
+      const auto& text = primary_candidates_[slots[i]].canonical_text;
+      auto end = std::mismatch(prefix.begin(), prefix.end(), text.begin(), text.end()).first;
+      while (end != prefix.begin() && end != prefix.end() &&
+             (static_cast<uint8_t>(*end) & 0xc0) == 0x80) --end;
+      prefix = prefix.substr(0, end - prefix.begin());
+    }
+    matches.erase(std::remove_if(matches.begin() + kSpellingChoices, matches.end(),
+                                 [&](const auto& m) { return !m.text.starts_with(prefix); }),
+                  matches.end());
+    // Only one new path may increase neural scoring work per keystroke.
+    ++spelling_budget;
+  }
+  if (exact_digits && matches.size() > spelling_budget) {
+    // Trade four literal variants for repairs within the same model batch.
+    // A shared reading, learned choice or English name keeps its usual slots.
+    const bool keep = preferred || continued || config_.fuzzy_flags || !confirmed_.empty() ||
+                      config_.privacy_guard || config_.lm_weight <= 0 || slots.size() < kPrimaryBudget ||
+                      std::any_of(slots.begin(), slots.begin() + kPrimaryBudget, [&](size_t slot) {
+                        const auto& c = primary_candidates_[slot];
+                        return c.is_user_word || c.is_english || c.is_csw || c.is_continued_name ||
+                               std::any_of(matches.begin(), matches.begin() + kSpellingChoices,
+                                           [&](const auto& m) { return m.text == c.canonical_text; });
+                      });
+    spelling_budget = matches.size() - (keep ? kT9RepairChoices : 0);
+    if (!keep) primary_budget -= kT9RepairChoices;
+  }
   if (matches.size() > spelling_budget) matches.resize(spelling_budget);
   // A pair of initials after full syllables is an intentional abbreviation
   // when the only competing explanations require distant substitutions.
@@ -2423,10 +2587,8 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
   std::vector<ImeCandidate> alternatives;
   const bool mixed_digits = expanded && !slots.empty() && config_.mode == InputMode::kT9NineKey &&
                             primary_candidates_[slots.front()].is_csw;
-  const bool continued = slots.size() > kPrimaryBudget &&
-                         primary_candidates_[slots[kPrimaryBudget]].is_continued_name;
   const size_t keep = mixed_digits ? kRescoreTopK - spelling_budget
-                                  : initials ? 2 : kPrimaryBudget + continued;
+                                  : initials ? 2 : primary_budget + continued;
   if (expanded && slots.size() > keep) slots.resize(keep);
   const size_t originals = slots.size();
   std::vector<ImeCandidate> batch;
@@ -2710,6 +2872,12 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
       extra->score += kPenalty;
     }
   }
+  // A second segmentation is useful when the model actually prefers
+  // it. A weaker guess should not displace the original alternatives.
+  const bool weaker_split =
+      exact_letters && matches.size() > kSpellingChoices && batch.size() > originals &&
+      batch.back().canonical_text == matches.back().text &&
+      scores.back() < *std::max_element(scores.begin(), scores.end());
   std::stable_sort(batch.begin(), batch.end(),
                    [](const auto& a, const auto& b) { return a.score > b.score; });
   // Keep a repeated double-pinyin syllable eligible for deduplication.
@@ -2854,6 +3022,22 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
       }
     }
   }
+  if (weaker_split) {
+    const auto end = batch.begin() + originals;
+    auto extra = std::find_if(batch.begin() + 1, end, [&](const auto& c) {
+      return c.canonical_text == matches.back().text;
+    });
+    if (extra != end) std::rotate(extra, extra + 1, end);
+  }
+  if (config_.mode == InputMode::kT9NineKey && expanded && !mixed_digits && !preferred &&
+      !config_.privacy_guard && !config_.fuzzy_flags && config_.lm_weight > 0 &&
+      confirmed_.empty() && locks_.empty() && context.empty() && protected_text.empty() &&
+      !slots.empty() && slots.front() == 0 && !batch.empty() &&
+      std::none_of(batch.begin(), batch.end(), [](const auto& c) { return c.is_user_word; })) {
+    RevisitT9Sentence(batch, slots, {generation_, expected_generation});
+    if (CurrentGeneration() != expected_generation) return false;
+  }
+
   // Prefixes and special triggers stay in their original slots. No visible
   // state changes until both passes have finished for the same generation.
   std::sort(slots.begin(), slots.end());

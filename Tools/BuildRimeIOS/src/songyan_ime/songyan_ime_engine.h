@@ -26,6 +26,11 @@ class IImeScorer {
   // Only models calibrated on both original and approximate spellings may mix their scores.
   virtual bool SupportsSpellingRescore() const { return false; }
 
+  // A just-ranked sentence can reuse its per-character prefix cache.
+  virtual std::vector<float> CharacterScores(const std::string&, const ImeGeneration&) const {
+    return {};
+  }
+
   // The schema limits which readings the spelling search may add.
   virtual void ScoreCandidates(std::string_view context_left,
                                uint8_t allowed_packs,
@@ -182,6 +187,8 @@ class ImeEngine {
   void EnsureDecodedFast();
   void EnsureHomophonesLoaded(size_t target_count);
   void DecodeViterbiAndCsw();
+  void RevisitT9Sentence(std::vector<ImeCandidate>& batch, std::vector<size_t>& slots,
+                          const ImeGeneration& generation);
   bool ApplyNeuralRescoring(uint64_t expected_generation);
   void RefreshPreeditAndRail();
   ImeSnapshot BuildSnapshotLocked(size_t offset, size_t limit);
