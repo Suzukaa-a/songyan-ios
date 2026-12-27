@@ -2264,13 +2264,12 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
   const bool short_word = raw_input_.size() < kMinSentenceSpellingKeys;
   // The keyboard is still guessing the vowels. Only expand a pure run
   // of initials when the first pass has no whole phrase for those keys.
+  // The whole-word lookup includes learned phrases. A sentence using
+  // just one learned fragment still needs help with its other words.
   const bool initials = config_.mode == InputMode::kPinyin26 && !short_word &&
                         config_.enable_abbrev && !has_initial_word_ &&
                         config_.lm_weight > 0 && !config_.privacy_guard && confirmed_.empty() &&
-                        InitialCount(raw_input_) >= kMinSentenceSpellingKeys &&
-                        std::none_of(slots.begin(), slots.end(), [&](size_t i) {
-                          return primary_candidates_[i].is_user_word;
-                        });
+                        InitialCount(raw_input_) >= kMinSentenceSpellingKeys;
   bool alternatives_only = false;
   bool suggest_phonetic = false;
   if ((config_.enable_typo || initials) && scorer_->SupportsSpellingRescore() && lexicon_ &&
@@ -2292,7 +2291,7 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
     const bool mixed_pairs = odd_pair && top && top->is_csw;
     const bool single_reading = short_word && !paired && top && !top->is_typo_repaired &&
                                 top->syllable_ids.size() == 1;
-    if (!top || (!top->is_user_word && !top->is_english && !single_reading &&
+    if (!top || ((initials || !top->is_user_word) && !top->is_english && !single_reading &&
                  (!top->is_csw || config_.mode == InputMode::kT9NineKey || mixed_pairs))) {
       const auto search = initials ? SpellingSearch::kInitials
                                    : (short_word || mixed_pairs) ? SpellingSearch::kWord

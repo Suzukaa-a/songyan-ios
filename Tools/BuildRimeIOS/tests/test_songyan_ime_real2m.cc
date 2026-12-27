@@ -133,6 +133,12 @@ void CheckInitialSentence(SyImeEngine* eng) {
   if (grammar.empty()) return;
   assert(sylm_rime_load_grammar(grammar.c_str()) == 0);
   syime_set_context_left(eng, "");
+  // Learning the opening word must not disable sentence completion.
+  auto word = TypeAndFastSnap(eng, "jintian", 5);
+  const int today = FindCand(word, "今天");
+  assert(today >= 0 && syime_select_candidate(eng, size_t(today)));
+  syime_snapshot_free(&word);
+  syime_set_context_left(eng, "");
   auto fast = TypeAndFastSnap(eng, "jttqzhbc", 5);
   SyImeSnapshot ranked{};
   assert(syime_rescore_if_current(eng, fast.generation, 0, 5, &ranked));

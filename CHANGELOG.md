@@ -79,6 +79,7 @@
 
 ### 修复
 
+- 选过「今天」后，再用简拼打「今天天气真不错」也能选到整句。
 - 九键选好多个读音后，分段选字会保留后面的读音。
 - 忘记一个词后，再选一次不会恢复以前的选词偏好。
 - 修复九键中英混输时，部分读音看得见却选不到的问题。
@@ -194,6 +195,7 @@
 
 ### Fixed
 
+- Picking a word such as 今天 no longer hides longer phrases that start with it when you type their initials.
 - On the 9-key keyboard, choosing part of a phrase keeps the readings you picked for the rest.
 - Picking a forgotten word once no longer restores its old ranking.
 - Fixed an issue where some displayed readings could not be selected when mixing Chinese and English on the 9-key keyboard.
