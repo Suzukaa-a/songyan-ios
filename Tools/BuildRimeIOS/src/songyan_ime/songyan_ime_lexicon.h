@@ -59,13 +59,26 @@ struct SpellingMatch {
   float edit = 0;
   float lexical_logp = 0;
   size_t tail_offset = 0;  // Byte offset of the last dictionary entry.
+  double grammar_sum = 0;  // Before blending with dictionary weights or charging for edits.
   float score() const { return logp - 6.f * edit; }
+};
+
+// UTF-16 offsets within the draft window supplied by the caller.
+struct VoiceChoice {
+  int32_t start;
+  int32_t end;
+  std::string replacement;
+  std::string label;
 };
 
 // Abstract lexicon backing all 4 Songyan input modes (Mandarin + Jyutping + EN/CSW).
 class IImeLexicon {
  public:
   virtual ~IImeLexicon() = default;
+
+  virtual std::vector<VoiceChoice> VoiceChoices(std::string_view, int32_t, int32_t, int32_t) {
+    return {};
+  }
 
   // Older schemes have no syllable index and continue using the original lattice.
   virtual std::vector<SpellingMatch> LookupSpellings(std::string_view, const std::string&,
@@ -101,9 +114,11 @@ class IImeLexicon {
   virtual void LookupAbbrevPhrases(InputMode mode,
                                    std::string_view raw_code,
                                    size_t max_results,
+                                   bool include_user_words,
                                    std::vector<AbbrevPhrase>& out) const {
     (void)mode;
     (void)raw_code;
+    (void)include_user_words;
     (void)max_results;
     out.clear();
   }
@@ -263,6 +278,11 @@ struct RimeSessionBindingInfo {
 bool ReadRimeSessionOptions(uintptr_t rime_session_id,
                             InputMode mode,
                             RimeSessionBindingInfo* out_info);
+
+// Resolve the live layout before borrowing the composer's dictionary.
+std::shared_ptr<IImeLexicon> ResolveVoiceLexicon(uintptr_t rime_session_id,
+                                                  const std::shared_ptr<IImeLexicon>& bound,
+                                                  std::string_view bound_schema);
 
 // Phase 1/2 zero-copy adapter over a live rime::Session (`rime::Service::instance()
 // .GetSession(rime_session_id)`): binds primary `rime::Dictionary` tables,

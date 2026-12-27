@@ -122,13 +122,27 @@ void PrepareRealRimeWorkspace(const fs::path& shared_dir, const fs::path& user_d
                 "  alphabet: zyxwvutsrqponmlkjihgfedcba\n");
 
   // Real-weight Mandarin dictionary (fast compile for E2E & ASan/UBSan runs).
+  WriteTextFile(shared_dir / "dicts/songyan_hotwords.dict.yaml",
+                "---\n"
+                "name: dicts/songyan_hotwords\n"
+                "version: \"1\"\n"
+                "...\n"
+                "液态玻璃\tye tai bo li\t3000\n");
   WriteTextFile(shared_dir / "songyan_pinyin.dict.yaml",
                 "---\n"
                 "name: songyan_pinyin\n"
                 "version: \"2026-12-16\"\n"
                 "sort: by_weight\n"
                 "use_preset_vocabulary: false\n"
+                "import_tables:\n"
+                "  - dicts/songyan_hotwords\n"
                 "...\n"
+                "叶\tye\t1500\n"
+                "液\tye\t900\n"
+                "太\ttai\t8000\n"
+                "态\ttai\t900\n"
+                "玻\tbo\t900\n"
+                "璃\tli\t900\n"
                 "的\tde\t10000000\n"
                 "是\tshi\t8000000\n"
                 "不\tbu\t6000000\n"
@@ -248,6 +262,11 @@ int main(int argc, char** argv) {
   // ---------------------------------------------------------------------------
   assert(api->select_schema(rime_sid, "songyan_pinyin") == True);
   assert(syime_bind_rime_session(eng, rime_sid, /*is_t9_layout=*/1) == 1);
+
+  // A deployed hotword can be newer than the optional keyboard spelling index.
+  char* choices = syime_copy_voice_choices_json(eng, rime_sid, "叶太玻璃", 1, 2, 8);
+  assert(choices && std::string_view(choices).find("液态") != std::string_view::npos);
+  std::free(choices);
 
   FeedKeys(eng, "436943642");
   SyImeSnapshot s0{};

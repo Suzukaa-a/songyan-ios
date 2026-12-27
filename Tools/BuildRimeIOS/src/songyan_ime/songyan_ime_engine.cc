@@ -135,6 +135,20 @@ bool MatchesT9Keys(std::string_view raw, const std::vector<uint16_t>& ids) {
   return pos == raw.size();
 }
 
+// A complete double-pinyin lattice path uses exactly two keys per
+// syllable. Only the last syllable may have a single-key prefix.
+bool MatchesFullSpelling(std::string_view raw, const ImeCandidate& c, InputMode mode) {
+  if (c.is_user_word || c.is_typo_repaired || c.is_english || c.is_csw) return false;
+  if (mode == InputMode::kDoublePinyin) return c.syllable_ids.size() * 2 == raw.size();
+  if (mode == InputMode::kT9NineKey) return MatchesT9Keys(raw, c.syllable_ids);
+  for (auto id : c.syllable_ids) {
+    const auto spelling = SyllableSpelling(mode, id);
+    if (!raw.starts_with(spelling)) return false;
+    raw.remove_prefix(spelling.size());
+  }
+  return raw.empty();
+}
+
 void MergeUserAndDictEntries(const std::vector<LexiconEntry>& user_hits,
                              const std::vector<LexiconEntry>& dict_hits,
                              size_t syl_len,
@@ -806,7 +820,10 @@ void ImeEngine::DecodeViterbiAndCsw() {
   homophone_sources_.clear();
 
   const size_t n = raw_input_.size();
-  if (n == 0 || !lexicon_) return;
+  if (n == 0 || !lexicon_) {
+    lattice_ = {};
+    return;
+  }
 
   FrontendOptions fopts;
   fopts.mode = config_.mode;
@@ -1086,7 +1103,8 @@ void ImeEngine::DecodeViterbiAndCsw() {
     const bool is_t9_cur = (config_.mode == InputMode::kT9NineKey);
     const bool is_dp_cur = (config_.mode == InputMode::kDoublePinyin);
     for (const auto& ch : chains) {
-      lexicon_->LookupUserWords(config_.mode, ch.ids.data(), ch.len, 4, user_hits);
+      if (!config_.privacy_guard)
+        lexicon_->LookupUserWords(config_.mode, ch.ids.data(), ch.len, 4, user_hits);
       if (use_t9_history && !user_hits.empty() && pos == 0 && ch.end == n &&
           ch.len >= 2 && !ch.has_non_exact && !ch.has_typo && ch.penalty == 0.f) {
         for (const auto& hit : user_hits) {
@@ -1507,7 +1525,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
       lower_jp[i] = c;
     }
     std::vector<AbbrevPhrase> jp_hits;
-    lexicon_->LookupAbbrevPhrases(config_.mode, lower_jp, 12, jp_hits);
+    lexicon_->LookupAbbrevPhrases(config_.mode, lower_jp, 12, !config_.privacy_guard, jp_hits);
     if (!jp_hits.empty()) {
       has_initial_word_ = true;
       // Build clean P0-1-invariant spaced preedit tokens (preferring existing exact+abbrev
@@ -1892,7 +1910,8 @@ void ImeEngine::DecodeViterbiAndCsw() {
                   nxt.pos = e.end;
                   nxt.penalty += e.penalty;
 
-                  lexicon_->LookupUserWords(config_.mode, nxt.ids.data(), nxt.depth, 3, user_hits);
+                  if (!config_.privacy_guard)
+                    lexicon_->LookupUserWords(config_.mode, nxt.ids.data(), nxt.depth, 3, user_hits);
                   lexicon_->LookupWords(config_.mode, nxt.ids.data(), nxt.depth,
                                         (nxt.depth == 1 ? 8 : 6), dict_hits);
                   MergeUserAndDictEntries(user_hits, dict_hits, nxt.depth, merged_hits);
@@ -2383,7 +2402,10 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
   // candidates, including their segmentation and learning metadata, whenever possible.
   // With only initials, a word-frequency beam tends to keep many variants
   // of the same incorrect sentence. Give the grammar more of this batch.
-  const size_t spelling_budget = initials ? 10 : 8;
+  // Mixed-language input already fills the batch with original choices.
+  const bool exact_digits = config_.mode == InputMode::kT9NineKey && !slots.empty() &&
+                            !primary_candidates_[slots.front()].is_csw;
+  const size_t spelling_budget = (initials || exact_digits) ? 10 : 8;
   if (matches.size() > spelling_budget) matches.resize(spelling_budget);
   // A pair of initials after full syllables is an intentional abbreviation
   // when the only competing explanations require distant substitutions.
@@ -2514,6 +2536,17 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
   const bool exact_lead = expanded && short_input && config_.mode == InputMode::kT9NineKey &&
                           lead == matches.end() && !first.is_typo_repaired &&
                           MatchesT9Keys(raw_input_, first.syllable_ids);
+  // The spelling index may omit a whole term or rebuild it from fragments.
+  // Use the dictionary's exact reading without overriding a learned choice.
+  const bool standalone = expanded && no_context && !initials && !preferred &&
+                          confirmed_.empty() && !config_.privacy_guard && config_.lm_weight > 0 &&
+                          std::none_of(batch.begin(), batch.begin() + originals,
+                                       [](const auto& c) { return c.is_user_word; });
+  const bool sentence = standalone && !short_input && !config_.fuzzy_flags;
+  const bool whole_term = standalone && short_input && base_length >= 3 && first.is_exact_word;
+  const bool direct_word =
+      whole_term && (lead == matches.end() || lead->tail_offset || lead->edit) &&
+      first.score - kMultiSylCohesion * float(base_length - 1) >= kMinPhoneticLogProb;
   // Keep a winning mixed phrase first. If the original model preferred
   // Chinese, keep the mixed reading reachable beside the best repair.
   std::string protected_text;
@@ -2563,6 +2596,16 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
     protected_text = first.text;
     priority = 1;
   }
+  constexpr float kPriorWeight = .3f;
+  constexpr float kUnrankedPrior = -4.5f;
+  // A common term may cost more tokens than an accidental combination
+  // of homophones. Require both lexical searches to agree on the word.
+  bool keep_term = whole_term && lead == matches.begin() && !lead->tail_offset &&
+                   !lead->edit && lead->lexical_logp >= kMinPhoneticLogProb;
+  // An edit needs stronger evidence when both searches independently
+  // agree on an unchanged reading. Other exact alternatives can still win.
+  bool keep_reading = sentence && !ambiguous_length && lead == matches.begin() &&
+                      !lead->edit && !first.is_typo_repaired;
   for (size_t i = 0; i < batch.size(); ++i) {
     auto& c = batch[i];
     if (!expanded) {
@@ -2598,15 +2641,19 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
     }
     // Correct the short-sequence bias in v9's log likelihood up to the original
     // reading length. Extra syllables on ambiguous keys must earn their place.
-    const float prior = i < originals ? c.score - best : -4.5f;
+    const float prior = i < originals ? c.score - best : kUnrankedPrior;
     const auto it = spelling_for(c);
-    // Initials match every expansion. A verified phonetic repair already
-    // paid its edit penalty. Neither needs a keyboard-neighbor bonus.
+    // Falling outside the grammar shortlist does not imply a typo.
+    // Preserve the rank penalty, but check the actual keys for a sentence.
+    const bool verified = (!i && (exact_lead || direct_word)) ||
+                          (sentence && i < originals && it == matches.end() &&
+                           MatchesFullSpelling(raw_input_, c, config_.mode));
     const float spelling = (initials || c.is_phonetic_repair) ? 0.f
-                           : !i && exact_lead ? kSpellingEvidence
+                           : verified ? kSpellingEvidence
                            : it == matches.end() ? -1.8f
                                                  : kSpellingEvidence - kSpellingEvidence * it->edit;
-    const auto spelling_rank = c.is_phonetic_repair ? 0 : it - matches.begin();
+    const auto spelling_rank =
+        c.is_phonetic_repair || (!i && direct_word) ? 0 : it - matches.begin();
     auto length = han_length(c.canonical_text);
     if (ambiguous_length) length = std::min(length, base_length);
     float stability = 0;
@@ -2622,11 +2669,73 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
         stability = std::clamp(4.f * (lead->lexical_logp - it->lexical_logp), 0.f, 3.6f);
       }
     }
-    c.score = scores[i] + 4.f * float(length) + .3f * prior + spelling - stability -
+    c.score = scores[i] + 4.f * float(length) + kPriorWeight * prior + spelling - stability -
               std::log1p(float(spelling_rank));
+    // Leave the model order intact if even one stronger reading is a
+    // real competing word, a correction, or a close lexical alternative.
+    if (i && keep_term && c.score > first.score) {
+      keep_term = !c.is_exact_word && !c.is_user_word && it != matches.end() &&
+                  it->tail_offset && !it->edit &&
+                  lead->lexical_logp > it->lexical_logp + kSpellingEvidence &&
+                  c.score - first.score <
+                      std::min(kSpellingEvidence, kPriorWeight * (lead->logp - it->logp));
+    }
+    if (i && keep_reading && c.score > first.score) {
+      keep_reading = c.is_typo_repaired && it != matches.end() && it->edit &&
+                     it->ids.size() == lead->ids.size() &&
+                     c.score - first.score <
+                         std::min(kShortMargin, kPriorWeight * (lead->score() - it->score()));
+    }
+  }
+  if (keep_term || keep_reading) protected_text = first.text;
+  // A path seen only in the grammar beam has no measured first-pass
+  // score. If that fixed prior alone overrules a clear neural preference
+  // between two complete homophones, keep the evidence from the actual
+  // spelling and grammar ranks. Only compare choices already in the top five.
+  if (sentence && protected_text.empty() && batch.size() > originals) {
+    const auto by_score = [](const auto& x, const auto& y) { return x.score < y.score; };
+    const auto split = batch.begin() + originals;
+    const auto winner = std::max_element(batch.begin(), split, by_score);
+    const auto extra = std::max_element(split, batch.end(), by_score);
+    constexpr float kPenalty = -kPriorWeight * kUnrankedPrior;
+    if (winner->score >= extra->score && winner->score < extra->score + kPenalty &&
+        scores[extra - batch.begin()] - scores[winner - batch.begin()] > kPenalty &&
+        !winner->is_exact_word && !extra->is_exact_word &&
+        winner->syllable_ids == extra->syllable_ids &&
+        MatchesFullSpelling(raw_input_, *winner, config_.mode) &&
+        MatchesFullSpelling(raw_input_, *extra, config_.mode) &&
+        std::count_if(batch.begin(), split, [&](const auto& c) {
+          return c.score >= extra->score;
+        }) < 5) {
+      extra->score += kPenalty;
+    }
   }
   std::stable_sort(batch.begin(), batch.end(),
                    [](const auto& a, const auto& b) { return a.score > b.score; });
+  // Keep a repeated double-pinyin syllable eligible for deduplication.
+  // Dropping a distinct, fully typed syllable takes two independent edits.
+  // For a closer repair, prefer the literal grammar winner only when its
+  // lead covers the edit penalty and the reranking gain does not. A
+  // digit string may represent several equally valid syllable counts.
+  if (sentence && protected_text.empty() && batch.size() >= 2 &&
+      batch[0].is_typo_repaired && !batch[1].is_typo_repaired) {
+    const auto repair = spelling_for(batch[0]);
+    if (repair != matches.end() && repair->edit &&
+        MatchesFullSpelling(raw_input_, batch[1], config_.mode)) {
+      const auto& ids = batch[1].syllable_ids;
+      const bool drops_pair = paired && repair->edit >= 2.f &&
+                              batch[0].syllable_ids.size() + 1 == ids.size();
+      const float cost = kSpellingEvidence * repair->edit;
+      const auto& literal = matches.front();
+      const bool prefer_literal =
+          drops_pair ? std::adjacent_find(ids.begin(), ids.end()) == ids.end()
+                     : (!ambiguous_length || ids.size() == batch[0].syllable_ids.size()) &&
+                           !literal.edit && literal.text == batch[1].canonical_text &&
+                           literal.score() - repair->score() >= cost &&
+                           batch[0].score - batch[1].score < cost;
+      if (prefer_literal) std::swap(batch[0], batch[1]);
+    }
+  }
   // At the start of a field, let repeated choices break a tie between exact homophones.
   if (!expanded && no_context && !config_.privacy_guard && config_.lm_weight > 0 &&
       config_.mode != InputMode::kT9NineKey && locks_.empty() && originals > 1 &&

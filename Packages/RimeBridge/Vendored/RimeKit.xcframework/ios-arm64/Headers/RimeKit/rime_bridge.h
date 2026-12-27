@@ -588,6 +588,12 @@ int rb_ime_rescore_if_current(uintptr_t session_id, uint64_t expected_generation
                               rb_ime_snapshot* out_snapshot);
 
 void rb_ime_snapshot_free(rb_ime_snapshot* snapshot);
+
+/* Read-only review of a short dictation window on the engine thread.
+ * Offsets are half-open UTF-16 units. The caller frees the returned JSON array. */
+#define RB_HAS_IME_VOICE_CHOICES 1
+char* rb_copy_ime_voice_choices_json(uintptr_t session_id, const char* text_utf8,
+                                     int32_t start_utf16, int32_t end_utf16, int32_t max_results);
 int rb_ime_predict_next(uintptr_t session_id, size_t max_results,
                         char* out_newline_utf8, size_t out_buf_bytes);
 

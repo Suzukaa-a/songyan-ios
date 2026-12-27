@@ -129,6 +129,10 @@ int32_t syime_bind_rime_session(SyImeEngine* engine,
 int32_t syime_refresh_rime_options(SyImeEngine* engine,
                                    uintptr_t rime_session_id);
 int32_t syime_attach_sylm_session(SyImeEngine* engine, void* sylm_session_ptr);
+char* syime_copy_voice_choices_json(SyImeEngine* engine, uintptr_t lookup_session,
+                                    const char* text_utf8,
+                                    int32_t start_utf16, int32_t end_utf16, int32_t max_results);
+
 int32_t syime_predict_next(SyImeEngine* engine,
                            size_t max_results,
                            char* out_newline_utf8,

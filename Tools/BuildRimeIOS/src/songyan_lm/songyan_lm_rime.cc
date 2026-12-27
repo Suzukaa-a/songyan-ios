@@ -3224,6 +3224,11 @@ SYLM_API int sylm_rime_is_loaded(void) {
   return (state().model != nullptr && state().session != nullptr) ? 1 : 0;
 }
 
+SYLM_API sylm_session_t* sylm_rime_create_review_session(void) {
+  // A correction must not advance the cursor or replace the keyboard's cached prefix.
+  return sylm_rime_current_session() ? sylm_session_create(state().model) : nullptr;
+}
+
 SYLM_API sylm_session_t* sylm_rime_current_session(void) {
   return state().enabled.load(std::memory_order_acquire) ? state().session : nullptr;
 }

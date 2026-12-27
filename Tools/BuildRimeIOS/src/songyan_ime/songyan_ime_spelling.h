@@ -90,6 +90,23 @@ class SpellingIndex {
   std::array<uint32_t, 26> neighbors{};
 
  public:
+  template <class Visit>
+  void VisitWords(uint32_t child, size_t length, Visit visit) const {
+    uint32_t offset = nodes[child].offset, stop = nodes[child + 1].offset;
+    if (stop > size || stop < offset || stop - offset > 12 * (3 + 4 * length)) return;
+    while (offset < stop) {
+      if (stop - offset < 3) break;
+      int16_t val;
+      std::memcpy(&val, words + offset, 2);
+      size_t len = uint8_t(words[offset + 2]);
+      offset += 3;
+      if (!len || len > stop - offset) break;
+      auto piece = std::string_view(words + offset, len);
+      offset += len;
+      if (val <= 0 && IsHanWord(piece, length) && !visit(piece, val)) break;
+    }
+  }
+
   SpellingIndex() = default;
   SpellingIndex(const SpellingIndex&) = delete;
   SpellingIndex& operator=(const SpellingIndex&) = delete;
@@ -195,7 +212,7 @@ class SpellingIndex {
            nodes[count].first == count && nodes[count].offset == size;
   }
 
- private:
+ public:
   // The package is external input. Validate only the accessed ranges so opening
   // a scheme does not page the entire word list into the keyboard.
   static bool IsHanWord(std::string_view text, size_t length) {
@@ -217,6 +234,7 @@ class SpellingIndex {
     return text.empty();
   }
 
+ private:
   uint32_t next(uint32_t at, uint16_t label) const {
     uint32_t left = nodes[at].first, right = nodes[at + 1].first;
     if (right > count || left <= at || left >= right) return 0;
@@ -241,6 +259,12 @@ class SpellingIndex {
       for (auto& entry : alphabet) {
         auto& code = entry.keys;
         const size_t k = code.size();
+        // A single insertion, deletion, substitution or swap leaves at least
+        // one key in common between the first two positions on either side.
+        if (k > 1 && raw[start] != code[0] && raw[start] != code[1] &&
+            (size_t(start + 1) == n ||
+             (raw[start + 1] != code[0] && raw[start + 1] != code[1])))
+          continue;
         for (size_t len = std::max<size_t>(1, k - 1); len <= k + 1 && start + len <= n; ++len) {
           if (swaps_only && len != k) continue;
           auto& end = paths[start + len];
@@ -272,11 +296,11 @@ class SpellingIndex {
   }
 
  public:
-  template <class Generation, class Prepare = std::nullptr_t>
+  template <class Generation, class Prepare = std::nullptr_t, class Delta = std::nullptr_t>
   std::vector<SpellingMatch> Match(
       std::string_view raw, const Generation& generation,
       const std::function<float(const std::string&)>& grammar = {}, bool swaps_only = false,
-      Prepare prepare = nullptr, bool initials = false) const {
+      Prepare prepare = nullptr, bool initials = false, Delta score_tail = nullptr) const {
     size_t n = raw.size();
     // Bound the lattice before allocation, allowing up to 64 full-length syllables.
     if (n < 3 || n > 64 * kMaxSyllableKeys) return {};
@@ -311,10 +335,12 @@ class SpellingIndex {
     // A valid compact spelling only needs alternatives beneath the original choices.
     const bool suggestions_only = !fold.empty() && !needs_repair;
     constexpr size_t max_width = 36;
-    const size_t width = grammar && !suggestions_only ? (ambiguous ? max_width : 20) : 12;
+    constexpr bool incremental = !std::is_same_v<Delta, std::nullptr_t>;
+    const bool ranked = incremental || grammar;
+    const size_t width = ranked && !suggestions_only ? (ambiguous ? max_width : 20) : 12;
     const size_t survivors = suggestions_only ? 6 : (ambiguous ? 14 : 10);
     auto rank = [&](std::vector<SpellingMatch>& choices) {
-      if (!grammar) return;
+      if (!ranked) return;
       if constexpr (!std::is_same_v<Prepare, std::nullptr_t>) {
         if (choices.empty() || generation.stale()) return;
         // Every beam entry will be scored. Give the kernel a head start before
@@ -325,7 +351,13 @@ class SpellingIndex {
       }
       for (auto& c : choices) {
         if (generation.stale()) return;
-        const float context = grammar(c.text);
+        float context;
+        if constexpr (incremental) {
+          c.grammar_sum += score_tail(c.text, c.tail_offset);
+          context = static_cast<float>(c.grammar_sum);
+        } else {
+          context = grammar(c.text);
+        }
         c.logp = ambiguous ? .35f * c.lexical_logp + .65f * context
                            : .6f * c.lexical_logp + .4f * context;
         if (numeric) c.logp -= 2.f * c.edit;
@@ -339,6 +371,65 @@ class SpellingIndex {
     constexpr size_t max_visits = 180000;
     paths[0].best.push_back({});
     std::array<uint16_t, 12> ids{};
+    // Word frequency alone can prune the right sentence before its final
+    // word meets the grammar. Track a small set of complete T9 readings
+    // scored at each word boundary. They never consume the repair beam.
+    constexpr size_t kExactWidth = 4;
+    struct ExactPath {
+      SpellingMatch match;
+      float score;
+    };
+    const bool track_exact =
+        incremental && numeric && n >= 20 && !needs_repair && !initials && !single_word;
+    std::vector<std::vector<ExactPath>> exact(track_exact ? n + 1 : 0);
+    if (track_exact) exact[0].push_back({{}, 0.f});
+    auto extend_exact = [&](auto& incoming, uint32_t child, size_t length, size_t end) {
+      if constexpr (incremental) {
+        auto& out = exact[end];
+        size_t words_seen = 0;
+        VisitWords(child, length, [&](std::string_view piece, int16_t val) {
+          const float lp = float(val) / 256.f + 2.f;
+          // Invert build_key_index.py's bundled .35 length bias and 1.35
+          // scale for this proposal only. log(weight / 1e8) plus the
+          // default SYGR edge prior is approximately
+          // 1.35 * (lp + 3.2 - .35 * (length - 1)) - log(10) - 4.
+          // The ordinary scorer still receives the original lexical lp.
+          const float word_score = 1.35f * lp - 1.51f - .4725f * float(length);
+          for (auto& path : incoming) {
+            const float prior = path.score + word_score;
+            if (out.size() == kExactWidth && out.back().score >= prior) break;
+            // Most extensions never survive. Borrow the prefix buffer and
+            // copy text and reading IDs only when the new path qualifies.
+            auto& prefix = path.match.text;
+            const size_t offset = prefix.size();
+            prefix.append(piece);
+            const double delta = score_tail(prefix, offset);
+            prefix.resize(offset);
+            const float score = prior + float(delta);
+            if (out.size() == kExactWidth && out.back().score >= score) continue;
+            auto text = prefix;
+            text.append(piece);
+            auto same = std::find_if(out.begin(), out.end(),
+                                     [&](const auto& p) { return p.match.text == text; });
+            if (same != out.end()) {
+              if (same->score >= score) continue;
+              out.erase(same);
+            }
+            auto spell = path.match.ids;
+            spell.insert(spell.end(), ids.begin(), ids.begin() + length);
+            auto where = std::lower_bound(out.begin(), out.end(), score,
+                                          [](const auto& p, float v) { return p.score > v; });
+            const float lexical = path.match.lexical_logp + lp;
+            const double sum = path.match.grammar_sum + delta;
+            const float blended = .35f * lexical + .65f * float(sum);
+            out.insert(where, ExactPath{{std::move(text), std::move(spell), blended, 0.f,
+                                         lexical, offset, sum}, score});
+            if (out.size() > kExactWidth) out.pop_back();
+          }
+          return ++words_seen < 3;
+        });
+      }
+    };
     // Short corrections need one multi-syllable entry covering all the keys.
     // Free combinations of single characters swamp the existing choices.
     const size_t starts = single_word ? 1 : n;
@@ -350,6 +441,8 @@ class SpellingIndex {
       const auto cheapest = std::min_element(left.begin(), left.end(),
           [](const auto& a, const auto& b) { return a.edit < b.edit; });
       const float budget = max_edit - cheapest->edit;
+      // No later syllable can extend the prefixes at this position.
+      auto incoming = track_exact ? std::move(exact[start]) : std::vector<ExactPath>{};
       auto walk = [&](auto&& self, uint32_t parent, size_t pos, size_t depth, float edit) -> void {
         auto cursor = nodes[parent].first;
         const auto stop = nodes[parent + 1].first;
@@ -387,46 +480,41 @@ class SpellingIndex {
             if (!child) continue;
             ids[length++] = names[arc.second];
           }
+          if (track_exact && !cost && !paths[end].suffix && !incoming.empty())
+            extend_exact(incoming, child, length, end);
           auto& right = paths[end].best;
-          uint32_t offset = nodes[child].offset, stop = nodes[child + 1].offset;
-          if (stop > size || stop < offset || stop - offset > 12 * (3 + 4 * length)) continue;
-          while (offset < stop && (!single_word || (end == n && cost > 0.f && length >= 2))) {
-            if (stop - offset < 3) break;
-            int16_t val;
-            std::memcpy(&val, words + offset, 2);
-            size_t len = uint8_t(words[offset + 2]);
-            offset += 3;
-            if (!len || len > stop - offset) break;
-            float lp = float(val) / 256.f + 2.f;
-            auto piece = std::string_view(words + offset, len);
-            offset += len;
-            if (val > 0 || !IsHanWord(piece, length)) continue;
-            if (right.size() == width &&
-                left.front().score() + lp - 6.f * cost <= right.back().score())
-              break;
-            for (const auto& prefix : left) {
-              const float value = prefix.score() + lp - 6.f * cost;
-              if (right.size() == width && value <= right.back().score()) break;
-              if (prefix.edit + cost + paths[end].suffix > max_edit) continue;
-              auto same = std::find_if(right.begin(), right.end(), [&](const auto& r) {
-                return r.text.size() == prefix.text.size() + piece.size() &&
-                       !r.text.compare(0, prefix.text.size(), prefix.text) &&
-                       !r.text.compare(prefix.text.size(), piece.size(), piece);
-              });
-              if (same != right.end()) {
-                if (same->score() >= value) continue;
-                right.erase(same);
+          if (!single_word || (end == n && cost > 0.f && length >= 2)) {
+            VisitWords(child, length, [&](std::string_view piece, int16_t val) {
+              float lp = float(val) / 256.f + 2.f;
+              if (right.size() == width &&
+                  left.front().score() + lp - 6.f * cost <= right.back().score())
+                return false;
+              for (const auto& prefix : left) {
+                const float value = prefix.score() + lp - 6.f * cost;
+                if (right.size() == width && value <= right.back().score()) break;
+                if (prefix.edit + cost + paths[end].suffix > max_edit) continue;
+                auto same = std::find_if(right.begin(), right.end(), [&](const auto& r) {
+                  return r.text.size() == prefix.text.size() + piece.size() &&
+                         !r.text.compare(0, prefix.text.size(), prefix.text) &&
+                         !r.text.compare(prefix.text.size(), piece.size(), piece);
+                });
+                if (same != right.end()) {
+                  if (same->score() >= value) continue;
+                  right.erase(same);
+                }
+                auto spell = prefix.ids;
+                spell.insert(spell.end(), ids.begin(), ids.begin() + length);
+                auto where = std::lower_bound(right.begin(), right.end(), value,
+                                              [](const auto& r, float s) { return r.score() > s; });
+                auto text = prefix.text;
+                text.append(piece);
+                right.insert(where, {std::move(text), std::move(spell), prefix.logp + lp,
+                                     prefix.edit + cost, prefix.lexical_logp + lp, prefix.text.size(),
+                                     prefix.grammar_sum});
+                if (right.size() > width) right.pop_back();
               }
-              auto spell = prefix.ids;
-              spell.insert(spell.end(), ids.begin(), ids.begin() + length);
-              auto where = std::lower_bound(right.begin(), right.end(), value,
-                                            [](const auto& r, float s) { return r.score() > s; });
-              auto text = prefix.text;
-              text.append(piece);
-              right.insert(where, {std::move(text), std::move(spell), prefix.logp + lp,
-                                   prefix.edit + cost, prefix.lexical_logp + lp, prefix.text.size()});
-              if (right.size() > width) right.pop_back();
-            }
+              return true;
+            });
           }
           if (end < n && length < ids.size()) self(self, child, end, length, cost);
           if (visits > max_visits || generation.stale()) return;
@@ -436,6 +524,18 @@ class SpellingIndex {
       if (visits > max_visits) return {};
     }
     rank(paths.back().best);
+    // Reserve the original eight places for the ordinary T9 beam,
+    // including corrections. Only distinct exact readings get extra slots.
+    auto& finalists = paths.back().best;
+    if (numeric && finalists.size() > 8) finalists.resize(8);
+    if (track_exact) {
+      for (size_t j = 0; j < std::min<size_t>(2, exact[n].size()); ++j) {
+        auto& candidate = exact[n][j].match;
+        if (std::none_of(finalists.begin(), finalists.end(),
+                         [&](const auto& entry) { return entry.text == candidate.text; }))
+          finalists.push_back(std::move(candidate));
+      }
+    }
     return std::move(paths.back().best);
   }
 };

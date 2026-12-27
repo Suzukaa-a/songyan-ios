@@ -110,6 +110,9 @@ SYLM_API int sylm_rime_complete_prefix(
 /* Returns the active process-wide sylm_session_t* (engine serial thread only), or NULL. */
 SYLM_API sylm_session_t* sylm_rime_current_session(void);
 
+/* Shares the loaded weights. Use and free on the engine thread before returning. */
+SYLM_API sylm_session_t* sylm_rime_create_review_session(void);
+
 /* Borrow for one engine-thread operation. Loading or unloading invalidates the pointer. */
 SYLM_API const SygrModel* sylm_rime_current_grammar(void);
 

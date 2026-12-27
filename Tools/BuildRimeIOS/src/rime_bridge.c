@@ -1134,6 +1134,22 @@ void rb_ime_snapshot_free(rb_ime_snapshot* snapshot) {
 #endif
 }
 
+char* rb_copy_ime_voice_choices_json(uintptr_t session_id, const char* text_utf8,
+                                     int32_t start_utf16, int32_t end_utf16, int32_t max_results) {
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  return syime_copy_voice_choices_json(slot ? slot->ime : NULL, session_id,
+                                       text_utf8, start_utf16, end_utf16, max_results);
+#else
+  (void)session_id;
+  (void)text_utf8;
+  (void)start_utf16;
+  (void)end_utf16;
+  (void)max_results;
+  return NULL;
+#endif
+}
+
 int rb_ime_predict_next(uintptr_t session_id, size_t max_results,
                         char* out_newline_utf8, size_t out_buf_bytes) {
 #ifdef RB_WITH_SONGYAN_IME

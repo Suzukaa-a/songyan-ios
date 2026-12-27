@@ -697,6 +697,7 @@ void TestT9EnglishCollisionKeepsLeadingReading() {
   std::string committed;
   assert(engine.SelectCandidate(index, &committed));
   assert(committed == "机厅");
+  assert(engine.GetSnapshotFast(0, 24).rail_options.empty());
 
   assert(engine.InputString("9999"));
   const auto initials = engine.GetSnapshot(0, 24);

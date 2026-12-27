@@ -19,6 +19,11 @@
 
 ### 改进
 
+- 用九键接着前文打长句时，候选词更新更快。
+- 连打长句时，智能模型更少把打对的拼音当成错键。
+- 连着输入一句话时，智能模型更容易分清「缺人」和「确认」这样的同音词。
+- 用九键输入长句时，更容易选到「拿去干洗」这样的句尾短语。
+- 开启智能模型后，打全「智能戒指」「耳夹式耳机」等词的读音，整词更容易排在首位。
 - 14 键或 18 键打「不知道」等词时，最后一个字只打声母也能优先选到整词。
 - 用 26 键打简拼，句首更容易选到「电视剧」等常用词。
 - 九键输入时，多次选过的词会优先显示。锁定读音后，候选会跟着读音变化。
@@ -84,6 +89,7 @@
 
 ### 修复
 
+- 在隐私输入框里使用松烟拼音时，候选栏不再显示个人词库里的词。
 - 用 18 键打「你好」时，漏按 a 也能一次选中整词，末尾不再多留一个键。
 - 选过「今天」后，再用简拼打「今天天气真不错」也能选到整句。
 - 九键选好多个读音后，分段选字会保留后面的读音。
@@ -141,6 +147,11 @@
 
 ### Improved
 
+- On the 9-key layout, suggestions update faster when you continue a long sentence.
+- The smart model is less likely to autocorrect valid Pinyin when you type a long sentence.
+- The smart model uses the rest of the sentence to better distinguish homophones such as 缺人 and 确认.
+- On the 9-key layout, long sentences are more likely to end with the intended phrase, such as 拿去干洗.
+- With the smart model on, fully spelled terms such as 智能戒指 and 耳夹式耳机 are more likely to appear first.
 - On the 14- and 18-key layouts, typing just the last initial of a phrase like 不知道 can bring the whole phrase to the top.
 - Pinyin initials on the 26-key layout favor standalone words like 电视剧 at the start of a sentence.
 - On the 9-key layout, words you pick often move to the front. Selecting a reading still takes priority.
@@ -206,6 +217,7 @@
 
 ### Fixed
 
+- Songyan Pinyin no longer shows learned words in private text fields.
 - On the 18-key layout, choosing 你好 after missing the a in nihao no longer leaves an extra key.
 - Picking a word such as 今天 no longer hides longer phrases that start with it when you type their initials.
 - On the 9-key keyboard, choosing part of a phrase keeps the readings you picked for the rest.

@@ -2,6 +2,7 @@
 // Single-turn atomic C ABI (`syime_*`) wrapper over songyan::ime::ImeEngine.
 #include "songyan_ime_bridge.h"
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -179,6 +180,42 @@ int32_t syime_attach_sylm_session(SyImeEngine* engine, void* sylm_session_ptr) {
   (void)sylm_session_ptr;
   return 0;
 #endif
+}
+
+char* syime_copy_voice_choices_json(SyImeEngine* engine, uintptr_t lookup_session,
+                                    const char* text_utf8,
+                                    int32_t start_utf16, int32_t end_utf16, int32_t max_results) {
+  if (!text_utf8 || start_utf16 < 0 || end_utf16 <= start_utf16 || max_results < 1 ||
+      (engine && engine->engine->Config().privacy_guard))
+    return nullptr;
+  auto lexicon = engine ? engine->lexicon : nullptr;
+#ifdef SONGYAN_IME_WITH_RIME
+  // Merged-key layouts can keep their Rime composition and still review a spoken phrase.
+  if (lookup_session) {
+    const std::string_view schema = engine && !engine->mem_lexicon
+                                         ? std::string_view(engine->engine->Config().schema_id)
+                                         : std::string_view{};
+    lexicon = songyan::ime::ResolveVoiceLexicon(lookup_session, lexicon, schema);
+  }
+#else
+  (void)lookup_session;
+#endif
+  if (!lexicon) return nullptr;
+  const auto choices = lexicon->VoiceChoices(text_utf8, start_utf16, end_utf16,
+                                              std::min(max_results, 8));
+  if (choices.empty()) return nullptr;
+
+  // Only validated Han replacements cross this boundary. The draft stays with the host.
+  std::string json = "[";
+  for (const auto& choice : choices) {
+    if (json.size() > 1) json += ',';
+    json += "{\"start\":" + std::to_string(choice.start) + ",\"end\":" +
+            std::to_string(choice.end) + ",\"replacement\":\"" + choice.replacement + '"';
+    if (!choice.label.empty()) json += ",\"label\":\"" + choice.label + '"';
+    json += '}';
+  }
+  json += ']';
+  return ::strdup(json.c_str());
 }
 
 int32_t syime_predict_next(SyImeEngine* engine,
