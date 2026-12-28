@@ -272,6 +272,21 @@ final class HTTPSResourceReaderTests: XCTestCase {
             "an over-budget download must not publish or leak a resource")
     }
 
+    /// The voice model is larger than any typing model, and the budget is checked again on capture.
+    func testDiskBackedDownloadAcceptsTheVoiceModelBudget() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("download-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let body = Data("voice".utf8)
+        FixtureTransport.plan = [.init(path: "/voice", status: 200, declaredLength: body.count, body: body)]
+        let transport = HTTPSResourceTransport(configuration: FixtureTransport.configuration())
+        defer { transport.invalidate() }
+        let asset = try await RecipeFileResource.download(
+            from: FixtureTransport.url("/voice"), directory: directory, maximumBytes: 682_148_544,
+            expectedSHA256: sha256Hex(body), transport: transport)
+        XCTAssertEqual(try Data(contentsOf: asset.url), body)
+    }
+
     // MARK: - Helpers
 
     /// Thread-safe sink for the transport's internal buffer observations.

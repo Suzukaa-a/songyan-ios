@@ -7,6 +7,7 @@ public enum RecipeResourceBudget {
     public static let sourceTotal = 256 * 1024 * 1024
     public static let sourceFile = 128 * 1024 * 1024
     public static let modelFile = 512 * 1024 * 1024
+    public static let voiceModelFile = 768 * 1024 * 1024
     public static let modelTotal = 1024 * 1024 * 1024
     public static let archiveFile = 1536 * 1024 * 1024
     public static let bufferBytes = 1024 * 1024
@@ -124,13 +125,34 @@ public struct RecipeFileResource: Sendable {
         return result
     }
 
+    /// Takes over a finished download. Hashing in place and moving keeps the peak disk use at one
+    /// copy; a voice model is most of a gigabyte.
+    private static func adopt(
+        _ temporary: URL, directory: URL, maximumBytes: Int, expectedSHA256: String?
+    ) async throws -> RecipeFileResource {
+        let task = Task.detached(priority: .userInitiated) {
+            let checked = try reference(at: temporary, maximumBytes: maximumBytes, expectedSHA256: expectedSHA256)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let destination = directory.appendingPathComponent(UUID().uuidString + ".resource")
+            let lease = TemporaryResourceLease(destination)
+            try FileManager.default.moveItem(at: temporary, to: destination)
+            return RecipeFileResource(url: destination, size: checked.size, sha256: checked.sha256, lease: lease)
+        }
+        return try await withTaskCancellationHandler(
+            operation: { try await task.value }, onCancel: { task.cancel() })
+    }
+
+    private static let maximumStalls = 5
+
     /// Explicit user-requested acquisition. URLSession writes to disk; no response-body Data is made.
     /// `maximumBytes` is a hard cap enforced both from the declared length and from the
     /// running byte count, so a missing/lying `Content-Length` cannot fill the disk.
     /// `transport` lets a batch reuse one ephemeral session; `nil` creates and releases one
     /// for this single download. The transport is never invalidated here: the caller owns it
     /// and may still be using it for the rest of the batch. Cancellation cancels the transfer,
-    /// and the partial temporary file is removed before any resource is published.
+    /// and the partial temporary file is removed before any resource is published. A dropped
+    /// connection, including one iOS closed while the app was suspended, continues where it stopped
+    /// when the server supports that.
     public static func download(
         from url: URL, directory: URL, maximumBytes: Int = RecipeResourceBudget.modelFile,
         expectedSHA256: String? = nil,
@@ -150,33 +172,47 @@ public struct RecipeFileResource: Sendable {
         expectedSHA256: String? = nil, transport: HTTPSResourceTransport,
         progress: @escaping @Sendable (Int64) -> Void = { _ in }
     ) async throws -> RecipeFileResource {
-        guard maximumBytes >= 0, maximumBytes <= RecipeResourceBudget.modelFile else {
+        guard maximumBytes >= 0, maximumBytes <= RecipeResourceBudget.voiceModelFile else {
             throw RecipeInstallError.invalidResource(PackageText.string("file.error.invalidSizeArgument"))
         }
         try HTTPSResourceReader.validate(url)
-        let delegate = ResourceDownloadDelegate(maximumBytes: maximumBytes, progress: progress)
-        do {
-            try Task.checkCancellation()
-            let (temporary, response) = try await withTaskCancellationHandler(
-                operation: {
-                    try await delegate.transfer(from: url, makeTask: { transport.makeDownloadTask(url: $0) })
-                }, onCancel: { delegate.cancel() })
-            defer { try? FileManager.default.removeItem(at: temporary) }
-            try Task.checkCancellation()
-            if let failure = delegate.failure { throw RecipeInstallError.invalidResource(failure) }
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                response.url?.scheme == "https"
-            else {
-                throw RecipeInstallError.http((response as? HTTPURLResponse)?.statusCode ?? 0)
+        var resumeData: Data?
+        var received: Int64 = 0
+        var stalls = 0
+        while true {
+            let delegate = ResourceDownloadDelegate(maximumBytes: maximumBytes, progress: progress)
+            do {
+                try Task.checkCancellation()
+                let (temporary, response) = try await withTaskCancellationHandler(
+                    operation: {
+                        try await delegate.transfer(
+                            from: url,
+                            makeTask: { transport.makeDownloadTask(url: $0, resuming: resumeData) })
+                    }, onCancel: { delegate.cancel() })
+                defer { try? FileManager.default.removeItem(at: temporary) }
+                try Task.checkCancellation()
+                if let failure = delegate.failure { throw RecipeInstallError.invalidResource(failure) }
+                guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                    response.url?.scheme == "https"
+                else {
+                    throw RecipeInstallError.http((response as? HTTPURLResponse)?.statusCode ?? 0)
+                }
+                let asset = try await adopt(
+                    temporary, directory: directory, maximumBytes: maximumBytes, expectedSHA256: expectedSHA256)
+                try Task.checkCancellation()
+                return asset
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                if let failure = delegate.failure { throw RecipeInstallError.invalidResource(failure) }
+                guard let next = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data else {
+                    throw error
+                }
+                stalls = delegate.received > received ? 1 : stalls + 1
+                guard stalls <= maximumStalls else { throw error }
+                received = max(received, delegate.received)
+                resumeData = next
+                try await Task.sleep(for: .seconds(stalls * stalls))
             }
-            let asset = try await capture(
-                from: temporary, directory: directory, maximumBytes: maximumBytes, expectedSHA256: expectedSHA256)
-            try Task.checkCancellation()
-            return asset
-        } catch {
-            if Task.isCancelled { throw CancellationError() }
-            if let failure = delegate.failure { throw RecipeInstallError.invalidResource(failure) }
-            throw error
         }
     }
 
@@ -195,7 +231,7 @@ public struct RecipeFileResource: Sendable {
     private static func stream(_ source: URL, to destination: URL?, maximumBytes: Int) throws -> (
         size: Int, sha256: String
     ) {
-        guard maximumBytes >= 0, maximumBytes <= RecipeResourceBudget.modelFile else {
+        guard maximumBytes >= 0, maximumBytes <= RecipeResourceBudget.voiceModelFile else {
             throw RecipeInstallError.invalidResource(PackageText.string("file.error.invalidSizeArgument"))
         }
         let input = try BoundedLocalFile(source, maximumBytes: maximumBytes)
@@ -245,12 +281,15 @@ private final class ResourceDownloadDelegate: NSObject, URLSessionDownloadDelega
     private struct State {
         var problem: String?
         var cancelled = false
+        var received: Int64 = 0
         var task: URLSessionDownloadTask?
         var continuation: CheckedContinuation<(URL, URLResponse), Error>?
         var downloaded: TemporaryResourceLease?
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
     var failure: String? { state.withLock { $0.problem } }
+    /// Bytes on disk so far, counting those an earlier attempt left.
+    var received: Int64 { state.withLock { $0.received } }
     init(maximumBytes: Int, progress: @escaping @Sendable (Int64) -> Void) {
         self.maximumBytes = maximumBytes
         self.progress = progress
@@ -305,11 +344,12 @@ private final class ResourceDownloadDelegate: NSObject, URLSessionDownloadDelega
             fail(PackageText.string("download.error.tooLarge"))
             downloadTask.cancel()
         }
+        state.withLock { $0.received = totalBytesWritten }
         progress(totalBytesWritten)
     }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         // URLSession removes location as soon as this callback returns. Move only
-        // the completed transfer into a UUID-owned lease; never create resume data.
+        // the completed transfer into a UUID-owned lease.
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".model-download")
         let lease = TemporaryResourceLease(url)
         do {

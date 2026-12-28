@@ -53,8 +53,9 @@ final class HTTPSResourceTransport: Sendable {
     /// Creates a download task on the shared session for a caller-owned
     /// `URLSessionDownloadDelegate`. The disk-backed model path uses this so one
     /// transport can serve a batch of file downloads too.
-    func makeDownloadTask(url: URL) -> URLSessionDownloadTask {
-        session.downloadTask(
+    func makeDownloadTask(url: URL, resuming data: Data? = nil) -> URLSessionDownloadTask {
+        if let data { return session.downloadTask(withResumeData: data) }
+        return session.downloadTask(
             with: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60))
     }
 
