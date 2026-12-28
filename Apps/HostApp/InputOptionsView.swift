@@ -9,7 +9,7 @@ import UIKit
 /// Input options (app side): same source as the in-keyboard instant options (capabilities are read from the actually deployed scheme,
 /// saved per scheme identity; this page only reads/writes settings and never starts the engine, and whether an option takes effect is
 /// decided by what the keyboard actually reads back). Says so when the current scheme has no verified options.
-/// Live draggable keyboard height preview paired with a continuous slider (60%–125%).
+/// Live draggable keyboard height preview paired with a continuous slider (50%–150%).
 private struct DraggableKeyboardHeightControl: View {
     @Binding var storedValue: String
 

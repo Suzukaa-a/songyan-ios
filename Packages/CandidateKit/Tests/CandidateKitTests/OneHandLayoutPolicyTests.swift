@@ -183,13 +183,18 @@ final class OneHandLayoutPolicyTests: XCTestCase {
         XCTAssertEqual(KeyboardOneHandLayoutPolicy.clampedWidthPercent(99), 90)
     }
 
-    func testKeyboardHeightPresetAllowsDownToSixtyPercent() {
-        XCTAssertEqual(KeyboardHeightPreset.minPercent, 60)
-        XCTAssertEqual(KeyboardHeightPreset.wireValue(percent: 60), "60")
-        XCTAssertEqual(KeyboardHeightPreset.resolvePercent("60"), 60)
-        XCTAssertEqual(KeyboardHeightPreset.resolvePercent("45"), 60)
-        XCTAssertLessThan(
-            KeyboardHeightPreset.keyHeight(percent: 60, compact: false),
-            KeyboardHeightPreset.keyHeight(percent: 80, compact: false))
+    func testKeyboardHeightRange() {
+        XCTAssertEqual(KeyboardHeightPreset.resolvePercent("20"), 50)
+        XCTAssertEqual(KeyboardHeightPreset.resolvePercent("400"), 150)
+        XCTAssertEqual(KeyboardHeightPreset.wireValue(percent: 150), "150")
+        XCTAssertEqual(KeyboardHeightPreset.keyHeight(percent: 50, compact: false), 27)
+        XCTAssertEqual(KeyboardHeightPreset.keyHeight(percent: 150, compact: false), 81)
+        // Landscape stops where the rows still fit the screen.
+        XCTAssertEqual(
+            KeyboardHeightPreset.keyHeight(percent: 150, compact: true),
+            KeyboardHeightPreset.keyHeight(percent: 125, compact: true))
+        XCTAssertEqual(
+            KeyboardHeightPreset.keyHeight(percent: 50, compact: true),
+            KeyboardHeightPreset.keyHeight(percent: 60, compact: true))
     }
 }

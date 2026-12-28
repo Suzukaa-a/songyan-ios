@@ -942,7 +942,8 @@ public struct KeyboardPanelHost: View {
                                 startDistFromBottom: geo.size.height - value.startLocation.y)
                         if heightDrag == nil { heightDrag = drag }
                         let deltaPt = geo.size.height - value.location.y - drag.startDistFromBottom
-                        applyLiveHeightPercent(drag.startPercent + Int((deltaPt / 3.5).rounded()))
+                        // Four rows of 54 pt: one percent moves the top edge this far, so it stays under the finger.
+                        applyLiveHeightPercent(drag.startPercent + Int((deltaPt / 2.16).rounded()))
                     }
                     .onEnded { _ in heightDrag = nil }
             )

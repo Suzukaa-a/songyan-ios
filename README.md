@@ -25,7 +25,7 @@ English · [简体中文](README.zh-CN.md)
 | **Engine & Schemes** | Built on [RIME](https://rime.im). Bundles **Songyan Pinyin** (Full Pinyin, Xiaohe, Ziranma, Microsoft Double Pinyin) and runs any third-party RIME scheme (rime-ice, wanxiang, Zhuyin, Cangjie, Quick, Jyutping, Japanese, Lua scripts, `custom.yaml`). |
 | **On-Device Models & Typo Repair** | Local CPU inference for `.sygr` grammar models and `.sylm` language models (whole-sentence reranking, broken-keystroke typo repair, next-word prediction), plus `.gram` support. 26-key Songyan Pinyin also repairs neighboring-key slips via touch position even without a language model. |
 | **Multi-Key Folding** | Automatically folds any 26-key RIME scheme onto **9, 14, or 18 keys** with shared dictionaries, user learning, and mixed Chinese-English input. |
-| **Layouts, Sizing & Themes** | Edit every key, built-in page, 9/14/18-key code grouping, split cut points, toolbar, custom fonts, live draggable keyboard height (`60%–125%`), and live draggable one-handed width. Layout and appearance JSON files are shared with [Songyan for Android](https://github.com/Suzukaa-a/songyan-android). |
+| **Layouts, Sizing & Themes** | Edit every key, built-in page, 9/14/18-key code grouping, split cut points, toolbar, custom fonts, live draggable keyboard height (`50%–150%`), and live draggable one-handed width. Layout and appearance JSON files are shared with [Songyan for Android](https://github.com/Suzukaa-a/songyan-android). |
 | **Typing & Scripts** | Multi-layout glide typing (Songyan Pinyin), local English word memory, spacebar cursor drag, progressive delete gestures, post-commit undo, phrases, symbol library, and JavaScript scripts. |
 
 ## Songyan Pinyin, Dictionaries & On-Device Models
@@ -47,7 +47,7 @@ Songyan bundles **Songyan Pinyin** and prepares it automatically on first launch
 </p>
 
 - **Direct editing & custom key codes:** Edit built-in layouts and pages directly (with one-tap reset to defaults), or export JSON files to share across iOS and Android. Define which letters share each key on 9-, 14-, and 18-key layouts directly in the editor.
-- **Live keyboard height & one-handed width:** Adjust portrait keyboard height continuously from **`60%–125%`** in **Input Options** or drag directly on the live keyboard via Keyboard Settings. In one-handed mode on iPhone, drag the side gutter handle to resize width live with proportional font scaling.
+- **Live keyboard height & one-handed width:** Adjust portrait keyboard height continuously from **`50%–150%`** in **Input Options** or drag directly on the live keyboard via Keyboard Settings. In one-handed mode on iPhone, drag the side gutter handle to resize width live with proportional font scaling.
 - **iPad & split keyboard:** Splits into two halves past your width threshold with configurable per-row cut points, center gap, alignment, and side margins.
 
 <p align="center">

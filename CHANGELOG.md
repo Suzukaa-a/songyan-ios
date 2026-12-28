@@ -23,7 +23,7 @@
 
 - 默认键盘换了新外观。
 - 键盘弹出更快，占用的内存更少。
-- 键盘高度可以在 60%–125% 之间连续调节，也可以直接在键盘上拖动。
+- 键盘高度可以在 50%–150% 之间连续调节，也可以直接在键盘上拖动。
 - 单手模式可以拖动侧边空白调整宽度。
 - 长按语言切换键后，键盘菜单不会一松手就关闭。
 - 「我的键盘」里轻点切换、左滑移除，「添加键盘」可以一次添加多个。
@@ -68,7 +68,7 @@
 
 - The default keyboard has a new look.
 - The keyboard opens faster and uses less memory.
-- Set the keyboard height anywhere from 60% to 125%, or drag it on the keyboard itself.
+- Set the keyboard height anywhere from 50% to 150%, or drag it on the keyboard itself.
 - Drag the empty side area to resize the one-handed keyboard.
 - The keyboard menu stays open after you hold and release the language switch key.
 - In My Keyboards, tap to switch and swipe left to remove. Add keyboard can add several at once.

@@ -380,8 +380,8 @@ public enum KeyboardHeightPreset: String, CaseIterable, Hashable, Sendable {
         storedValue.flatMap(Self.init(rawValue:)) ?? .standard
     }
 
-    public static let minPercent = 60
-    public static let maxPercent = 125
+    public static let minPercent = 50
+    public static let maxPercent = 150
     public static let defaultPercent = 100
 
     public var percent: Int {
@@ -405,7 +405,9 @@ public enum KeyboardHeightPreset: String, CaseIterable, Hashable, Sendable {
     }
 
     public static func keyHeight(percent: Int, compact: Bool) -> Double {
-        let clamped = min(max(percent, minPercent), maxPercent)
+        // Landscape has no room for taller rows, and shorter ones cannot be hit.
+        let range = compact ? 60...125 : minPercent...maxPercent
+        let clamped = min(max(percent, range.lowerBound), range.upperBound)
         let base: Double = compact ? 38 : 54
         return (base * Double(clamped) / 100.0).rounded()
     }
