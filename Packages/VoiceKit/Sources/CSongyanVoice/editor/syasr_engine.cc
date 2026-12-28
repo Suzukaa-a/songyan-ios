@@ -6106,7 +6106,7 @@ std::string edit_transcript(const syasr_postproc* pp, std::string_view input, Th
 
   // Keep nearby context on both sides of a window, but emit each character exactly once.
   constexpr size_t core = 160, overlap = 32;
-  constexpr float punctuation_margin = 1.25f;
+  constexpr float punctuation_margin = 1.40f;
   constexpr std::u32string_view final_particles = U"了嗎吗吧呢啊呀啦呗嘛哦哇噢哟喔嘞喇囉啫㗎";
   const auto reference = reference_boundary(input);
   const size_t last_content = input.find_last_not_of(" \t");
