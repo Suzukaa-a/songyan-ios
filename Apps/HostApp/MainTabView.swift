@@ -34,7 +34,12 @@ struct MainTabView: View {
             List {
                 if schemeImports.busy {
                     Section {
-                        ProgressView(schemeImports.message ?? String(localized: "正在更新…"))
+                        HStack(spacing: 12) {
+                            ProgressView()
+                            Text(schemeImports.message ?? String(localized: "正在更新…"))
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
                 }
                 // Mirrors the Android home: what you type with first, then what feeds it. Settings
