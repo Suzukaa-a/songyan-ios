@@ -3161,6 +3161,10 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
     float stability = 0;
     if (i && no_context) {
       if (lead == matches.end() && !first.is_typo_repaired && short_input) stability = .5f;
+      if (whole_term && !c.is_exact_word && !c.is_user_word && !c.is_csw && !c.is_english &&
+          c.syllable_ids == first.syllable_ids) {
+        stability = std::max(stability, kShortMargin);
+      }
       // If both paths end in a dictionary phrase with the same reading,
       // use its frequency. Extending this prior to free combinations of
       // individual characters would erase useful sentence context.
