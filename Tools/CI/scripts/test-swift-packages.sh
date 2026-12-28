@@ -30,6 +30,7 @@ PACKAGES=(
   ScriptAddonKit
   SkinKit
   ToolKit
+  VoiceKit
 )
 
 for package in "${PACKAGES[@]}"; do
