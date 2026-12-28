@@ -28,7 +28,6 @@ class RimeBackend: EngineBackend {
     var lastErrorText: String?
     var optionPersistenceError: Error?
     var onOptionPersistenceCompleted: (@MainActor (Error?) -> Void)?
-    var onNativeImeRescored: (@MainActor @Sendable (NativeImeSnapshot) -> Void)?
     var onNativePrediction: (@MainActor @Sendable () -> Void)?
     let isNativeImeMiddlewareActive = false
     func consumeAmountKey(_ byte: UInt8) -> Bool { false }
@@ -39,9 +38,6 @@ class RimeBackend: EngineBackend {
     @discardableResult func bumpNativeImeGenerationHint() -> UInt64 { 0 }
     @discardableResult func bindUserActionToDisplayedNativeGeneration() -> UInt64 { 0 }
     func nativeImeLockSyllable(_ spelling: String, spanStart: Int, spanEnd: Int) -> NativeImeSnapshot? { nil }
-    func acceptRescoredNativeSnapshot(_ snapshot: NativeImeSnapshot) -> EngineSnapshot {
-        preconditionFailure("Native rescoring requires the iOS engine")
-    }
     var statusSummary: String { "fixture" }
     func setup(sharedDirectory: URL, userDirectory: URL) throws {}
     func selectSchema(_ schemaID: String) throws {}

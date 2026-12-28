@@ -208,22 +208,12 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     private var storedNativePredictionEnabled = true
     private static let maxNativeContextCharacters = 64
     private static let nativeImePageSize = 24
-    private static let stage2DebounceIdleMs = 110
-    // Let the rescore reach the bar before a quick Space. New keys still
-    // cancel queued and in-flight work, and single-key lookups can wait.
-    private static let stage2DebounceBurstMs = 50
-    private static let stage2DebounceInteractiveMs = 30
-    private static let stage2BurstWindowSeconds: TimeInterval = 0.38
-    private enum Stage2SettleKind {
-        case typing
-        case interactive
-    }
+    // A long spelling can show a single candidate and still need the model.
+    private static let longInputBytes = 7
     private let nativeImeScheduler = NativeImeTwoStageScheduler()
-    private var storedPendingStage2Work: DispatchWorkItem?
+    private var storedPendingPrediction: DispatchWorkItem?
     private var storedIdleRequest: UInt64 = 0
     private var storedOnNativePrediction: (@MainActor @Sendable () -> Void)?
-    private var storedLastStage1KeystrokeUptime: TimeInterval = 0
-    private var storedOnNativeImeRescored: (@MainActor @Sendable (NativeImeSnapshot) -> Void)?
     private var storedInBatchRemaining = 0
     private var storedTrailingPendingKeys = 0
     private var storedOptionDescriptors: [EngineOptionDescriptor] = []
@@ -622,10 +612,9 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                         (storedLastNativeSnapshot?.isComposing == true, storedNativePageIndex)
                     }
                     if composing,
-                        let snap = engine.nativeImeSnapshotFast(
-                            offset: pageIndex * Self.nativeImePageSize, limit: Self.nativeImePageSize),
-                        let published = publishNativeStage1(
-                            snap, limit: Self.nativeImePageSize, settleKind: .interactive)
+                        let snap = nativeSnapshot(
+                            offset: pageIndex * Self.nativeImePageSize, limit: Self.nativeImePageSize, on: engine),
+                        let published = publishNative(snap)
                     {
                         update { storedLastNativeSnapshot = published.isComposing ? published : nil }
                     }
@@ -1071,7 +1060,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     /// does not immediately predict again); only if the schema does not handle it, falls back to an unconditional
     /// clear. Produces no commit.
     public func dismissPrediction() throws -> EngineSnapshot {
-        cancelPendingStage2Work()
+        cancelPendingPrediction()
         try requireAvailableInput()
         guard let engine = rime else { throw EngineBackendError.engineNotStarted }
         if shouldRouteToNativeIme() {
@@ -1195,10 +1184,10 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                 lastErrorText = nil
                 return currentNativeEngineSnapshot()
             }
-            guard let rawSnap = engine.nativeImeSnapshotFast(offset: 0, limit: Self.nativeImePageSize) else {
+            guard let rawSnap = nativeSnapshot(limit: Self.nativeImePageSize, on: engine) else {
                 return nil
             }
-            let published = publishNativeStage1(rawSnap, limit: Self.nativeImePageSize) ?? rawSnap
+            let published = publishNative(rawSnap) ?? rawSnap
             lastErrorText = nil
             return finalizeNativeSnapshot(published, allowPrediction: false, on: engine)
         }
@@ -1249,10 +1238,8 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             storedLastNativeSnapshot = nil
             storedNativePredictions = []
             storedNativePrivacyGuard = false
-            storedPendingStage2Work?.cancel()
-            storedPendingStage2Work = nil
-            storedLastStage1KeystrokeUptime = 0
-            storedOnNativeImeRescored = nil
+            storedPendingPrediction?.cancel()
+            storedPendingPrediction = nil
             storedOnNativePrediction = nil
             storedInBatchRemaining = 0
             storedTrailingPendingKeys = 0
@@ -1483,7 +1470,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
 
     func pauseForDictation() {
         // A queued prediction must not recreate the typing workspace during speech.
-        cancelPendingStage2Work()
+        cancelPendingPrediction()
         guard let engine = rime else { return }
         EngineOpQueue.enqueue { engine.releaseNeuralWorkspace() }
     }
@@ -1533,7 +1520,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         RimeEngine.supportsNativeImeMiddleware && locked { storedUseNativeImeMiddleware && storedNativeImeBound }
     }
 
-    /// Latest Stage 1 or Stage 2 native snapshot while composing (carries T9 rail items).
+    /// Latest native snapshot while composing (carries T9 rail items).
     public var lastNativeImeSnapshot: NativeImeSnapshot? {
         locked { storedLastNativeSnapshot }
     }
@@ -1546,55 +1533,34 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         isNativeImeMiddlewareActive && !lastState.isAsciiMode
     }
 
-    /// Adopts a validated Stage 2 rescored snapshot as the cached native state for `currentSnapshot()`.
-    @discardableResult
-    public func acceptRescoredNativeSnapshot(_ rescored: NativeImeSnapshot) -> EngineSnapshot {
-        let pageIndex = locked { () -> Int in
-            storedLastNativeSnapshot = rescored.isComposing ? rescored : nil
-            return storedNativePageIndex
-        }
-        var snap = Self.engineSnapshot(from: rescored, schemaID: activeSchema, pageIndex: pageIndex)
-        snap.isAsciiMode = lastState.isAsciiMode
-        snap.isAsciiPunct = lastState.isAsciiPunct
-        snap.committed = ""
-        return snap
-    }
-
-    /// Main-actor callback invoked when a coalesced Stage 2 neural rescore finishes while still
-    /// matching the generation displayed on screen.
-    public var onNativeImeRescored: (@MainActor @Sendable (NativeImeSnapshot) -> Void)? {
-        get { locked { storedOnNativeImeRescored } }
-        set { update { storedOnNativeImeRescored = newValue } }
-    }
-
     public var onNativePrediction: (@MainActor @Sendable () -> Void)? {
         get { locked { storedOnNativePrediction } }
         set { update { storedOnNativePrediction = newValue } }
     }
 
-    private func cancelPendingStage2Work() {
+    private func cancelPendingPrediction() {
         let pending: DispatchWorkItem? = locked {
             storedIdleRequest &+= 1
-            let existing = storedPendingStage2Work
-            storedPendingStage2Work = nil
+            let existing = storedPendingPrediction
+            storedPendingPrediction = nil
             return existing
         }
         pending?.cancel()
     }
 
     /// Lock-free main-thread generation bump on keydown. Never waits on `EngineOpQueue` or
-    /// `RimeEngine.queue`, immediately invalidating any queued or in-flight Stage 2 rescore.
+    /// `RimeEngine.queue`, so a running rescore stops at once.
     @discardableResult
     public func bumpNativeImeGenerationHint() -> UInt64 {
-        cancelPendingStage2Work()
+        cancelPendingPrediction()
         let nativeGen = rime?.bumpNativeImeGenerationHint() ?? 0
         return nativeImeScheduler.bumpGenerationFromMainThread(nativeGeneration: nativeGen)
     }
 
     /// Binds a user tap (candidate selection, Space, Backspace, or rail lock) deterministically
-    /// to the exact generation currently displayed on screen and cancels any in-flight Stage 2.
+    /// to the exact generation currently displayed on screen and stops a running rescore.
     public func bindUserActionToDisplayedNativeGeneration() -> UInt64 {
-        cancelPendingStage2Work()
+        cancelPendingPrediction()
         let nativeGen = rime?.bumpNativeImeGenerationHint() ?? 0
         return nativeImeScheduler.bindUserActionToDisplayedGeneration(nativeGeneration: nativeGen)
     }
@@ -1602,8 +1568,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     /// Binds (or rebinds) the native middleware to the active Rime session on the engine queue.
     @discardableResult
     public func bindNativeImeMiddleware(isT9Layout: Bool) -> Bool {
-        cancelPendingStage2Work()
-        update { storedLastStage1KeystrokeUptime = 0 }
+        cancelPendingPrediction()
         // Queue the field policy while reading it. A field change during
         // binding must never be followed by a stale write from this session.
         let (wasBound, owner) = locked {
@@ -1656,8 +1621,6 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         return bound
     }
 
-    /// Stage 1 keystroke processing: mutates native engine, publishes fast snapshot immediately,
-    /// and schedules at most one coalesced Stage 2 neural rescore on `EngineOpQueue`.
     public func processNativeImeKey(
         _ asciiByte: UInt8, dx: Float = 0, dy: Float = 0, limit: Int = 24
     ) -> NativeImeSnapshot? {
@@ -1683,23 +1646,22 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
 
     private func publishProcessedKey(on engine: RimeEngine, limit: Int) -> NativeImeSnapshot? {
         update { storedNativePageIndex = 0 }
-        guard let snap = engine.nativeImeSnapshotFast(offset: 0, limit: limit) else { return nil }
-        return publishNativeStage1(snap, limit: limit)
+        guard let snap = nativeSnapshot(limit: limit, on: engine) else { return nil }
+        return publishNative(snap)
     }
 
     public func nativeImeBackspace(limit: Int = 24) -> NativeImeSnapshot? {
         guard isNativeImeMiddlewareActive, let engine = rime else { return nil }
         guard engine.nativeImeBackspace() else { return nil }
         update { storedNativePageIndex = 0 }
-        guard let snap = engine.nativeImeSnapshotFast(offset: 0, limit: limit) else { return nil }
-        return publishNativeStage1(snap, limit: limit)
+        guard let snap = nativeSnapshot(limit: limit, on: engine) else { return nil }
+        return publishNative(snap)
     }
 
     public func nativeImeClear() {
-        cancelPendingStage2Work()
+        cancelPendingPrediction()
         update {
             storedNativePageIndex = 0
-            storedLastStage1KeystrokeUptime = 0
         }
         guard let engine = rime else { return }
         engine.nativeImeClear()
@@ -1713,8 +1675,8 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         guard isNativeImeMiddlewareActive, let engine = rime else { return nil }
         guard engine.nativeImeLockSyllable(spelling, spanStart: spanStart, spanEnd: spanEnd) else { return nil }
         update { storedNativePageIndex = 0 }
-        guard let snap = engine.nativeImeSnapshotFast(offset: 0, limit: limit),
-            let published = publishNativeStage1(snap, limit: limit, settleKind: .interactive)
+        guard let snap = nativeSnapshot(limit: limit, on: engine),
+            let published = publishNative(snap)
         else { return nil }
         update {
             storedLastNativeSnapshot = published.isComposing ? published : nil
@@ -1727,8 +1689,8 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         guard isNativeImeMiddlewareActive, let engine = rime else { return nil }
         guard engine.nativeImeUnlockLast() else { return nil }
         update { storedNativePageIndex = 0 }
-        guard let snap = engine.nativeImeSnapshotFast(offset: 0, limit: limit),
-            let published = publishNativeStage1(snap, limit: limit, settleKind: .interactive)
+        guard let snap = nativeSnapshot(limit: limit, on: engine),
+            let published = publishNative(snap)
         else { return nil }
         update {
             storedLastNativeSnapshot = published.isComposing ? published : nil
@@ -1747,8 +1709,8 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         let (displayed, offset) = locked { (storedLastNativeSnapshot, storedNativePageIndex * Self.nativeImePageSize) }
         guard engine.nativeImeSelectCandidate(at: index, displayed: displayed, pageOffset: offset) else { return nil }
         update { storedNativePageIndex = 0 }
-        guard let snap = engine.nativeImeSnapshotFast(offset: 0, limit: limit) else { return nil }
-        return publishNativeStage1(snap, limit: limit, settleKind: .interactive)
+        guard let snap = nativeSnapshot(limit: limit, on: engine) else { return nil }
+        return publishNative(snap)
     }
 
     @discardableResult
@@ -1758,15 +1720,15 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         guard let displayed, displayed.isComposing else { return nil }
         let offset = pageIndex * Self.nativeImePageSize
         guard engine.nativeImeDeleteCandidate(at: offset + index, displayed: displayed, pageOffset: offset),
-            let snap = engine.nativeImeSnapshotFast(
-                offset: pageIndex * Self.nativeImePageSize, limit: Self.nativeImePageSize),
-            let published = publishNativeStage1(snap, limit: Self.nativeImePageSize, settleKind: .interactive)
+            let snap = nativeSnapshot(
+                offset: pageIndex * Self.nativeImePageSize, limit: Self.nativeImePageSize, on: engine),
+            let published = publishNative(snap)
         else { return nil }
         return finalizeNativeSnapshot(published, on: engine)
     }
 
     public func setNativeImePrivacy(_ enabled: Bool) {
-        if enabled { cancelPendingStage2Work() }
+        if enabled { cancelPendingPrediction() }
         update {
             storedNativePrivacyGuard = enabled
             if enabled {
@@ -1880,7 +1842,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     // Shared Rime and the model must stay on the engine queue. Give the next
     // keystroke priority over an optional post-commit beam search.
     private func scheduleNativePrediction(context: String) {
-        cancelPendingStage2Work()
+        cancelPendingPrediction()
         let request = locked { storedIdleRequest }
         let epoch = nativeImeScheduler.sessionEpoch
         let hint = nativeImeScheduler.latestHintGeneration
@@ -1911,7 +1873,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         }
         let scheduled = locked {
             guard storedIdleRequest == request else { return false }
-            storedPendingStage2Work = work
+            storedPendingPrediction = work
             return true
         }
         if scheduled {
@@ -2021,9 +1983,9 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             }
             let targetPos = keyValue == "Left" ? max(0, curPos - 1) : min(rawLen, curPos + 1)
             if targetPos != curPos, engine.nativeImeMoveCursor(targetPos),
-                let snap = engine.nativeImeSnapshotFast(
-                    offset: pageIndex * Self.nativeImePageSize, limit: Self.nativeImePageSize),
-                let published = publishNativeStage1(snap, limit: Self.nativeImePageSize)
+                let snap = nativeSnapshot(
+                    offset: pageIndex * Self.nativeImePageSize, limit: Self.nativeImePageSize, on: engine),
+                let published = publishNative(snap)
             {
                 return finalizeNativeSnapshot(published, on: engine)
             }
@@ -2038,10 +2000,10 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             guard let literal = Self.literalForUnconsumed(keyValue) else { return currentNativeEngineSnapshot() }
             guard let combined = commitNativeLiteral(literal, on: engine, useDisplayed: true) else {
                 // An earlier choice may have confirmed only part of the input.
-                guard let fast = engine.nativeImeSnapshotFast(offset: 0, limit: Self.nativeImePageSize) else {
+                guard let fast = nativeSnapshot(limit: Self.nativeImePageSize, on: engine) else {
                     return currentNativeEngineSnapshot()
                 }
-                let published = publishNativeStage1(fast, limit: Self.nativeImePageSize) ?? fast
+                let published = publishNative(fast) ?? fast
                 return finalizeNativeSnapshot(published, overrideCommit: "", on: engine)
             }
             let updatedContext = recordNativeCommittedText(combined)
@@ -2172,9 +2134,9 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         guard batch.processed > 0 else { return batch }
         gate.settle {
             if batch.error == nil, mutated, let engine = rime,
-                let fast = engine.nativeImeSnapshotFast(offset: 0, limit: 24)
+                let fast = nativeSnapshot(limit: 24, on: engine)
             {
-                let published = publishNativeStage1(fast, limit: 24) ?? fast
+                let published = publishNative(fast) ?? fast
                 // `committed` already captured every commit inside the batch loop; override
                 // `published.commitText` so the engine's retained `last_commit_text_` is not emitted twice.
                 batch.snapshot = finalizeNativeSnapshot(
@@ -2231,105 +2193,26 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         return snap
     }
 
-    private func computeStage2SettleDelayMs(
-        for snapshot: NativeImeSnapshot, settleKind: Stage2SettleKind
-    ) -> Int {
-        if settleKind == .interactive {
-            return Self.stage2DebounceInteractiveMs
+    /// Reads the current page. The first one is rescored before it is shown, so candidates never
+    /// change order on screen. Waiting keys skip that work and a key pressed meanwhile stops it:
+    /// their own snapshot follows.
+    private func nativeSnapshot(offset: Int = 0, limit: Int, on engine: RimeEngine) -> NativeImeSnapshot? {
+        guard let fast = engine.nativeImeSnapshotFast(offset: offset, limit: limit) else { return nil }
+        let rescores = locked {
+            storedNeuralModelLoaded && storedNeuralEnabled && storedInBatchRemaining == 0
+                && storedTrailingPendingKeys == 0
         }
-        let now = ProcessInfo.processInfo.systemUptime
-        let gap = locked { () -> TimeInterval in
-            let prev = storedLastStage1KeystrokeUptime
-            storedLastStage1KeystrokeUptime = now
-            return prev > 0 ? max(0, now - prev) : .greatestFiniteMagnitude
-        }
-        let inBurst = snapshot.rawInput.count > 1 && gap < Self.stage2BurstWindowSeconds
-        return inBurst ? Self.stage2DebounceBurstMs : Self.stage2DebounceIdleMs
+        guard offset == 0, rescores, fast.isComposing, !fast.lmRescored,
+            fast.candidates.count > 1 || fast.rawInput.utf8.count >= Self.longInputBytes
+        else { return fast }
+        return engine.nativeImeRescoreIfCurrent(expectedGeneration: fast.generation, limit: limit) ?? fast
     }
 
-    private static func hasVisibleStage2Diff(
-        previous: NativeImeSnapshot?, rescored: NativeImeSnapshot
-    ) -> Bool {
-        guard let previous else { return true }
-        if previous.preedit != rescored.preedit
-            || previous.cursorPos != rescored.cursorPos
-            || previous.hasMore != rescored.hasMore
-            || previous.railLocked != rescored.railLocked
-            || previous.railOptions != rescored.railOptions
-            || previous.candidates.count != rescored.candidates.count
-        {
-            return true
-        }
-        for (a, b) in zip(previous.candidates, rescored.candidates) where a.text != b.text {
-            return true
-        }
-        return false
-    }
-
-    private func publishNativeStage1(
-        _ snapshot: NativeImeSnapshot, limit: Int, settleKind: Stage2SettleKind = .typing
-    ) -> NativeImeSnapshot? {
-        let epoch = nativeImeScheduler.sessionEpoch
+    private func publishNative(_ snapshot: NativeImeSnapshot) -> NativeImeSnapshot? {
         let decision = nativeImeScheduler.acceptStage1(
-            snapshot, epoch: epoch, allowStage2: isNeuralModelActive)
+            snapshot, epoch: nativeImeScheduler.sessionEpoch, allowStage2: false)
         guard decision.shouldPublish else { return nil }
-        if !snapshot.isComposing {
-            cancelPendingStage2Work()
-            update { storedLastStage1KeystrokeUptime = 0 }
-        }
-        if let scheduledGen = decision.rescoreGeneration {
-            let delayMs = computeStage2SettleDelayMs(for: snapshot, settleKind: settleKind)
-            let work = DispatchWorkItem { [weak self] in
-                guard let self else { return }
-                guard self.nativeImeScheduler.isStage2Current(scheduledGen, epoch: epoch) else { return }
-                EngineOpQueue.enqueue { [weak self] in
-                    guard let self else { return }
-                    guard let targetGen = self.nativeImeScheduler.beginPendingStage2(expectedEpoch: epoch) else {
-                        return
-                    }
-                    guard self.isNativeImeMiddlewareActive, let engine = self.rime else {
-                        self.nativeImeScheduler.finishStage2Dropped(targetGen, epoch: epoch)
-                        return
-                    }
-                    let targetPage = self.locked { self.storedNativePageIndex }
-                    guard
-                        let rescored = engine.nativeImeRescoreIfCurrent(
-                            expectedGeneration: targetGen,
-                            offset: targetPage * Self.nativeImePageSize,
-                            limit: limit)
-                    else {
-                        self.nativeImeScheduler.finishStage2Dropped(targetGen, epoch: epoch)
-                        return
-                    }
-                    guard self.nativeImeScheduler.acceptStage2(rescored, epoch: epoch) else { return }
-                    guard let callback = self.onNativeImeRescored else { return }
-                    Task { @MainActor [weak self] in
-                        guard let self,
-                            self.nativeImeScheduler.isStillValidForMainThreadDelivery(
-                                rescored.generation, epoch: epoch)
-                        else { return }
-                        let shouldNotify = self.locked { () -> Bool in
-                            guard self.storedNativePageIndex == targetPage else { return false }
-                            let changed = Self.hasVisibleStage2Diff(
-                                previous: self.storedLastNativeSnapshot, rescored: rescored)
-                            self.storedLastNativeSnapshot = rescored.isComposing ? rescored : nil
-                            return changed
-                        }
-                        if shouldNotify {
-                            callback(rescored)
-                        }
-                    }
-                }
-            }
-            let previous: DispatchWorkItem? = locked {
-                let old = storedPendingStage2Work
-                storedPendingStage2Work = work
-                return old
-            }
-            previous?.cancel()
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(
-                deadline: .now() + .milliseconds(delayMs), execute: work)
-        }
+        if !snapshot.isComposing { cancelPendingPrediction() }
         return snapshot
     }
 

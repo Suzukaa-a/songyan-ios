@@ -524,29 +524,6 @@ extension KeyboardController {
         }
     }
 
-    func applyNativeImeRescoredSnapshot(_ rescored: NativeImeSnapshot, backend: RimeBackend) {
-        guard !retired, backend.isNativeImeMiddlewareActive,
-            session.pendingCodes.isEmpty,
-            snapshot.isComposing,
-            rescored.isComposing,
-            snapshot.rawInput == rescored.rawInput
-        else { return }
-        let updated = backend.acceptRescoredNativeSnapshot(rescored)
-        let nextRail = NativeImeRailState(locked: rescored.railLocked, options: rescored.railOptions)
-        let railChanged = nativeImeRail != nextRail
-        if railChanged { nativeImeRail = nextRail }
-        let visualChanged =
-            railChanged
-            || updated.preedit != snapshot.preedit
-            || updated.preeditCaretByte != snapshot.preeditCaretByte
-            || updated.candidates != snapshot.candidates
-            || updated.highlightedIndex != snapshot.highlightedIndex
-            || updated.isLastPage != snapshot.isLastPage
-        if visualChanged {
-            session.refresh()
-        }
-    }
-
     func applyNativeImeRailLock(_ lockedSnap: NativeImeSnapshot, backend: RimeBackend) {
         guard !retired, backend.isNativeImeMiddlewareActive else { return }
         let nextRail =

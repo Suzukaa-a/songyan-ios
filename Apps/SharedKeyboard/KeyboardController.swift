@@ -791,10 +791,6 @@ public final class KeyboardController: ObservableObject {
                     self.optionError = nil
                 }
             }
-            backend.onNativeImeRescored = { [weak self, weak backend] rescored in
-                guard let self, let backend, !self.retired, self.session.engine === backend else { return }
-                self.applyNativeImeRescoredSnapshot(rescored, backend: backend)
-            }
             backend.onNativePrediction = { [weak self, weak backend] in
                 guard let self, let backend, !self.retired, self.session.engine === backend,
                     self.session.mode == .chinese, self.session.pendingCodes.isEmpty,
@@ -828,7 +824,6 @@ public final class KeyboardController: ObservableObject {
         ambiguityReadID = nil
         ambiguityReportSource = nil
         highlightedReadInFlight = nil
-        (session.engine as? RimeBackend)?.onNativeImeRescored = nil
         (session.engine as? RimeBackend)?.onNativePrediction = nil
         nativeImeRail = NativeImeRailState()
         session.retire()
@@ -893,12 +888,11 @@ public final class KeyboardController: ObservableObject {
         guard !retired else { return }
         if let backend = session.engine as? RimeBackend, backend.isNativeImeMiddlewareActive {
             switch action {
-            case .code:
+            case .code, .literal, .letterVariant, .switchKeyboard, .cycleLayout:
+                // Also stops a running rescore: these keys wait for the queued codes to settle.
                 backend.bumpNativeImeGenerationHint()
             case .backspace, .space, .enter:
                 _ = backend.bindUserActionToDisplayedNativeGeneration()
-            case .literal, .letterVariant, .switchKeyboard, .cycleLayout:
-                break
             }
         }
         cancelTier3Trigger()

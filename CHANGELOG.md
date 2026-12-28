@@ -44,6 +44,7 @@
 - 撤销选词后，拼音里的分隔符会消失。
 - 万象拼音在「我的键盘」里没有标准 26 键。
 - 更新带语法模型的输入方案后，可能提示「语法模型没能加载」。
+- 快速打字时候选栏频繁闪动。
 - 「快捷内容」的搜索结果会被键盘挡住。
 - 已安装的输入方案仍显示「下载」。
 
@@ -89,6 +90,7 @@
 - Undoing a selection removed the separators from the pinyin.
 - Wanxiang Pinyin was missing its standard 26-key layout in My Keyboards.
 - Updating an input scheme with a grammar model could show an error saying the model failed to load.
+- The candidate bar flickered during fast typing.
 - The keyboard covered search results in Quick Content.
 - Installed input schemes still showed Download.
 
