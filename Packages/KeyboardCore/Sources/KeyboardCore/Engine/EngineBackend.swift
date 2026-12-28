@@ -81,6 +81,11 @@ public protocol EngineBackend: AnyObject {
     /// selection fall back to in-page selection (only when the target is on the current page).
     func selectCandidateAbsolute(_ index: Int) throws -> EngineSnapshot
 
+    /// A menu may have been reranked without the panel seeing the new order yet.
+    /// Backends with concurrent menu updates must resolve and select in one queue turn.
+    /// Return nil when the displayed word is gone; leave the composition intact.
+    func selectCandidate(_ index: Int, matching text: String, absolute: Bool) throws -> EngineSnapshot?
+
     /// Whether read-only cross-page candidate fetching is supported (does not change the current page/highlight). Default false.
     ///
     /// false means "no browsable candidate pages" = normal termination: callers must not
@@ -181,6 +186,13 @@ public extension EngineBackend {
     ) throws -> String? { nil }
 }
 
+/// Optional reranking after a typing pause or a backspace.
+public protocol Tier3OnDemandTriggering: AnyObject, Sendable {
+    var isTier3OnDemandActive: Bool { get }
+    var isNeuralModelActive: Bool { get }
+    func triggerTier3OnDemand(expectedInput: String, nonce: UInt64, force: Bool) -> EngineSnapshot?
+}
+
 /// Serializes a key batch's engine work with whoever may end the batch early.
 public protocol EngineKeyGate {
     /// Runs one key's engine work, or returns false without running it to end the batch.
@@ -250,6 +262,16 @@ public extension EngineBackend {
     var availableSchemas: [KeyboardSchemaDescriptor] { [] }
     func spellerAlphabet(schemaID: String) -> String? { availableSchemas.first { $0.id == schemaID }?.alphabet }
     func optionStates() throws -> [EngineOptionState] { [] }
+    func selectCandidate(_ index: Int, matching text: String, absolute: Bool) throws -> EngineSnapshot? {
+        let menu = currentSnapshot()
+        let offset = absolute ? menu.pageIndex * menu.pageSize : 0
+        let onPage = !absolute || menu.pageSize == 0 || index / menu.pageSize == menu.pageIndex
+        if onPage, menu.candidates.first(where: { $0.index == index - offset })?.text != text {
+            guard let moved = menu.candidates.first(where: { $0.text == text }) else { return nil }
+            return try selectCandidate(moved.index)
+        }
+        return try absolute ? selectCandidateAbsolute(index) : selectCandidate(index)
+    }
     /// No absolute selection by default: falls back to in-page selection only when the target
     /// absolute index is on the current page; cross-page requests fail explicitly (the host
     /// must not commit a concatenated index as an in-page index).

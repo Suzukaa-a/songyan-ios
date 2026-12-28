@@ -18,6 +18,9 @@ SygrModel* sygr_model_load_fd(int fd);
 /* Free model and unmap memory. */
 void sygr_model_free(SygrModel* model);
 
+/* Distinct for every model loaded, even when a new one reuses the old address. */
+uint64_t sygr_model_serial(const SygrModel* model);
+
 /* Score `word` given preceding `context` (both UTF-8, NUL-terminated) using
  * true Modified Kneser-Ney backoff + signed negative typo penalties.
  * Compatible with librime::Grammar::Query(context, word, is_rear). */

@@ -304,7 +304,8 @@ struct AmbiguityMain {
             check(report64426.spellings.isEmpty, "t9 64426 has no single full-span spelling")
             check(
                 report64426.continuationDelimiter == "'",
-                "t9 64426 reports continuation delimiter ''' (got \(String(describing: report64426.continuationDelimiter)))")
+                "t9 64426 reports continuation delimiter ''' (got \(String(describing: report64426.continuationDelimiter)))"
+            )
             let leadingNi = report64426.leadingSpellings.first(where: { $0.spelling == "ni" })
             check(
                 leadingNi?.spanEnd == 2 && leadingNi?.lockable == true,
@@ -330,7 +331,8 @@ struct AmbiguityMain {
             let prefixLen = prefixLocked.input.utf8.count - 3
             check(
                 tailAfterLock.segment.start == prefixLen && tailAfterLock.segment.end == prefixLocked.input.utf8.count,
-                "t9 tail after prefix lock covers '426' [\(prefixLen),\(prefixLocked.input.utf8.count)) (got [\(tailAfterLock.segment.start),\(tailAfterLock.segment.end)))")
+                "t9 tail after prefix lock covers '426' [\(prefixLen),\(prefixLocked.input.utf8.count)) (got [\(tailAfterLock.segment.start),\(tailAfterLock.segment.end)))"
+            )
             check(
                 tailAfterLock.spellings == ["hao"],
                 "t9 tail after prefix lock spells ['hao'] (got \(tailAfterLock.spellings))")
@@ -339,7 +341,9 @@ struct AmbiguityMain {
                 expectedInput: prefixLocked.input, segmentStart: 0, segmentEnd: prefixLen,
                 expectedSpelling: "ni", reducedCode: "64")
             check(prefixRestore == .applied, "t9 prefix lock restore -> applied (got \(prefixRestore))")
-            check(engine.state().input == "64426", "t9 prefix lock restore recovers '64426' (got '\(engine.state().input)')")
+            check(
+                engine.state().input == "64426",
+                "t9 prefix lock restore recovers '64426' (got '\(engine.state().input)')")
             engine.clearComposition()
 
             // Persistent lock across continued digits: lock `64` -> `ni`, then feed `'` + `426`.
@@ -366,7 +370,9 @@ struct AmbiguityMain {
                 expectedInput: atBoundary, segmentStart: 0, segmentEnd: atBoundary.utf8.count,
                 expectedSpelling: "ni", reducedCode: "64")
             check(boundaryRestore == .applied, "t9 trailing delimiter restore -> applied (got \(boundaryRestore))")
-            check(engine.state().input == "64", "t9 trailing delimiter restore recovers '64' (got '\(engine.state().input)')")
+            check(
+                engine.state().input == "64",
+                "t9 trailing delimiter restore recovers '64' (got '\(engine.state().input)')")
             engine.clearComposition()
 
             // ---- P0 #3: OpenCC Traditional Chinese (ShadowCandidate) readings preserved ----
@@ -381,10 +387,12 @@ struct AmbiguityMain {
                     "t9 zht 486 produces Traditional 國 (got \(zhtPage.map(\.text)))")
                 check(
                     tradGuo?.readingsComplete == true && tradGuo?.readingPaths?.contains(["guo"]) == true,
-                    "t9 zht ShadowCandidate 國 keeps readingsComplete=true and path [guo] (got complete=\(String(describing: tradGuo?.readingsComplete)) paths=\(String(describing: tradGuo?.readingPaths)))")
+                    "t9 zht ShadowCandidate 國 keeps readingsComplete=true and path [guo] (got complete=\(String(describing: tradGuo?.readingsComplete)) paths=\(String(describing: tradGuo?.readingPaths)))"
+                )
                 check(
                     zhtState.highlightedSpelling == "guo",
-                    "t9 zht ShadowCandidate 國 decodes highlightedSpelling='guo' (got '\(zhtState.highlightedSpelling)')")
+                    "t9 zht ShadowCandidate 國 decodes highlightedSpelling='guo' (got '\(zhtState.highlightedSpelling)')"
+                )
                 engine.clearComposition()
                 engine.setOption("zht", value: false)
             }

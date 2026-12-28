@@ -440,6 +440,23 @@ void Test3_T9BackspaceAndCursorTorture() {
   std::printf("[PASS] Test3_T9BackspaceAndCursorTorture\n");
 }
 
+void TestUndoRestoresSpellingBoundary() {
+  auto lex = BuildRichLexicon();
+  lex->AddWord(InputMode::kPinyin26, {"xi"}, "西", -1.f);
+  lex->AddWord(InputMode::kPinyin26, {"an"}, "安", -1.f);
+  lex->AddWord(InputMode::kPinyin26, {"xian"}, "先", -0.5f);
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", false));
+  assert(eng.InputString("xi'an"));
+  const int west = FindCand(eng.GetSnapshot(), "西");
+  assert(west >= 0 && eng.SelectCandidate(west));
+  assert(eng.GetSnapshot().raw_input == "an");
+  assert(eng.MoveCursor(0) && eng.Backspace());
+  const auto restored = eng.GetSnapshot();
+  assert(restored.raw_input == "xi'an" && restored.cursor_pos == 3);
+  assert(FindCand(restored, "先") < 0);
+}
+
 // -----------------------------------------------------------------------------
 // Test 4: All 11 Fuzzy Pinyin Presets (incl. -an/-ang isolation & simultaneous)
 // -----------------------------------------------------------------------------
@@ -457,6 +474,24 @@ void Test4_T9All11FuzzyPresets() {
   cfg.fuzzy_flags = kFuzzyZhZ;
   eng.SetConfig(cfg);
   assert(FindCand(eng.GetSnapshot(0, 32), "知道") >= 0);
+
+  assert(eng.GetSnapshot(0, 32).preedit == "zi dao");
+
+  // Reng uses a fourth key. Locking ren must not leave an extra g
+  // at the start of the following syllable.
+  lex->AddWord(InputMode::kPinyin26, {"ren", "min"}, "人民", -1.f);
+  cfg.fuzzy_flags = kFuzzyEnEng;
+  eng.SetConfig(cfg);
+  eng.Clear();
+  eng.InputString(LettersToT9Digits("rengmin"));
+  auto fuzzy = eng.GetSnapshot(0, 32);
+  assert(FindCand(fuzzy, "人民") >= 0);
+  assert(fuzzy.preedit == "reng min");
+  assert(!fuzzy.rail_options.empty());
+  const auto& ren = fuzzy.rail_options.front();
+  assert(ren.spelling == "ren" && ren.span_end == 4);
+  assert(eng.LockSyllable(ren.spelling, ren.span_start, ren.span_end));
+  assert(FindCand(eng.GetSnapshot(0, 32), "人民") >= 0);
 
   // Plain -an/-ang MUST NOT leak into -ian/-iang!
   cfg.fuzzy_flags = kFuzzyAnAng;
@@ -579,6 +614,41 @@ void Test5_UnboundedHomophonePagination() {
   assert(p2.candidates.size() == 64);
   assert(p2.has_more);
   assert(FindCand(p2, "字240") >= 0);
+
+  // Page beyond the primary word choices without dropping the last
+  // existing choice or learning the first word on the page by mistake.
+  for (bool phone : {false, true}) {
+    auto dictionary = std::make_shared<InMemoryImeLexicon>();
+    float score = -1.f;
+    for (auto text : {"显示", "现实", "先是", "限时", "现时", "县市", "现世",
+                      "闲适", "闲时", "闲事", "仙师", "线是", "显式"}) {
+      dictionary->AddWord(InputMode::kPinyin26, {"xian", "shi"}, text, score);
+      score -= .25f;
+    }
+    dictionary->AddWord(InputMode::kPinyin26, {"xiao", "shi"}, "小时", -.5f);
+    ImeEngine phrases(dictionary, std::make_shared<MockLMScorer>());
+    assert(phrases.ConfigureForSchema("songyan_pinyin", phone));
+    const char* keys = phone ? "9426744" : "xianshi";
+    assert(phrases.InputString(keys));
+    auto first = phrases.GetSnapshotFast(0, 6);
+    assert(FindCand(first, phone ? "小时" : "显示") == 0 && first.has_more);
+    assert(phrases.RescoreIfCurrent(first.generation));
+    auto more = phrases.GetSnapshotFast(6, 24);
+    int index = FindCand(more, "显式");
+    assert(index >= 0 && FindCand(more, "线是") >= 0);
+    std::string committed;
+    assert(phrases.SelectCandidate(6 + index, &committed));
+    assert(committed == "显式" && phrases.GetSnapshot().raw_input.empty());
+    assert(phrases.InputString(keys));
+    if (phone) {
+      assert(phrases.LockSyllable("xiao", 0, 4));
+      assert(FindCand(phrases.GetSnapshot(), "显式") < 0);
+      assert(phrases.UnlockLast());
+    }
+    const int learned = FindCand(phrases.GetSnapshot(), "显式");
+    assert(learned >= 0 && learned < 6 + index && phrases.DeleteCandidate(learned));
+    assert(FindCand(phrases.GetSnapshot(), "显式") == 6 + index);
+  }
   std::printf("[PASS] Test5_UnboundedHomophonePagination\n");
 }
 
@@ -636,6 +706,19 @@ void Test6_NeuralRescorerAndNextWordPredict() {
     }
     i += step;
   }
+  // Punctuation reaches the editor without the decoder. It must extend the kept window, not
+  // replace it: the model reuses its state only while the beginning stays the same.
+  sentence += "，";
+  assert(eng.SetContextLeft(sentence) == prefill + "，");
+  assert(eng.SetContextLeft(sentence) == prefill + "，");
+  // Text that no longer contains the window starts a new one, already short enough to grow.
+  const auto elsewhere = eng.SetContextLeft("再见" + sentence.substr(0, 192));
+  assert(elsewhere.size() <= 128 && sentence.substr(0, 192).ends_with(elsewhere));
+  eng.Clear();
+  // An apostrophe alone spells nothing.
+  eng.InputString("6'");
+  assert(eng.MoveCursor(1) && eng.Backspace());
+  for (const auto& c : eng.GetSnapshot(0, 16).candidates) assert(!c.text.empty());
   eng.Clear();
   eng.SetContextLeft("今天");
   assert(!eng.PredictNextWords(4).empty());
@@ -1374,8 +1457,7 @@ void Test19_T9LongSentenceZeroKeystrokeCollapse() {
     assert(snap.preedit != broken_t9.substr(0, i + 1));
   }
 
-  // 3. 26-key trailing unparseable char (`nihaov` with typo disabled) keeps full span and
-  // readable preedit; bare invalid keys (`v`, `vv`) never produce empty-text candidates.
+  // A readable prefix must not consume the next key when corrections are off.
   eng.Clear();
   assert(eng.ConfigureForSchema("songyan_pinyin", /*is_t9_layout=*/false));
   ImeConfig cfg = eng.Config();
@@ -1385,8 +1467,11 @@ void Test19_T9LongSentenceZeroKeystrokeCollapse() {
   auto s_26 = eng.GetSnapshot(0, 8);
   assert(!s_26.candidates.empty());
   assert(s_26.candidates[0].text == "你好");
-  assert(s_26.candidates[0].span_end == 6);
   assert(s_26.preedit == "ni hao v");
+  std::string committed;
+  assert(eng.SelectCandidate(0, &committed) && committed.empty());
+  auto remaining = eng.GetSnapshot();
+  assert(remaining.committed_prefix == "你好" && remaining.raw_input == "v");
 
   eng.Clear();
   assert(eng.InputString("v"));
@@ -1395,6 +1480,35 @@ void Test19_T9LongSentenceZeroKeystrokeCollapse() {
   assert(eng.InputKey('v'));
   auto s_vv = eng.GetSnapshot(0, 8);
   for (const auto& c : s_vv.candidates) assert(!c.text.empty());
+
+  for (bool paired : {false, true}) {
+    eng.Clear();
+    assert(eng.ConfigureForSchema(paired ? "songyan_flypy" : "songyan_pinyin", false));
+    cfg = eng.Config();
+    cfg.enable_typo = false;
+    eng.SetConfig(cfg);
+    assert(eng.InputString(paired ? "niqhc" : "niqhao"));
+    const auto choices = eng.GetSnapshot();
+    assert(FindCand(choices, "你好") < 0);
+    // The initial q may also have a valid reading of its own.
+    const int ni = FindCand(choices, "你");
+    assert(ni >= 0 && eng.SelectCandidate(ni, &committed) && committed.empty());
+    remaining = eng.GetSnapshot();
+    assert(remaining.committed_prefix == "你");
+    assert(remaining.raw_input == (paired ? "qhc" : "qhao"));
+    assert(eng.MoveCursor(1) && eng.Backspace());
+    assert(eng.SelectCandidate(0, &committed) && committed == "你好");
+  }
+
+  eng.Clear();
+  assert(eng.ConfigureForSchema("songyan_pinyin", true));
+  cfg = eng.Config();
+  cfg.enable_typo = false;
+  eng.SetConfig(cfg);
+  assert(eng.InputString("764426"));
+  assert(FindCand(eng.GetSnapshot(), "你好") < 0);
+  assert(eng.MoveCursor(1) && eng.Backspace());
+  assert(eng.SelectCandidate(0, &committed) && committed == "你好");
 
   std::printf("[PASS] Test19_T9LongSentenceZeroKeystrokeCollapse\n");
 }
@@ -1462,6 +1576,7 @@ int main() {
   Test2_T9MultiPrefixChainedLock();
   TestT9PartialChoiceKeepsLaterReadings();
   Test3_T9BackspaceAndCursorTorture();
+  TestUndoRestoresSpellingBoundary();
   Test4_T9All11FuzzyPresets();
   TestPhoneticAlternatives();
   Test5_UnboundedHomophonePagination();

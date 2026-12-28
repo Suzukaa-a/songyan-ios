@@ -176,8 +176,7 @@ fi
 say "compile + link harness"
 PKG="${PROJECT_ROOT}/Packages"
 # Learning bridge C adapter: same -fno-modules + original public header ABI the
-# SPM target uses. RimeEngine.swift references RimeLearningBackup.swift, so the
-# explicit wrapper list gains that file and the link gains the adapter object.
+# SPM target uses. Build the full bridge so the engine's dependencies stay in sync.
 say "compile learning C adapter"
 MACOS_SDK="$(xcrun --sdk macosx --show-sdk-path)"
 python3 "${PROJECT_ROOT}/Tools/BuildRimeIOS/scripts/build-learning-support.py" \
@@ -191,15 +190,7 @@ swiftc -O -Xcc -fmodule-map-file="${RUN_DIR}/RimeKitModule/module.modulemap" \
   -I "${RUN_DIR}/RimeKitModule" -I "${MAC_PREFIX}/include" -I "${RUN_DIR}/learning-support/module" \
   "${IOS_TOOLS_DIR}/harness-mac/ambiguity-main.swift" \
   "${RUN_DIR}/HarnessResources.swift" \
-  "${PKG}/RimeBridge/Sources/RimeBridge/RimeText.swift" \
-  "${PKG}/RimeBridge/Sources/RimeBridge/RimeModels.swift" \
-  "${PKG}/RimeBridge/Sources/RimeBridge/RimeKey.swift" \
-  "${PKG}/RimeBridge/Sources/RimeBridge/RimeEngine.swift" \
-  "${PKG}/RimeBridge/Sources/RimeBridge/RimeEngine+Maintenance.swift" \
-  "${PKG}/RimeBridge/Sources/RimeBridge/RimeEngine+SchemaConfig.swift" \
-  "${PKG}/RimeBridge/Sources/RimeBridge/RimeEngine+Snapshot.swift" \
-  "${PKG}/RimeBridge/Sources/RimeBridge/RimeEngine+Spelling.swift" \
-  "${PKG}/RimeBridge/Sources/RimeBridge/RimeLearningBackup.swift" \
+  "${PKG}"/RimeBridge/Sources/RimeBridge/*.swift \
   "${RUN_DIR}/rime_bridge.o" "${RUN_DIR}/rime_spelling.o" "${RUN_DIR}/rime_display_map.o" \
   "${RUN_DIR}/learning-support/RimeLeversSupport.o" \
   "${MAC_LINK_FLAGS[@]}" \

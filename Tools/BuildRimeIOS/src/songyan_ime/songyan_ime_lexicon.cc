@@ -9,6 +9,7 @@
 #include <bitset>
 
 #ifdef SONGYAN_IME_WITH_RIME
+#include "songyan_ime_lattice.h"
 #include "songyan_ime_spelling.h"
 
 #include <filesystem>
@@ -533,11 +534,10 @@ class RimeTableLexicon final : public IImeLexicon {
       code.push_back(rid);
     }
 
-    const size_t max_scan = (len > 3) ? 128 : kShortPhraseScanLimit;
+    const size_t max_scan = (len > 3) ? kLongPhraseScanLimit : kShortPhraseScanLimit;
     for (const auto& table : dict_->tables()) {
       if (!table || !table->IsOpen()) continue;
-      rime::TableAccessor acc =
-          (len == 1) ? table->QueryWords(code[0]) : table->QueryPhrases(code);
+      rime::TableAccessor acc = QueryPhrases(table.get(), code);
       size_t scanned = 0;
       size_t taken = 0;
       while (!acc.exhausted() && taken < max_results && scanned < max_scan) {
@@ -712,6 +712,112 @@ class RimeTableLexicon final : public IImeLexicon {
     user_lookup_cache_.emplace(std::move(key), std::move(cached));
   }
 
+  static constexpr size_t kLongPhraseScanLimit = 128;
+
+  // The deployed table indexes the first three syllables. Read its actual
+  // tails, including newly imported words, instead of multiplying ambiguous
+  // keys through every syllable in a long word.
+  std::vector<std::vector<uint16_t>> LookupLongReadings(
+      const SyllableLattice& lat, size_t min_length, size_t max_length,
+      bool include_user_words) const override {
+    std::vector<std::vector<uint16_t>> words;
+    constexpr size_t head = rime::Code::kIndexCodeMaxLength;
+    constexpr size_t kPrefixLimit = 128;
+    constexpr size_t kReadingLimit = 12;
+    // One extra ID asks for the tail index instead of three-syllable words.
+    rime::Code code;
+    code.resize(head + 1);
+    std::vector<uint16_t> path(max_length);
+    auto exact = [&](const LatticeEdge& e) {
+      return e.is_exact && !e.is_fuzzy && !e.is_typo && e.penalty == 0.f &&
+             e.syllable_id < our_to_rime_.size();
+    };
+    size_t budget = kPrefixLimit;
+    auto append = [&](size_t length) {
+      const auto last = path.begin() + length;
+      if (std::none_of(words.begin(), words.end(), [&](const auto& prior) {
+            return std::equal(path.begin(), last, prior.begin(), prior.end());
+          })) {
+        words.emplace_back(path.begin(), last);
+        if (words.size() == kReadingLimit) budget = 0;
+      }
+    };
+    auto collect = [&](size_t p) {
+      --budget;
+      // A phrase learned across several selections need not exist in any
+      // table. Match only complete spellings under this three-syllable prefix.
+      if (include_user_words && user_dict_ && user_dict_->loaded() && !empty_user_prefix_[path[0]]) {
+        std::string prefix;
+        for (size_t i = 0; i < head; ++i) {
+          prefix.append(SyllableSpelling(mode_, path[i]));
+          prefix.push_back(' ');
+        }
+        rime::UserDictEntryIterator it;
+        user_dict_->LookupWords(&it, prefix, /*predictive=*/true, kLongPhraseScanLimit);
+        for (; !it.exhausted(); it.Next()) {
+          auto entry = it.Peek();
+          if (!entry || entry->commit_count <= 0) continue;
+          std::string_view tail = entry->custom_code;
+          tail.remove_prefix(prefix.size());
+          size_t pos = p, length = head;
+          while (pos < lat.length && length < max_length && !tail.empty()) {
+            auto split = tail.find(' ');
+            if (split == std::string_view::npos) break;
+            const auto id = LookupMandarinId(tail.substr(0, split));
+            const auto& edges = lat.edges[pos];
+            auto edge = std::find_if(edges.begin(), edges.end(), [&](const auto& e) {
+              return exact(e) && id == e.syllable_id;
+            });
+            if (edge == edges.end()) break;
+            tail.remove_prefix(split + 1);
+            path[length++] = id;
+            pos = edge->end;
+          }
+          if (tail.empty() && pos == lat.length && length >= min_length) append(length);
+          if (words.size() == kReadingLimit) return;
+        }
+      }
+      for (const auto& table : dict_->tables()) {
+        if (!table || !table->IsOpen()) continue;
+        auto cursor = table->QueryPhrases(code);
+        for (size_t scanned = 0; !cursor.exhausted() && scanned < kLongPhraseScanLimit;
+             cursor.Next(), ++scanned) {
+          const auto* tail = cursor.extra_code();
+          if (!tail || head + tail->size < min_length || head + tail->size > max_length ||
+              lat.length - p > tail->size * kMaxSyllableKeys) continue;
+          size_t pos = p, j = 0;
+          for (; j < tail->size && pos < lat.length; ++j) {
+            const auto& edges = lat.edges[pos];
+            auto it = std::find_if(edges.begin(), edges.end(), [&](const auto& edge) {
+              return exact(edge) && our_to_rime_[edge.syllable_id] == tail->at[j];
+            });
+            if (it == edges.end()) break;
+            path[head + j] = it->syllable_id;
+            pos = it->end;
+          }
+          if (j == tail->size && pos == lat.length) append(head + j);
+          if (words.size() == kReadingLimit) return;
+        }
+      }
+    };
+    auto visit = [&](auto&& self, size_t p, size_t depth) -> void {
+      for (const auto& e : lat.edges[p]) {
+        if (!budget || !e.is_exact) return;
+        if (!exact(e) || e.end == lat.length || !lat.strict_can_reach_end[e.end] ||
+            lat.length - e.end > (max_length - depth - 1) * kMaxSyllableKeys ||
+            lat.length - e.end < min_length - depth - 1) continue;
+        const auto id = our_to_rime_[e.syllable_id];
+        if (id < 0) continue;
+        code[depth] = id;
+        path[depth] = e.syllable_id;
+        if (depth + 1 == head) collect(e.end);
+        else self(self, e.end, depth + 1);
+      }
+    };
+    if (valid_ && !IsJyutpingMode(mode_)) visit(visit, 0, 0);
+    return words;
+  }
+
   void LookupAbbrevPhrases(InputMode mode,
                             std::string_view raw_code,
                             size_t max_results,
@@ -791,6 +897,39 @@ class RimeTableLexicon final : public IImeLexicon {
                      std::vector<EnglishEntry>& out) const override {
     out.clear();
     if (!en_dict_ || !en_dict_->loaded() || key.empty() || max_results == 0) return;
+
+    // A two-key abbreviation has at most sixteen spellings. Query just
+    // those rows rather than building the full English index one key early.
+    if (folded_t9 && key.size() == 2) {
+      auto* prism = en_dict_->prism().get();
+      auto* table = en_dict_->primary_table().get();
+      if (!prism || !table || !IsT9Digit(key[0]) || !IsT9Digit(key[1])) return;
+      auto collect = [&](const std::string& spelling) {
+        int id = -1;
+        if (!prism->GetValue(spelling, &id) || id < 0) return false;
+        for (auto it = prism->QuerySpelling(id); !it.exhausted(); it.Next()) {
+          const auto rid = it.syllable_id();
+          const auto code = ToLowerAscii(table->GetSyllableById(rid));
+          if (code.size() != 2 || LettersToT9Digits(code) != key) continue;
+          auto row = table->QueryWords(rid);
+          if (row.exhausted() || !row.entry()) continue;
+          const auto weight = static_cast<float>(row.entry()->weight) - en_base_norm_;
+          out.push_back({table->GetEntryText(*row.entry()), code, weight, true});
+        }
+        return true;
+      };
+      // A keyboard adapter has a digit prism. A plain source schema has letters.
+      if (!collect(std::string(key))) {
+        static constexpr std::string_view starts = "adgjmptw{";
+        const auto i = key[0] - '2', j = key[1] - '2';
+        for (char a = starts[i]; a < starts[i + 1]; ++a)
+          for (char b = starts[j]; b < starts[j + 1]; ++b) collect(std::string{a, b});
+      }
+      std::stable_sort(out.begin(), out.end(),
+                       [](const auto& a, const auto& b) { return a.log_prob > b.log_prob; });
+      if (out.size() > max_results) out.resize(max_results);
+      return;
+    }
 
     if (folded_t9) {
       const auto digits = FoldedCode(key);
@@ -882,7 +1021,11 @@ class RimeTableLexicon final : public IImeLexicon {
       float score;
       std::string focused;
       std::string label;
+      // A neighbouring word may share only one character with a tapped word.
+      // Keep the change if another phrase also supports it inside the tap.
+      bool edge_only;
     };
+    [[maybe_unused]] bool whole_word = false;
     std::vector<Option> options;
     auto offer = [&](size_t at, size_t count, std::string_view word, float prior) {
       // Compare the displayed forms so a tap doesn't rewrite the surrounding script.
@@ -913,6 +1056,7 @@ class RimeTableLexicon final : public IImeLexicon {
         to = i + 1;
         right = p;
       }
+      if (!edits && at == first && at + count == last) whole_word = true;
       if (!hit) return;
       focused.append(slice(std::min(last, at + count), last));
       const float score = prior + 2.f * (float(count) - 2.f) - 2.f * (edits - 1);
@@ -921,13 +1065,15 @@ class RimeTableLexicon final : public IImeLexicon {
       const bool show_word = count > 1 && count <= 6 && first + 1 == last &&
                              from == first && to == last;
       Option proposal{from, to, count, std::string(left, right), score, std::move(focused),
-                      show_word ? std::string(word) : std::string{}};
+                      show_word ? std::string(word) : std::string{},
+                      last > first + 1 && (at + count <= first + 1 || at + 1 >= last)};
       for (auto& old : options) {
         if (old.focused != proposal.focused) continue;
         // Do not change a neighbouring pronoun when a local edit fixes the same word.
         const bool local = first <= from && to <= last;
         const bool old_local = first <= old.from && old.to <= last;
         if (local != old_local ? local : score > old.score) std::swap(old, proposal);
+        old.edge_only &= proposal.edge_only;
         // A longer phrase can provide useful evidence while adding an unrelated
         // prefix to the button. Prefer its shorter, independently attested suffix.
         const size_t n = proposal.label.size();
@@ -1017,7 +1163,9 @@ class RimeTableLexicon final : public IImeLexicon {
 #ifdef SONGYAN_IME_WITH_SYLM
     // Compare identical amounts of context, including the following characters.
     // Never reuse the incremental cache that belongs to the editing cursor.
-    if (options.size() >= 2) {
+    const bool compare_original = whole_word && std::any_of(
+        options.begin(), options.end(), [](const auto& option) { return option.edge_only; });
+    if (options.size() >= 2 || compare_original) {
       std::unique_ptr<sylm_session_t, decltype(&sylm_session_free)> session(
           sylm_rime_create_review_session(), sylm_session_free);
       if (session) {
@@ -1028,23 +1176,40 @@ class RimeTableLexicon final : public IImeLexicon {
         }
         r = std::min(letters.size() - 1, r + 6);
         auto left = slice(l > 24 ? l - 24 : 0, l);
-        std::array<std::string, 8> phrases;
-        std::array<const char*, 8> pointers;
-        std::array<float, 8> scores;
+        std::array<std::string, 9> phrases;
+        std::array<const char*, 9> pointers;
+        std::array<float, 9> scores;
         for (size_t i = 0; i < options.size(); ++i) {
           const auto& option = options[i];
           phrases[i] = std::string(slice(l, option.from)) + option.replacement;
           phrases[i].append(slice(option.to, r));
           pointers[i] = phrases[i].c_str();
         }
+        size_t size = options.size();
+        if (compare_original) {
+          phrases[size] = slice(l, r);
+          pointers[size] = phrases[size].c_str();
+          ++size;
+        }
         if (sylm_session_set_context(session.get(), left.data(), left.size()) >= 0 &&
-            sylm_score_candidates(session.get(), pointers.data(), options.size(), scores.data(), 0) == 0 &&
-            std::all_of(scores.begin(), scores.begin() + options.size(),
+            sylm_score_candidates(session.get(), pointers.data(), size, scores.data(), 0) == 0 &&
+            std::all_of(scores.begin(), scores.begin() + size,
                         [](float value) { return std::isfinite(value); })) {
-          // A new multi-syllable name can be absent from the typing model.
-          // Reward the extra matching syllables and let context break ties.
-          for (size_t i = 0; i < options.size(); ++i)
-            options[i].score = scores[i] + 2.f * float(options[i].length);
+          // Keep names and new words even when the typing model has never
+          // seen them. Only veto weak fragments of a known multi-character word.
+          constexpr float kEdgeGap = 5.5f;
+          size_t kept = 0;
+          for (size_t i = 0; i < options.size(); ++i) {
+            auto& option = options[i];
+            if (compare_original && option.edge_only &&
+                scores[options.size()] - scores[i] > kEdgeGap)
+              continue;
+            // Reward longer matches, including recent hotwords.
+            option.score = scores[i] + 2.f * float(option.length);
+            if (kept != i) options[kept] = std::move(option);
+            ++kept;
+          }
+          options.resize(kept);
           std::stable_sort(options.begin(), options.end(), higher);
         }
       }
@@ -1059,14 +1224,14 @@ class RimeTableLexicon final : public IImeLexicon {
     return result;
   }
 
-  std::vector<T9Alternative> T9Alternatives(
+  std::vector<SentenceAlternative> SentenceAlternatives(
       std::string_view raw, const std::string& text, const std::vector<uint16_t>& ids,
       const std::vector<float>& scores, const ImeGeneration& generation) const override {
 #ifdef SONGYAN_IME_WITH_SYLM
     // The mapped grammar belongs to the current scheme, not to this lexicon.
     auto* model = sylm_rime_current_grammar();
     if (spelling_ && model) {
-      return spelling_->T9Alternatives(raw, text, ids, scores, generation,
+      return spelling_->SentenceAlternatives(raw, text, ids, scores, generation,
                                      [model](const std::string& left, const std::string& word) {
                                        return sygr_query(model, left.c_str(), word.c_str(), 0);
                                      });
@@ -1077,23 +1242,25 @@ class RimeTableLexicon final : public IImeLexicon {
 
   std::vector<SpellingMatch> LookupSpellings(std::string_view raw, const std::string& left,
                                              const ImeGeneration& generation,
-                                             SpellingSearch search) const override {
+                                             SpellingSearch search,
+                                             const SyllableLattice* fuzzy) const override {
     if (!spelling_) return {};
+    if (search == SpellingSearch::kKeypadTerm)
+      return spelling_->Match(raw, generation, {}, false, nullptr, search);
     if (search == SpellingSearch::kWord) return spelling_->Match(raw, generation);
     // A schema change can replace the mapped grammar after this lexicon is bound.
 #ifdef SONGYAN_IME_WITH_SYLM
     if (auto* grammar = sylm_rime_current_grammar()) {
-      // Several segmentations can share the last three characters and
-      // the same next word. Their score is identical in this composition.
-      struct TailScore {
-        char text[24];
-        uint8_t used;
-        uint8_t split;
-        double score;
-      };
-      TailScore table[128];
-      std::bitset<128> occupied;
-      auto score_tail = [grammar, &left, &table, &occupied](const std::string& text, size_t offset) {
+      // Several segmentations share the last three characters and the same next word, and the
+      // next key asks for nearly all of them again.
+      if (!tail_scores_) tail_scores_ = std::make_unique<TailScores>();
+      auto& memo = *tail_scores_;
+      if (const auto serial = sygr_model_serial(grammar); memo.grammar != serial || memo.left != left) {
+        memo.table.fill({});
+        memo.grammar = serial;
+        memo.left = left;
+      }
+      auto score_tail = [grammar, &left, &table = memo.table](const std::string& text, size_t offset) {
         // The bundled character grammar and its typo spans use at most four
         // code points. A Han-only prefix needs just three for the next word.
         size_t start = offset;
@@ -1106,7 +1273,7 @@ class RimeTableLexicon final : public IImeLexicon {
         const auto split = offset - start;
         const auto slot = std::hash<std::string_view>{}(key) % std::size(table);
         auto& entry = table[slot];
-        if (occupied[slot] && entry.used == key.size() && entry.split == split &&
+        if (entry.used == key.size() && entry.split == split &&
             !std::memcmp(entry.text, key.data(), key.size()))
           return entry.score;
         const auto prefix = text.substr(start, split);
@@ -1120,7 +1287,6 @@ class RimeTableLexicon final : public IImeLexicon {
           score = fresh + .8 * (continued - fresh) + 4.0;
         }
         if (key.size() <= sizeof(entry.text)) {
-          occupied.set(slot);
           entry.used = static_cast<uint8_t>(key.size());
           entry.split = static_cast<uint8_t>(split);
           std::memcpy(entry.text, key.data(), key.size());
@@ -1135,10 +1301,10 @@ class RimeTableLexicon final : public IImeLexicon {
 #else
       constexpr auto prepare = nullptr;
 #endif
-      return spelling_->Match(raw, generation, {}, false, prepare, search, score_tail);
+      return spelling_->Match(raw, generation, {}, false, prepare, search, score_tail, fuzzy);
     }
 #endif
-    if (search == SpellingSearch::kInitials) return {};
+    if (fuzzy || search == SpellingSearch::kInitials) return {};
     return spelling_->Match(raw, generation, {}, false, nullptr, search);
   }
 
@@ -1235,16 +1401,70 @@ class RimeTableLexicon final : public IImeLexicon {
 
   bool HasEnglishDict() const { return en_dict_ && en_dict_->loaded(); }
 
+  // The beam converts the same few words again for every path and every key.
   std::string ConvertScript(std::string_view text) const override {
     if (!opencc_ || text.empty()) return std::string(text);
+    std::string source(text);
+    if (auto it = script_cache_.find(source); it != script_cache_.end()) return it->second;
     try {
-      return opencc_->Convert(std::string(text));
+      std::string converted = opencc_->Convert(source);
+      if (script_cache_.size() >= kScriptCacheLimit) script_cache_.clear();
+      return script_cache_.emplace(std::move(source), std::move(converted)).first->second;
     } catch (...) {
-      return std::string(text);
+      return source;
     }
   }
 
  private:
+  // `used` is zero in an empty slot: a word always has at least one byte.
+  struct TailScore {
+    char text[24];
+    uint8_t used;
+    uint8_t split;
+    double score;
+  };
+  struct TailScores {
+    uint64_t grammar = 0;
+    std::string left;
+    std::array<TailScore, 1024> table{};
+  };
+  static constexpr size_t kScriptCacheLimit = 1024;
+  static constexpr size_t kIndexLevels = 3;  // rime::Code::kIndexCodeMaxLength
+
+  // One table's position on the way down to the last phrase looked up.
+  struct PhraseCursor {
+    rime::table::Index* index = nullptr;
+    std::unique_ptr<rime::TableQuery> query;
+    std::array<rime::SyllableId, kIndexLevels> path{};
+    size_t depth = 0;  // Can exceed the query's level: the rest of `path` leads nowhere.
+  };
+
+  // rime::Table::QueryPhrases walks from the root every time, while nearly all of the keypad's
+  // chains share their first syllables with the chain before them.
+  rime::TableAccessor QueryPhrases(rime::Table* table, const rime::Code& code) const {
+    struct Access : rime::Table {
+      static rime::table::Index* Index(rime::Table* table) { return table->*(&Access::index_); }
+    };
+    auto* index = Access::Index(table);
+    auto& cursor = phrase_cursors_[table];
+    if (!cursor.query || cursor.index != index) {
+      cursor.index = index;
+      cursor.query = std::make_unique<rime::TableQuery>(index);
+      cursor.depth = 0;
+    }
+    const size_t depth = std::min(code.size() - 1, kIndexLevels);
+    size_t shared = 0;
+    while (shared < cursor.depth && shared < depth && cursor.path[shared] == code[shared]) ++shared;
+    while (cursor.query->level() > shared) cursor.query->Backdate();
+    for (cursor.depth = shared; cursor.depth < depth; ++cursor.depth) {
+      const auto syllable = code[cursor.depth];
+      if (cursor.query->level() == cursor.depth) cursor.query->Advance(syllable);
+      cursor.path[cursor.depth] = syllable;
+    }
+    if (cursor.query->level() != depth) return {};
+    return cursor.query->Access(depth == kIndexLevels ? -1 : code[depth]);
+  }
+
   std::vector<rime::SyllableId> VoiceReadings(std::string_view glyph) const {
     std::string word(glyph), codes;
     if (!reverse_->ReverseLookup(word, &codes)) return {};
@@ -1303,6 +1523,7 @@ class RimeTableLexicon final : public IImeLexicon {
   }
 
   void InitOpencc(rime::Config* config, rime::Context* context) {
+    script_cache_.clear();
     if (!context) return;
     std::string cfg_name;
     if (IsJyutpingMode(mode_)) {
@@ -1353,7 +1574,7 @@ class RimeTableLexicon final : public IImeLexicon {
       if (tab == std::string::npos || tab == 0) continue;
       std::string key = line.substr(0, tab);
       std::string vals = line.substr(tab + 1);
-      auto& vec = emoji_map_[std::move(key)];
+      auto& vec = emoji_map_[key];
       size_t p = 0;
       while (p < vals.size()) {
         while (p < vals.size() && vals[p] == ' ') ++p;
@@ -1478,6 +1699,9 @@ class RimeTableLexicon final : public IImeLexicon {
   mutable std::array<bool, 8> en_t9_built_{};
   mutable std::array<std::vector<EnT9Item>, 8> en_t9_index_;
   mutable std::vector<bool> empty_user_prefix_;
+  mutable std::unordered_map<const rime::Table*, PhraseCursor> phrase_cursors_;
+  mutable std::unordered_map<std::string, std::string> script_cache_;
+  mutable std::unique_ptr<TailScores> tail_scores_;
   mutable std::unordered_map<uint16_t, std::vector<CachedCharacter>> single_char_cache_;
   mutable std::unordered_map<std::string, std::vector<LexiconEntry>> user_lookup_cache_;
   bool valid_ = false;

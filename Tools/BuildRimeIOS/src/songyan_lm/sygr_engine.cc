@@ -1,6 +1,7 @@
 #include "songyan_grammar.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -80,12 +81,18 @@ inline uint32_t read_u32_unaligned(const uint8_t* p) {
   return v;
 }
 
-inline uint64_t hash_bytes(const uint8_t* data, size_t len) {
-  uint64_t h = 14695981039346656037ULL;
-  for (size_t i = 0; i < len; ++i) {
+constexpr uint64_t kHashSeed = 14695981039346656037ULL;
+
+inline uint64_t hash_more(uint64_t h, const uint32_t* cps, size_t n) {
+  const auto* data = reinterpret_cast<const uint8_t*>(cps);
+  for (size_t i = 0; i < n * sizeof(uint32_t); ++i) {
     h ^= static_cast<uint64_t>(data[i]);
     h *= 1099511628211ULL;
   }
+  return h;
+}
+
+inline uint64_t hash_finish(uint64_t h) {
   h ^= h >> 33;
   h *= 0xff51afd7ed558ccdULL;
   h ^= h >> 33;
@@ -95,7 +102,7 @@ inline uint64_t hash_bytes(const uint8_t* data, size_t len) {
 }
 
 inline uint64_t hash_codepoints(const uint32_t* cps, size_t n) {
-  return hash_bytes(reinterpret_cast<const uint8_t*>(cps), n * sizeof(uint32_t));
+  return hash_finish(hash_more(kHashSeed, cps, n));
 }
 
 inline void utf8_to_codepoints(const char* s, std::vector<uint32_t>& out) {
@@ -162,8 +169,34 @@ struct BucketedTable {
             read_u32_unaligned(buckets + (b + 1) * sizeof(uint32_t))};
   }
 
+  // The bits after the bucket number say how far into the sorted bucket a hash falls.
+  uint32_t guess(uint64_t h, uint32_t lo, uint32_t hi) const {
+    const auto fraction = static_cast<uint32_t>(h >> (64 - kBucketBits - 32));
+    return lo + static_cast<uint32_t>((uint64_t(hi - lo) * fraction) >> 32);
+  }
+
   const EntryT* find(uint64_t h) const {
     auto [lo, hi] = range(h);
+    if (lo == hi) return nullptr;
+    // A plain binary search misses the cache at almost every step of a mapped file. Starting
+    // next to the entry and widening from there usually stays within one or two lines.
+    const uint32_t start = guess(h, lo, hi);
+    uint32_t step = 4;
+    if (entries[start].hash < h) {
+      lo = start + 1;
+      while (hi - lo > step && entries[lo + step].hash < h) {
+        lo += step + 1;
+        step *= 2;
+      }
+      if (hi - lo > step) hi = lo + step + 1;
+    } else {
+      hi = start + 1;
+      while (hi - lo > step && entries[hi - 1 - step].hash > h) {
+        hi -= step + 1;
+        step *= 2;
+      }
+      if (hi - lo > step) lo = hi - 1 - step;
+    }
     while (lo < hi) {
       const uint32_t mid = lo + ((hi - lo) >> 1);
       const uint64_t mh = entries[mid].hash;
@@ -182,6 +215,7 @@ struct BucketedTable {
 }  // namespace
 
 struct SygrModel {
+  uint64_t serial = 0;
   const uint8_t* data = nullptr;
   size_t file_size = 0;
 #ifdef _WIN32
@@ -279,7 +313,9 @@ float mkn_char_logp(const SygrModel* m, const uint32_t* seq, size_t pos) {
   for (int ctx_len = static_cast<int>(max_ctx); ctx_len >= 0; --ctx_len) {
     const size_t start = pos - static_cast<size_t>(ctx_len);
     const size_t n = static_cast<size_t>(ctx_len) + 1;
-    const uint64_t h = hash_codepoints(seq + start, n);
+    // The history is looked up on its own when the whole n-gram is missing.
+    const uint64_t history = hash_more(kHashSeed, seq + start, n - 1);
+    const uint64_t h = hash_finish(hash_more(history, seq + pos, 1));
 
     if (n == 4) {
       if (const auto* e = m->order4.find(h)) {
@@ -291,8 +327,7 @@ float mkn_char_logp(const SygrModel* m, const uint32_t* seq, size_t pos) {
       }
     }
     if (ctx_len > 0) {
-      const uint64_t h_ctx = hash_codepoints(seq + start, static_cast<size_t>(ctx_len));
-      if (const auto* ce = m->orders[ctx_len - 1].find(h_ctx)) {
+      if (const auto* ce = m->orders[ctx_len - 1].find(hash_finish(history))) {
         accum_bo += static_cast<float>(ce->backoff_q) / kScoreScale;
       }
     }
@@ -323,17 +358,13 @@ void sygr_prefetch_graph(const SygrModel* m, const std::vector<std::string>& con
   auto hint = [&](const auto& table, uint64_t hash) {
     const auto [lo, hi] = table.range(hash);
     if (lo == hi) return;
-    // Binary search starts at the midpoint. The next 32 hash bits estimate
-    // the landing page in a sorted bucket, especially useful on 4 KiB devices.
-    const auto fraction = static_cast<uint32_t>(hash >> 16);
-    const uint32_t rank = (uint64_t(hi - lo) * fraction) >> 32;
-    for (uint32_t index : {lo + ((hi - lo) >> 1), lo + rank}) {
-      const auto offset = reinterpret_cast<const uint8_t*>(table.entries + index) - m->data;
-      const size_t page = offset / page_size;
-      if (graph.issued[page] || pages.size() == limit) continue;
-      graph.issued[page] = true;
-      pages.push_back(static_cast<uint32_t>(page));
-    }
+    // The search starts at the same estimate, so this is the page it will read.
+    const auto offset =
+        reinterpret_cast<const uint8_t*>(table.entries + table.guess(hash, lo, hi)) - m->data;
+    const size_t page = offset / page_size;
+    if (graph.issued[page] || pages.size() == limit) return;
+    graph.issued[page] = true;
+    pages.push_back(static_cast<uint32_t>(page));
   };
   std::vector<uint32_t> seq, context_cps;
   auto suffixes = [&](size_t end, size_t order) {
@@ -401,6 +432,8 @@ void sygr_prefetch_graph(const SygrModel* m, const std::vector<std::string>& con
 #endif
 
 static SygrModel* sygr_model_validate(SygrModel* m) {
+  static std::atomic<uint64_t> serials{0};
+  m->serial = ++serials;
   std::memcpy(&m->hdr, m->data, sizeof(SygrHeader));
   if (m->hdr.magic != kSygrMagic ||
       m->hdr.version != kSygrVersion ||
@@ -561,6 +594,8 @@ void sygr_prefetch_prefix(const SygrModel* m, const char* context,
   if (m->hints_left && context && *context) plan(context);
 }
 #endif
+
+uint64_t sygr_model_serial(const SygrModel* m) { return m ? m->serial : 0; }
 
 double sygr_query(const SygrModel* m, const char* context, const char* word, int is_rear) {
   if (!m || !word || !*word) return 0.0;

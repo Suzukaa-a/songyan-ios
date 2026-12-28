@@ -538,12 +538,10 @@ public final class InputSession {
                 }
                 delivered = apply(next)
             } else {
-                let idx = snapshot.highlightedIndex
-                if idx >= 0, snapshot.candidates.contains(where: { $0.index == idx }) {
-                    delivered = apply(try engine.selectCandidate(idx))
-                } else {
-                    delivered = apply(try engine.selectCandidate(0))
-                }
+                let highlighted = snapshot.highlightedIndex
+                let index = snapshot.candidates.first { $0.index == highlighted && highlighted >= 0 }?.index ?? 0
+                guard let selected = try selectShownCandidate(index) else { return false }
+                delivered = apply(selected)
                 partialProgress =
                     allowingPartial && snapshot.isComposing
                     && (snapshot.preedit, snapshot.rawInput, snapshot.preeditSelStart) != before
@@ -690,7 +688,7 @@ public final class InputSession {
         guard let index = settleBeforeSelecting(index, absolute: false) else { return }
         guard inputAvailable() else { return }
         do {
-            apply(try engine.selectCandidate(index))
+            if let result = try selectShownCandidate(index) { apply(result) }
         } catch {
             onError?(error)
         }
@@ -704,7 +702,7 @@ public final class InputSession {
         guard let index = settleBeforeSelecting(index, absolute: true, seenText: seenText) else { return }
         guard inputAvailable() else { return }
         do {
-            apply(try engine.selectCandidateAbsolute(index))
+            if let result = try selectShownCandidate(index, absolute: true, seenText: seenText) { apply(result) }
         } catch {
             onError?(error)
         }
@@ -722,7 +720,9 @@ public final class InputSession {
             onDispatchCommit != nil || onCommitted != nil
         else { return .failed }
         do {
-            let result = try engine.selectCandidateAbsolute(index)
+            guard let result = try selectShownCandidate(index, absolute: true, seenText: seenText) else {
+                return .failed
+            }
             let delivered = apply(result)
             if result.isComposing { return .partial }
             return delivered ? .completed : .failed

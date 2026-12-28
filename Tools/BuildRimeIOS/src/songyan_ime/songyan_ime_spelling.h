@@ -16,6 +16,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "songyan_ime_lattice.h"
 #include "songyan_ime_lexicon.h"
 
 namespace songyan::ime {
@@ -50,6 +51,19 @@ class SpellingIndex {
     return dx * dx + dy * dy <= 1.5625f ? 1.f : 1.65f;
   }
 
+  // Appending costs the same however long the sentence is.
+  struct TextHash {
+    static constexpr uint64_t kBase = 0x9e3779b97f4a7c15ull;
+    uint64_t value = 0, scale = 1;
+    explicit TextHash(std::string_view text) {
+      for (unsigned char c : text) {
+        value = value * kBase + c + 1;
+        scale *= kBase;
+      }
+    }
+    uint64_t after(uint64_t prefix) const { return prefix * scale + value; }
+  };
+
   struct SpellingArc {
     uint16_t id;
     uint16_t end;
@@ -81,6 +95,7 @@ class SpellingIndex {
   const Node* nodes = nullptr;
   const char* words = nullptr;
   std::vector<uint16_t> names;
+  std::vector<uint32_t> roots;  // Every word starts here, so look up its first syllable directly.
   std::vector<Letter> alphabet;
   uint32_t count = 0, size = 0;
   bool numeric = false;
@@ -143,9 +158,13 @@ class SpellingIndex {
   // Project both the spelling and the touch neighborhood onto physical keys.
   void Fold(const std::string& keys) {
     fold = keys;
-    for (auto& entry : alphabet)
-      for (char& ch : entry.keys)
+    for (auto& entry : alphabet) {
+      for (char& ch : entry.keys) {
         if (ch >= 'a' && ch <= 'z') ch = fold[ch - 'a'];
+        // Microsoft double Pinyin encodes the ing final as a semicolon.
+        else if (ch == ';' && fold.back() != ';') fold.push_back(ch);
+      }
+    }
     for (char ch = 'a'; ch <= 'z'; ++ch) {
       auto& mask = neighbors[fold[ch - 'a'] - 'a'];
       for (auto key : GetQwertyNeighbors(ch))
@@ -154,8 +173,13 @@ class SpellingIndex {
   }
 
   bool AcceptsFoldedKeys(std::string_view raw) const {
-    return raw.size() >= 4 && raw.size() <= kMaxFoldedKeys &&
-           raw.find_first_not_of(fold) == std::string_view::npos;
+    if (raw.size() < 4 || raw.size() > kMaxFoldedKeys ||
+        raw.find_first_not_of(fold) != std::string_view::npos)
+      return false;
+    // Preserve a complete reading followed by a new initial. Otherwise
+    // correcting a previous ing can silently consume that last key.
+    return raw.size() % 2 == 0 || raw.back() == ';' || raw.find(';') == std::string_view::npos ||
+           HasBrokenFoldedSpelling(raw.substr(0, raw.size() - 1));
   }
 
   bool HasBrokenFoldedSpelling(std::string_view raw) const {
@@ -208,8 +232,11 @@ class SpellingIndex {
       if (!code.empty()) alphabet.push_back({std::move(code), uint16_t(i)});
       if (!other.empty()) alphabet.push_back({std::move(other), uint16_t(i)});
     }
-    return !alphabet.empty() && nodes[0].first == 1 && nodes[0].offset == 0 &&
-           nodes[count].first == count && nodes[count].offset == size;
+    if (alphabet.empty() || nodes[0].first != 1 || nodes[0].offset || nodes[count].first != count ||
+        nodes[count].offset != size) return false;
+    roots.resize(names.size());
+    for (size_t i = 0; i < roots.size(); ++i) roots[i] = next(0, uint16_t(i));
+    return true;
   }
 
  public:
@@ -299,17 +326,18 @@ class SpellingIndex {
   // Walk only dictionary words that fit the original start and end keys.
   // Within a word the same digits can still split into different readings.
   template <class Query>
-  std::vector<T9Alternative> T9Alternatives(std::string_view raw, const std::string& text,
-                                            const std::vector<uint16_t>& ids,
-                                            const std::vector<float>& scores,
-                                            const ImeGeneration& generation, Query query) const {
+  std::vector<SentenceAlternative> SentenceAlternatives(std::string_view raw, const std::string& text,
+                                                        const std::vector<uint16_t>& ids,
+                                                        const std::vector<float>& scores,
+                                                        const ImeGeneration& generation, Query query) const {
     constexpr size_t kMaxWord = 4, kPerReading = 3, kLimit = 40;
     const size_t count = ids.size();
-    if (!numeric || scores.size() != count || !IsHanWord(text, count)) return {};
+    if (!fold.empty() || scores.size() != count || !IsHanWord(text, count)) return {};
     std::vector<size_t> bytes(count + 1), keys(count + 1);
     for (size_t i = 0; i < count; ++i) {
       bytes[i + 1] = bytes[i] + (static_cast<uint8_t>(text[bytes[i]]) == 0xf0 ? 4 : 3);
-      keys[i + 1] = keys[i] + SyllableSpelling(InputMode::kPinyin26, ids[i]).size();
+      const auto width = is_double_pinyin ? 2 : SyllableSpelling(InputMode::kPinyin26, ids[i]).size();
+      keys[i + 1] = keys[i] + width;
     }
     if (keys.back() != raw.size()) return {};
 
@@ -330,7 +358,7 @@ class SpellingIndex {
       return arcs;
     };
 
-    std::vector<T9Alternative> best;
+    std::vector<SentenceAlternative> best;
     best.reserve(kLimit);
     std::array<uint16_t, kMaxWord> chosen;
     for (size_t i = 0; i < count; ++i) {
@@ -350,9 +378,13 @@ class SpellingIndex {
           chosen[depth] = names[arc.id];
           if (arc.end == keys[j]) {
             const auto current = std::string_view(text).substr(bytes[i], bytes[j] - bytes[i]);
+            // For full Pinyin, context on both sides can distinguish a
+            // less frequent homophone even when the common ones fit poorly.
+            const bool check_homophones =
+                !numeric && !is_double_pinyin && length == 1 && i > 0 && j < count;
             size_t rank = 0;
             VisitWords(node, length, [&](std::string_view word, int16_t weight) {
-              const bool more = ++rank < kPerReading;
+              const bool more = ++rank < kPerReading || check_homophones;
               if (word == current) return more;
               // A four-character grammar changes the replacement and the
               // next three probabilities. The remaining suffix cancels.
@@ -365,6 +397,7 @@ class SpellingIndex {
                 scored[depth] = true;
               }
               const float change = query(before, std::string(word) + tail[depth]) - old[depth];
+              if (rank > kPerReading && change <= 0) return more;
               // Keep words near an unlikely character. Lexical frequency
               // only budgets the shortlist, not the final model decision.
               const float priority = change + .2f * (weight / 256.f + 2.f) + .6f * surprise[depth];
@@ -401,13 +434,14 @@ class SpellingIndex {
       std::string_view raw, const Generation& generation,
       const std::function<float(const std::string&)>& grammar = {}, bool swaps_only = false,
       Prepare prepare = nullptr, SpellingSearch search = SpellingSearch::kSentence,
-      Delta score_tail = nullptr) const {
+      Delta score_tail = nullptr, const SyllableLattice* fuzzy = nullptr) const {
     const bool initials = search == SpellingSearch::kInitials;
     const bool exact_letters = search == SpellingSearch::kSentenceWithExact;
     size_t n = raw.size();
     // Bound the lattice before allocation, allowing up to 64 full-length syllables.
     if (n < 3 || n > 64 * kMaxSyllableKeys) return {};
-    const bool single_word = swaps_only || (fold.empty() && n < kMinSentenceSpellingKeys);
+    const bool single_word = swaps_only || search == SpellingSearch::kKeypadTerm ||
+                             (fold.empty() && n < kMinSentenceSpellingKeys);
     const float limit = single_word || !fold.empty() ? 1.f : 2.1f;
     std::vector<CandidateStep> paths(n + 1);
     if (initials) {
@@ -423,6 +457,23 @@ class SpellingIndex {
           paths[i].arcs.push_back({entry.id, uint16_t(i + 1), 0});
         }
       }
+    } else if (fuzzy) {
+      // Reuse the enabled pronunciations and manual locks. Follow dictionary
+      // prefixes on this graph without generating typo variants of fuzzy keys.
+      std::array<uint16_t, kMandarinSyllableCount> symbols;
+      symbols.fill(kInvalidSyllableId);
+      for (size_t i = 0; i < names.size(); ++i)
+        if (names[i] != kInvalidSyllableId) symbols[names[i]] = static_cast<uint16_t>(i);
+      paths[n].suffix = 0;
+      for (size_t pos = n; pos-- > 0;) {
+        for (auto& e : fuzzy->edges[pos]) {
+          if ((!e.is_exact && !e.is_fuzzy) || paths[e.end].suffix) continue;
+          const uint16_t id = symbols[e.syllable_id];
+          if (id == kInvalidSyllableId) continue;
+          paths[pos].arcs.push_back({id, e.end, e.is_fuzzy ? e.penalty : 0.f});
+          paths[pos].suffix = 0;
+        }
+      }
     } else {
       expand(paths, raw, generation, swaps_only, limit);
     }
@@ -434,7 +485,7 @@ class SpellingIndex {
     const float max_edit = numeric && !needs_repair ? 1.f : limit;
     // Only ambiguous keys and broken spellings need extra context before
     // pruning. Exact alphabetic readings benefit more from their word prior.
-    const bool ambiguous = initials || numeric || !fold.empty() || needs_repair;
+    const bool ambiguous = fuzzy || initials || numeric || !fold.empty() || needs_repair;
     // A valid compact spelling only needs alternatives beneath the original choices.
     const bool suggestions_only = !fold.empty() && !needs_repair;
     constexpr size_t max_width = 36;
@@ -484,7 +535,7 @@ class SpellingIndex {
     };
     const bool long_digits =
         incremental && numeric && n >= kMinExactSentenceKeys && !initials && !single_word;
-    const bool track_exact = incremental && (long_digits || exact_letters) && !needs_repair;
+    const bool track_exact = !fuzzy && incremental && (long_digits || exact_letters) && !needs_repair;
     std::vector<std::vector<ExactPath>> exact(track_exact ? n + 1 : 0);
     if (track_exact) exact[0].push_back({{}, 0.f});
     auto extend_exact = [&](auto& incoming, uint32_t child, size_t length, size_t end) {
@@ -572,8 +623,11 @@ class SpellingIndex {
           }
         }
         for (auto& arc : paths[pos].arcs) {
-          const float cost = edit + arc.edit;
-          if (cost > budget || (edit && arc.edit)) break;
+          // Enabled sound substitutions pay the lattice penalty per word.
+          // They are not accidental key edits and may occur more than once.
+          const float penalty = edit + arc.edit;
+          const float cost = fuzzy ? 0.f : penalty;
+          if (!fuzzy && (cost > budget || (edit && arc.edit))) break;
           const auto end = arc.end;
           if (cost + paths[end].suffix > budget) continue;
           if (++visits > max_visits || ((visits & 255) == 0 && generation.stale())) return;
@@ -582,7 +636,7 @@ class SpellingIndex {
             if (cursor == stop) return;
             if (nodes[cursor].id != arc.id) continue;
           }
-          uint32_t child = initials ? cursor : next(parent, arc.id);
+          uint32_t child = initials ? cursor : parent ? next(parent, arc.id) : roots[arc.id];
           if (!child) continue;
           ids[depth] = names[arc.id];
           size_t length = depth + 1;
@@ -597,16 +651,18 @@ class SpellingIndex {
           auto& right = paths[end].best;
           if (!single_word || (end == n && cost > 0.f && length >= 2)) {
             VisitWords(child, length, [&](std::string_view piece, int16_t val) {
-              float lp = float(val) / 256.f + 2.f;
+              float lp = float(val) / 256.f + 2.f - (fuzzy ? penalty : 0.f);
               if (right.size() == width &&
                   left.front().score() + lp - 6.f * cost <= right.back().score())
                 return false;
+              const TextHash tail(piece);
               for (const auto& prefix : left) {
                 const float value = prefix.score() + lp - 6.f * cost;
                 if (right.size() == width && value <= right.back().score()) break;
                 if (prefix.edit + cost + paths[end].suffix > max_edit) continue;
+                const uint64_t hash = tail.after(prefix.text_hash);
                 auto same = std::find_if(right.begin(), right.end(), [&](const auto& r) {
-                  return r.text.size() == prefix.text.size() + piece.size() &&
+                  return r.text_hash == hash && r.text.size() == prefix.text.size() + piece.size() &&
                          !r.text.compare(0, prefix.text.size(), prefix.text) &&
                          !r.text.compare(prefix.text.size(), piece.size(), piece);
                 });
@@ -622,13 +678,13 @@ class SpellingIndex {
                 text.append(piece);
                 right.insert(where, {std::move(text), std::move(spell), prefix.logp + lp,
                                      prefix.edit + cost, prefix.lexical_logp + lp, prefix.text.size(),
-                                     prefix.grammar_sum});
+                                     prefix.grammar_sum, hash});
                 if (right.size() > width) right.pop_back();
               }
               return true;
             });
           }
-          if (end < n && length < ids.size()) self(self, child, end, length, cost);
+          if (end < n && length < ids.size()) self(self, child, end, length, penalty);
           if (visits > max_visits || generation.stale()) return;
         }
       };

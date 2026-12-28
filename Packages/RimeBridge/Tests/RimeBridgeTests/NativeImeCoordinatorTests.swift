@@ -9,6 +9,8 @@ final class NativeImeCoordinatorTests: XCTestCase {
         lmRescored: Bool = false,
         rawInput: String = "64426",
         preedit: String = "ni hao",
+        committedPrefix: String = "",
+        commitText: String = "",
         candidates: [NativeImeCandidate] = [
             NativeImeCandidate(text: "\u{4F60}\u{597D}", canonicalSyllables: "ni hao", spanEnd: 5, score: 1.0)
         ],
@@ -21,9 +23,9 @@ final class NativeImeCoordinatorTests: XCTestCase {
             generation: generation,
             lmRescored: lmRescored,
             preedit: preedit,
-            committedPrefix: "",
+            committedPrefix: committedPrefix,
             rawInput: rawInput,
-            commitText: "",
+            commitText: commitText,
             cursorPos: preedit.utf8.count,
             allowedPacksMask: 0x03,
             hasMore: false,
@@ -32,6 +34,39 @@ final class NativeImeCoordinatorTests: XCTestCase {
             railLocked: railLocked,
             railOptions: railOptions
         )
+    }
+
+    func testPunctuationWaitsForACompleteChoiceAfterLockingAnUnlistedReading() {
+        let blocked = makeSnapshot(
+            generation: 6, rawInput: "48", preedit: "你 gu", committedPrefix: "你", candidates: [],
+            railLocked: [NativeImeRailItem(spelling: "gu", spanEnd: 2)], railOptions: [])
+        XCTAssertNil(blocked.committingLiteral(",") { _ in nil })
+
+        let corrected = makeSnapshot(
+            generation: 8, rawInput: "48", preedit: "你 hu", committedPrefix: "你",
+            candidates: [NativeImeCandidate(text: "湖", spanEnd: 2)])
+        let done = makeSnapshot(
+            generation: 9, rawInput: "", preedit: "", commitText: "你湖", candidates: [], railOptions: [])
+        XCTAssertNil(corrected.committingLiteral(",") { _ in nil })
+        XCTAssertNil(corrected.committingLiteral(",") { _ in corrected })
+        XCTAssertEqual(corrected.committingLiteral(",") { _ in done }, "你湖,")
+        XCTAssertEqual(done.committingLiteral("！") { _ in nil }, "！")
+    }
+
+    func testPunctuationFollowsAllPartialChoicesWithoutCommittingTheirRawKeys() {
+        func segment(_ count: Int) -> NativeImeSnapshot {
+            let remaining = String(repeating: "64", count: count)
+            let prefix = String(repeating: "你", count: 10 - count)
+            return makeSnapshot(
+                generation: UInt64(10 - count), rawInput: remaining,
+                preedit: count == 0 ? "" : prefix + String(repeating: " ni", count: count),
+                committedPrefix: count == 0 ? "" : prefix, commitText: count == 0 ? prefix : "",
+                candidates: count == 0 ? [] : [NativeImeCandidate(text: "你", spanEnd: 2)])
+        }
+        let committed = segment(10).committingLiteral("。") { snapshot in
+            segment(snapshot.rawInput.count / 2 - 1)
+        }
+        XCTAssertEqual(committed, String(repeating: "你", count: 10) + "。")
     }
 
     func testStage1ImmediatePublishAndStage2CurrentAcceptance() {

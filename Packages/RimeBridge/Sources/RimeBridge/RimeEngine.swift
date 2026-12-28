@@ -727,6 +727,48 @@ public final class RimeEngine: @unchecked Sendable {
 
     // MARK: - Candidates & paging
 
+    /// The post-backspace rerank mutates librime's menu before the new page
+    /// reaches the main actor. Resolve and commit on the same serial queue.
+    public func selectCandidate(_ index: Int, matching text: String, absolute: Bool) throws -> RimeState? {
+        try queue.sync {
+            try requireReadableSessionOnQueue()
+            guard let engine, index >= 0, index < Int(Int32.max) else { return nil }
+            let menu = lastTrustedState
+            let offset = menu.pageIndex * menu.pageSize
+            let original = absolute ? index : offset + index
+            guard let target = findCandidateOnQueue(text, original: original, pageOffset: offset) else { return nil }
+            guard rb_select_candidate(engine, session, target) != 0 else { return nil }
+            return try actionSnapshotOnQueue()
+        }
+    }
+
+    private func findCandidateOnQueue(_ text: String, original: Int, pageOffset: Int) -> Int? {
+        let page = lastTrustedState.candidates
+        let local = original - pageOffset
+        let onPage = page.indices.contains(local)
+        if onPage {
+            if page[local].text == text { return original }
+            if let moved = page.firstIndex(where: { $0.text == text }) { return pageOffset + moved }
+        }
+        // A distant browsed slot can still match. If it moved, search only the
+        // bounded leading window, never the entire dictionary.
+        guard let api = rime_get_api() else { return nil }
+        func find(from start: Int, count: Int) -> Int? {
+            var iterator = RimeCandidateListIterator()
+            guard let first = Int32(exactly: start),
+                api.pointee.candidate_list_from_index(session, &iterator, first) != 0
+            else { return nil }
+            defer { api.pointee.candidate_list_end(&iterator) }
+            for slot in start..<(start + count) {
+                guard api.pointee.candidate_list_next(&iterator) != 0 else { break }
+                if string(fromC: iterator.candidate.text) == text { return slot }
+            }
+            return nil
+        }
+        if !onPage, let exact = find(from: original, count: 1) { return exact }
+        return find(from: 0, count: max(64, min(lastTrustedState.pageSize, 256)))
+    }
+
     /// Selects the candidate at `index` (0-based) on the current page.
     @discardableResult
     public func selectCandidate(_ index: Int) -> RimeState? {
@@ -892,8 +934,13 @@ public final class RimeEngine: @unchecked Sendable {
         queue.sync { rb_lm_is_loaded() != 0 }
     }
 
-    public func setNeuralEnabled(_ enabled: Bool) {
-        queue.sync { rb_lm_set_enabled(enabled ? 1 : 0) }
+    public func enqueueNeuralEnabled(_ enabled: Bool) {
+        // The filter survives a suspended session, but not a change of keyboard.
+        let owner = ObjectIdentifier(self)
+        queue.async {
+            guard Self.processOwnerID.withLock({ $0 }) == owner else { return }
+            rb_lm_set_enabled(enabled ? 1 : 0)
+        }
     }
 
     public func setNeuralPredictionEnabled(_ enabled: Bool) {
@@ -907,18 +954,25 @@ public final class RimeEngine: @unchecked Sendable {
     }
 
     public func setNeuralContext(_ textBeforeCursor: String) {
-        queue.sync {
-            let suffix = String(textBeforeCursor.suffix(96))
-            suffix.utf8CString.withUnsafeBufferPointer { buf in
-                guard let base = buf.baseAddress else { return }
-                let len = max(0, buf.count - 1)
-                _ = rb_lm_set_context(base, len)
-            }
+        queue.sync { Self.setNeuralContextOnQueue(textBeforeCursor) }
+    }
+
+    public func enqueueNeuralContext(_ textBeforeCursor: String) {
+        enqueueForSession { _ in Self.setNeuralContextOnQueue(textBeforeCursor) }
+    }
+
+    private static func setNeuralContextOnQueue(_ textBeforeCursor: String) {
+        let suffix = String(textBeforeCursor.suffix(96))
+        suffix.utf8CString.withUnsafeBufferPointer { buf in
+            guard let base = buf.baseAddress else { return }
+            let len = max(0, buf.count - 1)
+            _ = rb_lm_set_context(base, len)
         }
     }
 
-    /// Keep recent word choices when the recognizer borrows the typing workspace.
-    public func pauseNeuralModelForDictation() {
+    /// Drop typing buffers while browsing or dictating. The caller supplies
+    /// the current context on return. Recent word choices stay in the session.
+    public func releaseNeuralWorkspace() {
         queue.sync {
             rb_lm_pause_for_dictation()
             malloc_zone_pressure_relief(nil, 0)
@@ -944,10 +998,6 @@ public final class RimeEngine: @unchecked Sendable {
             rb_lm_unload_grammar()
             malloc_zone_pressure_relief(nil, 0)
         }
-    }
-
-    public static func inspectModelFile(at url: URL) -> SongyanLMRuntime.ModelHeaderInfo? {
-        SongyanLMRuntime.inspectModelFile(at: url)
     }
 
     /// Sets a Rime context property on the active session (serialised on the engine queue).
@@ -1127,18 +1177,34 @@ public final class RimeEngine: @unchecked Sendable {
         }
     }
 
-    public func nativeImeSetPrivacy(_ enabled: Bool) {
-        queue.sync {
-            guard engine != nil, session != 0 else { return }
-            rb_ime_set_privacy(session, enabled ? 1 : 0)
-        }
-    }
-
     public func nativeImeSetContextLeft(_ contextLeft: String) {
         queue.sync {
             guard engine != nil, session != 0 else { return }
-            let suffix = String(contextLeft.suffix(96))
-            suffix.withCString { rb_ime_set_context_left(session, $0) }
+            Self.setNativeContextOnQueue(contextLeft, session: session)
+        }
+    }
+
+    private static func setNativeContextOnQueue(_ text: String, session: UInt) {
+        let suffix = String(text.suffix(96))
+        suffix.withCString { rb_ime_set_context_left(session, $0) }
+    }
+
+    // A literal key can settle a pending batch synchronously. Enqueue field
+    // changes on the same serial queue as the keys, without retaining the
+    // engine on the queue used by its deinitializer.
+    private func enqueueForSession(_ update: @escaping @Sendable (UInt) -> Void) {
+        let target = atomicSessionID.withLock { $0 }
+        guard target != 0 else { return }
+        queue.async { [atomicSessionID] in
+            guard atomicSessionID.withLock({ $0 }) == target else { return }
+            update(target)
+        }
+    }
+
+    public func enqueueNativeImeFieldUpdate(privacy: Bool? = nil, contextLeft: String? = nil) {
+        enqueueForSession { target in
+            if let privacy { rb_ime_set_privacy(target, privacy ? 1 : 0) }
+            if let contextLeft { Self.setNativeContextOnQueue(contextLeft, session: target) }
         }
     }
 
@@ -1172,6 +1238,17 @@ public final class RimeEngine: @unchecked Sendable {
             else { return nil }
             defer { rb_ime_snapshot_free(&raw) }
             return Self.convertNativeImeSnapshot(raw)
+        }
+    }
+
+    /// Resolves only this dictation excerpt. The engine owns candidate ordering.
+    public func voiceChoicesJSON(_ text: String, start: Int, end: Int) -> Data? {
+        queue.sync {
+            guard engine != nil, session != 0, !snapshotRecoveryRequired,
+                let lo = Int32(exactly: start), let hi = Int32(exactly: end),
+                let json = rb_copy_ime_voice_choices_json(session, text, lo, hi, 8)
+            else { return nil }
+            return Data(bytesNoCopy: json, count: strlen(json), deallocator: .free)
         }
     }
 

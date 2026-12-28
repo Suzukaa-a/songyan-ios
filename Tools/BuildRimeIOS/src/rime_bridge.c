@@ -1055,6 +1055,18 @@ int rb_ime_delete_candidate(uintptr_t session_id, size_t candidate_index) {
 
 void rb_ime_set_privacy(uintptr_t session_id, int enabled) {
 #ifdef RB_WITH_SONGYAN_IME
+  if (!session_id) return;
+  /* The field may change before binding. Rime and the native decoder must
+   * see the same policy when an option refresh or a rebind follows. */
+  RimeApi* api = rime_get_api();
+  const char* name = "no_personalized_learning";
+  char value[2] = {0};
+  int was_private = api->get_property(session_id, name, value, sizeof(value)) &&
+                    value[0] == '1' && value[1] == '\0';
+  if (was_private != (enabled != 0)) {
+    rb_ime_clear(session_id);
+    api->set_property(session_id, name, enabled ? "1" : "0");
+  }
   rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
   if (slot && slot->ime) syime_set_privacy(slot->ime, enabled ? 1 : 0);
 #else

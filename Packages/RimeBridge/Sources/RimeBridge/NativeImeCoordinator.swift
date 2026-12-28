@@ -85,6 +85,23 @@ public struct NativeImeSnapshot: Equatable, Sendable {
         !rawInput.isEmpty || !preedit.isEmpty || !committedPrefix.isEmpty
     }
 
+    /// A partial choice stays editable in the decoder. Only its final commit
+    /// contains the confirmed prefix, and an idle snapshot can retain an older commit.
+    public func committingLiteral(
+        _ literal: String, selectFirst: (NativeImeSnapshot) -> NativeImeSnapshot?
+    ) -> String? {
+        guard isComposing else { return literal }
+        var current = self
+        while current.isComposing {
+            guard !current.candidates.isEmpty, let next = selectFirst(current),
+                next.rawInput.utf8.count < current.rawInput.utf8.count
+            else { return nil }
+            current = next
+        }
+        guard !current.commitText.isEmpty else { return nil }
+        return current.commitText + literal
+    }
+
     // A rescore can finish on the engine queue before its page reaches the screen.
     // The score and position may change, but the choice must consume the same keys.
     func index(of shown: NativeImeCandidate) -> Int? {

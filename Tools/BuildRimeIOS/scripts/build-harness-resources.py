@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compile actual Hans package catalogs for flat native harnesses.
 
-Usage: build-harness-resources.py OUTPUT_DIRECTORY
+Usage: build-harness-resources.py OUTPUT_DIRECTORY [--backend]
 """
 import json
 import pathlib
@@ -26,3 +26,30 @@ subprocess.run(["xcrun", "xcstringstool", "compile", str(catalog), "--output-dir
 (out / "HarnessResources.swift").write_text(
     "import Foundation\nextension Bundle { static let module = Bundle(path: "
     + json.dumps(str(bundle)) + ")! }\n")
+
+if "--backend" in sys.argv[2:]:
+    # The standalone probes link one module and have no App Group. Use the
+    # real serial queue without ever opening a developer's installed models.
+    keyboard = root / "Apps/SharedKeyboard"
+    sources = [
+        *sorted((root / "Packages/KeyboardCore/Sources/KeyboardCore").rglob("*.swift")),
+        *sorted((root / "Packages/RimeBridge/Sources/RimeBridge").glob("*.swift")),
+        keyboard / "RimeBackend.swift",
+        keyboard / "OptionStore.swift",
+        keyboard / "EngineOpQueue.swift",
+    ]
+    for source in sources:
+        text = source.read_text().replace("import KeyboardCore\n", "").replace("import RimeBridge\n", "")
+        (out / source.name).write_text(text)
+    (out / "HarnessStorage.swift").write_text("""import Foundation
+enum RimePaths {
+    static func neuralModelsDirectory() -> URL {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("NeuralModels")
+    }
+}
+public enum GrammarRuntimeReceiptStore {
+    public struct Context {}
+    public static func record(context: Context, sourceSchemaID: String,
+                              runtimeSchemaID: String, loadedLanguage: String?) throws {}
+}
+""")

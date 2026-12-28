@@ -22,13 +22,22 @@ class MarkedContextProductionTests(unittest.TestCase):
         source = type_source_text(ROOT / "Apps/KeyboardExtension", "KeyboardViewController")
         core = (ROOT / "Packages/KeyboardCore/Sources/KeyboardCore/Engine/EngineTypes.swift").read_text()
         context = (ROOT / "Packages/KeyboardCore/Sources/KeyboardCore/Support/ProxyDocumentContext.swift").read_text()
+        panel = (ROOT / "Apps/SharedKeyboard/KeyboardPanelView.swift").read_text()
+        voice = (ROOT / "Apps/SharedKeyboard/KeyboardDictation.swift").read_text()
+        review = (ROOT / "Packages/VoiceKit/Sources/VoiceKit/VoiceReview.swift").read_text()
+        lifetime = (ROOT / "Packages/KeyboardCore/Sources/KeyboardCore/Support/KeyboardPanelHostLifetime.swift").read_text()
+        document = section(voice, "struct VoiceDocument:", "extension EnvironmentValues")
+        target = section(voice, "@MainActor\nenum VoiceTarget", "struct VoiceToolbarButton:")
+        host_document = section(source, "voiceDocument: VoiceDocument(", "\n        let hosting = UIHostingController")
+        host_document = host_document.removeprefix("voiceDocument: ").removesuffix(")")
+        review_actions = "\n".join(method(panel, name) for name in ("dismissReview", "submitReview", "reviewHostLeft"))
         fields = section(source, "    var markedDocument:", "    /// The document this controller currently serves").replace("private ", "")
         methods = "\n".join(method(source, name) for name in (
             "observeMarkedEcho", "observeCancelledMarkedEcho", "writeProxy", "updateMarked",
             "commitOverOwnedMarked", "cancelOwnedMarked", "checkDocumentOwnership",
             "writableDocument", "adoptDocument", "adoptChangedDocument", "stillOwns", "abandonDocumentOwnership",
             "forgetLocalDocumentState", "dispatchCommit", "noteHostTextFinalized",
-            "textDidChange", "selectionDidChange"))
+            "textDidChange", "selectionDidChange", "syncNeuralContext"))
         mark = section(core, "    /// A display-only replacement", "    /// Conservative visibility")
         program = r'''
 import Foundation
@@ -39,20 +48,51 @@ struct MarkedComposition: Equatable {
 }
 enum Evidence { case documentContextEcho }
 enum Presentation { case idle, inline(evidence: Evidence), awaitingHost, keyboard(reason: String) }
-final class Backend { var hostInputIsReady = true }
+class Backend { var hostInputIsReady = true }
+final class RimeBackend: Backend {
+    var left = ""
+    var enabled = true
+    func pauseForDictation() {}
+    func resumeAfterDictation() {}
+    func setNeuralEnabled(_ enabled: Bool) { self.enabled = enabled }
+    func setNeuralContext(_ before: String) { left = before }
+    func trimNeuralMemory() { left = "" }
+}
+final class KeyboardController {
+    var isComposingOrDecoding = false
+    let retired = false
+    var hostIsSecureTextEntry = false
+    var hostContextGeneration: UInt64 = 0
+    var commitSequence = 0
+    weak var host: Subject!
+    var session: Session { host.session }
+    func insertExternalLiteral(_ text: String) -> Bool {
+        guard host.dispatchCommit(text) else { return false }
+        commitSequence += 1
+        return true
+    }
+    func cancelTier3Trigger() {}
+}
+enum VoiceCapture { struct Standby: Sendable { func clear() {} } }
+enum VoicePreferences { static let isEnabled = true }
 enum KeyboardLifecycleDiagnostics { static func emit(_ event: String, _ fields: [String: String] = [:]) {} }
 final class QuickInsert {
     var commits: [String] = []
     func recordCommitted(_ text: String) { commits.append(text) }
 }
 final class Session {
-    let backend: Backend? = Backend()
+    let model = RimeBackend()
+    var backend: Backend? { model }
+    var engine: Backend { model }
+    let controller: KeyboardController? = KeyboardController()
     let quickInsert = QuickInsert()
     var presentation = Presentation.idle
-    func resetHostContext() {}
+    func resetHostContext() { controller?.hostContextGeneration &+= 1 }
     func reportCompositionPresentation(_ value: Presentation) { presentation = value }
 }
 final class ScriptedProxy {
+    var isSecureTextEntry = false
+    var hasText: Bool { !document.isEmpty }
     var originalBefore = String(repeating: "原有正文", count: 256)
     var originalAfter = String(repeating: "原有尾文", count: 256)
     var documentContextBeforeInput: String?
@@ -129,7 +169,14 @@ class InputController {
 final class Subject: InputController {
     static weak var boundHost: Subject?
     var isBoundHost: Bool { Self.boundHost === self }
-    let session = Session()
+    let session: Session! = Session()
+    let isOnScreen = true
+    let hostInBackground = false
+    let hasFullAccess = true
+    let voiceStandby = VoiceCapture.Standby()
+    var voiceDocument: VoiceDocument { ''' + host_document + r''' }
+    var lastSyncedNeuralDocID: UUID?
+    func RimeDocumentIdentifier(_ proxy: ScriptedProxy) -> UUID? { identity }
     let textDocumentProxy = ScriptedProxy()
     var identity: UUID? = UUID()
     var proxyWriteInProgress = false
@@ -143,6 +190,7 @@ final class Subject: InputController {
     override init() {
         super.init()
         Self.boundHost = self
+        session.controller?.host = self
         activeDocumentID = identity
         expectedContext = proxyContext
     }
@@ -151,14 +199,134 @@ final class Subject: InputController {
         return identity
     }
     func clearComposition() { clears += 1 }
-    func refreshHostTraits() {}
-    func syncNeuralContext() {}
+    func refreshHostTraits() {
+        session.controller?.hostIsSecureTextEntry = textDocumentProxy.isSecureTextEntry
+    }
     func attachToHostDocument() {}
     func scheduleHostTraitsRefresh() {}
 ''' + methods + r'''
 }
+''' + lifetime + document + target + review + r'''
+final class ReviewPanel {
+    let panelHostLifetime: KeyboardPanelHostLifetime? = KeyboardPanelHostLifetime { true }
+    var voiceReview: PendingVoiceReview?
+''' + review_actions + r'''
+}
+let panel = ReviewPanel()
+let host = Subject()
+let field = host.identity
+let voiceOutput = VoiceTarget.Destination(
+    valid: { host.activeDocumentID == field && host.identity == field },
+    pause: {}, resume: {}, insert: host.dispatchCommit)
+let pending = PendingVoiceReview(review: VoiceReview(text: "明天", choices: []), destination: voiceOutput)
+var draft = VoiceReview.Draft(pending.review)
+draft.replace(draft.words[0].id, with: "后天")
+panel.voiceReview = pending
+host.session.model.hostInputIsReady = false
+precondition(!panel.submitReview(pending, text: draft.text) && panel.voiceReview?.id == pending.id)
+host.session.model.hostInputIsReady = true
+host.textDocumentProxy.delayed = true
+let beforeReview = host.textDocumentProxy.originalBefore
+precondition(panel.submitReview(pending, text: draft.text) && panel.voiceReview == nil)
+precondition(!panel.submitReview(pending, text: draft.text))
+host.textDocumentProxy.flush()
+precondition(host.textDocumentProxy.originalBefore == beforeReview + draft.text, "delayed echo must not cause a duplicate")
+let next = PendingVoiceReview(review: pending.review, destination: voiceOutput)
+panel.voiceReview = next
+panel.dismissReview(pending)
+let center = NotificationCenter()
+let event = Notification.Name("disappear")
+let observer = center.addObserver(forName: event, object: nil, queue: nil) { panel.reviewHostLeft($0) }
+KeyboardPanelHostLifetime { false }.notifyDisappearance(name: event, center: center)
+precondition(panel.voiceReview?.id == next.id)
+panel.panelHostLifetime!.notifyDisappearance(name: event, center: center)
+precondition(panel.voiceReview == nil && !panel.submitReview(next, text: draft.text))
+center.removeObserver(observer)
+panel.voiceReview = next
+host.identity = UUID()
+precondition(!panel.submitReview(next, text: draft.text) && panel.voiceReview == nil)
+print("PASS retrying an undelivered review, delayed echo, host suspension and switching fields")
+
 // Each step below is a separate main-queue turn unless it says otherwise.
 func nextTurn() { RunLoop.main.run(until: Date()) }
+
+// Two identical paragraphs can leave the proxy's entire visible window
+// unchanged when the user selects another occurrence of the same word.
+MainActor.assumeIsolated {
+    let padding = String(repeating: "一段正文", count: 24)
+    var misplaced: [String] = []
+    for reviewing in [false, true] {
+        let selected = reviewing ? "原文" : nil
+        let paragraph = padding + (selected ?? "") + padding
+        let editor = Subject()
+        let proxy = editor.textDocumentProxy
+        proxy.originalBefore = padding
+        proxy.selectedText = selected
+        proxy.originalAfter = padding + paragraph
+        proxy.flush()
+        editor.selectionDidChange(nil)
+        let output = VoiceTarget.keyboard(editor.session.controller!, editor.voiceDocument).destination()!
+        let pending = PendingVoiceReview(review: VoiceReview(text: "定稿", choices: []), destination: output)
+        if reviewing { panel.voiceReview = pending }
+        proxy.originalBefore = paragraph + padding
+        proxy.originalAfter = padding
+        proxy.flush()
+        editor.selectionDidChange(nil)
+        let sent = reviewing ? panel.submitReview(pending, text: "定稿") : output.valid() && output.insert("定稿")
+        if sent || proxy.document != paragraph + paragraph {
+            misplaced.append(reviewing ? "review" : "direct")
+        }
+        precondition(panel.voiceReview == nil)
+        let fresh = VoiceTarget.keyboard(editor.session.controller!, editor.voiceDocument).destination()!
+        precondition(fresh.valid() && fresh.insert("新位置") && !fresh.valid())
+    }
+    precondition(misplaced.isEmpty, "dictation replaced another occurrence: \(misplaced)")
+
+    // Starting the next take before the host echoes the previous insert
+    // must not prevent dictation at that same insertion point.
+    let editor = Subject()
+    precondition(editor.dispatchCommit("刚输入"))
+    let output = VoiceTarget.keyboard(editor.session.controller!, editor.voiceDocument).destination()!
+    editor.selectionDidChange(nil)
+    precondition(output.valid() && output.insert("新听写") && !output.valid())
+    precondition(editor.textDocumentProxy.originalBefore.hasSuffix("刚输入新听写"))
+}
+
+// Clearing a host field after committing must clear the model even when
+// the proxy reports nil for the empty left side.
+let moved = Subject()
+let proxy = moved.textDocumentProxy
+let model = moved.session.model
+proxy.originalBefore = ""
+proxy.originalAfter = ""
+proxy.flush()
+moved.textDidChange(nil)
+precondition(moved.dispatchCommit("我的AirTag"))
+moved.textDidChange(nil)
+precondition(model.left == "我的AirTag")
+proxy.originalBefore = ""
+proxy.flush()
+proxy.documentContextBeforeInput = nil
+moved.textDidChange(nil)
+precondition(model.left.isEmpty, "sending a message clears the model context")
+precondition(moved.dispatchCommit("你好"))
+moved.textDidChange(nil)
+precondition(model.left == "你好")
+proxy.documentContextBeforeInput = nil
+proxy.documentContextAfterInput = nil
+moved.selectionDidChange(nil)
+precondition(model.left == "你好", "a host can hide both sides of the caret")
+proxy.documentContextAfterInput = "其他文字"
+moved.selectionDidChange(nil)
+precondition(model.left == "你好", "right-side access alone does not locate the caret")
+proxy.originalAfter = proxy.originalBefore
+proxy.originalBefore = ""
+proxy.flush()
+proxy.documentContextBeforeInput = nil
+moved.selectionDidChange(nil)
+precondition(model.left.isEmpty, "the committed text is now to the right of the caret")
+print("PASS a cleared field and a move before committed text reset the model context")
+
 // An ordinary short mark in a long document: context lengths differ on each read.
 let windowed = Subject()
 let original = windowed.textDocumentProxy.document
@@ -305,6 +473,41 @@ unchanged.updateMarked(MarkedComposition(text: "ni"))
 unchanged.adoptChangedDocument()
 precondition(unchanged.clears == 0, "the same field keeps its composition")
 print("PASS a key after a replaced field types into the new field")
+
+// The first key can beat all text and selection callbacks from the new field.
+let switching = Subject()
+let fieldProxy = switching.textDocumentProxy
+fieldProxy.originalBefore = "上一个输入框。"
+fieldProxy.originalAfter = ""
+fieldProxy.flush()
+switching.textDidChange(nil)
+precondition(switching.session.model.left == "上一个输入框。")
+switching.identity = UUID()
+fieldProxy.originalBefore = "新输入框"
+fieldProxy.flush()
+switching.adoptChangedDocument()
+precondition(switching.session.model.left == "新输入框", "the first key must use the new prefix")
+switching.identity = UUID()
+fieldProxy.originalBefore = ""
+fieldProxy.flush()
+fieldProxy.documentContextBeforeInput = nil
+switching.adoptChangedDocument()
+precondition(switching.session.model.left.isEmpty, "a new empty field must not inherit the previous prefix")
+switching.identity = UUID()
+fieldProxy.isSecureTextEntry = true
+switching.adoptChangedDocument()
+precondition(switching.session.controller?.hostIsSecureTextEntry == true && !switching.session.model.enabled,
+             "the first key must use the secure field's privacy policy")
+switching.identity = nil
+switching.adoptChangedDocument()
+switching.identity = UUID()
+fieldProxy.isSecureTextEntry = false
+fieldProxy.originalBefore = "恢复输入"
+fieldProxy.flush()
+switching.adoptChangedDocument()
+precondition(switching.session.controller?.hostIsSecureTextEntry == false && switching.session.model.enabled
+             && switching.session.model.left == "恢复输入")
+print("PASS a switched field supplies its own privacy and context before the first key")
 
 // A host that never echoes the mark still has it: the commit must replace it and
 // leave the caret after the result, as the system keyboard's re-mark and unmark do.

@@ -791,7 +791,6 @@ SyllableLattice BuildSyllableLattice(
               e.is_typo = true;
               e.penalty = kPenaltyTypoSubBase + 0.55f * tc;
               AddLatticeEdge(lat.edges[i], e);
-              lat.used_typo_edges = true;
             }
           }
         }
@@ -806,7 +805,6 @@ SyllableLattice BuildSyllableLattice(
             e.is_typo = true;
             e.penalty = kPenaltyTypoSwap;
             AddLatticeEdge(lat.edges[i], e);
-            lat.used_typo_edges = true;
           }
         }
       }
@@ -925,7 +923,6 @@ SyllableLattice BuildSyllableLattice(
           ce.is_typo = true;
           ce.penalty = kPenaltyTypoDoubleTap;
           AddLatticeEdge(lat.edges[s], ce);
-          lat.used_typo_edges = true;
         }
       }
     }
@@ -1032,7 +1029,6 @@ SyllableLattice BuildSyllableLattice(
           e.is_typo = true;
           e.penalty = 0.65f;  // Strong targeted transposition fix.
           AddLatticeEdge(lat.edges[n - 4], e);
-          lat.used_typo_edges = true;
         }
       }
     }
@@ -1210,7 +1206,6 @@ SyllableLattice BuildSyllableLattice(
               e.is_typo = true;
               e.penalty = del_pen;
               AddLatticeEdge(lat.edges[i], e);
-              lat.used_typo_edges = true;
             }
           }
         }
@@ -1236,7 +1231,6 @@ SyllableLattice BuildSyllableLattice(
                 e.is_typo = true;
                 e.penalty = (len == 1) ? 2.25f : 1.85f;
                 AddLatticeEdge(lat.edges[i], e);
-                lat.used_typo_edges = true;
               }
             }
           }
@@ -1280,7 +1274,6 @@ SyllableLattice BuildSyllableLattice(
               e.is_typo = true;
               e.penalty = kPenaltyTypoSwap;
               AddLatticeEdge(lat.edges[i], e);
-              lat.used_typo_edges = true;
             }
           }
         }
@@ -1308,7 +1301,6 @@ SyllableLattice BuildSyllableLattice(
               e.is_typo = true;
               e.penalty = kPenaltyTypoSubBase + 0.55f * tc + exact_overwrite_pen;
               AddLatticeEdge(lat.edges[i], e);
-              lat.used_typo_edges = true;
             }
           }
         }
@@ -1351,7 +1343,8 @@ std::vector<RailOption> ComputeRailOptions(
     const SyllableLattice& lattice,
     size_t boundary_pos,
     size_t max_options,
-    uint16_t top1_syllable_id) {
+    uint16_t top1_syllable_id,
+    size_t shown_end) {
   std::vector<RailOption> out;
   if (boundary_pos >= lattice.length) return out;
   const auto& bucket = lattice.edges[boundary_pos];
@@ -1411,10 +1404,14 @@ std::vector<RailOption> ComputeRailOptions(
   //   3. Longer covering span FIRST for exact/fuzzy matches (e.g. `zhong` 0..5 before `yi` 0..2,
   //      `zheng` 3..8 before `yi` 3..5, `hen/gen` 0..3 before `ge/he` 0..2, `chi` 0..3 before `bi`).
   //   4. Corpus frequency (`common_rank`).
-  std::sort(out.begin(), out.end(), [top1_syllable_id](const RailOption& a, const RailOption& b) {
+  std::sort(out.begin(), out.end(), [top1_syllable_id, shown_end](const RailOption& a, const RailOption& b) {
     const bool a_top = (top1_syllable_id != kInvalidSyllableId && a.syllable_id == top1_syllable_id);
     const bool b_top = (top1_syllable_id != kInvalidSyllableId && b.syllable_id == top1_syllable_id);
     if (a_top != b_top) return a_top > b_top;
+    // When ren is displayed as reng, its last key belongs to this selection.
+    const bool shown_a = a.is_fuzzy && a.span_end == shown_end;
+    const bool shown_b = b.is_fuzzy && b.span_end == shown_end;
+    if (a_top && shown_a != shown_b) return shown_a;
     if (a.is_exact != b.is_exact) return a.is_exact > b.is_exact;
     if (a.is_fuzzy != b.is_fuzzy) return a.is_fuzzy < b.is_fuzzy;
     const uint16_t a_span = static_cast<uint16_t>(a.span_end - a.span_start);

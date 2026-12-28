@@ -61,7 +61,7 @@ class SylmImeScorer final : public IImeScorer {
                                       const ImeGeneration& generation) const override {
     ScopedCancellation cancellation(sylm_, generation);
     if (!SyncContext({}) || generation.stale()) return {};
-    std::vector<float> result(kMaxT9ReviewSyllables);
+    std::vector<float> result(kMaxReviewSyllables);
     const int n = sylm_score_token_profile(sylm_, text.c_str(), result.data(), result.size());
     if (n <= 0 || generation.stale()) return {};
     result.resize(n);

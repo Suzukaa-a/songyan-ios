@@ -20,6 +20,8 @@
 // the "no declaration -> nil" case is exercised too.
 //
 // Usage: bridge-contracts-main --shared <dir> --user <dir> [--prebuilt <dir>]
+// For a deployed Songyan Pinyin pack with the LM filter linked, add
+// --merged-flypy-14 <adapter-id> to exercise keyboard replacement instead.
 // ---------------------------------------------------------------------------
 import Foundation
 import RimeKit
@@ -35,6 +37,207 @@ func check(_ condition: Bool, _ name: String) {
 
 @main
 struct BridgeContractsMain {
+    @MainActor
+    static func checkFieldChanges(shared: String, user: String, prebuilt: String, mergedSchema: String) async throws {
+        let directory = URL(fileURLWithPath: user).appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try "专属短语样例\twodewifi\t2000\n".write(
+            to: directory.appendingPathComponent("custom_phrase.txt"), atomically: true, encoding: .utf8)
+        let backend = RimeBackend(
+            sharedDirectory: URL(fileURLWithPath: shared), userDirectory: directory,
+            prebuiltDirectory: URL(fileURLWithPath: prebuilt))
+        try backend.startIfNeeded()
+        defer { backend.shutdown() }
+        try backend.selectSchema("songyan_pinyin")
+        check(backend.isNativeImeMiddlewareActive, "native typing session is ready")
+        var input = InputSession(engine: backend, layout: .qwerty26)
+        var output = ""
+        input.onCommitted = { output += $0 }
+        func type(_ keys: String) {
+            _ = input.discardComposition()
+            output = ""
+            for key in keys { input.tap(.code(String(key))) }
+            input.settlePendingCodes()
+        }
+        func offers(_ word: String) -> Bool { input.snapshot.candidates.contains { $0.text == word } }
+        func assemble(_ middle: String = "号") {
+            type("ni'hao'ma")
+            for part in ["你", middle, "马"] {
+                let page = try! backend.readCandidates(fromIndex: 0, count: 96)
+                guard let index = page.firstIndex(where: { $0.text == part }) else {
+                    fail("missing candidate " + part)
+                }
+                input.selectCandidateAbsolute(index, seenText: part)
+            }
+            check(output == "你" + middle + "马", "manual selection commits once")
+        }
+
+        // A synchronous key batch can finish while background keyboard work
+        // is still waiting. Release that work before accepting the shown menu.
+        func whileBusy(_ body: () -> Void) {
+            let gate = DispatchSemaphore(value: 0)
+            let drained = DispatchSemaphore(value: 0)
+            EngineOpQueue.enqueue { gate.wait() }
+            body()
+            EngineOpQueue.enqueue { drained.signal() }
+            gate.signal()
+            drained.wait()
+        }
+
+        type("wodewifi")
+        check(offers("专属短语样例"), "ordinary field shows the custom phrase")
+        whileBusy {
+            backend.setNativeImePrivacy(true)
+            input.tap(.space)
+            check(output.isEmpty, "old field cannot commit into the private field")
+            type("wodewifi")
+            check(!offers("专属短语样例"), "first private menu hides personal phrases")
+            assemble()
+        }
+        whileBusy {
+            backend.setNativeImePrivacy(false)
+            type("nihaoma")
+            check(!offers("你号马"), "private selection was not learned")
+            type("wodewifi")
+            check(offers("专属短语样例"), "ordinary field restores personal phrases")
+            assemble()
+        }
+        type("nihaoma")
+        check(offers("你号马"), "ordinary selection was learned")
+        _ = input.discardComposition()
+        whileBusy {
+            backend.setNativeImeContextLeft("我在深圳")
+            type("ai")
+        }
+        guard let first = input.snapshot.candidates.first?.text else { fail("missing candidate after field switch") }
+        input.tap(.space)
+        check(output == first && !input.snapshot.isComposing, "context cannot invalidate the new field's first menu")
+
+        whileBusy {
+            backend.setNeuralContext("旧前文")
+            backend.setNativeImeContextLeft("我到家了")
+            backend.setNeuralContext("我到家了")
+            type("ai")
+        }
+        let shown = input.snapshot.candidates.first?.text
+        input.tap(.space)
+        check(!output.isEmpty && output == shown, "a late model context cannot cancel the new field's first space")
+
+        func resumeInPrivateField() async {
+            check(backend.suspendSessionForHostDisappearance(), "keyboard suspension closes the old session")
+            let token = backend.beginHostAppearance()
+            backend.onBindingForTesting = {
+                DispatchQueue.main.sync { backend.setNativeImePrivacy(true) }
+            }
+            let ready = await backend.resumeSessionForHostAppearance(token: token)
+            backend.onBindingForTesting = nil
+            check(ready && backend.hostInputIsReady, "keyboard resumes its typing session")
+            input.refresh()
+        }
+
+        // Hold unrelated work admitted after the real Rime session was restored.
+        // The first key must be safe as soon as the host is told it can type.
+        let gate = DispatchSemaphore(value: 0)
+        backend.holdAfterResumeForTesting = gate
+        await resumeInPrivateField()
+        backend.holdAfterResumeForTesting = nil
+        type("nihao")
+        gate.signal()
+        check(output.isEmpty && input.snapshot.rawInput == "nihao" && offers("你好"), "first keys compose after resume")
+        type("wodewifi")
+        check(!offers("专属短语样例"), "private field hides phrases even if it changed during decoder binding")
+        backend.setNativeImePrivacy(false)
+        type("wodewifi")
+        check(offers("专属短语样例"), "leaving privacy after resume restores ordinary phrases")
+        _ = input.discardComposition()
+
+        backend.useNativeImeMiddleware = false
+        await resumeInPrivateField()
+        assemble("耗")
+        backend.setNativeImePrivacy(false)
+        type("nihaoma")
+        check(!offers("你耗马"), "Rime did not learn a selection made after resuming in a private field")
+        _ = input.discardComposition()
+
+        whileBusy {
+            backend.setNativeImePrivacy(true)
+            assemble("耗")
+        }
+        whileBusy {
+            backend.setNativeImePrivacy(false)
+            type("nihaoma")
+            check(!offers("你耗马"), "Rime did not learn a private selection")
+            assemble("耗")
+        }
+        type("nihaoma")
+        check(offers("你耗马"), "Rime learns again after leaving a private field")
+        _ = input.discardComposition()
+
+        try backend.selectSchema(mergedSchema)
+        input = InputSession(engine: backend, layout: .merged14)
+        for isPrivate in [true, false] {
+            backend.onBindingForTesting = {
+                DispatchQueue.main.sync {
+                    backend.setNativeImePrivacy(isPrivate)
+                    backend.setNeuralEnabled(!isPrivate)
+                }
+            }
+            await withCheckedContinuation { completed in
+                backend.reloadNeuralSettings()
+                EngineOpQueue.enqueue { completed.resume() }
+            }
+            backend.onBindingForTesting = nil
+            type("audmqu")
+            check(offers("充电器") != isPrivate, "a pending model reload respects the current field")
+            _ = input.discardComposition()
+        }
+
+        for isPrivate in [true, false] {
+            whileBusy {
+                backend.setNativeImePrivacy(isPrivate)
+                backend.setNeuralEnabled(!isPrivate)
+                type("audmqu")
+                check(offers("充电器") != isPrivate, "Rime applies the new field's correction setting on the first key")
+            }
+        }
+    }
+
+    static func checkKeyboardReplacement(shared: String, user: String, prebuilt: String, schema: String) throws {
+        func keyboard(_ name: String) -> RimeBackend {
+            RimeBackend(
+                sharedDirectory: URL(fileURLWithPath: shared),
+                userDirectory: URL(fileURLWithPath: user).appendingPathComponent(name),
+                prebuiltDirectory: URL(fileURLWithPath: prebuilt))
+        }
+        func candidates(_ backend: RimeBackend) throws -> [String] {
+            _ = try backend.cancelComposition()
+            var result = EngineSnapshot()
+            for key in "audmqu" { result = try backend.processKey(String(key)) }
+            return result.candidates.map(\.text)
+        }
+
+        // A password field can attach before the engine finishes booting.
+        let secure = keyboard("secure")
+        secure.setNeuralEnabled(false)
+        try secure.startIfNeeded()
+        try secure.selectSchema(schema)
+        check(try !candidates(secure).contains("充电器"), "secure field does not offer spelling repairs")
+        secure.shutdown()
+
+        let ordinary = keyboard("ordinary")
+        defer { ordinary.shutdown() }
+        try ordinary.startIfNeeded()
+        try ordinary.selectSchema(schema)
+        check(try candidates(ordinary).contains("充电器"), "new keyboard restores spelling repairs")
+
+        // A deferred update from the retired keyboard must not suppress the
+        // replacement's final keystroke, even with no neural weights installed.
+        secure.setPendingKeyCount(4)
+        let words = try candidates(ordinary)
+        guard let position = words.firstIndex(of: "充电器") else { fail("late keys hid the correction") }
+        check(try ordinary.selectCandidate(position).committed == "充电器", "correction survives a late key count")
+    }
+
     /// A key batch reads the state once and matches key-by-key input. Runs on its own
     /// user directory so its learning never reorders the fixtures below.
     static func checkKeyBatches(shared: String, user: String) {
@@ -184,18 +387,33 @@ struct BridgeContractsMain {
         backend.shutdown()
     }
 
-    static func main() {
+    static func main() async {
         var shared = "", user = "", prebuilt = ""
+        var mergedSchema: String?
         var args = CommandLine.arguments.dropFirst().makeIterator()
         while let a = args.next() {
             switch a {
             case "--shared": shared = args.next() ?? ""
             case "--user": user = args.next() ?? ""
             case "--prebuilt": prebuilt = args.next() ?? ""
+            case "--merged-flypy-14": mergedSchema = args.next() ?? ""
             default: fail("unknown argument \(a)")
             }
         }
         guard !shared.isEmpty, !user.isEmpty else { fail("args required") }
+        if let mergedSchema {
+            guard !prebuilt.isEmpty, !mergedSchema.isEmpty else { fail("prebuilt directory and adapter required") }
+            do {
+                try await checkFieldChanges(shared: shared, user: user, prebuilt: prebuilt, mergedSchema: mergedSchema)
+                try checkKeyboardReplacement(shared: shared, user: user, prebuilt: prebuilt, schema: mergedSchema)
+            } catch { fail("keyboard replacement: \(error)") }
+            return
+        }
+        checkBuiltInKeyboard(shared: shared, user: user, prebuilt: prebuilt)
+    }
+
+    @MainActor
+    static func checkBuiltInKeyboard(shared: String, user: String, prebuilt: String) {
         let optionChecks = DispatchSemaphore(value: 0)
         let optionUser = user
         DispatchQueue.global().async {
@@ -472,18 +690,22 @@ struct BridgeContractsMain {
 
         // ---- 6. hidden session releases the actual userdb LOCK FD ----
         func lockDescriptorCount() -> Int {
-            let probe = Process()
-            probe.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
-            probe.arguments = ["-p", String(getpid()), "-Fn"]
-            let output = Pipe()
-            probe.standardOutput = output
-            probe.standardError = FileHandle.nullDevice
-            do { try probe.run() } catch { fail("lsof launch: \(error)") }
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            probe.waitUntilExit()
-            guard probe.terminationStatus == 0 else { fail("lsof exited \(probe.terminationStatus)") }
-            return String(decoding: data, as: UTF8.self).split(separator: "\n")
-                .filter { $0.first == "n" && $0.contains(user) && $0.hasSuffix(".userdb/LOCK") }.count
+            #if os(macOS)
+                let probe = Process()
+                probe.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+                probe.arguments = ["-p", String(getpid()), "-Fn"]
+                let output = Pipe()
+                probe.standardOutput = output
+                probe.standardError = FileHandle.nullDevice
+                do { try probe.run() } catch { fail("lsof launch: \(error)") }
+                let data = output.fileHandleForReading.readDataToEndOfFile()
+                probe.waitUntilExit()
+                guard probe.terminationStatus == 0 else { fail("lsof exited \(probe.terminationStatus)") }
+                return String(decoding: data, as: UTF8.self).split(separator: "\n")
+                    .filter { $0.first == "n" && $0.contains(user) && $0.hasSuffix(".userdb/LOCK") }.count
+            #else
+                fail("The file descriptor checks require macOS. Use --merged-flypy-14 in the simulator.")
+            #endif
         }
         _ = engine.selectSchema(quanpin)
         engine.setOption("full_shape", value: true)

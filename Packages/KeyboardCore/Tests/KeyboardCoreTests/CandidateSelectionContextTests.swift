@@ -144,6 +144,50 @@ final class CandidateSelectionContextTests: XCTestCase {
         XCTAssertTrue(engine.selected.isEmpty)
     }
 
+    func testEngineCanFinishRerankingBeforeItsRefreshReachesThePanel() throws {
+        for space in [false, true] {
+            let (session, engine, commits) = makeSession()
+            let held = try XCTUnwrap(session.prepareCandidateSelection(0))
+            engine.words.swapAt(0, 1)
+            XCTAssertTrue(space ? session.commitComposition(allowingPartial: true) : session.selectCandidate(held))
+            XCTAssertEqual(commits(), [held.text])
+        }
+    }
+
+    func testMissingChoiceDuringAnUndeliveredRefreshKeepsTheInputEditable() throws {
+        for space in [false, true] {
+            let (session, engine, commits) = makeSession()
+            let held = try XCTUnwrap(session.prepareCandidateSelection(0))
+            engine.words = ["拟好", "你号"]
+            XCTAssertFalse(space ? session.commitComposition(allowingPartial: true) : session.selectCandidate(held))
+            XCTAssertTrue(commits().isEmpty)
+            XCTAssertEqual(session.snapshot.rawInput, "niha")
+            XCTAssertEqual(session.snapshot.candidates.first?.text, "拟好")
+            XCTAssertTrue(session.commitComposition())
+            XCTAssertEqual(commits(), ["拟好"])
+        }
+    }
+
+    func testPressAfterPanelRefreshUsesTheNewFirstChoice() throws {
+        let (session, engine, commits) = makeSession()
+        engine.words.swapAt(0, 1)
+        session.refresh()
+        let held = try XCTUnwrap(session.prepareCandidateSelection(0))
+        XCTAssertTrue(session.selectCandidate(held))
+        XCTAssertEqual(commits(), ["拟好"])
+    }
+
+    func testSpaceSettlesTheQueuedFinalKeyBeforeBindingTheFirstChoice() {
+        let (session, engine, commits) = makeSession()
+        let queue = ManualQueue()
+        session.codeKeyQueue = queue
+        engine.nextWords = ["拟好", "你好"]
+        session.tap(.code("o"))
+        XCTAssertTrue(session.commitComposition(allowingPartial: true))
+        queue.runAll()
+        XCTAssertEqual(commits(), ["拟好"])
+    }
+
     func testQueuedFinalCodeKeySettlesBeforeSelectingTheTouchedWord() {
         let (session, engine, commits) = makeSession()
         let queue = ManualQueue()
@@ -235,6 +279,18 @@ final class CandidateSelectionContextTests: XCTestCase {
         XCTAssertTrue(engine.selected.isEmpty)
         XCTAssertTrue(commits().isEmpty)
         XCTAssertTrue(session.selectCandidate(press))
+        XCTAssertEqual(commits(), ["拟号"])
+    }
+
+    func testQueuedFinalCodeReplacesTheBrowsedPageBeforeThePress() throws {
+        let (session, engine, commits) = makeSession()
+        let queue = ManualQueue()
+        session.codeKeyQueue = queue
+        engine.nextWords = ["你好", "拟好", "拟号", "你号"]
+        session.tap(.code("o"))
+        let press = try XCTUnwrap(session.prepareCandidateSelection(0, onPage: 1, seenText: "你号"))
+        XCTAssertTrue(session.selectCandidate(press))
+        queue.runAll()
         XCTAssertEqual(commits(), ["拟号"])
     }
 

@@ -101,14 +101,6 @@ typedef struct SyImeSnapshot {
   void* internal_arena;  // Owned heap arena; freed by syime_snapshot_free.
 } SyImeSnapshot;
 
-// The scorer receives the languages enabled for the active scheme.
-typedef void (*SyImeScorerFn)(void* user_data,
-                              const char* context_left,
-                              uint8_t allowed_packs,
-                              const char* const* candidates,
-                              size_t candidate_count,
-                              float* out_scores);
-
 // Routes schema_id to songyan_ime or returns 0 (fail closed to librime).
 int32_t syime_route_schema(const char* schema_id,
                            int32_t is_t9_layout,
@@ -147,9 +139,6 @@ void syime_set_privacy(SyImeEngine* engine, int32_t enabled);
 void syime_set_context_left(SyImeEngine* engine, const char* context_left);
 // The effective window belongs to the engine and is valid until its next mutation.
 const char* syime_sync_context_left(SyImeEngine* engine, const char* utf8, size_t length);
-void syime_set_scorer_callback(SyImeEngine* engine,
-                               SyImeScorerFn fn,
-                               void* user_data);
 
 // In-memory lexicon population helpers (no-op for RimeTableLexicon).
 int32_t syime_add_memory_word(SyImeEngine* engine,
@@ -172,7 +161,6 @@ int32_t syime_lock_syllable(SyImeEngine* engine,
                             uint16_t span_start,
                             uint16_t span_end);
 int32_t syime_unlock_last(SyImeEngine* engine);
-void syime_clear_locks(SyImeEngine* engine);
 
 int32_t syime_select_candidate(SyImeEngine* engine, size_t candidate_index);
 int32_t syime_delete_candidate(SyImeEngine* engine, size_t candidate_index);

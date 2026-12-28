@@ -184,12 +184,14 @@ class ImeEngine {
 
   void ApplyPrivacy(bool enabled);
   void InvalidateDecode();
+  void TrimContext(size_t limit);
   void EnsureDecodedFast();
   void EnsureHomophonesLoaded(size_t target_count);
   void DecodeViterbiAndCsw();
-  void RevisitT9Sentence(std::vector<ImeCandidate>& batch, std::vector<size_t>& slots,
-                          const ImeGeneration& generation);
+  void RevisitSentence(std::vector<ImeCandidate>& batch, std::vector<size_t>& slots,
+                       const ImeGeneration& generation);
   bool ApplyNeuralRescoring(uint64_t expected_generation);
+  void OfferT9Names();
   void RefreshPreeditAndRail();
   ImeSnapshot BuildSnapshotLocked(size_t offset, size_t limit);
   size_t LockFrontier() const;
@@ -204,7 +206,7 @@ class ImeEngine {
 
   // Session state.
   std::string context_left_;
-  bool context_windowed_ = false;
+  bool context_windowed_ = false;  // context_left_ starts later than the editor's text
   std::string raw_input_;
   size_t cursor_pos_ = 0;
   std::vector<TouchOffset> touch_trace_;
@@ -215,6 +217,7 @@ class ImeEngine {
   // Cached decode state (rebuilt lazily on demand).
   bool dirty_ = true;
   bool lm_rescored_ = false;
+  bool phrase_page_loaded_ = false;
   bool has_initial_word_ = false;
   SyllableLattice lattice_;
   std::vector<ImeCandidate> primary_candidates_;

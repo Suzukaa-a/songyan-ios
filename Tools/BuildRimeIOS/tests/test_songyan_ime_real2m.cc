@@ -20,6 +20,7 @@
 #include <rime/context.h>
 #include <rime/service.h>
 
+#include "rime_bridge.h"
 #include "songyan_ime_bridge.h"
 #include "songyan_ime_syllables.h"
 #include "songyan_lm.h"
@@ -87,8 +88,256 @@ SyImeSnapshot TypeAndFastSnap(SyImeEngine* eng, std::string_view keys, size_t li
   return snap;
 }
 
+// Exercise Rime's own user dictionary without binding the native decoder.
+void CheckPrivateRimeInput(RimeApi* api, RimeSessionId sid) {
+  api->set_option(sid, "ascii_mode", False);
+  auto type = [&] {
+    api->clear_composition(sid);
+    for (const char key : std::string_view("nihaoma")) assert(api->process_key(sid, key, 0));
+  };
+  auto find = [&](std::string_view word) {
+    RimeCandidateListIterator iter{};
+    int index = -1;
+    if (api->candidate_list_begin(sid, &iter)) {
+      for (int i = 0; i < 96 && api->candidate_list_next(&iter); ++i) {
+        if (iter.candidate.text && word == iter.candidate.text) {
+          index = i;
+          break;
+        }
+      }
+      api->candidate_list_end(&iter);
+    }
+    return index;
+  };
+  auto commit = [&] {
+    for (const char* part : {"你", "耗", "马"}) {
+      const int index = find(part);
+      assert(index >= 0 && api->select_candidate(sid, size_t(index)));
+    }
+    RIME_STRUCT(RimeCommit, result);
+    assert(api->get_commit(sid, &result) && std::string_view(result.text) == "你耗马");
+    api->free_commit(&result);
+  };
+  type();
+  assert(find("你耗马") < 0);
+  rb_ime_set_privacy(sid, 1);
+  assert(!*api->get_input(sid));
+  type();
+  rb_ime_set_privacy(sid, 1);
+  commit();
+  rb_ime_set_privacy(sid, 0);
+  type();
+  assert(find("你耗马") < 0);
+  rb_ime_set_privacy(sid, 0);
+  commit();
+  // Backspace in another field must not undo the first field's learning.
+  rb_ime_set_privacy(sid, 1);
+  rb_ime_set_privacy(sid, 0);
+  assert(!api->process_key(sid, 0xff08, 0));
+  type();
+  assert(find("你耗马") >= 0);
+  rb_ime_set_privacy(sid, 1);
+  type();
+  assert(find("你耗马") < 0);
+  rb_ime_set_privacy(sid, 0);
+  assert(!*api->get_input(sid));
+  type();
+  assert(find("你耗马") >= 0);
+  api->clear_composition(sid);
+}
+
+// Picking 打 must preserve the touch on the left edge of i towards u,
+// even when an explicit separator follows the selected word.
+void CheckTouchAfterSelection(SyImeEngine* eng, RimeSessionId sid) {
+  assert(syime_bind_rime_session(eng, sid, 0));
+  syime_clear(eng);
+  for (char key : std::string_view("da'dianh")) assert(syime_input_key(eng, key, 0, 0));
+  assert(syime_input_key(eng, 'i', -.49f, 0));
+  assert(syime_input_key(eng, 'a', 0, 0));
+  SyImeSnapshot snap{};
+  auto choose = [&](const char* word) {
+    assert(syime_get_snapshot_fast(eng, 0, 24, &snap));
+    const int index = FindCand(snap, word);
+    assert(index >= 0 && syime_select_candidate(eng, size_t(index)));
+    syime_snapshot_free(&snap);
+  };
+  choose("打");
+  assert(syime_get_snapshot_fast(eng, 0, 24, &snap));
+  assert(FindCand(snap, "电话") >= 0);
+  syime_snapshot_free(&snap);
+  assert(syime_move_cursor(eng, 0));
+  assert(syime_backspace(eng));
+  choose("打");
+  choose("电话");
+  assert(syime_get_snapshot_fast(eng, 0, 1, &snap));
+  assert(snap.commit_text && std::string_view(snap.commit_text) == "打电话");
+  syime_snapshot_free(&snap);
+  syime_set_context_left(eng, "");
+}
+
+// A class name learned in pieces can be longer than any single lookup.
+void CheckLongPersonalPhrase(SyImeEngine* eng, RimeSessionId sid, bool numeric) {
+  assert(syime_bind_rime_session(eng, sid, numeric));
+  constexpr std::string_view goal = "北城二小三年五班";
+  std::string separated = "bei'cheng'er'xiao'san'nian'wu'ban";
+  if (numeric) {
+    for (auto& key : separated)
+      if (key != '\'') key = songyan::ime::LetterToT9Digit(key);
+  }
+  auto keys = separated;
+  keys.erase(std::remove(keys.begin(), keys.end(), '\''), keys.end());
+  auto rank = [&] {
+    auto snap = TypeAndFastSnap(eng, keys);
+    const int index = FindCand(snap, goal);
+    syime_snapshot_free(&snap);
+    return index;
+  };
+  const int before = rank();
+  assert(before != 0);
+  auto typed = TypeAndFastSnap(eng, separated);
+  for (const auto* part : {"北", "城", "二", "小", "三", "年", "五", "班"}) {
+    const int index = FindCand(typed, part);
+    assert(index >= 0 && syime_select_candidate(eng, size_t(index)));
+    syime_snapshot_free(&typed);
+    assert(syime_get_snapshot_fast(eng, 0, 24, &typed));
+  }
+  assert(typed.commit_text && std::string_view(typed.commit_text) == goal);
+  syime_snapshot_free(&typed);
+  syime_set_context_left(eng, "");
+  assert(rank() == 0);
+  syime_clear(eng);
+  assert(syime_bind_rime_session(eng, sid, numeric));
+  assert(rank() == 0);
+  syime_set_privacy(eng, 1);
+  assert(rank() == before);
+  syime_set_privacy(eng, 0);
+  assert(rank() == 0 && syime_delete_candidate(eng, 0));
+  assert(rank() == before);
+  syime_clear(eng);
+}
+
+// An adjacent number can form a different valid syllable. Keep the exact
+// readings first and allow a deliberate correction from the expanded menu.
+void CheckKeypadRepairsWithoutModel(SyImeEngine* eng, RimeSessionId sid) {
+  assert(syime_bind_rime_session(eng, sid, 1));
+  auto choices = TypeAndFastSnap(eng, "68394");
+  const int earlier = FindCand(choices, "学习");
+  assert(earlier >= 0 && earlier < FindCand(choices, "女子"));
+  syime_snapshot_free(&choices);
+
+  choices = TypeAndFastSnap(eng, "74369435");
+  const int index = FindCand(choices, "深圳");
+  assert(index >= 5 && choices.candidates[index].is_typo_repaired);
+  syime_snapshot_free(&choices);
+  assert(syime_backspace(eng));
+  assert(syime_input_key(eng, '5', 0, 0));
+  assert(syime_lock_syllable(eng, "shen", 0, 4));
+  assert(syime_get_snapshot_fast(eng, 0, 24, &choices));
+  assert(FindCand(choices, "深圳") < 0);
+  syime_snapshot_free(&choices);
+  assert(syime_unlock_last(eng));
+  assert(syime_get_snapshot_fast(eng, 24, 24, &choices));
+  assert(choices.candidate_count);
+  syime_snapshot_free(&choices);
+  assert(syime_get_snapshot_fast(eng, 0, 24, &choices));
+  assert(FindCand(choices, "深圳") == index);
+  syime_snapshot_free(&choices);
+  assert(syime_select_candidate(eng, index));
+  assert(syime_get_snapshot_fast(eng, 0, 24, &choices));
+  assert(choices.commit_text && std::string_view(choices.commit_text) == "深圳");
+  syime_snapshot_free(&choices);
+
+  // Confirming the first word must keep the same correction for the rest.
+  choices = TypeAndFastSnap(eng, "92474369435");
+  const int start = FindCand(choices, "在");
+  assert(start >= 0 && syime_select_candidate(eng, size_t(start)));
+  syime_snapshot_free(&choices);
+  assert(syime_get_snapshot_fast(eng, 0, 24, &choices));
+  const int city = FindCand(choices, "深圳");
+  assert(city >= 5 && choices.candidates[city].is_typo_repaired);
+  syime_snapshot_free(&choices);
+  assert(syime_select_candidate(eng, size_t(city)));
+  assert(syime_get_snapshot_fast(eng, 0, 1, &choices));
+  assert(choices.commit_text && std::string_view(choices.commit_text) == "在深圳");
+  syime_snapshot_free(&choices);
+  syime_clear(eng);
+}
+
+// Expanding the same candidate menu must not change the words at later positions.
+void CheckKeypadPaging(SyImeEngine* eng, RimeSessionId sid) {
+  assert(syime_bind_rime_session(eng, sid, 1));
+  auto read = [&](size_t limit) {
+    auto page = TypeAndFastSnap(eng, "74369435", limit);
+    std::vector<std::pair<std::string, uint16_t>> words;
+    for (;;) {
+      for (size_t i = 0; i < page.candidate_count; ++i)
+        words.emplace_back(page.candidates[i].text, page.candidates[i].span_end);
+      const bool more = page.has_more && page.candidate_count && words.size() < 96;
+      syime_snapshot_free(&page);
+      if (!more) break;
+      assert(syime_get_snapshot_fast(eng, words.size(), limit, &page));
+    }
+    return words;
+  };
+  const auto full = read(96);
+  assert(full.size() > 48 && read(24) == full);
+  syime_clear(eng);
+}
+
+void CheckKeypadAcronym(SyImeEngine* eng, RimeSessionId sid) {
+  assert(syime_bind_rime_session(eng, sid, 1));
+  // AI shares 24 with 爱. Keep the Chinese candidate and allow selecting
+  // just the abbreviation before the rest of the phrase.
+  auto type = [&](std::string_view keys) {
+    syime_clear(eng);
+    for (const char key : keys) assert(syime_input_key(eng, key, 0, 0));
+    // Acronyms are added after ranking when the model is active.
+    SyImeSnapshot result{};
+    assert(syime_get_snapshot(eng, 0, 24, &result));
+    return result;
+  };
+  auto page = type("24669464");
+  auto pick = [&](std::string_view text) {
+    const int index = FindCand(page, text);
+    assert(index >= 0 && syime_select_candidate(eng, size_t(index)));
+    syime_snapshot_free(&page);
+    assert(syime_get_snapshot(eng, 0, 24, &page));
+  };
+  assert(FindCand(page, "AI") > 0);
+  pick("AI");
+  assert(page.committed_prefix && std::string_view(page.committed_prefix) == "AI");
+  assert(page.raw_input && std::string_view(page.raw_input) == "669464");
+  syime_snapshot_free(&page);
+  assert(syime_move_cursor(eng, 0) && syime_backspace(eng));
+  assert(syime_move_cursor(eng, 8));
+  assert(syime_get_snapshot(eng, 0, 24, &page));
+  assert(page.raw_input && std::string_view(page.raw_input) == "24669464");
+  pick("AI");
+  pick("模型");
+  assert(page.commit_text && std::string_view(page.commit_text) == "AI模型");
+  syime_snapshot_free(&page);
+  // Three different abbreviations map to the same keys.
+  page = type("47");
+  for (auto word : {"IP", "HR", "IQ"}) assert(FindCand(page, word) > 0);
+  pick("IQ");
+  assert(page.commit_text && std::string_view(page.commit_text) == "IQ");
+  syime_snapshot_free(&page);
+  syime_clear(eng);
+}
+
 void CheckPrivatePhrase(SyImeEngine* eng, RimeSessionId sid, bool numeric) {
   assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), numeric));
+  auto has_custom_phrase = [&] {
+    auto snap = TypeAndFastSnap(eng, numeric ? "948267482498" : "zhuanshuciyu");
+    const bool visible = FindCand(snap, "自设短语样例") >= 0;
+    syime_snapshot_free(&snap);
+    return visible;
+  };
+  assert(has_custom_phrase());
+  syime_set_privacy(eng, 1);
+  assert(!has_custom_phrase());
+  syime_set_privacy(eng, 0);
+  assert(has_custom_phrase());
   const auto keys = numeric ? "6442662" : "nihaoma";
   auto find = [&](const char* text) {
     SyImeSnapshot s{};
@@ -103,19 +352,34 @@ void CheckPrivatePhrase(SyImeEngine* eng, RimeSessionId sid, bool numeric) {
     syime_snapshot_free(&typed);
     return find("你号马");
   };
-  // A phrase assembled one character at a time is visible only after learning.
+  auto assemble = [&] {
+    assert(syime_lock_syllable(eng, "ni", 0, 2));
+    assert(syime_lock_syllable(eng, "hao", 2, 5));
+    assert(syime_lock_syllable(eng, "ma", 5, 7));
+    for (const auto* part : {"你", "号", "马"}) {
+      const int index = find(part);
+      assert(index >= 0 && syime_select_candidate(eng, size_t(index)));
+    }
+  };
+  // A field can become private before the keyboard binds its native decoder.
+  rb_ime_set_privacy(sid, 1);
+  assert(syime_bind_rime_session(eng, sid, numeric));
   assert(query() < 0);
-  assert(syime_lock_syllable(eng, "ni", 0, 2));
-  assert(syime_lock_syllable(eng, "hao", 2, 5));
-  assert(syime_lock_syllable(eng, "ma", 5, 7));
-  for (const auto* part : {"你", "号", "马"}) {
-    const int index = find(part);
-    assert(index >= 0 && syime_select_candidate(eng, size_t(index)));
-  }
+  assemble();
+  rb_ime_set_privacy(sid, 0);
+  assert(syime_refresh_rime_options(eng, sid));
+  assert(query() < 0);
+  assemble();
   assert(query() >= 0);
   syime_set_privacy(eng, 1);
   assert(find("你号马") < 0);
+  RimeApi* api = rime_get_api();
+  const auto emoji = api->get_option(sid, "emoji");
+  api->set_option(sid, "emoji", !emoji);
+  assert(syime_refresh_rime_options(eng, sid));
   assert(query() < 0);
+  api->set_option(sid, "emoji", emoji);
+  assert(syime_refresh_rime_options(eng, sid));
   syime_set_privacy(eng, 0);
   const int restored = find("你号马");
   assert(restored >= 0 && syime_delete_candidate(eng, size_t(restored)));
@@ -123,15 +387,31 @@ void CheckPrivatePhrase(SyImeEngine* eng, RimeSessionId sid, bool numeric) {
 }
 
 void CheckTermSelection(SyImeEngine* eng, std::string_view keys, std::string_view term,
-                        size_t limit, const char* left = "") {
+                        size_t limit, const char* left = "", std::string_view retype = {}) {
   syime_set_context_left(eng, left);
   auto fast = TypeAndFastSnap(eng, keys, limit);
   SyImeSnapshot ranked{};
   assert(syime_rescore_if_current(eng, fast.generation, 0, limit, &ranked));
   const int index = FindCand(ranked, term);
-  assert(index >= 0 && syime_select_candidate(eng, size_t(index)));
+  assert(index >= 0);
   syime_snapshot_free(&fast);
   syime_snapshot_free(&ranked);
+
+  if (!retype.empty()) {
+    const auto cut = keys.size() - retype.size();
+    for (size_t i = cut; i < keys.size(); ++i) assert(syime_backspace(eng));
+    SyImeSnapshot shorter{};
+    assert(syime_get_snapshot(eng, 0, limit, &shorter));
+    assert(std::string_view(shorter.raw_input) == keys.substr(0, cut));
+    syime_snapshot_free(&shorter);
+    for (size_t i = 0; i < retype.size(); ++i) {
+      assert(syime_input_key(eng, retype[i], 0, 0));
+      assert(syime_get_snapshot(eng, 0, limit, &ranked));
+      if (i + 1 == retype.size()) assert(FindCand(ranked, term) == index);
+      syime_snapshot_free(&ranked);
+    }
+  }
+  assert(syime_select_candidate(eng, size_t(index)));
 
   SyImeSnapshot result{};
   assert(syime_get_snapshot_fast(eng, 0, 5, &result));
@@ -144,11 +424,11 @@ void CheckTermSelection(SyImeEngine* eng, std::string_view keys, std::string_vie
 // When the full reading matches a common word, an accidental combination
 // of homophones shouldn't replace it at the front of the list.
 void CheckExactTerm(SyImeEngine* eng, std::string_view keys, std::string_view term,
-                    const char* left = "") {
+                    const char* left = "", std::string_view retype = {}) {
   const auto grammar = EnvOrDefault("SONGYAN_SYGR", "");
   if (grammar.empty()) return;
   assert(sylm_rime_load_grammar(grammar.c_str()) == 0);
-  CheckTermSelection(eng, keys, term, 1, left);
+  CheckTermSelection(eng, keys, term, 1, left, retype);
   sylm_rime_unload_grammar();
 }
 
@@ -197,8 +477,152 @@ void CheckInitialSentence(SyImeEngine* eng) {
   assert(std::string_view(result.commit_text) == "今天天气真不错");
   assert(std::string_view(result.raw_input).empty());
   syime_snapshot_free(&result);
+
+  // The unfinished part can consist entirely of initials.
+  syime_set_context_left(eng, "");
+  fast = TypeAndFastSnap(eng, "woxgndgdh");
+  const int prefix = FindCand(fast, "我");
+  assert(prefix >= 0 && syime_select_candidate(eng, size_t(prefix)));
+  syime_snapshot_free(&fast);
+  assert(syime_get_snapshot(eng, 0, 5, &ranked));
+  const int suffix = FindCand(ranked, "想给你打个电话");
+  assert(suffix >= 0 && syime_select_candidate(eng, size_t(suffix)));
+  syime_snapshot_free(&ranked);
+  assert(syime_get_snapshot_fast(eng, 0, 1, &result));
+  assert(result.commit_text && std::string_view(result.commit_text) == "我想给你打个电话");
+  syime_snapshot_free(&result);
   syime_set_context_left(eng, "");
   sylm_rime_unload_grammar();
+}
+
+// A user who types several fuzzy initials or finals should still be able
+// to lock the first reading, then select the whole sentence in one step.
+void CheckFuzzySentence(SyImeEngine* eng, RimeSessionId sid) {
+  const auto grammar = EnvOrDefault("SONGYAN_SYGR", "");
+  if (grammar.empty()) return;
+  assert(sylm_rime_load_grammar(grammar.c_str()) == 0);
+  SyImeConfig cfg{};
+  cfg.schema_id = "songyan_pinyin";
+  cfg.mode = SYIME_MODE_T9_NINE_KEY;
+  cfg.allowed_packs = SYIME_PACK_CMN | SYIME_PACK_EN;
+  cfg.enable_abbrev = cfg.enable_csw = 1;
+  cfg.lm_weight = 0.55f;
+  cfg.fuzzy_flags = songyan::ime::kFuzzyAll & ~songyan::ime::kFuzzyRL;
+  syime_set_config(eng, &cfg);
+
+  syime_set_context_left(eng, "");
+  // Adding fuzzy suggestions must leave the literal first choice intact
+  // when the user has disabled accidental-key correction.
+  constexpr std::string_view goal = "认真检查今天的作业";
+  const auto exact = songyan::ime::LettersToT9Digits("renzhenjianchajintiandezuoye");
+  auto typed = TypeAndFastSnap(eng, exact);
+  SyImeSnapshot literal{};
+  assert(syime_rescore_if_current(eng, typed.generation, 0, 5, &literal));
+  assert(FindCand(literal, goal) == 0);
+  syime_snapshot_free(&typed);
+  syime_snapshot_free(&literal);
+
+  // An explicit prefix provides the same context as a word already in
+  // the editor. Keep fuzzy readings available for the remaining keys.
+  cfg.enable_typo = 1;
+  syime_set_config(eng, &cfg);
+  const auto dinner = songyan::ime::LettersToT9Digits("woxiangcicongqinghuoguo");
+  auto sentence = TypeAndFastSnap(eng, dinner);
+  syime_snapshot_free(&sentence);
+  assert(syime_get_snapshot(eng, 0, 24, &sentence));
+  const int prefix = FindCand(sentence, "我");
+  assert(prefix >= 0 && syime_select_candidate(eng, size_t(prefix)));
+  syime_snapshot_free(&sentence);
+  assert(syime_get_snapshot(eng, 0, 24, &sentence));
+  assert(FindCand(sentence, "想吃重庆火锅") == 0);
+  syime_snapshot_free(&sentence);
+  assert(syime_select_candidate(eng, 0));
+  assert(syime_get_snapshot_fast(eng, 0, 1, &sentence));
+  assert(sentence.commit_text && std::string_view(sentence.commit_text) == "我想吃重庆火锅");
+  syime_snapshot_free(&sentence);
+  syime_set_context_left(eng, "");
+
+  cfg.fuzzy_flags = songyan::ime::kFuzzyEnEng | songyan::ime::kFuzzyZhZ | songyan::ime::kFuzzyChC;
+  syime_set_config(eng, &cfg);
+  const auto keys = songyan::ime::LettersToT9Digits("rengzengjiancajintiandezuoye");
+  auto fast = TypeAndFastSnap(eng, keys);
+  SyImeSnapshot ranked{};
+  assert(syime_rescore_if_current(eng, fast.generation, 0, 5, &ranked));
+  syime_snapshot_free(&fast);
+  assert(FindCand(ranked, goal) >= 0);
+  assert(songyan::ime::LettersToT9Digits(ranked.preedit) == keys);
+  const int i = FindRail(ranked, "ren");
+  assert(i >= 0);
+  const auto& option = ranked.rail_options[i];
+  assert(option.span_end == 4);
+  assert(syime_lock_syllable(eng, option.spelling, option.span_start, option.span_end));
+  syime_snapshot_free(&ranked);
+  SyImeSnapshot locked{};
+  assert(syime_get_snapshot(eng, 0, 5, &locked));
+  const int index = FindCand(locked, goal);
+  assert(index >= 0 && syime_select_candidate(eng, size_t(index)));
+  syime_snapshot_free(&locked);
+  SyImeSnapshot result{};
+  assert(syime_get_snapshot_fast(eng, 0, 5, &result));
+  assert(std::string_view(result.commit_text) == goal && !*result.raw_input);
+  syime_snapshot_free(&result);
+
+  // A word learned in the middle must not hide the other fuzzy readings.
+  syime_set_context_left(eng, "");
+  auto today = TypeAndFastSnap(eng, songyan::ime::LettersToT9Digits("jintian"));
+  const int day = FindCand(today, "今天");
+  assert(day >= 0 && syime_select_candidate(eng, size_t(day)));
+  syime_snapshot_free(&today);
+  syime_set_context_left(eng, "");
+  fast = TypeAndFastSnap(eng, keys);
+  assert(syime_rescore_if_current(eng, fast.generation, 0, 24, &ranked));
+  syime_snapshot_free(&fast);
+  const int restored = FindCand(ranked, goal);
+  assert(restored >= 0 && syime_select_candidate(eng, size_t(restored)));
+  syime_snapshot_free(&ranked);
+  assert(syime_get_snapshot_fast(eng, 0, 1, &result));
+  assert(std::string_view(result.commit_text) == goal);
+  syime_snapshot_free(&result);
+
+  // Extra fuzzy readings should not push a complete phrase off the
+  // first page. Check the same selection after retyping the ending.
+  assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 0));
+  cfg.mode = SYIME_MODE_PINYIN_26;
+  cfg.fuzzy_flags = songyan::ime::kFuzzyAll & ~songyan::ime::kFuzzyRL;
+  syime_set_config(eng, &cfg);
+  CheckTermSelection(eng, "zegewenjianxiazaiyihouyaojiancayixiahaxizi",
+                     "这个文件下载以后要检查一下哈希值", 1, "", "haxizi");
+  CheckTermSelection(eng, "fualeyigezoumobasufangcedidasaoleyibian",
+                     "花了一个周末把书房彻底打扫了一遍", 1, "", "yibian");
+  sylm_rime_unload_grammar();
+  assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 1));
+}
+
+// A learned word should remain selectable in pieces after both readings
+// are confirmed, even if the first character was originally on a later page.
+void CheckLearnedWordInPieces(SyImeEngine* eng) {
+  CheckTermSelection(eng, "shijie", "世界", 24);
+  auto menu = TypeAndFastSnap(eng, "shijie");
+  for (auto reading : {"shi", "jie"}) {
+    const int i = FindRail(menu, reading);
+    assert(i >= 0);
+    const auto& option = menu.rail_options[i];
+    assert(syime_lock_syllable(eng, option.spelling, option.span_start, option.span_end));
+    syime_snapshot_free(&menu);
+    assert(syime_get_snapshot(eng, 0, 24, &menu));
+  }
+  auto pick = [&](std::string_view part) {
+    const int i = FindCand(menu, part);
+    assert(i >= 0 && syime_select_candidate(eng, size_t(i)));
+    syime_snapshot_free(&menu);
+    assert(syime_get_snapshot(eng, 0, 24, &menu));
+  };
+  pick("世");
+  assert(std::string_view(menu.raw_input) == "jie");
+  pick("界");
+  assert(std::string_view(menu.commit_text) == "世界" && std::string_view(menu.raw_input).empty());
+  syime_snapshot_free(&menu);
+  syime_set_context_left(eng, "");
 }
 
 void CheckPartialReadingLock(SyImeEngine* eng) {
@@ -224,6 +648,37 @@ void CheckPartialReadingLock(SyImeEngine* eng) {
   assert(std::string_view(s.commit_text) == "民航");
   syime_snapshot_free(&s);
   syime_set_context_left(eng, "");
+}
+
+void CheckInt4GroupSize() {
+  // One 64-wide layer, no vocabulary beyond the byte tokens. Leave enough
+  // room for every scale layout so truncation cannot explain a rejection.
+  const auto loads = [](uint32_t version, uint32_t flags, uint32_t group) {
+    std::vector<uint32_t> file(65536 / sizeof(uint32_t), 0);
+    const uint32_t header[] = {
+        0, version, 260, 64, 1, 1, 1, 64, 16, flags, 0, 0,
+        128, 0, 520, 0, 704, 0, 0, group};
+    std::memcpy(file.data(), header, sizeof(header));
+    std::memcpy(file.data(), "SYLM", 4);
+    const float norms[] = {10000.0f, 1e-5f};
+    std::memcpy(file.data() + 10, norms, sizeof(norms));
+    auto* f = std::tmpfile();
+    assert(f);
+    assert(std::fwrite(file.data(), sizeof(uint32_t), file.size(), f) == file.size());
+    assert(std::fflush(f) == 0);
+    auto* model = sylm_model_load_fd(fileno(f));
+    std::fclose(f);
+    if (!model) return false;
+    sylm_model_free(model);
+    return true;
+  };
+  constexpr uint32_t int4 = 1u << 3;
+  assert(loads(2, int4, 0));
+  assert(loads(2, int4, 32));
+  assert(!loads(2, int4, 16));
+  assert(!loads(2, int4, 64));
+  assert(loads(2, 0, 16));
+  assert(loads(1, 0, 0));
 }
 
 // Repeatedly correcting a sentence without committing must score the same
@@ -307,6 +762,27 @@ void CheckDivergentSentences(sylm_model_t* model) {
   sylm_session_free(all);
 }
 
+void CheckCommittedAsciiWord(sylm_model_t* model) {
+  auto* session = sylm_session_create(model);
+  assert(session);
+  for (const char* text : {"我刚提交了 PR", "我说的是 CPU", "打开 GitHub"}) {
+    assert(sylm_session_set_context(session, text, std::strlen(text)) > 0);
+    sylm_prediction_t before[8]{}, after[8]{}, completions[8]{};
+    const int n = sylm_predict_next(session, 4, 2, 8, before);
+    assert(n > 0);
+    for (int i = 0; i < n; ++i) {
+      const unsigned char c = before[i].text[0];
+      assert(c && !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') &&
+             !(c >= '0' && c <= '9') && c != '_');
+    }
+    // Looking up a partial word must not turn the committed word into a prefix.
+    assert(sylm_complete_prefix(session, "ref", 3, 2, 8, completions) > 0);
+    assert(sylm_predict_next(session, 4, 2, 8, after) == n);
+    for (int i = 0; i < n; ++i) assert(std::strcmp(before[i].text, after[i].text) == 0);
+  }
+  sylm_session_free(session);
+}
+
 void CheckInterruptedPrediction(sylm_model_t* model) {
   auto* reference = sylm_session_create(model);
   auto* resumed = sylm_session_create(model);
@@ -370,14 +846,13 @@ void CheckMergedKeySelection(RimeApi* api, const fs::path& build) {
     const char* source = api->config_get_cstring(&cfg, "keyboard_adapter/source_schema");
     const bool pinyin = source && std::strcmp(source, "songyan_pinyin") == 0;
     const bool flypy = source && std::strcmp(source, "songyan_flypy") == 0;
-    const bool pairs = flypy || (source && (std::strcmp(source, "songyan_double_pinyin") == 0 ||
-                                            std::strcmp(source, "songyan_mspy") == 0));
+    const bool microsoft = source && std::strcmp(source, "songyan_mspy") == 0;
+    const bool pairs = flypy || microsoft || (source && std::strcmp(source, "songyan_double_pinyin") == 0);
     api->config_close(&cfg);
     if (!pinyin && !pairs) continue;
     const auto sid = api->create_session();
     assert(sid && api->select_schema(sid, id.c_str()));
     api->set_option(sid, "ascii_mode", False);
-    api->set_option(sid, "_no_learning", True);
     auto pick = [&](std::string_view input, std::string_view expected, int max_rank,
                     std::string_view exact = {}, bool retype = false) {
       for (const char key : input) assert(api->process_key(sid, key, 0));
@@ -411,6 +886,12 @@ void CheckMergedKeySelection(RimeApi* api, const fs::path& build) {
       pick(input, expected, max_rank, exact, retype);
       committed(expected);
     };
+    if (microsoft) {
+      // A final initial still belongs to the next syllable, but swapping
+      // the two keys after ing should recover the complete word.
+      select(is14 ? "m;tmj" : "m;rmj", "明天见");
+      select(is14 ? "m;mt" : "m;mr", "明天");
+    }
     if (pairs) {
       // The transposition of the initial pair is also valid input.
       const auto keys = is14 ? "audmqu" : "sismqi";
@@ -510,6 +991,7 @@ int main() {
                  "test_songyan_ime_real2m");
     return 1;
   }
+  CheckInt4GroupSize();
   const std::string prebuilt_dir = res_dir + "/build";
   const std::string sylm = EnvOrDefault("SONGYAN_SYLM", "");
 
@@ -523,6 +1005,11 @@ int main() {
   const char* tmp = mkdtemp(folder.data());
   assert(tmp != nullptr);
   const fs::path usr_dir(tmp);
+  {
+    std::ofstream phrases(usr_dir / "custom_phrase.txt");
+    phrases << "自设短语样例\tzhuanshuciyu\t10\n自设短语样例\t948267482498\t10\n";
+    assert(phrases.good());
+  }
 
   RimeApi* api = rime_get_api();
   RimeTraits traits{};
@@ -541,7 +1028,6 @@ int main() {
   }
   api->setup(&traits);
   api->initialize(&traits);
-  if (traits.modules) CheckMergedKeySelection(api, prebuilt_dir);
 
   RimeSessionId sid = api->create_session();
   assert(sid != 0);
@@ -549,6 +1035,11 @@ int main() {
 
   SyImeEngine* eng = syime_create_in_memory();
   assert(eng != nullptr);
+  CheckTouchAfterSelection(eng, sid);
+  CheckLongPersonalPhrase(eng, sid, false);
+  CheckLongPersonalPhrase(eng, sid, true);
+  if (fs::exists(res_dir + "/dicts/songyan_spelling.syki"))
+    CheckKeypadRepairsWithoutModel(eng, sid);
 
   sylm_model_t* model = nullptr;
   sylm_session_t* session = nullptr;
@@ -556,6 +1047,7 @@ int main() {
     model = sylm_model_load_mmap(sylm.c_str());
     assert(model);
     CheckInterruptedPrediction(model);
+    CheckCommittedAsciiWord(model);
     CheckRevisedSentence(model);
     CheckDivergentSentences(model);
     session = sylm_session_create(model);
@@ -579,6 +1071,16 @@ int main() {
       auto corrected = suggestions("医生挽救了他的声命", 7, 9);
       assert(corrected.find("生") != std::string::npos);
       assert(corrected.find("她") == std::string::npos && corrected.find("它") == std::string::npos);
+      // An overlapping dictionary word can suggest replacing only the first
+      // character of a correct phrase, leaving a meaningless second half.
+      assert(sylm_rime_load_model(sylm.c_str()) == 0);
+      sylm_rime_set_enabled(1);
+      auto internship = suggestions("你有找过什么样的实习吗", 8, 10);
+      assert(internship.find(R"("replacement":"食")") == std::string::npos);
+      assert(internship.find(R"("replacement":"事")") == std::string::npos);
+      assert(suggestions("你有找过什么样的食习吗", 8, 10).find(R"("replacement":"实")") !=
+             std::string::npos);
+      sylm_rime_unload_model();
       SyImeSnapshot after{};
       assert(syime_get_snapshot_fast(eng, 0, 24, &after));
       assert(after.generation == composing.generation);
@@ -631,6 +1133,26 @@ int main() {
       syime_snapshot_free(&ranked);
       syime_snapshot_free(&fast);
     }
+
+    // A word chosen from the current phrase should provide the same
+    // context as one already entered in the editor.
+    syime_set_context_left(eng, "");
+    auto phrase = TypeAndFastSnap(eng, "woxinnei");
+    syime_snapshot_free(&phrase);
+    assert(syime_get_snapshot(eng, 0, 24, &phrase));
+    const int prefix = FindCand(phrase, "我");
+    assert(prefix >= 0 && syime_select_candidate(eng, size_t(prefix)));
+    syime_snapshot_free(&phrase);
+    assert(syime_get_snapshot(eng, 0, 24, &phrase));
+    const int exact = FindCand(phrase, "心内");
+    const int alternative = FindCand(phrase, "心累");
+    assert(exact >= 0 && alternative > exact);
+    syime_snapshot_free(&phrase);
+    assert(syime_select_candidate(eng, size_t(alternative)));
+    assert(syime_get_snapshot_fast(eng, 0, 1, &phrase));
+    assert(phrase.commit_text && std::string_view(phrase.commit_text) == "我心累");
+    syime_snapshot_free(&phrase);
+    syime_set_context_left(eng, "");
     syime_clear(eng);
   }
 
@@ -639,7 +1161,18 @@ int main() {
   // =========================================================================
   assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/1) == 1);
   CheckPartialReadingLock(eng);
+  // The digit sequence has many segmentations. The dictionary's exact
+  // final syllables must be available without waiting for the model.
+  {
+    auto spelling = TypeAndFastSnap(eng, "98494267436424364748", 5);
+    assert(FindCand(spelling, "最小生成树") == 0);
+    assert(std::string_view(spelling.preedit) == "zui xiao sheng cheng shu");
+    syime_snapshot_free(&spelling);
+    if (session)
+      CheckTermSelection(eng, "98494267436424364748", "最小生成树", 5, "", "748");
+  }
   if (session) {
+    CheckFuzzySentence(eng, sid);
     CheckExactTerm(eng, "9446364543944", "智能戒指");
     // A rare closing phrase must survive until the language model sees
     // its preceding words, even when the first page contains one result.
@@ -711,6 +1244,25 @@ int main() {
         assert(syime_get_snapshot(eng, 0, 5, &term));
         assert(FindCand(term, "余电上网") >= 0);
         syime_snapshot_free(&term);
+
+        // Confirming the opening character leaves the brand inside the
+        // unfinished phrase, where it still needs room for its ending.
+        {
+          const auto keys = songyan::ime::LettersToT9Digits("zhetaijiqidecpuyizhizaimanzai");
+          auto typed = TypeAndFastSnap(eng, keys);
+          const int prefix = FindCand(typed, "这");
+          assert(prefix >= 0 && syime_select_candidate(eng, size_t(prefix)));
+          syime_snapshot_free(&typed);
+          SyImeSnapshot mixed{};
+          assert(syime_get_snapshot(eng, 0, 5, &mixed));
+          const int suffix = FindCand(mixed, "台机器的CPU一直在满载");
+          assert(suffix >= 0 && syime_select_candidate(eng, size_t(suffix)));
+          syime_snapshot_free(&mixed);
+          assert(syime_get_snapshot_fast(eng, 0, 1, &mixed));
+          assert(std::string_view(mixed.commit_text) == "这台机器的CPU一直在满载");
+          syime_snapshot_free(&mixed);
+          syime_set_context_left(eng, "");
+        }
 
         // The first page must keep a name selectable after a lowercase
         // collision, a stronger Chinese repair or a long Chinese suffix.
@@ -1162,6 +1714,16 @@ int main() {
     // reading of 堵人嘴 before the model could compare it with 读认知.
     CheckExactTerm(eng, "zaitamenkanlaizhejuhuajiushiyonglaidurenzuide",
                    "在他们看来这句话就是用来堵人嘴的");
+    // The initial shortlist contains 显示器 but misses 显示其. A final
+    // particle, by contrast, has no right context to justify replacing it.
+    // Re-entering 正常 after a pause must also recover the earlier 其.
+    CheckExactTerm(eng, "jiandingbaogaoxianshiqiyouyanyijinghuifuzhengchang",
+                   "鉴定报告显示其右眼已经恢复正常", "", "zhengchang");
+    CheckExactTerm(eng, "huibuhuifenxizhansunya", "会不会分析战损呀");
+    // Homophones on a later page may still need a neural comparison.
+    // Deleting and retyping the ending must restore the same first choice.
+    CheckExactTerm(eng, "zhoumoyuxideshihounikeyijiezhukebenheshimianshangchangjiandejiaofulaifuxi",
+                   "周末预习的时候你可以借助课本和市面上常见的教辅来复习", "", "fuxi");
     // Check the longer reading before selecting the bare term teaches it.
     CheckExactTerm(eng, "xinmaideerjiashierjidaole", "新买的耳夹式耳机到了");
     CheckExactTerm(eng, "erjiashierji", "耳夹式耳机");
@@ -1310,6 +1872,13 @@ int main() {
   assert(api->select_schema(sid, "songyan_flypy"));
   assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/0) == 1);
 
+  if (session) {
+    CheckExactTerm(eng, "vzmoyuxideuihznikeyijpvukebfheuimmuhihjmdejnfuldfuxi",
+                   "周末预习的时候你可以借助课本和市面上常见的教辅来复习");
+    // In Xiaohe, even the longer syllables use two keys each.
+    CheckExactTerm(eng, "rugoputszowwksveuuyulhfwziyrnameyidgzoheuhwuzoksvesrbusrziyrlhfw",
+                   "如果普通座位空着属于浪费资源那么一等座和商务座空着算不算资源浪费");
+  }
   {
     auto s = TypeAndFastSnap(eng, "nihc");
     PrintSummary(37, "DP:nihc(nihao)", s);
@@ -1406,6 +1975,14 @@ int main() {
     PrintSummary(45, "Parity:rmb1234.56", s);
     assert(FindCand(s, "壹仟贰佰叁拾肆元伍角陆分") == 0);
     syime_snapshot_free(&s);
+    // A partial pinyin match must not consume digits that cannot be
+    // represented as an amount. Retyping the last digit crosses the limit.
+    CheckTermSelection(eng, "rmb10001.02", "壹万零壹元零贰分", 1);
+    CheckTermSelection(eng, "rmb1.234", "rmb1.234", 1, "", "4");
+    CheckTermSelection(eng, "rmb1x2", "rmb1x2", 1);
+    CheckTermSelection(eng, "rmb1.200", "rmb1.200", 1);
+    CheckTermSelection(eng, "rmb1..2", "rmb1..2", 1);
+    CheckTermSelection(eng, "rmb12345678901234567", "rmb12345678901234567", 1);
   }
 
   // Scenario 46: Emoji live refresh WITHOUT clearing composition!
@@ -1432,6 +2009,18 @@ int main() {
     }
     assert(has_emoji);
     syime_snapshot_free(&s);
+    // The mapping lists the word itself. It must not come back in the other script.
+    session->context()->set_option("zht", true);
+    assert(syime_refresh_rime_options(eng, static_cast<uintptr_t>(sid)) == 1);
+    syime_clear(eng);
+    for (char c : std::string_view("xiexie")) syime_input_key(eng, c, 0, 0);
+    assert(syime_get_snapshot_fast(eng, 0, 12, &s) == 1);
+    assert(FindCand(s, "謝謝") == 0);
+    assert(FindCand(s, "谢谢") < 0);
+    assert(s.candidate_count > 2 && static_cast<unsigned char>(s.candidates[1].text[0]) >= 0xE2u &&
+           static_cast<unsigned char>(s.candidates[2].text[0]) >= 0xF0u);
+    syime_snapshot_free(&s);
+    session->context()->set_option("zht", false);
     session->context()->set_option("emoji", false);
     assert(syime_refresh_rime_options(eng, static_cast<uintptr_t>(sid)) == 1);
   }
@@ -2126,6 +2715,47 @@ int main() {
     std::printf("[59] BenchNoisy:skipped (SONGYAN_BENCH_NOISY_TSV not set)\n");
   }
 
+  // Selecting even one character changes future phrases in the user
+  // dictionary. Run these contextual selections after both replay sets.
+  if (session) {
+    assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 0));
+    // A fully typed single syllable can finish a word in the editor.
+    CheckExactTerm(eng, "deng", "灯", "晚上记得关", "g");
+    if (!EnvOrDefault("SONGYAN_SYGR", "").empty()) {
+      // Picking a character once should help on its own, without turning
+      // the start of an unrelated phrase into the same character.
+      auto single = TypeAndFastSnap(eng, "deng", 1);
+      assert(FindCand(single, "灯") == 0 && single.candidates[0].is_user_word);
+      syime_snapshot_free(&single);
+      auto check_phrase = [&] {
+        auto phrase = TypeAndFastSnap(eng, "dengwomen", 1);
+        assert(FindCand(phrase, "等我们") == 0);
+        syime_snapshot_free(&phrase);
+      };
+      check_phrase();
+      // A less frequent character can come from a later page.
+      CheckTermSelection(eng, "deng", "噔", 24);
+      check_phrase();
+    }
+    // The complete homophones 世界 and 时节 stay distinct after editing.
+    CheckExactTerm(eng, "shijie", "时节", "每到这个秋高气爽的", "jie");
+    CheckLearnedWordInPieces(eng);
+    // A later homophone needs the following words to beat the common reading.
+    CheckExactTerm(eng, "yixueqibabanjijunfentishengshiduofen",
+                   "一学期把班级均分提升十多分", "", "n");
+    assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 1));
+    // Same digits and pronunciation as 解释. A dieting context favors 节食.
+    CheckExactTerm(eng, "543744", "节食", "我不想为了减肥就天天");
+    // The last four digits can finish a Chinese phrase or spell a brand.
+    CheckTermSelection(eng, "96339434", "我的WiFi", 5, "", "34");
+    assert(api->select_schema(sid, "songyan_flypy"));
+    assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), 0));
+    CheckExactTerm(eng, "liui", "理事", "协会选举产生新一届", "ui");
+    assert(api->select_schema(sid, "songyan_pinyin"));
+  }
+
+  CheckKeypadPaging(eng, sid);
+  CheckKeypadAcronym(eng, sid);
   CheckPrivatePhrase(eng, sid, false);
   CheckPrivatePhrase(eng, sid, true);
 
@@ -2155,10 +2785,50 @@ int main() {
   assert(syime_delete_candidate(eng, rank("机厅")));
   assert(rank("力挺") == 0);
 
+  // Narrowing the reading should keep a learned name that fits it.
+  auto narrow = [&](const char* reading) {
+    syime_set_context_left(eng, "");
+    auto typed = TypeAndFastSnap(eng, "93694");
+    syime_snapshot_free(&typed);
+    assert(syime_lock_syllable(eng, reading, 0, 3));
+  };
+  auto choice = [&](const char* text) {
+    SyImeSnapshot menu{};
+    assert(syime_get_snapshot(eng, 0, 24, &menu));
+    const int index = FindCand(menu, text);
+    syime_snapshot_free(&menu);
+    return index;
+  };
+  for (int i = 0; i < 3; ++i) {
+    narrow("wen");
+    assert(syime_lock_syllable(eng, "xi", 3, 5));
+    if (!i) {
+      assert(syime_select_candidate(eng, choice("文")));
+      assert(syime_select_candidate(eng, choice("希")));
+    } else {
+      assert(syime_select_candidate(eng, choice("文希")));
+    }
+  }
+  narrow("wen");
+  assert(choice("文希") == 0);
+  assert(syime_backspace(eng));
+  assert(syime_input_key(eng, '4', 0, 0));
+  assert(choice("文希") == 0);
+  assert(syime_unlock_last(eng));
+  assert(choice("文希") == 0);
+  narrow("zen");
+  assert(choice("文希") < 0);
+  syime_set_privacy(eng, 1);
+  narrow("wen");
+  assert(choice("文希") < 0);
+
   syime_destroy(eng);
+  CheckPrivateRimeInput(api, sid);
   if (session) sylm_session_free(session);
   if (model) sylm_model_free(model);
   api->destroy_session(sid);
+  // Real selections can teach the shared dictionary. Keep them after the ranking checks.
+  if (traits.modules) CheckMergedKeySelection(api, prebuilt_dir);
   api->finalize();
   std::printf("\nCompleted live dictionary checks.\n");
   return 0;

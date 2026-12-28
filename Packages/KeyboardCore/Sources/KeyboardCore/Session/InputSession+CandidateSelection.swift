@@ -34,8 +34,11 @@ extension InputSession {
     /// A final code key may have replaced the whole menu since that render. It
     /// precedes this press, so finish it before reading the touched slot's word.
     /// Later changes still go through the normal context/word checks on release.
-    public func prepareCandidateSelection(_ index: Int, onPage page: Int? = nil) -> PreparedCandidateSelection? {
+    public func prepareCandidateSelection(
+        _ index: Int, onPage page: Int? = nil, seenText: String? = nil
+    ) -> PreparedCandidateSelection? {
         guard !retired, index >= 0 else { return nil }
+        let displayedRevision = compositionRevision
         drainPendingCodes()
         guard inputAvailable(), snapshot.isComposing || snapshot.isPrediction else {
             return nil
@@ -48,6 +51,10 @@ extension InputSession {
             let text: String?
             if page == snapshot.pageIndex {
                 text = snapshot.candidates.first { $0.index == index }?.text
+            } else if let seenText, displayedRevision == compositionRevision {
+                // The browser may still show the old page while the engine has
+                // already reordered it. Settled code keys supersede that page.
+                text = seenText
             } else if engine.supportsReadOnlyBrowsing {
                 text = try engine.readCandidates(fromIndex: absolute, count: 1).first?.text
             } else {
@@ -66,6 +73,19 @@ extension InputSession {
     public func selectCandidate(_ selection: PreparedCandidateSelection) -> Bool {
         selectCandidate(
             selection.index, onPage: selection.page, seenText: selection.text, from: selection.context)
+    }
+
+    /// A background menu refresh can already have finished on the engine queue
+    /// while the panel's revision is unchanged. Pass the displayed word to that
+    /// queue even when the index has not moved in our copy.
+    func selectShownCandidate(_ index: Int, absolute: Bool = false, seenText: String? = nil) throws -> EngineSnapshot? {
+        let offset = absolute ? snapshot.pageIndex * snapshot.pageSize : 0
+        guard let text = seenText ?? snapshot.candidates.first(where: { $0.index == index - offset })?.text else {
+            return try absolute ? engine.selectCandidateAbsolute(index) : engine.selectCandidate(index)
+        }
+        let result = try engine.selectCandidate(index, matching: text, absolute: absolute)
+        if result == nil { refresh() }
+        return result
     }
 
     /// Select the word the user touched, even if a decode or refresh landed before
@@ -88,14 +108,16 @@ extension InputSession {
         }
         do {
             let resolved: Int?
-            if context.revision == compositionRevision {
+            if context.revision == compositionRevision, (page ?? context.pageIndex) == snapshot.pageIndex {
                 resolved = absolute
             } else {
                 resolved = try resolveCandidateSelection(absolute: absolute, text: seenText)
             }
             guard let resolved else { return false }
             let before = (snapshot.preedit, snapshot.rawInput, snapshot.preeditSelStart)
-            let result = try engine.selectCandidateAbsolute(resolved)
+            guard let result = try selectShownCandidate(resolved, absolute: true, seenText: seenText) else {
+                return false
+            }
             let delivered = apply(result)
             // An engine call returning normally is not proof of a selection.
             // Respect the host's acknowledgement, or real partial conversion

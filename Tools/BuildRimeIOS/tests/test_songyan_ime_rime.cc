@@ -23,6 +23,7 @@
 
 #include "songyan_ime_bridge.h"
 #include "songyan_lm.h"
+#include "songyan_lm_rime.h"
 
 namespace fs = std::filesystem;
 
@@ -127,7 +128,9 @@ void PrepareRealRimeWorkspace(const fs::path& shared_dir, const fs::path& user_d
                 "name: dicts/songyan_hotwords\n"
                 "version: \"1\"\n"
                 "...\n"
-                "液态玻璃\tye tai bo li\t3000\n");
+                "液态玻璃\tye tai bo li\t3000\n"
+                "药屋少女的呢喃\tyao wu shao nv de ni nan\t3196\n"
+                "苦尽柑来遇见你\tku jin gan lai yu jian ni\t1800\n");
   WriteTextFile(shared_dir / "songyan_pinyin.dict.yaml",
                 "---\n"
                 "name: songyan_pinyin\n"
@@ -190,7 +193,13 @@ void PrepareRealRimeWorkspace(const fs::path& shared_dir, const fs::path& user_d
                 "火锅\thuo guo\t80000\n"
                 "货过\thuo guo\t250000\n"
                 "送烟\tsong yan\t180000\n"
-                "松烟\tsong yan\t12000\n");
+                "松烟\tsong yan\t12000\n"
+                "药物\tyao wu\t14000\n"
+                "少女\tshao nv\t5000\n"
+                "呢喃\tni nan\t2000\n"
+                "苦尽甘来\tku jin gan lai\t10000\n"
+                "菜\tcai\t85000\n"
+                "遇见\tyu jian\t10000\n");
 }
 
 void FeedKeys(SyImeEngine* eng, std::string_view keys) {
@@ -414,6 +423,19 @@ int main(int argc, char** argv) {
   FeedKeys(eng, "524436338464");  // kai ge meeting
   assert(syime_get_snapshot(eng, 0, 16, &scsw) == 1);
   assert(FindSnapCand(scsw, "开个meeting") >= 0);
+  syime_snapshot_free(&scsw);
+  // 224 spells both "cai" and "ABI". Keep the Chinese reading first
+  // while allowing the user to select the acronym from the same digits.
+  syime_clear(eng);
+  FeedKeys(eng, "224");
+  assert(syime_get_snapshot(eng, 0, 24, &scsw) == 1);
+  assert(FindSnapCand(scsw, "菜") == 0);
+  const int abi = FindSnapCand(scsw, "ABI");
+  assert(abi > 0);
+  syime_snapshot_free(&scsw);
+  assert(syime_select_candidate(eng, static_cast<size_t>(abi)) == 1);
+  assert(syime_get_snapshot(eng, 0, 24, &scsw) == 1);
+  assert(std::string_view(scsw.commit_text) == "ABI" && !scsw.raw_input[0]);
   syime_snapshot_free(&scsw);
   std::printf("[PASS] LiveE2E_5_OneBreathCSW_RealSongyanEnAndLM\n");
 
@@ -648,6 +670,42 @@ int main(int argc, char** argv) {
   run_bench("RealRime+LM T9", "songyan_pinyin", 1, true, {"436943642", "94664486"});
   run_bench("RealRime+LM Pinyin26+CSW", "songyan_pinyin", 0, true, {"huoguo", "kaigemeetingliaoapi"});
   run_bench("RealRime+LM+Yue Jyutping", "songyan_jyutping", 0, true, {"neisikzofaanmei"});
+
+  // The newly deployed readings are absent from the bundled spelling index.
+  // A correction must not displace an exact long phrase.
+  const auto grammar = EnvOrDefault("SONGYAN_SYGR", "");
+  const auto dicts = EnvOrDefault("SONGYAN_REAL_DICT_DIR", "");
+  if (!dicts.empty() && !grammar.empty()) {
+    const auto spelling = fs::path("dicts/songyan_spelling.syki");
+    if (!fs::exists(shared_dir / spelling))
+      fs::create_symlink(fs::absolute(fs::path(dicts) / spelling), shared_dir / spelling);
+    assert(sylm_rime_load_grammar(grammar.c_str()) == 0);
+  }
+  auto check_import = [&](const char* schema, const char* keys,
+                          const char* expected, size_t visible) {
+    assert(api->select_schema(rime_sid, schema) == True);
+    assert(syime_bind_rime_session(eng, rime_sid, 0));
+    syime_set_context_left(eng, "");
+    FeedKeys(eng, keys);
+    assert(syime_backspace(eng));
+    SyImeSnapshot s{};
+    assert(syime_get_snapshot_fast(eng, 0, visible, &s));
+    const std::string_view typed(keys);
+    assert(std::string_view(s.raw_input) == typed.substr(0, typed.size() - 1));
+    syime_snapshot_free(&s);
+    assert(syime_input_key(eng, typed.back(), 0, 0));
+    assert(syime_get_snapshot(eng, 0, visible, &s));
+    const int index = FindSnapCand(s, expected);
+    assert(index >= 0);
+    syime_snapshot_free(&s);
+    assert(syime_select_candidate(eng, index));
+    assert(syime_get_snapshot_fast(eng, 0, visible, &s));
+    assert(std::string_view(s.commit_text) == expected && !s.raw_input[0]);
+    syime_snapshot_free(&s);
+  };
+  check_import("songyan_pinyin", "yaowushaonvdeninan", "药屋少女的呢喃", 1);
+  check_import("songyan_flypy", "kujbgjldyujmni", "苦尽柑来遇见你", 5);
+  sylm_rime_unload_grammar();
 
   syime_destroy(eng);
   sylm_session_free(session);

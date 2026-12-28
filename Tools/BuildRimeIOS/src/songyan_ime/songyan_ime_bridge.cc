@@ -18,39 +18,11 @@ struct SyImeEngine {
   std::shared_ptr<songyan::ime::IImeLexicon> lexicon;
   std::shared_ptr<songyan::ime::IImeScorer> scorer;
   std::unique_ptr<songyan::ime::ImeEngine> engine;
+  // A host can suppress learning independently of the bound Rime context.
+  bool host_privacy = false;
 };
 
 namespace {
-
-class CallbackScorer final : public songyan::ime::IImeScorer {
- public:
-  CallbackScorer(SyImeScorerFn fn, void* user_data)
-      : fn_(fn), user_data_(user_data) {}
-
-  void ScoreCandidates(std::string_view context_left,
-                       uint8_t allowed_packs,
-                       const std::vector<std::string_view>& candidates,
-                       std::vector<float>& out_scores,
-                       const songyan::ime::ImeGeneration&) const override {
-    out_scores.assign(candidates.size(), 0.0f);
-    if (!fn_ || candidates.empty()) return;
-    std::string ctx(context_left);
-    std::vector<std::string> owned;
-    std::vector<const char*> ptrs;
-    owned.reserve(candidates.size());
-    ptrs.reserve(candidates.size());
-    for (auto sv : candidates) {
-      owned.emplace_back(sv);
-      ptrs.push_back(owned.back().c_str());
-    }
-    fn_(user_data_, ctx.c_str(), allowed_packs, ptrs.data(), ptrs.size(),
-        out_scores.data());
-  }
-
- private:
-  SyImeScorerFn fn_;
-  void* user_data_;
-};
 
 struct SnapshotArena {
   std::string preedit;
@@ -118,6 +90,7 @@ int32_t syime_bind_rime_session(SyImeEngine* engine,
   // generation atomics remain safe from key-input threads across schema switches
   // and generation stays strictly monotonic.
   engine->mem_lexicon.reset();
+  engine->host_privacy = false;
   engine->lexicon = std::move(rime_lex);
   engine->engine->SetLexicon(engine->lexicon);
 
@@ -159,7 +132,7 @@ int32_t syime_refresh_rime_options(SyImeEngine* engine,
   cfg.enable_typo = info.enable_typo;
   cfg.enable_date_triggers = info.enable_date_triggers;
   cfg.enable_emoji = info.enable_emoji;
-  cfg.privacy_guard = info.privacy_guard;
+  cfg.privacy_guard = engine->host_privacy || info.privacy_guard;
   engine->engine->UpdateOptionsPreservingComposition(cfg);
   return 1;
 #else
@@ -267,13 +240,15 @@ void syime_set_config(SyImeEngine* engine, const SyImeConfig* config) {
   cfg.enable_csw = (config->enable_csw != 0);
   cfg.enable_jyutping_forgiving = (config->enable_jyutping_forgiving != 0);
   cfg.privacy_guard = (config->privacy_guard != 0);
+  engine->host_privacy = cfg.privacy_guard;
   cfg.lm_weight = config->lm_weight;
   engine->engine->SetConfig(cfg);
 }
 
 void syime_set_privacy(SyImeEngine* engine, int32_t enabled) {
   if (!engine || !engine->engine) return;
-  engine->engine->SetPrivacyGuard(enabled != 0);
+  engine->host_privacy = enabled != 0;
+  engine->engine->SetPrivacyGuard(engine->host_privacy);
 }
 
 void syime_set_context_left(SyImeEngine* engine, const char* context_left) {
@@ -284,19 +259,6 @@ void syime_set_context_left(SyImeEngine* engine, const char* context_left) {
 const char* syime_sync_context_left(SyImeEngine* engine, const char* utf8, size_t length) {
   if (!engine || !engine->engine) return nullptr;
   return engine->engine->SetContextLeft(utf8 ? std::string(utf8, length) : std::string()).c_str();
-}
-
-void syime_set_scorer_callback(SyImeEngine* engine,
-                               SyImeScorerFn fn,
-                               void* user_data) {
-  if (!engine || !engine->engine) return;
-  if (!fn) {
-    engine->scorer.reset();
-    engine->engine->SetScorer(nullptr);
-    return;
-  }
-  engine->scorer = std::make_shared<CallbackScorer>(fn, user_data);
-  engine->engine->SetScorer(engine->scorer);
 }
 
 int32_t syime_add_memory_word(SyImeEngine* engine,
@@ -359,11 +321,6 @@ int32_t syime_lock_syllable(SyImeEngine* engine,
 int32_t syime_unlock_last(SyImeEngine* engine) {
   if (!engine || !engine->engine) return 0;
   return engine->engine->UnlockLast() ? 1 : 0;
-}
-
-void syime_clear_locks(SyImeEngine* engine) {
-  if (!engine || !engine->engine) return;
-  engine->engine->ClearLocks();
 }
 
 int32_t syime_select_candidate(SyImeEngine* engine, size_t candidate_index) {

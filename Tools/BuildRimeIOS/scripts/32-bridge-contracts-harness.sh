@@ -77,39 +77,9 @@ done
 "${MAC_CXX}" -std=c++17 -O2 -c -isysroot "${MACOS_SDK}" -mmacosx-version-min=13.0 \
   "${RUN_DIR}/rb_grammar_noop.cc" -o "${RUN_DIR}/rb_grammar_noop.o"
 
-# Stage the production Swift sources into one module (the app compiles them as
-# separate modules; here the cross-module imports are stripped and the unrelated
-# App-level EngineOpQueue is stubbed, since the harness never drives it).
 say "stage Swift sources"
 STAGE="${RUN_DIR}/swift"
-mkdir -p "${STAGE}"
-PKG="${PROJECT_ROOT}/Packages"
-python3 "${IOS_TOOLS_DIR}/scripts/build-harness-resources.py" "${STAGE}"
-stage() {
-  local src="$1" name
-  name="$(basename "$src")"
-  sed -e '/^import KeyboardCore$/d' -e '/^import RimeBridge$/d' "$src" > "${STAGE}/${name}"
-}
-for src in "${PKG}"/KeyboardCore/Sources/KeyboardCore/**/*.swift; do stage "$src"; done
-for src in "${PKG}"/RimeBridge/Sources/RimeBridge/*.swift; do stage "$src"; done
-stage "${PROJECT_ROOT}/Apps/SharedKeyboard/RimeBackend.swift"
-stage "${PROJECT_ROOT}/Apps/SharedKeyboard/OptionStore.swift"
-cat > "${STAGE}/HarnessEngineOpQueue.swift" <<'EOF'
-import Foundation
-/// Harness-only stand-in for the App-level `EngineOpQueue`. `RimeBackend`
-/// references it for process-wide engine serialization, which this single
-/// synchronous harness never exercises.
-public enum EngineOpQueue {
-    public static func sync<T>(_ body: () throws -> T) throws -> T { try body() }
-    public static func async<T>(_ body: @escaping () throws -> T) async throws -> T { try body() }
-}
-/// The standalone bridge harness never supplies an App Group receipt context.
-public enum GrammarRuntimeReceiptStore {
-    public struct Context {}
-    public static func record(context: Context, sourceSchemaID: String,
-                              runtimeSchemaID: String, loadedLanguage: String?) throws {}
-}
-EOF
+python3 "${IOS_TOOLS_DIR}/scripts/build-harness-resources.py" "${STAGE}" --backend
 
 # Learning bridge C adapter: same -fno-modules + original public header ABI the
 # SPM target uses; emits module map + object into the run dir.

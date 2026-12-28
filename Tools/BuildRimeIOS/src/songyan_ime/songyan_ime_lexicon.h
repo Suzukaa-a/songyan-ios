@@ -1,6 +1,6 @@
 // Original Songyan implementation; GPL-3.0-only (see repository LICENSE).
-// Unified zero-copy IImeLexicon interface (Phase 1: RimeTableLexicon over
-// deployed songyan-pinyin tables/userdb/OpenCC; Phase 2: drop-in mmap .sydict).
+// The dictionary interface, with RimeTableLexicon reading the deployed tables, the user
+// dictionary and OpenCC.
 #ifndef SONGYAN_IME_LEXICON_H_
 #define SONGYAN_IME_LEXICON_H_
 
@@ -17,6 +17,8 @@
 #include "songyan_ime_syllables.h"
 
 namespace songyan::ime {
+
+struct SyllableLattice;
 
 struct ImeGeneration {
   const std::atomic<uint64_t>& current;
@@ -55,9 +57,10 @@ inline constexpr size_t kMinSentenceSpellingKeys = 7;
 inline constexpr size_t kMinExactSentenceKeys = 20;
 inline constexpr size_t kSpellingChoices = 8;
 inline constexpr size_t kExactChoices = 2;
+inline constexpr size_t kFuzzyChoices = 3;
 inline constexpr size_t kT9RepairChoices = 4;
 
-enum class SpellingSearch { kWord, kSentence, kInitials, kSentenceWithExact };
+enum class SpellingSearch { kWord, kSentence, kInitials, kSentenceWithExact, kKeypadTerm };
 
 struct SpellingMatch {
   std::string text;
@@ -67,12 +70,13 @@ struct SpellingMatch {
   float lexical_logp = 0;
   size_t tail_offset = 0;  // Byte offset of the last dictionary entry.
   double grammar_sum = 0;  // Before blending with dictionary weights or charging for edits.
+  uint64_t text_hash = 0;  // Set on the search's partial sentences only.
   float score() const { return logp - 6.f * edit; }
 };
 
-inline constexpr size_t kMaxT9ReviewSyllables = 64;
+inline constexpr size_t kMaxReviewSyllables = 64;
 
-struct T9Alternative {
+struct SentenceAlternative {
   std::string text;
   std::vector<uint16_t> ids;
   bool single;
@@ -97,7 +101,7 @@ class IImeLexicon {
     return {};
   }
 
-  virtual std::vector<T9Alternative> T9Alternatives(
+  virtual std::vector<SentenceAlternative> SentenceAlternatives(
       std::string_view, const std::string&, const std::vector<uint16_t>&,
       const std::vector<float>&, const ImeGeneration&) const {
     return {};
@@ -105,7 +109,8 @@ class IImeLexicon {
 
   // Older schemes have no syllable index and continue using the original lattice.
   virtual std::vector<SpellingMatch> LookupSpellings(std::string_view, const std::string&,
-                                                     const ImeGeneration&, SpellingSearch) const {
+                                                     const ImeGeneration&, SpellingSearch,
+                                                     const SyllableLattice* = nullptr) const {
     return {};
   }
 
@@ -197,6 +202,10 @@ class IImeLexicon {
 
   // Refreshes live session options (OpenCC script & emoji toggles) without clearing state.
   virtual void RefreshSessionOptions(uintptr_t rime_session_id) { (void)rime_session_id; }
+
+  // The regular lookup resolves these whole readings and scores their words.
+  virtual std::vector<std::vector<uint16_t>> LookupLongReadings(
+      const SyllableLattice&, size_t, size_t, bool) const { return {}; }
 };
 
 // Fast in-memory lexicon for host unit tests, CI benchmarks, and standalone tools.

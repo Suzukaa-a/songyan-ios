@@ -67,7 +67,6 @@ struct SyllableLattice {
   std::vector<bool> can_reach_end;              // Backward reachability [0..length].
   std::vector<bool> strict_can_reach_end;       // Reachability without mid-word abbrev/typo.
   std::vector<bool> separator_after;            // True if raw_input[pos] is '\''.
-  bool used_typo_edges = false;
   bool is_jianpin_abbrev = false;
 };
 
@@ -96,7 +95,8 @@ std::vector<RailOption> ComputeRailOptions(
     const SyllableLattice& lattice,
     size_t boundary_pos,
     size_t max_options = 24,
-    uint16_t top1_syllable_id = kInvalidSyllableId);
+    uint16_t top1_syllable_id = kInvalidSyllableId,
+    size_t shown_end = 0);
 
 // Checks whether a 26-key / Jyutping / Double Pinyin raw key is accepted by mode.
 bool IsModeInputKey(char ch, InputMode mode, DoublePinyinLayout dp_layout);
