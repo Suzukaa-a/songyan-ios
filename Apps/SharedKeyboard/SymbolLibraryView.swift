@@ -611,7 +611,7 @@ public struct SymbolLibraryView: View {
 // the shared layer draws no square overlay, so rounded cards are not covered and the whole label is no
 // longer faded with opacity. The query keyboard keeps its keycap-shaped highlight (inset + keycap
 // radius), with color/duration from the same KeyboardPressPhysics / KeyboardMotion.
-private struct SymbolPanelPressStyle: ButtonStyle {
+struct SymbolPanelPressStyle: ButtonStyle {
     @Environment(\.keyboardAppearance) private var appearance
     /// Corner radius: defaults to the keycap radius; category chips pass their own 16 to match their shape.
     var cornerRadius: CGFloat? = nil

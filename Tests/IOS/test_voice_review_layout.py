@@ -14,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 VIEW = ROOT / "Apps/SharedKeyboard/VoiceReviewView.swift"
+STYLE = ROOT / "Apps/SharedKeyboard/KeyboardToolsStyle.swift"
 CACHE = ROOT / ".scratch"
 PROBE = r"""
 import UIKit
@@ -22,6 +23,10 @@ import UIKit
 struct VoiceToolbarButton: UIViewRepresentable {
     enum Target { case preview(during: VoiceTarget.Destination?, show: (String) -> Void) }
     let target: Target
+    let tint: UIColor
+    let surface: UIColor
+    let ink: UIColor
+    let accent: UIColor
     let replacingWord: Bool
     let onExpanded: (Bool) -> Void
 
@@ -36,6 +41,39 @@ struct VoiceToolbarButton: UIViewRepresentable {
 }
 
 enum VoiceTarget { struct Destination {} }
+
+// The panel's own styles are compiled as they are; only the skin behind them is fixed.
+struct KeyboardAppearance {
+    struct Skin { struct Keycap { let borderWidth: CGFloat = 0 }; let keycap = Keycap() }
+    let skin = Skin()
+    let controlIconSize: Double = 18
+    let accentForeground = Color.blue
+    let uiAccentOnKey = UIColor.systemBlue
+    func text(on role: String, secondary: Bool = false) -> UIColor {
+        role == "accent" ? .white : secondary ? .secondaryLabel : .label
+    }
+    func color(_ role: String) -> Color { role == "accent" ? .blue : Color(uiColor: uiColor(role)) }
+    func uiColor(_ role: String) -> UIColor { role == "key" ? .systemBackground : .systemGray4 }
+    func font(_ size: Double) -> Font { .system(size: size) }
+}
+extension EnvironmentValues {
+    @Entry var keyboardAppearance = KeyboardAppearance()
+}
+extension View {
+    func keyboardChromePressTiming(isPressed: Bool) -> some View { self }
+    func sharpCandidateScrollEdges() -> some View { self }
+}
+struct SkinKeyBackground: View {
+    @Environment(\.keyboardAppearance) private var appearance
+    let role: String
+    var body: some View {
+        RoundedRectangle(cornerRadius: 6).fill(appearance.color(role)).padding(3).allowsHitTesting(false)
+    }
+}
+struct KeyboardPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+typealias SymbolPanelPressStyle = KeyboardPressStyle
 
 @main struct ReviewProbe: App {
     @State private var wide = false
@@ -90,16 +128,18 @@ def check(device):
 
     tap("今天")
     row = frames()
-    for label in ("取消", "撤销", "按住重说", "确认上屏"):
+    for label in ("取消", "撤销", "按住重说", "上屏", "删除"):
         area = row[label]
         assert min(area["width"], area["height"]) >= 43.99, (label, area)
-    assert row["明天"]["x"] + row["明天"]["width"] <= row["删除"]["x"], row["明天"]
+    assert row["明天"]["x"] + row["明天"]["width"] <= row["按住重说"]["x"], row["明天"]
+    # The choices sit between the title bar and the words, and nothing sits below the words.
+    assert row["上屏"]["y"] < row["明天"]["y"] < row["今天"]["y"], row
     tap("ReviewProbe")
     wide = frames()
-    assert wide["今天"]["y"] + wide["今天"]["height"] <= wide["明天"]["y"], wide["今天"]
+    assert wide["明天"]["y"] < wide["今天"]["y"], wide["今天"]
     tap("ReviewProbe")
     tap("明天")
-    tap("确认上屏")
+    tap("上屏")
     assert "明天去开会" in frames()
 
 
@@ -113,7 +153,8 @@ def main():
     app.mkdir(parents=True)
     source = app.parent / "Review.swift"
     model = ROOT / "Packages/VoiceKit/Sources/VoiceKit/VoiceReview.swift"
-    source.write_text(model.read_text() + "\n" + VIEW.read_text().replace("import VoiceKit", "") + PROBE)
+    source.write_text(model.read_text() + "\n" + VIEW.read_text().replace("import VoiceKit", "") + "\n"
+                      + STYLE.read_text().replace("import CandidateKit", "") + PROBE)
     info = dict(CFBundleIdentifier=bundle, CFBundleExecutable="ReviewProbe", CFBundleVersion="1",
                 CFBundleShortVersionString="1.0", CFBundlePackageType="APPL", CFBundleName="ReviewProbe",
                 MinimumOSVersion="17.0", UIDeviceFamily=[1, 2], UILaunchScreen={},

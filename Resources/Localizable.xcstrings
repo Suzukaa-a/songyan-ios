@@ -12054,28 +12054,6 @@
         }
       }
     },
-    "导入与删除": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "読み込みと削除"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导入与删除"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "匯入與刪除"
-          }
-        }
-      }
-    },
     "导入与导出": {
       "localizations": {
         "ja": {
@@ -18281,28 +18259,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "所需資源：%@"
-          }
-        }
-      }
-    },
-    "手动管理模型": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "モデルを手動管理"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "手动管理模型"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "手動管理模型"
           }
         }
       }
@@ -26579,6 +26535,28 @@
         }
       }
     },
+    "校对": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "校对"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "校對"
+          }
+        }
+      }
+    },
     "格式有误，没有保存。": {
       "localizations": {
         "ja": {
@@ -31310,28 +31288,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "知道了"
-          }
-        }
-      }
-    },
-    "确认上屏": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "確定して入力"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "确认上屏"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "確認上屏"
           }
         }
       }

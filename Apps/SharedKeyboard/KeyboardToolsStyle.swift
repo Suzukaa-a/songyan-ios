@@ -42,12 +42,14 @@ struct KeyboardToolsDismissButton: View {
     var accessibilityHint: String?
     /// Lets a short title bar keep the frame inside its own height.
     var minHeight: CGFloat = 44
+    /// Regular beside the panel's main way out, as iOS draws a sheet's Cancel.
+    var weight: Font.Weight = .semibold
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.body.weight(.semibold))
+                .font(.body.weight(weight))
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, 6)

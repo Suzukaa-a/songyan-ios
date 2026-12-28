@@ -1,13 +1,14 @@
 import SwiftUI
 import VoiceKit
 
+/// Checks a dictated sentence before it is inserted. A keyboard panel like the settings and quick
+/// content: their title bar, the row of choices for the chosen word, and the words as keycaps.
 struct VoiceReviewView: View {
+    @Environment(\.keyboardAppearance) private var appearance
     @State private var draft: VoiceReview.Draft
     @State private var selection: VoiceReview.Word.ID?
     @State private var recording = false
     @State private var insertionFailed = false
-    @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 21
-
     @State private var result: (window: VoiceReview.Window, choices: [VoiceReview.Suggestion])?
 
     private let destination: VoiceTarget.Destination?
@@ -28,37 +29,17 @@ struct VoiceReviewView: View {
     }
 
     var body: some View {
-        GeometryReader { bounds in
-            VStack(spacing: 0) {
-                transcript
-                    .disabled(recording)
-                if insertionFailed && !recording {
-                    Text(String(localized: "输入操作未完成，请重试。"))
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                        .padding(.vertical, 2)
-                }
-                // At least one complete row of words must fit above the controls.
-                // A wide, short panel can put both sets of actions on one row.
-                let stackedHeight = 3 * max(44, lineHeight + 14) + 16
-                let inline = selection != nil && bounds.size.width >= 420 && bounds.size.height < stackedHeight
-                let tools = inline ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-                if inline { Divider() }
-                tools {
-                    if let selection, let word = draft.words.first(where: { $0.id == selection }) {
-                        choices(for: word)
-                            .id(selection)
-                            .disabled(recording)
-                    }
-                    Divider()
-                    controls
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(width: bounds.size.width, height: bounds.size.height)
-            .background(Color(uiColor: .systemGroupedBackground))
-            .clipped()
+        VStack(spacing: 0) {
+            titleBar
+                .disabled(recording)
+            wordBar
+                .frame(height: 44)
+            transcript
+                .disabled(recording)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(.escape, onCancel)
         .accessibilityIdentifier("keyboard.voice.review")
         .task(id: window) {
             guard let window else {
@@ -71,6 +52,88 @@ struct VoiceReviewView: View {
         }
     }
 
+    private var titleBar: some View {
+        KeyboardToolsTitleBar {
+            // A narrow one-handed board keeps the actions rather than the title.
+            ViewThatFits(in: .horizontal) {
+                KeyboardToolsTitle(text: String(localized: "校对")).fixedSize()
+                Color.clear.frame(width: 0, height: 0)
+            }
+        } trailing: {
+            Button {
+                selection = draft.undo()
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(appearance.font(appearance.controlIconSize))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(KeyboardToolsTextButtonStyle())
+            .accessibilityLabel(String(localized: "撤销"))
+            .accessibilityIdentifier("keyboard.voice.review.undo")
+            .disabled(!draft.canUndo)
+            KeyboardToolsDismissButton(title: String(localized: "取消"), weight: .regular, action: onCancel)
+                .accessibilityIdentifier("keyboard.voice.review.cancel")
+            KeyboardToolsDismissButton(title: String(localized: "上屏")) {
+                insertionFailed = !onInsert(draft.text)
+                if insertionFailed { selection = nil }
+            }
+            .disabled(draft.words.allSatisfy(\.isDeleted))
+            .accessibilityIdentifier("keyboard.voice.review.confirm")
+        }
+        // Three actions share the bar, so its text stops growing where they would no longer fit.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    /// What can be done with the chosen word. Always there, so choosing one never moves the words.
+    @ViewBuilder private var wordBar: some View {
+        if let selection, let word = draft.words.first(where: { $0.id == selection }) {
+            HStack(spacing: 0) {
+                if !recording { choices(for: word).id(selection) }
+                VoiceToolbarButton(
+                    target: .preview(during: destination) { text in
+                        if !text.isEmpty { draft.replace(selection, with: text) }
+                    },
+                    tint: appearance.text(on: "panel", secondary: true),
+                    surface: appearance.uiColor("key").withAlphaComponent(0.83),
+                    ink: appearance.text(on: "key"),
+                    accent: appearance.uiAccentOnKey,
+                    replacingWord: true, onExpanded: { recording = $0 }
+                )
+                .frame(minWidth: 44, maxWidth: recording ? .infinity : 44, maxHeight: .infinity)
+                .accessibilityIdentifier("keyboard.voice.review.repeat")
+                if !recording {
+                    Button {
+                        draft.delete(word.id)
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 18))
+                            .foregroundStyle(Color(uiColor: appearance.text(on: "panel", secondary: true)))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(KeyboardPressStyle())
+                    .accessibilityLabel(String(localized: "删除"))
+                    .disabled(word.isDeleted)
+                }
+            }
+            .padding(.horizontal, recording ? 8 : 0)
+        } else {
+            Text(
+                insertionFailed ? String(localized: "输入操作未完成，请重试。") : String(localized: "轻点词语即可修改")
+            )
+            .font(.footnote)
+            .foregroundStyle(
+                insertionFailed
+                    ? appearance.accentForeground : Color(uiColor: appearance.text(on: "panel", secondary: true))
+            )
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .padding(.horizontal, KeyboardToolsStyle.contentHorizontalInset)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+    }
+
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -80,9 +143,10 @@ struct VoiceReviewView: View {
                             .id(word.id)
                     }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
+                .padding(.horizontal, KeyboardToolsStyle.contentHorizontalInset - 4)
+                .padding(.bottom, 8)
             }
+            .sharpCandidateScrollEdges()
             .onChange(of: selection) { _, id in
                 if let id { proxy.scrollTo(id) }
             }
@@ -97,30 +161,30 @@ struct VoiceReviewView: View {
             || (selected && !word.isDeleted
                 && (!word.alternatives.isEmpty || !draft.phrases(for: word.id).isEmpty || !suggestions.isEmpty))
         let title = word.isDeleted ? word.original : word.text
+        let role = selected ? "accent" : "key"
         return Button {
             selection = selected ? nil : word.id
+            insertionFailed = false
         } label: {
             Text(verbatim: title)
                 .font(.body)
                 .strikethrough(word.isDeleted)
-                .foregroundStyle(word.isDeleted ? Color.secondary : Color.primary)
+                .foregroundStyle(Color(uiColor: appearance.text(on: role, secondary: word.isDeleted)))
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 9)
+                .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .frame(minWidth: 34, minHeight: 38)
-                .background {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(selected ? Color.blue.opacity(0.14) : Color(uiColor: .secondarySystemGroupedBackground))
-                        .strokeBorder(selected ? Color.blue : .clear, lineWidth: 1.5)
-                }
+                .frame(minWidth: 40, minHeight: 44)
+                .background(SkinKeyBackground(role: role))
                 .overlay(alignment: .bottom) {
                     if highlighted {
-                        Capsule().fill(Color.blue).frame(width: 10, height: 3).padding(.bottom, 3)
+                        Capsule()
+                            .fill(selected ? Color(uiColor: appearance.text(on: role)) : appearance.accentForeground)
+                            .frame(width: 12, height: 2.5).padding(.bottom, 6)
                     }
                 }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SymbolPanelPressStyle())
         .accessibilityLabel(Text(verbatim: title))
         .accessibilityValue(
             word.isDeleted
@@ -130,63 +194,72 @@ struct VoiceReviewView: View {
     }
 
     private func choices(for word: VoiceReview.Word) -> some View {
-        HStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    let phrases = draft.phrases(for: word.id)
-                    // Keep the first alternative in view on a narrow board.
-                    if word.isModified || (word.alternatives.isEmpty && phrases.isEmpty && suggestions.isEmpty) {
-                        Button {
-                            draft.restore(word.id)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                let phrases = draft.phrases(for: word.id)
+                // Keep the first alternative in view on a narrow board.
+                if word.isModified || (word.alternatives.isEmpty && phrases.isEmpty && suggestions.isEmpty) {
+                    choice {
+                        draft.restore(word.id)
+                    } label: {
+                        Image(systemName: word.isModified ? "arrow.uturn.backward" : "checkmark")
+                        Text(verbatim: word.original)
+                    }
+                    .accessibilityHint(String(localized: "恢复原词"))
+                    .disabled(!word.isModified)
+                }
+                ForEach(word.alternatives, id: \.self) { candidate in
+                    choice {
+                        draft.replace(word.id, with: candidate)
+                    } label: {
+                        Text(verbatim: candidate)
+                    }
+                    .disabled(candidate == word.text)
+                }
+                ForEach(phrases, id: \.self) { phrase in
+                    phraseChoice(phrase, for: word)
+                }
+                ForEach(suggestions, id: \.self) { suggestion in
+                    switch suggestion {
+                    case .word(let value, let label):
+                        choice {
+                            draft.replace(word.id, with: value)
                         } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: word.isModified ? "arrow.uturn.backward" : "checkmark")
-                                Text(verbatim: word.original)
-                            }
+                            Text(verbatim: label ?? value)
                         }
-                        .accessibilityHint(String(localized: "恢复原词"))
-                        .disabled(!word.isModified)
-                    }
-                    ForEach(word.alternatives, id: \.self) { candidate in
-                        Button {
-                            draft.replace(word.id, with: candidate)
-                        } label: {
-                            Text(verbatim: candidate)
-                        }
-                        .disabled(candidate == word.text)
-                    }
-                    ForEach(phrases, id: \.self) { phrase in
-                        phraseButton(phrase, for: word)
-                    }
-                    ForEach(suggestions, id: \.self) { suggestion in
-                        switch suggestion {
-                        case .word(let value, let label):
-                            Button {
-                                draft.replace(word.id, with: value)
-                            } label: {
-                                Text(verbatim: label ?? value)
-                            }
-                        case .phrase(let phrase):
-                            phraseButton(phrase, for: word)
-                        }
+                    case .phrase(let phrase):
+                        phraseChoice(phrase, for: word)
                     }
                 }
-                .buttonStyle(.bordered)
-                .font(.callout)
-                .padding(.horizontal, 10)
-                .frame(minHeight: 44)
             }
-            Button(role: .destructive) {
-                draft.delete(word.id)
-            } label: {
-                Image(systemName: "trash")
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(String(localized: "删除"))
-            .disabled(word.isDeleted)
+            .padding(.leading, KeyboardToolsStyle.contentHorizontalInset)
+            .padding(.trailing, 8)
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .sharpCandidateScrollEdges()
+    }
+
+    private func choice<Label: View>(
+        action: @escaping () -> Void, @ViewBuilder label: () -> Label
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5, content: label)
+                .font(.callout)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(KeyboardToolsKeyButtonStyle())
+    }
+
+    private func phraseChoice(_ phrase: VoiceReview.Phrase, for word: VoiceReview.Word) -> some View {
+        choice {
+            selection = draft.apply(phrase, from: word.id)
+        } label: {
+            Text(verbatim: phrase.original)
+            Image(systemName: "arrow.right")
+            Text(verbatim: phrase.replacement)
+        }
     }
 
     private var window: VoiceReview.Window? {
@@ -198,108 +271,11 @@ struct VoiceReviewView: View {
         guard let result, result.window == window else { return [] }
         return result.choices
     }
-
-    private func phraseButton(_ phrase: VoiceReview.Phrase, for word: VoiceReview.Word) -> some View {
-        Button {
-            selection = draft.apply(phrase, from: word.id)
-        } label: {
-            HStack(spacing: 5) {
-                Text(verbatim: phrase.original)
-                Image(systemName: "arrow.right")
-                Text(verbatim: phrase.replacement)
-            }
-        }
-    }
-
-    private var controls: some View {
-        HStack(spacing: 6) {
-            if !recording {
-                Button(role: .cancel, action: onCancel) {
-                    ViewThatFits(in: .horizontal) {
-                        Text(String(localized: "取消")).fixedSize()
-                        Image(systemName: "xmark").font(.system(size: 18, weight: .medium))
-                    }
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .accessibilityLabel(String(localized: "取消"))
-                .accessibilityIdentifier("keyboard.voice.review.cancel")
-                Button {
-                    selection = draft.undo()
-                } label: {
-                    Image(systemName: "arrow.uturn.backward")
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel(String(localized: "撤销"))
-                .accessibilityIdentifier("keyboard.voice.review.undo")
-                .disabled(!draft.canUndo)
-            }
-            if let selection {
-                VoiceToolbarButton(
-                    target: .preview(during: destination) { text in
-                        if !text.isEmpty { draft.replace(selection, with: text) }
-                    },
-                    replacingWord: true, onExpanded: { recording = $0 }
-                )
-                .frame(minWidth: 44, maxWidth: .infinity)
-                .frame(height: 44)
-                .overlay {
-                    if !recording {
-                        // Only the label adapts. Keep one live control under the finger.
-                        ViewThatFits(in: .horizontal) {
-                            Label(String(localized: "按住重说"), systemImage: "mic.fill").fixedSize()
-                            Image(systemName: "mic.fill").font(.system(size: 20))
-                        }
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(Color.blue)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color(uiColor: .systemGroupedBackground))
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                    }
-                }
-                .accessibilityIdentifier("keyboard.voice.review.repeat")
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    Text(String(localized: "轻点词语即可修改")).fixedSize()
-                    Image(systemName: "hand.tap")
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 44, maxWidth: .infinity)
-                .accessibilityLabel(String(localized: "轻点词语即可修改"))
-            }
-            if !recording {
-                let title = insertionFailed ? String(localized: "重试") : String(localized: "确认上屏")
-                Button {
-                    insertionFailed = !onInsert(draft.text)
-                } label: {
-                    ViewThatFits(in: .horizontal) {
-                        Text(title).fixedSize()
-                        if !insertionFailed { Text(String(localized: "上屏")).fixedSize() }
-                        Image(systemName: insertionFailed ? "arrow.clockwise" : "checkmark")
-                            .font(.system(size: 18, weight: .semibold))
-                    }
-                    .frame(minWidth: 20, minHeight: 32)
-                }
-                .buttonStyle(.borderedProminent)
-                .layoutPriority(1)
-                .accessibilityLabel(title)
-                .disabled(draft.words.allSatisfy(\.isDeleted))
-                .accessibilityIdentifier("keyboard.voice.review.confirm")
-            }
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 2)
-        .fixedSize(horizontal: false, vertical: true)
-    }
 }
 
 private struct WordFlow: Layout {
-    private let spacing: CGFloat = 6
+    // The keycap backgrounds already leave a gap around each word.
+    private let spacing: CGFloat = 0
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         arrange(subviews, width: proposal.width ?? .infinity) { _, _ in }
