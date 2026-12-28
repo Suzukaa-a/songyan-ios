@@ -239,9 +239,9 @@ struct AlternateCharacterKey: UIViewRepresentable {
         private var flickEase = EasedProgress()
         private var flickLink: CADisplayLink?
         private var flickSide: Int?
-        private let flickLayer = UIView()
-        private let flickTitle = UILabel()
-        private let flickHint = UILabel()
+        private var flickLayer: UIView?
+        private lazy var flickTitle = UILabel()
+        private lazy var flickHint = UILabel()
         private var flickLetters: [UILabel] = []
         private var syllableHintBelow = false
         private var reservesHintBand = false
@@ -398,8 +398,12 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 label.isUserInteractionEnabled = false
                 addSubview(label)
             }
-            // The flick transition is drawn on copies of the labels in their own layer, because the
-            // press physics owns the transforms of the real labels' layers.
+        }
+
+        // Only a swipe needs a second set of labels. The press animator owns the originals.
+        private func flickOverlay() -> UIView {
+            if let flickLayer { return flickLayer }
+            let flickLayer = UIView(frame: bounds)
             flickLayer.isUserInteractionEnabled = false
             flickLayer.isHidden = true
             for label in [flickTitle, flickHint] {
@@ -408,6 +412,9 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 flickLayer.addSubview(label)
             }
             addSubview(flickLayer)
+            self.flickLayer = flickLayer
+            updatePressVisual()
+            return flickLayer
         }
 
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -539,6 +546,18 @@ struct AlternateCharacterKey: UIViewRepresentable {
             setNeedsLayout()
         }
 
+        // UIKit backs each label with a separate high-resolution surface. Trim
+        // only symmetric whole points so the baseline and pixel phase stay put.
+        private static func inkFrame(_ label: UILabel, in frame: CGRect) -> CGRect {
+            guard let text = label.text, text.utf8.count == 1, let font = label.font else { return frame }
+            let width = KeyboardTextMeasure.width(of: text, font: font)
+            let dx = max(0, floor((frame.width - width - 3) / 2))
+            if label.textAlignment == .right {
+                return CGRect(x: frame.minX + dx * 2, y: frame.minY, width: frame.width - dx * 2, height: frame.height)
+            }
+            return frame.insetBy(dx: dx, dy: max(0, floor((frame.height - font.lineHeight - 2) / 2)))
+        }
+
         override func layoutSubviews() {
             // A frame write on a transformed layer is undefined: every pass starts
             // from identity, lays out cleanly, then re-applies the press physics.
@@ -566,11 +585,13 @@ struct AlternateCharacterKey: UIViewRepresentable {
             subtitle.frame = CGRect(
                 x: subtitleRect.minX, y: subtitleRect.maxY - subtitleHeight,
                 width: subtitleRect.width, height: subtitleHeight)
-            alternateHint.frame = CGRect(
+            let cornerFrame = CGRect(
                 x: cornerHintRect.minX, y: cornerHintRect.minY, width: cornerHintRect.width,
                 height: CGFloat(
                     KeyHintLayoutPolicy.height(
                         lineHeight: Double(alternateHint.font.lineHeight), minimumHeight: minHintBand)))
+            alternateHint.frame = Self.inkFrame(alternateHint, in: cornerFrame)
+            let titleFrame: CGRect
             // Primary labels share one baseline even when a key has no secondary label. Every
             // appearance goes through the policy: a fixed title box overlapped the hint on short
             // keys such as landscape rows.
@@ -583,19 +604,24 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 let offset =
                     (referenceTitleFont.ascender + referenceTitleFont.descender) / 2
                     - (title.font.ascender + title.font.descender) / 2
-                title.frame = CGRect(
+                titleFrame = CGRect(
                     x: content.minX, y: content.minY + mid - content.height / 2 + offset,
                     width: content.width, height: content.height)
             } else {
-                title.frame = content
+                titleFrame = content
             }
+            title.frame = Self.inkFrame(title, in: titleFrame)
             layoutColumnHints(in: content)
             // Bounds and centre, not frame: the press physics may have transformed this layer.
-            flickLayer.bounds = bounds
-            flickLayer.center = CGPoint(x: bounds.midX, y: bounds.midY)
-            if flickEase.targetValue > 0 || !flickLayer.isHidden {
+            flickLayer?.bounds = bounds
+            flickLayer?.center = CGPoint(x: bounds.midX, y: bounds.midY)
+            if flickEase.targetValue > 0 || flickLayer?.isHidden == false {
                 applyFlick(flickEase.value(at: CACurrentMediaTime()))
             }
+            updatePressVisual()
+        }
+
+        private func updatePressVisual() {
             // Under a callout the keycap keeps its full size so the callout's stem meets its edges.
             releaseAnimator.updatePressVisual(
                 container: layer, layers: pressVisualLayers,
@@ -617,7 +643,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
         /// deliberately not transformed, so `bounds.contains` in tracking, the hit
         /// target and the popup placement stay exactly as before.
         private var pressVisualLayers: [CALayer?] {
-            [capLayer, title.layer, subtitle.layer, alternateHint.layer, flickLayer.layer] + columnHints.map(\.layer)
+            [capLayer, title.layer, subtitle.layer, alternateHint.layer, flickLayer?.layer] + columnHints.map(\.layer)
         }
 
         private func updateAppearance(in bounds: CGRect) {
@@ -1210,7 +1236,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
         private func applyFlick(_ value: Double) {
             let p = CGFloat(value)
             guard p > 0, window != nil else {
-                guard !flickLayer.isHidden else { return }
+                guard let flickLayer, !flickLayer.isHidden else { return }
                 flickLayer.isHidden = true
                 title.alpha = 1
                 alternateHint.alpha = 1
@@ -1220,6 +1246,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
                     incoming: nil, direction: .zero, progress: 0, bubbleAlpha: showsCallout ? 1 : 0)
                 return
             }
+            let flickLayer = flickOverlay()
             // Geometry comes from bounds and centres: the press physics transforms the real labels'
             // layers (and this overlay alike), which makes their frames unreliable.
             let titleCentre = title.center
@@ -1229,7 +1256,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 title.alpha = 0
                 flickHint.isHidden = true
                 flickTitle.isHidden = true
-                layoutFlickLetters(side: side, progress: p, titleCentre: titleCentre)
+                layoutFlickLetters(in: flickLayer, side: side, progress: p, titleCentre: titleCentre)
                 showFlickBubble(
                     incoming: letterSwipe[side].title, direction: CGVector(dx: side == 0 ? -1 : 1, dy: 0),
                     progress: p)
@@ -1259,7 +1286,8 @@ struct AlternateCharacterKey: UIViewRepresentable {
             flickHint.textColor = blend(source.textColor, title.textColor, p)
             // The label keeps the title's frame; only its centre glides from where the hint is drawn.
             flickHint.transform = .identity
-            flickHint.bounds = CGRect(origin: .zero, size: title.bounds.size)
+            let content = appearance.visualRect(in: bounds).insetBy(dx: 3, dy: 2)
+            flickHint.bounds = CGRect(origin: .zero, size: content.size)
             let hintWidth = KeyboardTextMeasure.width(of: text, font: hintFont)
             let half = source.bounds.width / 2
             let from: CGPoint
@@ -1283,7 +1311,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
 
         /// The letters of a merged key as separate labels: the picked one glides to the key's
         /// centre and grows, the others fade.
-        private func layoutFlickLetters(side: Int, progress p: CGFloat, titleCentre: CGPoint) {
+        private func layoutFlickLetters(in flickLayer: UIView, side: Int, progress p: CGFloat, titleCentre: CGPoint) {
             let letterGroup = flickLetterTexts
             while flickLetters.count < letterGroup.count {
                 let label = UILabel()

@@ -7,8 +7,8 @@ import LayoutKit
 /// Keyboard pages (pure UI state): letters / 123 numbers and symbols / #+= more symbols.
 typealias KeyboardPage = KeyboardControlPolicy.Page
 
-/// Key positions of the 123 / #+= pages. All `.literal`: direct input via controller.insertLiteral;
-/// a key pressed mid-composition confirms the composition first (controller semantics), and never enters the pinyin/9-key code tables.
+/// Keys on the 123 and #+= pages are literals. Only a composing amount
+/// can use digits or a decimal point without first confirming the composition.
 enum SymbolPageTable {
     /// Saved order remains intact; missing defaults are appended, never written back.
     ///

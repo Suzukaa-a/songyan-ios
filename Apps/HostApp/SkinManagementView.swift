@@ -602,9 +602,9 @@ struct SkinEditorView: View {
     }
 
     private static let colorGroups: [(title: String, keys: [String])] = [
-        ("表面配色", ["panel", "key", "control", "accent"]),
-        ("文字配色", ["text", "secondaryText", "accentText"]),
-        ("状态与边框", ["pressed", "selected", "border"]),
+        (String(localized: "表面配色"), ["panel", "key", "control", "accent"]),
+        (String(localized: "文字配色"), ["text", "secondaryText", "accentText"]),
+        (String(localized: "状态与边框"), ["pressed", "selected", "border"]),
     ]
 
     let sourceDocument: AppearanceDocument
@@ -893,8 +893,8 @@ struct SkinEditorView: View {
             }
         }
 
-        ForEach(Self.colorGroups, id: \.title) { group in
-            Section(LocalizedStringKey(group.title)) {
+        ForEach(Self.colorGroups, id: \.keys) { group in
+            Section(group.title) {
                 ForEach(group.keys, id: \.self) { key in
                     let hex = activeVariant.colors?[key] ?? resolvedColors[key]?.hex ?? "#888888"
                     ColorPicker(
@@ -1184,7 +1184,8 @@ private enum SkinBackgroundImageEncoder {
         let longest = max(size.width, size.height)
         guard longest > maxSide, longest > 0 else { return image }
         let ratio = maxSide / longest
-        let target = CGSize(width: max(1, (size.width * ratio).rounded()), height: max(1, (size.height * ratio).rounded()))
+        let target = CGSize(
+            width: max(1, (size.width * ratio).rounded()), height: max(1, (size.height * ratio).rounded()))
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true

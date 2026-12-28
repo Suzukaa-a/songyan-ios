@@ -132,9 +132,7 @@ extension KeyboardPanelView {
             ) {
                 emitSelectionFeedback()
                 showsUtilitiesMenu = false
-                quickContentSection = "symbols"
-                quickContentCategory = nil
-                showsSymbolLibrary = true
+                openQuickContent(section: "symbols")
             }
             .accessibilityIdentifier("keyboard.quickContent")
             if let insertTools {

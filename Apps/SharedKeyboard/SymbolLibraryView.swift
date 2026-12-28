@@ -95,7 +95,9 @@ public struct SymbolLibraryView: View {
             .clipped()
         }
         .tint(appearance.accentForeground)
-        .onAppear { local.reload() }
+        .onAppear {
+            if section == "phrases" { local.reload() }
+        }
         // Symbol names/browse text honour the user's text size. The grid cells and the
         // search keypad keep their own explicit minimum hit sizes below.
         .dynamicTypeSize(.small ... .accessibility3)
@@ -223,7 +225,7 @@ public struct SymbolLibraryView: View {
 
     private var localContent: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
+            LazyVStack(alignment: .leading, spacing: 8) {
                 if local.isBusy { ProgressView(String(localized: "正在读取…")) }
                 if let insertionError { Text(insertionError).font(.footnote) }
                 if let error = local.error {
@@ -236,21 +238,23 @@ public struct SymbolLibraryView: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     ForEach(phrases) { phrase in
-                        Button {
-                            insertLocalText(phrase.text)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(phrase.text).lineLimit(3)
-                                if !phrase.shortcut.isEmpty {
-                                    Text(phrase.shortcut).font(.caption).foregroundStyle(.secondary)
+                        LazyScrollItem {
+                            Button {
+                                insertLocalText(phrase.text)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(phrase.text).lineLimit(3)
+                                    if !phrase.shortcut.isEmpty {
+                                        Text(phrase.shortcut).font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .padding(.horizontal, 8)
+                                .background(SkinKeyBackground(role: "key"))
                             }
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .padding(.horizontal, 8)
-                            .background(SkinKeyBackground(role: "key"))
+                            .buttonStyle(SymbolPanelPressStyle())
+                            .accessibilityIdentifier("quickContent.phrase.\(phrase.id.uuidString)")
                         }
-                        .buttonStyle(SymbolPanelPressStyle())
-                        .accessibilityIdentifier("quickContent.phrase.\(phrase.id.uuidString)")
                     }
                 }
             }
@@ -365,7 +369,7 @@ public struct SymbolLibraryView: View {
 
     private func content(_ layout: QuickContentLayout) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: layout.density == .minimal ? 6 : 8) {
+            LazyVStack(alignment: .leading, spacing: layout.density == .minimal ? 6 : 8) {
                 if model.isLoading && model.catalog.items.isEmpty {
                     ProgressView(String(localized: "正在加载符号…"))
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -470,7 +474,9 @@ public struct SymbolLibraryView: View {
                 items: model.catalog.items(in: selected), layout: layout)
         } else {
             ForEach(model.visibleCategories, id: \.id) { category in
-                section(title: category.name, items: model.catalog.items(in: category.id), layout: layout)
+                LazyScrollItem {
+                    section(title: category.name, items: model.catalog.items(in: category.id), layout: layout)
+                }
             }
         }
     }
@@ -501,7 +507,7 @@ public struct SymbolLibraryView: View {
             : [GridItem(.adaptive(minimum: layout.symbolColumnMinWidth), spacing: 4)]
         return LazyVGrid(columns: columns, spacing: 4) {
             ForEach(items) { item in
-                symbolCell(item, layout)
+                LazyScrollItem { symbolCell(item, layout) }
             }
         }
     }
