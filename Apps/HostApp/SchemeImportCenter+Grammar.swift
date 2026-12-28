@@ -235,6 +235,19 @@ extension SchemeImportCenter {
         return error == nil
     }
 
+    /// Drops the choices made on the grammar model page, so a performance tier decides the model
+    /// again and never leaves an input method asking for a file the tier removes.
+    func restoreGrammarDefaults(packageID: String) async -> Bool {
+        if installedWorkspace?.packageID != packageID, let item = beginWorkspaceRead(packageID: packageID) {
+            await readInstalledWorkspace(item)
+        }
+        guard let workspace = installedWorkspace, workspace.packageID == packageID else { return false }
+        let chosen = Set(
+            GrammarModelRecipe.overrides(in: workspace.sources, files: workspace.snapshot.files).map(\.schemaID))
+        guard !chosen.isEmpty else { return true }
+        return await applyGrammarChange(schemaIDs: chosen.sorted(), modelPath: nil, restoreDefaults: true)
+    }
+
     /// Adds one `.gram` file to the current workspace without binding it; the picker URL keeps its
     /// security-scope lease from the call that starts it. `requirementsPath` is the file's place in
     /// the scheme's resources — the path the input method already refers to when it has one.

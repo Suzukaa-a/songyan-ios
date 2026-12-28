@@ -509,6 +509,10 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
             .subtracting(tier.requiredFileNames(for: .grammar))
         let imports = SchemeImportCenter.shared
         do {
+            guard await imports.restoreGrammarDefaults(packageID: packageID) else {
+                throw UserKeyboardPublicationError.unavailable(
+                    imports.error ?? String(localized: "未能切换档位，请重试。"))
+            }
             // Wire `songyan_lm_predictor` whenever a neural tier is active so toggling post-commit
             // prediction later is an instant runtime flag flip without another full Rime redeploy.
             let outcome = try await imports.applySongyanPinyinSettings(

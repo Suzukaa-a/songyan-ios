@@ -233,12 +233,10 @@ struct SongyanPinyinSettingsView: View {
             .disabled(center.managedModelsBytes <= 0 || center.tierBusy || center.saving)
             .accessibilityIdentifier("songyan-pinyin.clear-managed-models")
 
-            NavigationLink {
-                NeuralModelSettingsView()
-            } label: {
-                LabeledContent(String(localized: "手动管理模型"), value: String(localized: "导入与删除"))
-            }
-            .accessibilityIdentifier("songyan-pinyin.manual-models")
+            NavigationLink(String(localized: "语言模型")) { NeuralModelSettingsView() }
+                .accessibilityIdentifier("songyan-pinyin.neural-models")
+            NavigationLink(UserTerminology.grammarModel) { GrammarModelManagementView(packageID: packageID) }
+                .accessibilityIdentifier("songyan-pinyin.grammar-models")
         } header: {
             Text(String(localized: "模型管理"))
         }
