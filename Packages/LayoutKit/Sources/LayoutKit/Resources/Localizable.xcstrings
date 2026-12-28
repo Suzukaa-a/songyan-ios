@@ -122,7 +122,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "切換佈局鍵的設定無法識別，請重新選擇。"
+            "value": "切換佈局鍵的設定無法辨識，請重新選擇。"
           }
         },
         "ja": {
@@ -188,7 +188,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "語言切換鍵的行為無法識別，請重新選擇。"
+            "value": "語言切換鍵的行為無法辨識，請重新選擇。"
           }
         },
         "ja": {

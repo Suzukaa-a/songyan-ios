@@ -40,7 +40,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "無法檢查識別規則：%1$@"
+            "value": "無法檢查辨識規則：%1$@"
           }
         }
       }
@@ -1140,7 +1140,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "拼音「%1$@」無法識別（%2$@）；僅支援全拼詞庫，形碼、雙拼、輔碼詞庫無法直接匯入。"
+            "value": "拼音「%1$@」無法辨識（%2$@）；僅支援全拼詞庫，形碼、雙拼、輔碼詞庫無法直接匯入。"
           }
         }
       }
@@ -1888,7 +1888,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "無法識別的模糊音設定"
+            "value": "無法辨識的模糊音設定"
           }
         }
       }
@@ -2108,7 +2108,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "有無法識別的舊模型設定，未恢復預設設定"
+            "value": "有無法辨識的舊模型設定，未恢復預設設定"
           }
         }
       }
