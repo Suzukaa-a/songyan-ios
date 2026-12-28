@@ -7,13 +7,6 @@ import OSLog
 import RimeBridge
 import UIKit
 
-/// Engine capability for on-demand Tier-3 reranking and post-backspace LM refresh triggered after a brief typing pause.
-protocol Tier3OnDemandTriggering: AnyObject, Sendable {
-    var isTier3OnDemandActive: Bool { get }
-    var isNeuralModelActive: Bool { get }
-    func triggerTier3OnDemand(expectedInput: String, nonce: UInt64, force: Bool) -> EngineSnapshot?
-}
-
 extension KeyboardController {
     // MARK: Confirm / candidates
 
@@ -50,7 +43,12 @@ extension KeyboardController {
     }
 
     func prepareCandidateSelection(_ index: Int, onPage page: Int? = nil) -> PreparedCandidateSelection? {
-        session.prepareCandidateSelection(index, onPage: page)
+        let seen = page.flatMap { displayedCandidateText(page: $0, index: index) }
+        return session.prepareCandidateSelection(index, onPage: page, seenText: seen)
+    }
+
+    private func displayedCandidateText(page: Int, index: Int) -> String? {
+        candidateBrowser.entries.first { $0.pageIndex == page && $0.pageLocalIndex == index }?.text
     }
 
     @discardableResult
@@ -89,9 +87,7 @@ extension KeyboardController {
         }
         // The tapped text lets a selection made while code keys still decode find the
         // candidate again even when it came from a browsed page.
-        let seen = candidateBrowser.entries.first {
-            $0.pageIndex == pageIndex && $0.pageLocalIndex == pageLocalIndex
-        }?.text
+        let seen = displayedCandidateText(page: pageIndex, index: pageLocalIndex)
         if let seen { learnExplicitEnglishCandidate(seen) }
         let endStallWatch = KeyboardStallReport.begin("select")
         defer { endStallWatch() }
@@ -340,7 +336,7 @@ extension KeyboardController {
                         committedText: pending.text, rawInput: pending.rawInput,
                         wasComposing: true, nowComposing: false,
                         isEnglish: isEnglishMode, isPrivate: hostIsSecureTextEntry,
-                        now: CACurrentMediaTime()))
+                        now: CACurrentMediaTime()), undo: pending.undo)
             }
         }
         let unavailableReason = session.inputUnavailableReason

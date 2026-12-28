@@ -2,7 +2,7 @@
 import sys
 import unittest
 
-from swift_probe import ROOT, controller_sources, production_modules, run, scratch_directory
+from swift_probe import ROOT, controller_sources, production_modules, run, scratch_directory, section
 
 
 @unittest.skipUnless(sys.platform == "darwin", "requires macOS Swift")
@@ -27,6 +27,12 @@ class ControllerInputRegressions(unittest.TestCase):
             rollover = directory / "KeyRollover.swift"
             rollover.write_text(key_source[key_source.index("/// A key that acts on release."):
                                            key_source.index("/// Ordered alternate KeyCaps")])
+            # The scriptable proxy can move before UIKit delivers selectionDidChange.
+            host = (ROOT / "Apps/KeyboardExtension/KeyboardViewController+HostDocument.swift").read_text()
+            undo = directory / "UndoHost.swift"
+            undo.write_text("import Foundation\nimport KeyboardCore\nextension UndoHost {\n"
+                            + section(host, "    func readDocumentContext()", "    func deleteBackward()")
+                            + "}\n")
             fixture = ROOT / "Tests/IOS/Fixtures/ControllerInputRegressions.swift"
             binary = directory / "probe"
             run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library",
@@ -34,7 +40,7 @@ class ControllerInputRegressions(unittest.TestCase):
                  "-module-cache-path", str(directory / "module-cache"),
                  "-lKeyboardCore", "-lLayoutKit", "-lCandidateKit",
                  "-Xlinker", "-rpath", "-Xlinker", str(modules),
-                 *map(str, production), str(queue), str(candidate_actions), str(rollover), str(fixture),
+                 *map(str, production), str(queue), str(candidate_actions), str(rollover), str(undo), str(fixture),
                  "-o", str(binary)])
             print(run([str(binary)]), end="")
 

@@ -114,9 +114,6 @@ extension KeyboardController {
             if ambiguityPicker.lock?.rewrittenInput == snapshot.rawInput {
                 return
             }
-            // Keep locked prefix history for Backspace restoration while querying
-            // the newly unlocked tail segment after continued input.
-            ambiguityPicker.releaseActiveLockForContinuedInput()
             ambiguityReportSource = nil
         }
         let revision = session.compositionRevision
@@ -134,7 +131,7 @@ extension KeyboardController {
         {
             return
         }
-        ambiguityPicker.clear()
+        ambiguityPicker.beginRefresh(rawInput: input)
         let readID = UUID()
         ambiguityReadID = readID
         ambiguityDebounceTask?.cancel()
@@ -298,7 +295,10 @@ extension KeyboardController {
             reducedCode: reduced)
         switch outcome {
         case .applied:
-            ambiguityPicker.popTrailingPrefixLock()
+            // The synchronous session update may already have pruned the restored lock.
+            if ambiguityPicker.lockedPrefixes.last == match.lock {
+                ambiguityPicker.popTrailingPrefixLock()
+            }
             refresh()
             return true
         default:

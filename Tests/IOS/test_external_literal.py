@@ -2,7 +2,7 @@
 import sys
 import unittest
 
-from swift_probe import ROOT, controller_sources, production_modules, run, scratch_directory
+from swift_probe import ROOT, controller_sources, production_modules, run, scratch_directory, section
 
 FIXTURE = ROOT / "Tests/IOS/Fixtures/ExternalLiteral.swift"
 
@@ -14,7 +14,14 @@ class ExternalLiteralProductionTests(unittest.TestCase):
             modules = production_modules()
             platform = directory / "PlatformSeam.swift"
             existing = (ROOT / "Tests/IOS/Fixtures/ControllerInputRegressions.swift").read_text(encoding="utf-8")
-            platform.write_text(existing.split("@main struct ControllerInputChecks", 1)[0], encoding="utf-8")
+            voice = (ROOT / "Apps/SharedKeyboard/KeyboardDictation.swift").read_text(encoding="utf-8")
+            # Exercise the actual voice destination and outlet without opening a microphone or shared defaults.
+            platform.write_text(existing.split("@main struct ControllerInputChecks", 1)[0] + """
+extension RimeBackend { func pauseForDictation() {} }
+enum VoiceCapture { final class Standby: Sendable {} }
+enum VoicePreferences { static let isEnabled = true }
+""" + section(voice, "struct VoiceDocument:", "extension EnvironmentValues")
+                + section(voice, "@MainActor\nenum VoiceTarget", "struct PendingVoiceReview:"), encoding="utf-8")
             production = controller_sources(directory)
             queue = directory / "EngineOpQueue.swift"
             queue.write_text((ROOT / "Apps/SharedKeyboard/EngineOpQueue.swift").read_text(encoding="utf-8"), encoding="utf-8")

@@ -5,6 +5,7 @@ import UIKit
 /// Chooses which idle-toolbar buttons show and in what order. The keyboard reads the stored layout
 /// at its next presentation.
 struct IdleToolbarSettingsView: View {
+    @AppStorage(VoicePreferences.enabled, store: VoicePreferences.defaults) private var voiceEnabled = false
     @State private var layout = KeyboardIdleToolbarLayoutPreferences.read(
         from: KeyboardIdleToolbarLayoutPreferences.defaults)
 
@@ -17,7 +18,8 @@ struct IdleToolbarSettingsView: View {
             List {
                 Section {
                     ForEach(Array(layout.entries.enumerated()), id: \.element.item) { index, entry in
-                        row(entry, overWidth: entry.shown && shownRank(of: index) >= limit)
+                        row(entry, overWidth: visible(entry) && shownRank(of: index) >= limit)
+                            .moveDisabled(entry.item == .voice && !voiceEnabled)
                     }
                     .onMove { source, destination in
                         update(layout.moving(fromOffsets: source, toOffset: destination))
@@ -43,13 +45,17 @@ struct IdleToolbarSettingsView: View {
     /// How many shown entries come before `index`: the keyboard drops overflow from the end of the
     /// user's order, so an entry is past the limit when this many or more come first.
     private func shownRank(of index: Int) -> Int {
-        layout.entries[..<index].filter(\.shown).count
+        layout.entries[..<index].filter(visible).count
+    }
+
+    private func visible(_ entry: IdleToolbarLayout.Entry) -> Bool {
+        entry.shown && (entry.item != .voice || voiceEnabled)
     }
 
     private func row(_ entry: IdleToolbarLayout.Entry, overWidth: Bool) -> some View {
         Toggle(
             isOn: Binding(
-                get: { entry.shown },
+                get: { visible(entry) },
                 set: { update(layout.withShown(entry.item, $0)) })
         ) {
             VStack(alignment: .leading, spacing: 2) {
@@ -61,6 +67,7 @@ struct IdleToolbarSettingsView: View {
                 }
             }
         }
+        .disabled(entry.item == .voice && !voiceEnabled)
         .accessibilityIdentifier("idleToolbar.\(entry.item.rawValue)")
     }
 
@@ -73,6 +80,7 @@ struct IdleToolbarSettingsView: View {
 extension IdleToolbarItem {
     fileprivate var title: String {
         switch self {
+        case .voice: String(localized: "语音输入")
         case .emoji: String(localized: "颜文字")
         case .oneHand: String(localized: "单手模式")
         case .settings: String(localized: "键盘设置")

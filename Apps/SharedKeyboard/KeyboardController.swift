@@ -472,6 +472,8 @@ public final class KeyboardController: ObservableObject {
         }
     }
 
+    /// Leaving and returning to the same field can restore the exact same surrounding text.
+    var hostContextGeneration: UInt64 = 0
     /// Process-wide monotonic count of dispatches to a live host outlet; does not guarantee the document accepted them.
     public internal(set) var commitSequence = 0
     /// Process-wide monotonic count of host delete callbacks accepted (callback present) for empty-composition/English backspace.
@@ -668,22 +670,27 @@ public final class KeyboardController: ObservableObject {
     @Published public private(set) var commitUndoOffer: CommitUndoOffer?
     /// Whether post-commit undo offers are enabled; overridable by host or tests.
     public var commitUndoEnabled: () -> Bool = { false }
+    /// The host binds undo to the document and insertion point of this particular write.
+    var onPrepareCommitUndo: ((String) -> (@MainActor () -> Bool)?)?
+    private var commitUndoAction: (@MainActor () -> Bool)?
     /// Effective undo offer visible to the UI, honoring live preference changes.
     public var activeCommitUndoOffer: CommitUndoOffer? {
         commitUndoEnabled() ? commitUndoOffer : nil
     }
     var lastComposingRawInput = ""
-    var pendingCommitForUndo: (text: String, rawInput: String)?
+    var pendingCommitForUndo: (text: String, rawInput: String, undo: @MainActor () -> Bool)?
     var commitUndoExpiryTask: Task<Void, Never>?
     /// Layout change callback (`KeyboardPadSession` syncs its own layout and persists the selection from it).
     public var onLayoutChanged: ((KeyboardLayoutKind) -> Void)?
 
-    func armCommitUndo(_ offer: CommitUndoOffer?) {
-        let effective = commitUndoEnabled() ? offer : nil
+    func armCommitUndo(_ offer: CommitUndoOffer?, undo: @escaping @MainActor () -> Bool) {
+        guard let effective = offer else {
+            clearCommitUndo()
+            return
+        }
         commitUndoExpiryTask?.cancel()
-        commitUndoExpiryTask = nil
+        commitUndoAction = undo
         if commitUndoOffer != effective { commitUndoOffer = effective }
-        guard let effective else { return }
         let remaining = max(0, effective.expiresAt - CACurrentMediaTime())
         commitUndoExpiryTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000)) } catch { return }
@@ -695,6 +702,7 @@ public final class KeyboardController: ObservableObject {
     func clearCommitUndo() {
         commitUndoExpiryTask?.cancel()
         commitUndoExpiryTask = nil
+        commitUndoAction = nil
         if commitUndoOffer != nil { commitUndoOffer = nil }
     }
 
@@ -702,23 +710,16 @@ public final class KeyboardController: ObservableObject {
         clearCommitUndo()
     }
 
-    /// Reverts the most recent Chinese composition commit (verifying the host text still ends with
-    /// it) and replays the original key sequence back into the engine so the user can pick again.
+    /// Replay the original keys only after the host undoes the exact edit the user saw.
     public func undoLastCommit() {
-        guard !retired, let offer = commitUndoOffer else { return }
+        guard !retired, let offer = commitUndoOffer, let undo = commitUndoAction else { return }
         clearCommitUndo()
         guard !offer.isExpired(at: CACurrentMediaTime()),
             !isEnglishMode, !hostIsSecureTextEntry,
-            !snapshot.isComposing, session.pendingCodes.isEmpty,
-            let context = onReadDocumentContext?(),
-            context.hasSuffix(offer.committedText)
+            !snapshot.isComposing, session.pendingCodes.isEmpty
         else { return }
         if session.snapshot.isPrediction, !session.dismissPrediction() { return }
-        guard
-            onReplaceLiteralSuffix?(
-                String(context.suffix(T9PunctuationCycle.contextLimit)),
-                offer.committedText, "") == true
-        else { return }
+        guard undo() else { return }
         deleteSequence += offer.committedText.count
         session.enqueueCodeKeys(offer.rawInput.map(String.init))
     }
@@ -836,6 +837,7 @@ public final class KeyboardController: ObservableObject {
         onRequestDeleteBackward = nil
         onReadDocumentContext = nil
         onReplaceLiteralSuffix = nil
+        onPrepareCommitUndo = nil
         deleteSwipe = nil
         deleteSwipeText = nil
         clearCommitUndo()
@@ -941,7 +943,7 @@ public final class KeyboardController: ObservableObject {
         case .cycleLayout:
             cycleLayout()
         case .literal(let text):
-            _ = insertLiteral(text)
+            insertLiteralKey(text)
         case .space:
             if doubleSpacePeriodAllowed, let armed = spaceArmedAt,
                 CACurrentMediaTime() - armed < 0.6

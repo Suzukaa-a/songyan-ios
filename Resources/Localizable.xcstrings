@@ -2516,6 +2516,28 @@
         }
       }
     },
+    "上屏": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上屏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上屏"
+          }
+        }
+      }
+    },
     "上屏后提示撤销": {
       "localizations": {
         "ja": {
@@ -2890,6 +2912,28 @@
         }
       }
     },
+    "下滑取消，上滑保持": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下で取り消し、上で録音を固定"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下滑取消，上滑保持"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下滑取消，上滑保持"
+          }
+        }
+      }
+    },
     "下移": {
       "localizations": {
         "ja": {
@@ -3154,6 +3198,28 @@
         }
       }
     },
+    "下载时建议连接 Wi-Fi。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロードには Wi-Fi 接続をおすすめします。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载时建议连接 Wi-Fi。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下載時建議連線 Wi-Fi。"
+          }
+        }
+      }
+    },
     "下载未完成（HTTP %lld），请检查网络和来源后重试。": {
       "localizations": {
         "ja": {
@@ -3308,6 +3374,28 @@
         }
       }
     },
+    "下载语音模型（约 694 MB）": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルをダウンロード（約 694 MB）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载语音模型（约 694 MB）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下載語音模型（約 694 MB）"
+          }
+        }
+      }
+    },
     "下载超时，请稍后重试。": {
       "localizations": {
         "ja": {
@@ -3392,6 +3480,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "下載連結被重定向到不安全的地址，已停止下載。"
+          }
+        }
+      }
+    },
+    "下载（约 694 MB）": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロード（約 694 MB）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载（约 694 MB）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下載（約 694 MB）"
           }
         }
       }
@@ -6135,6 +6245,28 @@
         }
       }
     },
+    "先校对": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力前に確認"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先校对"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先校對"
+          }
+        }
+      }
+    },
     "先添加输入方案，再为它设置语法模型。": {
       "localizations": {
         "ja": {
@@ -6153,6 +6285,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "先新增輸入方案，再為它設定語法模型。"
+          }
+        }
+      }
+    },
+    "光标或选区变了，请重新听写。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カーソルか選択範囲が変わりました。もう一度音声入力してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "光标或选区变了，请重新听写。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游標或選區變了，請重新聽寫。"
           }
         }
       }
@@ -7076,6 +7230,28 @@
         }
       }
     },
+    "切换到其他 App 时会暂停，回到松烟后继续。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかの App に切り替えると一時停止し、松煙に戻ると再開します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换到其他 App 时会暂停，回到松烟后继续。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切換到其他 App 時會暫停，回到松煙後繼續。"
+          }
+        }
+      }
+    },
     "切换到英文输入后可用。": {
       "localizations": {
         "ja": {
@@ -7666,6 +7842,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "刪除指令碼？"
+          }
+        }
+      }
+    },
+    "删除语音模型": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルを削除"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除语音模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刪除語音模型"
           }
         }
       }
@@ -8270,6 +8468,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "取消"
+          }
+        }
+      }
+    },
+    "取消下载": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロードを中止"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消下载"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消下載"
           }
         }
       }
@@ -9000,6 +9220,28 @@
         }
       }
     },
+    "听写结束后": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力の終了時"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听写结束后"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聽寫結束後"
+          }
+        }
+      }
+    },
     "启用": {
       "localizations": {
         "ja": {
@@ -9307,6 +9549,28 @@
         }
       }
     },
+    "在其他 App 里使用时，请为松烟键盘打开「允许完全访问」。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかのアプリで使うには、松煙キーボードの「フルアクセスを許可」をオンにしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在其他 App 里使用时，请为松烟键盘打开「允许完全访问」。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在其他 App 裡使用時，請為松煙鍵盤開啟「允許完整取用」。"
+          }
+        }
+      }
+    },
     "在可用源码中未找到所选方案配置：%@": {
       "localizations": {
         "ja": {
@@ -9458,6 +9722,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "在松煙 App 的「常用語」中新增常用語"
+          }
+        }
+      }
+    },
+    "在系统设置中允许使用麦克风": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定でマイクを許可"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在系统设置中允许使用麦克风"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在系統設定中允許使用麥克風"
           }
         }
       }
@@ -11054,6 +11340,50 @@
         }
       }
     },
+    "存储空间不足，请先腾出空间，再试一次。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空き容量が足りません。空きを作ってから、もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储空间不足，请先腾出空间，再试一次。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存空間不足，請先騰出空間，再試一次。"
+          }
+        }
+      }
+    },
+    "存储空间不足，请先腾出约 %@，再试一次。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空き容量が足りません。約 %@ を空けてから、もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储空间不足，请先腾出约 %@，再试一次。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存空間不足，請先騰出約 %@，再試一次。"
+          }
+        }
+      }
+    },
     "存在": {
       "localizations": {
         "ja": {
@@ -11812,6 +12142,28 @@
         }
       }
     },
+    "导入失败，请选择完整的语音模型 ZIP 文件。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "読み込めませんでした。音声モデルの完全な ZIP ファイルを選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入失败，请选择完整的语音模型 ZIP 文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入失敗，請選擇完整的語音模型 ZIP 檔案。"
+          }
+        }
+      }
+    },
     "导入字体文件": {
       "localizations": {
         "ja": {
@@ -12138,6 +12490,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "匯入語言模型"
+          }
+        }
+      }
+    },
+    "导入语音模型": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルを読み込む"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入语音模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入語音模型"
           }
         }
       }
@@ -13738,6 +14112,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "已切換提示預設。"
+          }
+        }
+      }
+    },
+    "已删除": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除済み"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已删除"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已刪除"
           }
         }
       }
@@ -17207,6 +17603,28 @@
         }
       }
     },
+    "恢复原词": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "元の単語に戻す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复原词"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢復原詞"
+          }
+        }
+      }
+    },
     "恢复外观": {
       "localizations": {
         "ja": {
@@ -18197,6 +18615,28 @@
         }
       }
     },
+    "找不到语音模型，请重新下载或导入。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルが見つかりません。もう一度ダウンロードするか、読み込んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到语音模型，请重新下载或导入。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到語音模型，請重新下載或匯入。"
+          }
+        }
+      }
+    },
     "找不到输入方案": {
       "localizations": {
         "ja": {
@@ -18787,6 +19227,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "按住刪除鍵向左滑，選中要刪的文字，鬆手刪除。"
+          }
+        }
+      }
+    },
+    "按住说话，或上滑保持听写。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "押したまま話すか、上にスライドして続けます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住说话，或上滑保持听写。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住說話，或上滑保持聽寫。"
+          }
+        }
+      }
+    },
+    "按住说话，松开结束。下滑取消，上滑保持听写，轻点结束。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長押しして話し、指を離すと終了します。下にスライドで取り消し、上にスライドで録音を固定し、タップで終了します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住说话，松开结束。下滑取消，上滑保持听写，轻点结束。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住說話，鬆開結束。下滑取消，上滑保持聽寫，點一下結束。"
+          }
+        }
+      }
+    },
+    "按住重说": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長押しで言い直す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住重说"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住重說"
           }
         }
       }
@@ -19947,6 +20453,28 @@
         }
       }
     },
+    "支持普通话、粤语和英语，录音只在设备上处理。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中国語（標準語）、広東語、英語に対応。録音はデバイス上だけで処理します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持普通话、粤语和英语，录音只在设备上处理。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支援普通話、粵語和英語，錄音只在裝置上處理。"
+          }
+        }
+      }
+    },
     "支持松烟符号库文件（.json）。可先导出当前符号库作为模板。": {
       "localizations": {
         "ja": {
@@ -20404,7 +20932,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "檔案內容不是可識別的鍵盤配置，請檢查後重試。"
+            "value": "檔案內容不是可辨識的鍵盤配置，請檢查後重試。"
           }
         }
       }
@@ -20471,6 +20999,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "檔案已讀取。"
+          }
+        }
+      }
+    },
+    "文件打不开，请重新选择。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルを開けません。選び直してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件打不开，请重新选择。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檔案打不開，請重新選擇。"
           }
         }
       }
@@ -21525,6 +22075,28 @@
         }
       }
     },
+    "无法录音，请使用系统听写。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録音できません。システムの音声入力をお使いください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法录音，请使用系统听写。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法錄音，請使用系統聽寫。"
+          }
+        }
+      }
+    },
     "无法打开所选文件，请重新选择。": {
       "localizations": {
         "ja": {
@@ -22378,6 +22950,28 @@
         }
       }
     },
+    "无法读取语音模型，请重新打开松烟。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルを読み込めません。松煙を開き直してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取语音模型，请重新打开松烟。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法讀取語音模型，請重新開啟松煙。"
+          }
+        }
+      }
+    },
     "无法读取输入方式，请在「我的键盘」中重新选择。": {
       "localizations": {
         "ja": {
@@ -22768,28 +23362,6 @@
         }
       }
     },
-    "日语": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "日本語"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "日语"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "日語"
-          }
-        }
-      }
-    },
     "旧版本": {
       "localizations": {
         "ja": {
@@ -22940,28 +23512,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "顯示規則"
-          }
-        }
-      }
-    },
-    "普通话": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "普通話"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "普通话"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "普通話"
           }
         }
       }
@@ -24050,7 +24600,29 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "有個按鍵無法識別，檢查沒能完成。"
+            "value": "有個按鍵無法辨識，檢查沒能完成。"
+          }
+        }
+      }
+    },
+    "有备选词": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかの候補あり"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有备选词"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有備選詞"
           }
         }
       }
@@ -24782,6 +25354,28 @@
         }
       }
     },
+    "未能删除语音模型，请重试。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルを削除できませんでした。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能删除语音模型，请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能刪除語音模型，請重試。"
+          }
+        }
+      }
+    },
     "未能启用": {
       "localizations": {
         "ja": {
@@ -24914,6 +25508,28 @@
         }
       }
     },
+    "未能输入文字，请再说一次。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力できませんでした。もう一度話してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能输入文字，请再说一次。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能輸入文字，請再說一次。"
+          }
+        }
+      }
+    },
     "未能输入文字，请返回键盘后重试。": {
       "localizations": {
         "ja": {
@@ -24932,6 +25548,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "未能輸入文字，請返回鍵盤後重試。"
+          }
+        }
+      }
+    },
+    "未获麦克风权限，请在系统设置中允许录音。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "マイクが許可されていません。「設定」で録音を許可してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未获麦克风权限，请在系统设置中允许录音。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未獲麥克風權限，請在系統設定中允許錄音。"
           }
         }
       }
@@ -25196,6 +25834,116 @@
           "stringUnit": {
             "state": "translated",
             "value": "來自輸入方案「%@」"
+          }
+        }
+      }
+    },
+    "松开上屏，下滑取消，上滑保持": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "離して入力、下で取り消し、上で録音を固定"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松开上屏，下滑取消，上滑保持"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鬆開上屏，下滑取消，上滑保持"
+          }
+        }
+      }
+    },
+    "松开取消": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "離して取り消す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松开取消"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鬆開取消"
+          }
+        }
+      }
+    },
+    "松开后保持听写": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "離して録音を固定"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松开后保持听写"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鬆開後保持聽寫"
+          }
+        }
+      }
+    },
+    "松开替换，下滑取消，上滑保持": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "離して置き換え、下で取り消し、上で録音を固定"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松开替换，下滑取消，上滑保持"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鬆開取代，下滑取消，上滑保持"
+          }
+        }
+      }
+    },
+    "松开校对，下滑取消，上滑保持": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "離して確認、下で取り消し、上で録音を固定"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松开校对，下滑取消，上滑保持"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鬆開校對，下滑取消，上滑保持"
           }
         }
       }
@@ -26134,7 +26882,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型檔案路徑無法識別，點一下重新選擇"
+            "value": "模型檔案路徑無法辨識，點一下重新選擇"
           }
         }
       }
@@ -26157,6 +26905,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "模型管理"
+          }
+        }
+      }
+    },
+    "模型许可": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルのライセンス"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型许可"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型許可"
           }
         }
       }
@@ -26288,7 +27058,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "模糊音設定無法識別，可能是被其他工具修改過。"
+            "value": "模糊音設定無法辨識，可能是被其他工具修改過。"
           }
         }
       }
@@ -26542,6 +27312,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在下載詞庫 %@…"
+          }
+        }
+      }
+    },
+    "正在下载语音模型… %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルをダウンロード中… %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在下载语音模型… %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在下載語音模型… %@"
           }
         }
       }
@@ -27465,6 +28257,28 @@
         }
       }
     },
+    "正在打开麦克风…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "マイクを準備中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在打开麦克风…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在開啟麥克風…"
+          }
+        }
+      }
+    },
     "正在撤销": {
       "localizations": {
         "ja": {
@@ -27746,6 +28560,28 @@
         }
       }
     },
+    "正在识别，轻点取消": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "認識中。タップで取り消し"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在识别，轻点取消"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在辨識，點一下取消"
+          }
+        }
+      }
+    },
     "正在读取 %lld 个文件…": {
       "localizations": {
         "ja": {
@@ -27940,6 +28776,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在讀取詞庫…"
+          }
+        }
+      }
+    },
+    "正在读取语音模型…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルを読み込み中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取语音模型…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在讀取語音模型…"
           }
         }
       }
@@ -28308,6 +29166,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "水平"
+          }
+        }
+      }
+    },
+    "没听清，请再说一次。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聞き取れませんでした。もう一度話してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没听清，请再说一次。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒聽清，請再說一次。"
           }
         }
       }
@@ -30352,6 +31232,28 @@
         }
       }
     },
+    "直接上屏": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "そのまま入力"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接上屏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接上屏"
+          }
+        }
+      }
+    },
     "直接在键盘上上下拖动调整高度": {
       "localizations": {
         "ja": {
@@ -30408,6 +31310,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "知道了"
+          }
+        }
+      }
+    },
+    "确认上屏": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確定して入力"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确认上屏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認上屏"
           }
         }
       }
@@ -30496,6 +31420,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "示例狀態"
+          }
+        }
+      }
+    },
+    "离线识别": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフライン認識"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离线识别"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "離線辨識"
           }
         }
       }
@@ -31431,28 +32377,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "貼上指令碼文字"
-          }
-        }
-      }
-    },
-    "粤语": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "広東語"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "粤语"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "粵語"
           }
         }
       }
@@ -33131,6 +34055,28 @@
         }
       }
     },
+    "自动润色": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動校正"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动润色"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動潤色"
+          }
+        }
+      }
+    },
     "自动纠正误按的相邻字母，仅适用于 26 键。": {
       "localizations": {
         "ja": {
@@ -33549,28 +34495,6 @@
         }
       }
     },
-    "英语": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "英語"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "英语"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "英語"
-          }
-        }
-      }
-    },
     "英语候选关联的目标方案不在当前启用列表中，请重新设置": {
       "localizations": {
         "ja": {
@@ -33819,6 +34743,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "襯線"
+          }
+        }
+      }
+    },
+    "要删除语音模型吗？": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルを削除しますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要删除语音模型吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要刪除語音模型嗎？"
           }
         }
       }
@@ -34105,6 +35051,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "設定檔案過大，請重新匯入輸入方案。"
+          }
+        }
+      }
+    },
+    "识别失败，请检查语音模型后重试。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "認識できませんでした。音声モデルを確認して、もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别失败，请检查语音模型后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "辨識失敗，請檢查語音模型後重試。"
           }
         }
       }
@@ -34434,6 +35402,28 @@
         }
       }
     },
+    "试说一句": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力を試す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "试说一句"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "試說一句"
+          }
+        }
+      }
+    },
     "试运行": {
       "localizations": {
         "ja": {
@@ -34632,6 +35622,94 @@
         }
       }
     },
+    "语音模型": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデル"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語音模型"
+          }
+        }
+      }
+    },
+    "语音模型下载失败，请检查网络后重试。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルをダウンロードできませんでした。ネットワークを確認して、もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音模型下载失败，请检查网络后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語音模型下載失敗，請檢查網路後重試。"
+          }
+        }
+      }
+    },
+    "语音模型与自动润色": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルと自動校正"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音模型与自动润色"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語音模型與自動潤色"
+          }
+        }
+      }
+    },
+    "语音输入": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音输入"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語音輸入"
+          }
+        }
+      }
+    },
     "请先在「我的键盘」中使用一个键盘，再备份学习数据。": {
       "localizations": {
         "ja": {
@@ -34804,6 +35882,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "請先貼上外觀 JSON 內容。"
+          }
+        }
+      }
+    },
+    "请先轻点要输入文字的位置。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先に入力する場所をタップしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先轻点要输入文字的位置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先點一下要輸入文字的位置。"
           }
         }
       }
@@ -35880,6 +36980,28 @@
         }
       }
     },
+    "轻点两下开始听写，再轻点两下结束。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダブルタップで音声入力を開始し、もう一度ダブルタップで終了します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点两下开始听写，再轻点两下结束。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "點一下兩下開始聽寫，再點一下兩下結束。"
+          }
+        }
+      }
+    },
     "轻点分词": {
       "localizations": {
         "ja": {
@@ -36078,6 +37200,28 @@
         }
       }
     },
+    "轻点结束，下滑取消": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップで終了、下にスライドで取り消し"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点结束，下滑取消"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "點一下結束，下滑取消"
+          }
+        }
+      }
+    },
     "轻点要修改的按键": {
       "localizations": {
         "ja": {
@@ -36096,6 +37240,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "點一下要修改的按鍵"
+          }
+        }
+      }
+    },
+    "轻点词语即可修改": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "単語をタップして修正"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点词语即可修改"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "點一下詞語即可修改"
           }
         }
       }
@@ -37983,6 +39149,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "還沒有指令碼"
+          }
+        }
+      }
+    },
+    "还没有语音模型": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルがありません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有语音模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "還沒有語音模型"
           }
         }
       }
@@ -42269,6 +43457,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "高階 自訂 佈局 擴充功能 診斷 日誌"
+          }
+        }
+      }
+    },
+    "麦克风打不开，请检查录音权限。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "マイクを使えません。録音の権限を確認してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "麦克风打不开，请检查录音权限。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "麥克風打不開，請檢查錄音權限。"
           }
         }
       }

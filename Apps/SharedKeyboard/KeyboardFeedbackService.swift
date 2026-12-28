@@ -402,6 +402,11 @@ public final class KeyboardFeedbackService {
         if coalescing, consumeTouchDownFeedback() { return }
         pendingTouchDownAt = nil
         playKeyClick(level: soundLevel)
+        selectionHaptic()
+    }
+
+    // An audible click would leak into the first frames of a recording.
+    func selectionHaptic() {
         guard hapticEnabled, hapticsAllowedInProcess else { return }
         if selectionGenerator == nil { selectionGenerator = UISelectionFeedbackGenerator() }
         selectionGenerator?.selectionChanged()

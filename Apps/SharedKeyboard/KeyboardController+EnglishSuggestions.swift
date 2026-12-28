@@ -160,6 +160,7 @@ extension KeyboardController {
     /// The host's document or insertion point changed (a UI event): the live glide ends and a queued finish
     /// goes stale, then the tracked word is forgotten.
     public func hostContextDidChange() {
+        hostContextGeneration &+= 1
         clearCommitUndo()
         cancelPendingGlides(revertRimePreview: false)
         resetEnglishWord()

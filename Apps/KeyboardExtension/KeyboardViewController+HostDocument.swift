@@ -56,6 +56,10 @@ extension KeyboardViewController {
         abandonDocumentOwnership()
         activeDocumentID = id
         expectedContext = proxyContext
+        // The first key can precede the host's text and selection callbacks.
+        // Apply privacy before the prefix, while no new mark can mask the switch.
+        refreshHostTraits()
+        syncNeuralContext()
     }
 
     /// Before a key: when the proxy already shows another field, adopt it now. Only the old
@@ -63,7 +67,7 @@ extension KeyboardViewController {
     /// the write instead (`writableDocument`) drops the key along with the old composition.
     func adoptChangedDocument() {
         guard !proxyWriteInProgress, !hostDocumentAttachPending, isBoundHost,
-            let owned = activeDocumentID, let current = documentIdentity(), current != owned
+            let current = documentIdentity(), current != activeDocumentID
         else { return }
         adoptDocument(current)
     }
@@ -482,6 +486,27 @@ extension KeyboardViewController: KeyboardPadHost {
         return textDocumentProxy.documentContextBeforeInput
     }
 
+    func prepareCommitUndo(_ text: String) -> (@MainActor () -> Bool)? {
+        // Use the cached insertion point before any mark or selection was replaced.
+        // A tap on Undo can precede the host's selection-change notification.
+        guard let document = activeDocumentID,
+            let insertion = markedInsertionContext ?? cancelledMarkedEcho?.context ?? expectedContext
+        else { return nil }
+        let anchor = ProxyDocumentContext(
+            before: (insertion.before ?? "") + text, after: insertion.after, selected: nil)
+        return { [weak self] in
+            guard let self, self.activeDocumentID == document, self.writableDocument() == document,
+                self.textDocumentProxy.isSecureTextEntry != true,
+                let before = self.textDocumentProxy.documentContextBeforeInput, before.hasSuffix(text),
+                ProxyDocumentContext(
+                    before: before, after: self.textDocumentProxy.documentContextAfterInput,
+                    selected: self.textDocumentProxy.selectedText) == anchor
+            else { return false }
+            self.writeLiteralReplacement(old: text, new: "")
+            return true
+        }
+    }
+
     func replaceLiteralSuffix(expected: String, old: String, new: String) -> Bool {
         guard writableDocument() != nil,
             textDocumentProxy.selectedText?.isEmpty != false,
@@ -489,12 +514,16 @@ extension KeyboardViewController: KeyboardPadHost {
             String(before.suffix(T9PunctuationCycle.contextLimit)) == expected,
             before.hasSuffix(old)
         else { return false }
+        writeLiteralReplacement(old: old, new: new)
+        return true
+    }
+
+    private func writeLiteralReplacement(old: String, new: String) {
         writeProxy {
             for _ in old { textDocumentProxy.deleteBackward() }
             if !new.isEmpty { textDocumentProxy.insertText(new) }
         }
         syncNeuralContext(force: true)
-        return true
     }
 
     func deleteBackward() {

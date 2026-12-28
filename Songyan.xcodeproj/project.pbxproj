@@ -67,7 +67,13 @@
 		A0000000000000000000000038 /* KeyboardPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000037 /* KeyboardPanelView.swift */; };
 		A0000000000000000000000039 /* KeyboardPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000037 /* KeyboardPanelView.swift */; };
 		A0000000000000000000000040 /* RimeBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000000003C /* RimeBackend.swift */; };
+		FDC85F3D4C9B4E83A597012D /* VoiceCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDC85F3D4C9B4E83A597012C /* VoiceCapture.swift */; };
+		627A71ED45964EC6951C7974 /* VoiceReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49EFF87BDF38434C9E0B960D /* VoiceReviewView.swift */; };
+		FDC85F3D4C9B4E83A5970065 /* KeyboardDictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDC85F3D4C9B4E83A5970064 /* KeyboardDictation.swift */; };
 		A0000000000000000000000041 /* RimeBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000000003C /* RimeBackend.swift */; };
+		FDC85F3D4C9B4E83A597012E /* VoiceCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDC85F3D4C9B4E83A597012C /* VoiceCapture.swift */; };
+		F7E58D66E7044FFF9669DC7A /* VoiceReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49EFF87BDF38434C9E0B960D /* VoiceReviewView.swift */; };
+		FDC85F3D4C9B4E83A5970066 /* KeyboardDictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDC85F3D4C9B4E83A5970064 /* KeyboardDictation.swift */; };
 		A0000000000000000000000042 /* KeyboardPadSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000000003D /* KeyboardPadSession.swift */; };
 		A0000000000000000000000043 /* KeyboardPadSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000000003D /* KeyboardPadSession.swift */; };
 		A0000000000000000000000044 /* KeyboardPanelHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000000003E /* KeyboardPanelHost.swift */; };
@@ -76,7 +82,9 @@
 		A0000000000000000000000047 /* RimePaths.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000000003F /* RimePaths.swift */; };
 		A0000000000000000000000048 /* Resources/BuiltinPackages in Resources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000024 /* Resources/BuiltinPackages */; };
 		A000000000000000000000004C /* RimeBridge in Frameworks */ = {isa = PBXBuildFile; productRef = A000000000000000000000004A /* RimeBridge */; };
+		FDC85F3D4C9B4E83A5970003 /* VoiceKit in Frameworks */ = {isa = PBXBuildFile; productRef = FDC85F3D4C9B4E83A5970001 /* VoiceKit */; };
 		A000000000000000000000004D /* RimeBridge in Frameworks */ = {isa = PBXBuildFile; productRef = A000000000000000000000004B /* RimeBridge */; };
+		FDC85F3D4C9B4E83A5970004 /* VoiceKit in Frameworks */ = {isa = PBXBuildFile; productRef = FDC85F3D4C9B4E83A5970002 /* VoiceKit */; };
 		A0000000000000000000000051 /* KeyboardSelectionCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000050 /* KeyboardSelectionCenter.swift */; };
 		A0000000000000000000000053 /* EngineDeployVerification.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000052 /* EngineDeployVerification.swift */; };
 		A0000000000000000000000055 /* InputSchemeListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000054 /* InputSchemeListView.swift */; };
@@ -238,6 +246,7 @@
 		HS2610230000000000000047 /* KeyboardResourceReadQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = HS2610230000000000000045 /* KeyboardResourceReadQueue.swift */; };
 		HS2610230000000000000049 /* SchemeImportCenter+PackageLearning.swift in Sources */ = {isa = PBXBuildFile; fileRef = HS2610230000000000000048 /* SchemeImportCenter+PackageLearning.swift */; };
 		HS2610230000000000000099 /* NeuralModelSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = HS2610230000000000000098 /* NeuralModelSettingsView.swift */; };
+		FDC85F3D4C9B4E83A59700C9 /* VoiceInputSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDC85F3D4C9B4E83A59700C8 /* VoiceInputSettingsView.swift */; };
 		HS2611020000000000000002 /* RimeConfigView.swift in Sources */ = {isa = PBXBuildFile; fileRef = HS2611020000000000000001 /* RimeConfigView.swift */; };
 		KA2611070000000000000011 /* Kana12KeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = KA2611070000000000000001 /* Kana12KeyboardView.swift */; };
 		KA2611070000000000000012 /* KeyboardController+Kana12.swift in Sources */ = {isa = PBXBuildFile; fileRef = KA2611070000000000000002 /* KeyboardController+Kana12.swift */; };
@@ -388,6 +397,9 @@
 		A0000000000000000000000034 /* KeyboardController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardController.swift; sourceTree = "<group>"; };
 		A0000000000000000000000037 /* KeyboardPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardPanelView.swift; sourceTree = "<group>"; };
 		A000000000000000000000003C /* RimeBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimeBackend.swift; sourceTree = "<group>"; };
+		FDC85F3D4C9B4E83A597012C /* VoiceCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceCapture.swift; sourceTree = "<group>"; };
+		49EFF87BDF38434C9E0B960D /* VoiceReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceReviewView.swift; sourceTree = "<group>"; };
+		FDC85F3D4C9B4E83A5970064 /* KeyboardDictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardDictation.swift; sourceTree = "<group>"; };
 		A000000000000000000000003D /* KeyboardPadSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardPadSession.swift; sourceTree = "<group>"; };
 		A000000000000000000000003E /* KeyboardPanelHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardPanelHost.swift; sourceTree = "<group>"; };
 		A000000000000000000000003F /* RimePaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimePaths.swift; sourceTree = "<group>"; };
@@ -500,6 +512,7 @@
 		HS2610230000000000000045 /* KeyboardResourceReadQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardResourceReadQueue.swift; sourceTree = "<group>"; };
 		HS2610230000000000000048 /* SchemeImportCenter+PackageLearning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SchemeImportCenter+PackageLearning.swift"; sourceTree = "<group>"; };
 		HS2610230000000000000098 /* NeuralModelSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeuralModelSettingsView.swift; sourceTree = "<group>"; };
+		FDC85F3D4C9B4E83A59700C8 /* VoiceInputSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceInputSettingsView.swift; sourceTree = "<group>"; };
 		HS2611020000000000000001 /* RimeConfigView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimeConfigView.swift; sourceTree = "<group>"; };
 		KA2611070000000000000001 /* Kana12KeyboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kana12KeyboardView.swift; sourceTree = "<group>"; };
 		KA2611070000000000000002 /* KeyboardController+Kana12.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KeyboardController+Kana12.swift"; sourceTree = "<group>"; };
@@ -555,6 +568,7 @@
 				HE261118000000000000001A /* ScriptAddonKit in Frameworks */,
 				A000000000000000000000001F /* KeyboardCore in Frameworks */,
 				A000000000000000000000004C /* RimeBridge in Frameworks */,
+				FDC85F3D4C9B4E83A5970003 /* VoiceKit in Frameworks */,
 				A000000000000000000000005B /* PackageManager in Frameworks */,
 				A0000000000000000000000067 /* LayoutKit in Frameworks */,
 				E90000000000000000000110 /* SkinKit in Frameworks */,
@@ -572,6 +586,7 @@
 				D1A000000000000000000005 /* ToolKit in Frameworks */,
 				SA2611180000000000000015 /* ScriptAddonKit in Frameworks */,
 				A000000000000000000000004D /* RimeBridge in Frameworks */,
+				FDC85F3D4C9B4E83A5970004 /* VoiceKit in Frameworks */,
 				A0000000000000000000000068 /* LayoutKit in Frameworks */,
 				E90000000000000000000210 /* SkinKit in Frameworks */,
 				G20200000000000000000008 /* QuickContentKit in Frameworks */,
@@ -677,6 +692,7 @@
 				HS2610230000000000000021 /* RimeSourceInstallView.swift */,
 				HS2610230000000000000023 /* GrammarModelManagementView.swift */,
 				HS2610230000000000000098 /* NeuralModelSettingsView.swift */,
+				FDC85F3D4C9B4E83A59700C8 /* VoiceInputSettingsView.swift */,
 				HS2611020000000000000001 /* RimeConfigView.swift */,
 				HS2610230000000000000025 /* LearningBackupModel.swift */,
 				D10000000000000000000004 /* DictionaryImportView.swift */,
@@ -803,6 +819,9 @@
 				CA1100000000000000000001 /* KeyboardToolsStyle.swift */,
 				UK2609210000000000000001 /* PublishedKeyboardProvider.swift */,
 				A000000000000000000000003C /* RimeBackend.swift */,
+				FDC85F3D4C9B4E83A597012C /* VoiceCapture.swift */,
+				49EFF87BDF38434C9E0B960D /* VoiceReviewView.swift */,
+				FDC85F3D4C9B4E83A5970064 /* KeyboardDictation.swift */,
 				A000000000000000000000003D /* KeyboardPadSession.swift */,
 				A000000000000000000000003E /* KeyboardPanelHost.swift */,
 				A000000000000000000000003F /* RimePaths.swift */,
@@ -882,6 +901,7 @@
 			packageProductDependencies = (
 				A000000000000000000000001D /* KeyboardCore */,
 				A000000000000000000000004A /* RimeBridge */,
+				FDC85F3D4C9B4E83A5970001 /* VoiceKit */,
 				A000000000000000000000005A /* PackageManager */,
 				A0000000000000000000000065 /* LayoutKit */,
 				E90000000000000000000011 /* SkinKit */,
@@ -911,6 +931,7 @@
 			packageProductDependencies = (
 				A000000000000000000000001E /* KeyboardCore */,
 				A000000000000000000000004B /* RimeBridge */,
+				FDC85F3D4C9B4E83A5970002 /* VoiceKit */,
 				A0000000000000000000000066 /* LayoutKit */,
 				E90000000000000000000012 /* SkinKit */,
 				G20200000000000000000004 /* QuickContentKit */,
@@ -1015,6 +1036,7 @@
 			packageReferences = (
 				A000000000000000000000001C /* XCLocalSwiftPackageReference "Packages/KeyboardCore" */,
 				A0000000000000000000000049 /* XCLocalSwiftPackageReference "Packages/RimeBridge" */,
+				FDC85F3D4C9B4E83A5970000 /* XCLocalSwiftPackageReference "Packages/VoiceKit" */,
 				A000000000000000000000005C /* XCLocalSwiftPackageReference "Packages/PackageManager" */,
 				A0000000000000000000000064 /* XCLocalSwiftPackageReference "Packages/LayoutKit" */,
 				E90000000000000000000010 /* XCLocalSwiftPackageReference "Packages/SkinKit" */,
@@ -1254,6 +1276,9 @@
 				B3ED59C930C7CA5700516FA2 /* CandidateBarPreviewView.swift in Sources */,
 				F10000000000000000000005 /* KeyboardCandidateActions.swift in Sources */,
 				A0000000000000000000000040 /* RimeBackend.swift in Sources */,
+				FDC85F3D4C9B4E83A597012D /* VoiceCapture.swift in Sources */,
+				627A71ED45964EC6951C7974 /* VoiceReviewView.swift in Sources */,
+				FDC85F3D4C9B4E83A5970065 /* KeyboardDictation.swift in Sources */,
 				A0000000000000000000000042 /* KeyboardPadSession.swift in Sources */,
 				A0000000000000000000000044 /* KeyboardPanelHost.swift in Sources */,
 				A0000000000000000000000046 /* RimePaths.swift in Sources */,
@@ -1281,6 +1306,7 @@
 				HS2610230000000000000022 /* RimeSourceInstallView.swift in Sources */,
 				HS2610230000000000000024 /* GrammarModelManagementView.swift in Sources */,
 				HS2610230000000000000099 /* NeuralModelSettingsView.swift in Sources */,
+				FDC85F3D4C9B4E83A59700C9 /* VoiceInputSettingsView.swift in Sources */,
 				HS2611020000000000000002 /* RimeConfigView.swift in Sources */,
 				HS2610230000000000000026 /* LearningBackupModel.swift in Sources */,
 				D10000000000000000000003 /* DictionaryImportView.swift in Sources */,
@@ -1383,6 +1409,9 @@
 				F10000000000000000000001 /* KeyboardCandidateActions.swift in Sources */,
 				F10000000000000000000002 /* CandidateBarPreviewView.swift in Sources */,
 				A0000000000000000000000041 /* RimeBackend.swift in Sources */,
+				FDC85F3D4C9B4E83A597012E /* VoiceCapture.swift in Sources */,
+				F7E58D66E7044FFF9669DC7A /* VoiceReviewView.swift in Sources */,
+				FDC85F3D4C9B4E83A5970066 /* KeyboardDictation.swift in Sources */,
 				A0000000000000000000000043 /* KeyboardPadSession.swift in Sources */,
 				A0000000000000000000000045 /* KeyboardPanelHost.swift in Sources */,
 				A0000000000000000000000047 /* RimePaths.swift in Sources */,
@@ -1934,6 +1963,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/RimeBridge;
 		};
+		FDC85F3D4C9B4E83A5970000 /* XCLocalSwiftPackageReference "Packages/VoiceKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/VoiceKit;
+		};
 		A000000000000000000000005C /* XCLocalSwiftPackageReference "Packages/PackageManager" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/PackageManager;
@@ -1984,10 +2017,20 @@
 			package = A0000000000000000000000049 /* XCLocalSwiftPackageReference "Packages/RimeBridge" */;
 			productName = RimeBridge;
 		};
+		FDC85F3D4C9B4E83A5970001 /* VoiceKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FDC85F3D4C9B4E83A5970000 /* XCLocalSwiftPackageReference "Packages/VoiceKit" */;
+			productName = VoiceKit;
+		};
 		A000000000000000000000004B /* RimeBridge */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = A0000000000000000000000049 /* XCLocalSwiftPackageReference "Packages/RimeBridge" */;
 			productName = RimeBridge;
+		};
+		FDC85F3D4C9B4E83A5970002 /* VoiceKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FDC85F3D4C9B4E83A5970000 /* XCLocalSwiftPackageReference "Packages/VoiceKit" */;
+			productName = VoiceKit;
 		};
 		A000000000000000000000005A /* PackageManager */ = {
 			isa = XCSwiftPackageProductDependency;

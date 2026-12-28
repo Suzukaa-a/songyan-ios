@@ -218,6 +218,31 @@ final class KeyboardPerformanceTests: XCTestCase {
     }
 
     @MainActor
+    func testExpandedCandidatesStillCommitAfterScrollingBack() {
+        let app = prepareKeyboard()
+        let field = app.textViews["试打输入框"]
+        let keyboard = XCUIApplication(bundleIdentifier: "app.songyan.ime.keyboard")
+        app.buttons["清空"].tap()
+        for key in ["s", "h", "i"] { keyboard.keys[key].tap() }
+        point(app, 376, 543).tap()
+        XCTAssertTrue(keyboard.buttons["收起候选"].waitForExistence(timeout: 5))
+
+        // Move the first rows outside the lazy stack's retained viewport, then reuse them.
+        let top = point(app, 177, 586)
+        let bottom = point(app, 177, 713)
+        for _ in 0..<6 {
+            bottom.press(forDuration: 0.05, thenDragTo: top, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        for _ in 0..<8 {
+            top.press(forDuration: 0.05, thenDragTo: bottom, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        point(app, 38, 594).tap()
+        let committed = expectation(for: NSPredicate(format: "value MATCHES %@", #"\p{Han}+"#), evaluatedWith: field)
+        wait(for: [committed], timeout: 5)
+        XCTAssertTrue(keyboard.keys["a"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testExpandedCandidatesRepeatDeleteAndStopWhenTheyClose() {
         let app = prepareKeyboard()
         let field = app.textViews["试打输入框"]

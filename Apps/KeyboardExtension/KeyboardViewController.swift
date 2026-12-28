@@ -76,6 +76,7 @@ class KeyboardViewController: UIInputViewController {
     /// This controller was the active one when its keyboard started to hide; only it may
     /// budget the next presentation, once off screen.
     private var preparesNextPresentation = false
+    private let voiceStandby = VoiceCapture.Standby()
     private lazy var panelHostLifetime = KeyboardPanelHostLifetime { [weak self] in
         self?.isBoundHost ?? false
     }
@@ -293,7 +294,10 @@ class KeyboardViewController: UIInputViewController {
                 forName: .NSExtensionHostDidEnterBackground,
                 object: nil, queue: .main
             ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.hostMovedToBackground(true) }
+                MainActor.assumeIsolated {
+                    self?.hostMovedToBackground(true)
+                    self?.stopPanelInteractions()
+                }
             },
             NotificationCenter.default.addObserver(
                 forName: .NSExtensionHostWillEnterForeground,
@@ -409,7 +413,24 @@ class KeyboardViewController: UIInputViewController {
             dismissKeyboard: { [weak self] in
                 guard let self, self.isBoundHost else { return }
                 self.dismissKeyboard()
-            }, toolPanel: toolPanel, toolPanelEntry: toolPanelEntry)
+            }, toolPanel: toolPanel, toolPanelEntry: toolPanelEntry,
+            voiceDocument: VoiceDocument(
+                standby: voiceStandby,
+                read: { [weak self] in
+                    guard let self, isBoundHost, isOnScreen, !hostInBackground, !hostDocumentAttachPending,
+                        hasFullAccess, !proxyWriteInProgress, let document = activeDocumentID,
+                        stillOwns(document), textDocumentProxy.isSecureTextEntry != true
+                    else { return nil }
+                    return VoiceDocument.Field(id: document, context: proxyContext)
+                },
+                resume: { [weak self] in
+                    guard let self else { return }
+                    if textDocumentProxy.documentContextBeforeInput == nil, textDocumentProxy.hasText {
+                        (session?.backend as? RimeBackend)?.resumeAfterDictation()
+                    }
+                    syncNeuralContext(force: true)
+                }
+            ))
         let hosting = UIHostingController(rootView: host)
         hosting.sizingOptions = []  // the input view owns external height, not phase content
         hosting.view.translatesAutoresizingMaskIntoConstraints = false
@@ -666,6 +687,11 @@ class KeyboardViewController: UIInputViewController {
         if route.needsInputModeSwitchKey != needed { route.needsInputModeSwitchKey = needed }
     }
 
+    private func stopPanelInteractions() {
+        voiceStandby.clear()
+        panelHostLifetime.notifyDisappearance(name: .keyboardPanelHostWillDisappear)
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         liftRestartCover(animated: false)
@@ -688,7 +714,7 @@ class KeyboardViewController: UIInputViewController {
         // the Taptic session. Extension-safe replacement for `UIApplication.willResignActiveNotification`, which
         // never fires in a keyboard extension. Independent of the active guard: the own panel must stop gestures
         // even if this controller already yielded.
-        panelHostLifetime.notifyDisappearance(name: .keyboardPanelHostWillDisappear)
+        stopPanelInteractions()
         // Retire this controller's own tasks whether or not it is still active; only unbinding the shared
         // proxy/session is guarded (a new controller may already own the process-wide state).
         let isActive = isBoundHost
@@ -827,6 +853,11 @@ class KeyboardViewController: UIInputViewController {
 
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
+        // Distinct positions can have identical proxy windows. Invalidate a
+        // pending dictation even then, except for our own write and its same-turn echo.
+        if !proxyWriteInProgress, !hostTextFinalizedThisTurn, isBoundHost {
+            session?.controller?.hostContextGeneration &+= 1
+        }
         attachToHostDocument()
         checkDocumentOwnership()
         refreshHostTraits()
@@ -838,6 +869,7 @@ class KeyboardViewController: UIInputViewController {
 
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
+        voiceStandby.clear()
         session?.controller?.cancelTier3Trigger()
         session?.controller?.trimGlideMemory()
         (session?.backend as? RimeBackend)?.trimNeuralMemory()
@@ -848,6 +880,7 @@ class KeyboardViewController: UIInputViewController {
             let backend = session?.backend as? RimeBackend
         else { return }
         if textDocumentProxy.isSecureTextEntry == true {
+            voiceStandby.clear()
             session?.controller?.cancelTier3Trigger()
             lastSyncedNeuralContext = nil
             backend.setNeuralEnabled(false)
@@ -867,22 +900,18 @@ class KeyboardViewController: UIInputViewController {
         let docID = RimeDocumentIdentifier(textDocumentProxy) as UUID?
         let switchedDocument = (docID != lastSyncedNeuralDocID)
         if switchedDocument {
+            if lastSyncedNeuralDocID != nil { backend.trimNeuralMemory() }
             lastSyncedNeuralDocID = docID
             lastSyncedNeuralContext = nil
         }
 
         let rawBefore = textDocumentProxy.documentContextBeforeInput
-        if rawBefore == nil {
-            // Some iOS hosts (WebViews, Flutter, custom editors) omit documentContextBeforeInput
-            // even while text is present (`hasText == true`). Keep Rime's commit-tracked context
-            // within the same document, and clear only when the field is genuinely empty or new.
-            if textDocumentProxy.hasText && !switchedDocument {
-                return
-            }
-            if !force && lastSyncedNeuralContext == "" { return }
-            lastSyncedNeuralContext = ""
-            backend.setNeuralContext("")
-            return
+        if rawBefore == nil, !switchedDocument, textDocumentProxy.hasText {
+            // A host may hide the left context. Discard the previous prefix
+            // only when it has moved to the right of the caret.
+            guard let previous = lastSyncedNeuralContext, !previous.isEmpty,
+                textDocumentProxy.documentContextAfterInput?.hasPrefix(previous) == true
+            else { return }
         }
 
         let before = rawBefore ?? ""

@@ -193,9 +193,53 @@ private final class LiteralFailureEngine: EngineBackend {
         )
     }
 
+    @MainActor static func dictationStaysWithOneFieldVisit() {
+        let controller = KeyboardController(engine: LiteralFailureEngine())
+        defer { controller.retire() }
+        let first = UUID()
+        var current = first
+        let document = VoiceDocument(
+            standby: .init(),
+            read: { .init(id: current, context: .init(before: "", after: "", selected: nil)) },
+            resume: {})
+        let target = VoiceTarget.keyboard(controller, document)
+        var text = ""
+        var accepts = false
+        controller.onDispatchCommit = { value in
+            guard accepts else { return false }
+            text += value
+            return true
+        }
+
+        let recording = target.destination()!
+        current = UUID()
+        controller.hostContextDidChange()
+        current = first
+        controller.hostContextDidChange()
+        precondition(!recording.valid(), "a round trip between field checks revived the old recording")
+
+        let review = target.destination()!
+        for secure in [true, false] {
+            controller.updateHostTraits(
+                keyboardType: .default, returnKeyType: .default, keyboardAppearance: .default,
+                beforeCursor: "", documentIsEmpty: true, isSecureTextEntry: secure)
+        }
+        precondition(!review.valid(), "leaving secure input revived an old review")
+
+        let fresh = target.destination()!
+        fresh.pause()
+        controller.session.refresh()
+        controller.resetEnglishWord()
+        fresh.resume()
+        precondition(fresh.valid() && !fresh.insert("改好的词") && fresh.valid())
+        accepts = true
+        precondition(fresh.insert("改好的词") && !fresh.valid() && text == "改好的词")
+    }
+
     @MainActor static func main() async throws {
         try await noCompletionCacheOrCrossWordLearning()
         try await nestedExternalScopes()
         originalLiteralConfirmationAndFailures()
+        dictationStaysWithOneFieldVisit()
     }
 }

@@ -4,6 +4,7 @@ import KeyboardCore
 import LayoutKit
 import SwiftUI
 import UIKit
+import VoiceKit
 
 private struct KeyboardPanelHostLifetimeKey: EnvironmentKey {
     static var defaultValue: KeyboardPanelHostLifetime? { nil }
@@ -46,8 +47,7 @@ func rebindPanelHostObserver(
 ///
 /// Keyboard pages (pure UI state; no engine state or user Chinese-layout choice changes):
 ///  - Letters: composition input for the current Chinese layout; in English mode letters commit directly (session semantics).
-///  - 123: common digits and punctuation, all `.literal` -> `controller.insertLiteral`,
-///    never entering the 9-key/shuangpin code tables; a key pressed mid-composition confirms the composition first (controller semantics, not duplicated in the UI).
+///  - 123: digits and punctuation confirm the composition first, except when entering an amount.
 ///  - #+=: more symbols, also direct literal input.
 public struct KeyboardPanelView: View {
     @ObservedObject var controller: KeyboardController
@@ -97,6 +97,10 @@ public struct KeyboardPanelView: View {
     @State var quickContentCategory: String?
     @State private var idleToolbarEnabled = KeyboardIdleToolbarPreferences.defaultEnabled
     @State private var idleToolbarLayout = IdleToolbarLayout.default
+    @Environment(\.voiceDocument) private var voiceDocument
+    @State private var voiceEnabled = false
+    @State private var voiceExpanded = false
+    @State private var voiceReview: PendingVoiceReview?
     /// Set only when the system refused the hop to the app; nothing is claimed on success.
     @State var hostAppUnavailable = false
     @AccessibilityFocusState var utilitiesTitleFocused: Bool
@@ -525,7 +529,11 @@ public struct KeyboardPanelView: View {
         // and give none (highlight is managed inside the renderer, also without feedback).
         let live = CandidateAreaActionSink.live(
             controller: controller,
-            onExpand: { showsAllCandidates = true },
+            onExpand: {
+                // Release before the larger candidate grid starts measuring its cells.
+                (controller.session.engine as? RimeBackend)?.setBrowsing(true)
+                showsAllCandidates = true
+            },
             onCollapse: { showsAllCandidates = false },
             onPrepareSelection: { KeyRollover.commitPendingPress() })
         // Both compact reading surfaces (the phone rail and the separate 14-key
@@ -717,9 +725,8 @@ public struct KeyboardPanelView: View {
     /// The globe (.switchKeyboard) is the exception: the system owns sound/haptics for input-method switching,
     /// and a second one would double up, so it is forwarded silently.
     /// Literal keys skip the token comparison: confirming a composition may commit partially and still keep it,
-    /// so a snapshot/count change does not prove this literal succeeded; only the real dispatch result of `insertLiteral`
-    /// counts (false = partial commit / no valid host exit / input disabled, no feedback).
-    /// Returns whether a literal was dispatched; other actions return false.
+    /// so the key itself must reach the host or extend a composing amount.
+    /// Returns whether a literal key took effect; other actions return false.
     @discardableResult
     func handleKey(_ action: KeyAction, emitFeedback: Bool = true) -> Bool {
         guard action != .switchKeyboard else {
@@ -733,7 +740,7 @@ public struct KeyboardPanelView: View {
                 if page != .letters { typedOnSymbolPage = true }
                 return true
             }
-            guard controller.insertLiteral(text) else { return false }
+            guard controller.insertLiteralKey(text) else { return false }
             if emitFeedback { feedback.keyPressed() }
             if page != .letters { typedOnSymbolPage = true }
             return true
@@ -797,6 +804,7 @@ public struct KeyboardPanelView: View {
     func emitKeyFeedback() { feedback.keyPressed() }
 
     func openQuickContent(section: String, category: String? = nil) {
+        (controller.session.engine as? RimeBackend)?.setBrowsing(true)
         quickContentSection = section
         quickContentCategory = category
         showsSymbolLibrary = true
@@ -849,15 +857,39 @@ public struct KeyboardPanelView: View {
 
     /// The idle toolbar in the user's order, cut to what the real toolbar width holds.
     private func idleToolbar(
-        width: CGFloat, fixedSlots: Int, trailingInset: CGFloat, leadingSlot: AnyView? = nil
+        width: CGFloat, fixedSlots: Int, trailingInset: CGFloat, leadingSlot: AnyView? = nil,
+        voiceWidth: CGFloat, besidePredictions: Bool
     ) -> some View {
         let chosen = IdleToolbarAssembly.slots(
-            layout: idleToolbarLayout, hidden: false, oneHandAvailable: oneHand != nil)
-        let slots = IdleToolbarAssembly.fitting(chosen, width: Double(width), fixedSlots: fixedSlots)
+            layout: idleToolbarLayout, hidden: false, oneHandAvailable: oneHand != nil, voiceAvailable: voiceWidth > 0)
+        let expanded = voiceWidth > 0 && voiceExpanded
+        let extra = max(0, Double(voiceWidth) - IdleToolbarCapacity.minIconSlot)
+        let slots =
+            expanded || besidePredictions
+            ? [.voice] : IdleToolbarAssembly.fitting(chosen, width: Double(width) - extra, fixedSlots: fixedSlots)
         return HStack(spacing: 4) {
-            if let leadingSlot { leadingSlot }
-            ForEach(Array(slots.enumerated()), id: \.offset) { _, slot in
+            if !expanded, !besidePredictions, let leadingSlot { leadingSlot }
+            // Keep the same control under the finger as its neighbours disappear.
+            ForEach(slots, id: \.self) { slot in
                 switch slot {
+                case .voice:
+                    if let voiceDocument {
+                        VoiceToolbarButton(
+                            target: .keyboard(controller, voiceDocument),
+                            tint: appearance.text(on: "panel", secondary: true).withAlphaComponent(0.85),
+                            surface: appearance.uiColor("key").withAlphaComponent(0.83),
+                            ink: appearance.text(on: "key"),
+                            accent: appearance.uiAccentOnKey,
+                            onReview: { voiceReview = $0 },
+                            onExpanded: { voiceExpanded = $0 }
+                        )
+                        .id(hostBindingTick)
+                        .frame(width: expanded ? nil : voiceWidth)
+                        .frame(
+                            maxWidth: expanded ? .infinity : nil, minHeight: min(44, CGFloat(layoutPlan.headerHeight))
+                        )
+                        .background(Color.black.opacity(0.001))
+                    }
                 case .emoji:
                     idleTool(String(localized: "颜文字"), icon: "face.smiling") {
                         openQuickContent(section: "symbols", category: "kaomoji")
@@ -869,7 +901,7 @@ public struct KeyboardPanelView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 8)
         .padding(.trailing, trailingInset)
     }
@@ -895,12 +927,19 @@ public struct KeyboardPanelView: View {
     private func panelSurface(isWide: Bool) -> some View {
         let plan = layoutPlan
         let showsWideDismiss = isWide && dismissKeyboard != nil
-        let idle =
-            idleToolbarInput.allowsToolbar && controller.deleteSwipeText == nil
-            && controller.activeCommitUndoOffer == nil
+        let input = idleToolbarInput
+        let toolbarAvailable = idleToolbarEnabled && plan.headerHeight >= 32 && controller.deleteSwipeText == nil
+        let idle = toolbarAvailable && input.allowsToolbar && controller.activeCommitUndoOffer == nil
+        let microphone =
+            toolbarAvailable && voiceEnabled && idleToolbarLayout.shown.contains(.voice)
+            && voiceDocument != nil && input.allowsDictation
+            && !controller.hostIsSecureTextEntry && !controller.isComposingOrDecoding
+            && (!input.hasEnglishSuggestions || controller.englishSuggestionsArePredictions)
+        let voiceWidth: CGFloat = microphone ? 72 : 0
+        let besidePredictions = microphone && !idle
+        let recording = microphone && voiceExpanded
         return VStack(spacing: 0) {
-            // While composing, the full original budget for candidates, readings, status and fallback badge is kept;
-            // Optional tools use the blank band only when strictly idle, without splitting candidate width.
+            // Predictions share the row with the microphone. Active spelling uses the full row.
             // Height belongs solely to `CandidateHeaderSurface` (`surfaceHeight == effectiveHeight`).
             // The standalone reading row is granted only for the selected definition and sits above the candidate row; phone structures use the left rail instead.
             // The topmost band lays out `topTrim` taller and hangs off the top edge: the cut
@@ -910,10 +949,13 @@ public struct KeyboardPanelView: View {
                     .frame(height: CGFloat(plan.readingRowHeight), alignment: .bottom)
             }
             if plan.headerHeight > 0 {
-                compositionArea
+                compositionArea(covered: recording)
+                    .padding(.leading, besidePredictions ? voiceWidth + 8 : 0)
                     .padding(.trailing, showsWideDismiss ? 44 : 0)
+                    .allowsHitTesting(!recording)
+                    .accessibilityHidden(recording)
                     .overlay(alignment: .trailing) {
-                        if idleToolbarEnabled, idle, plan.headerHeight >= 32 {
+                        if idle || microphone {
                             GeometryReader { proxy in
                                 idleToolbar(
                                     width: proxy.size.width - 16,
@@ -922,7 +964,8 @@ public struct KeyboardPanelView: View {
                                     trailingInset: showsWideDismiss ? 44 : 0,
                                     leadingSlot: toolPanelEntry.map { entry in
                                         entry { showsToolPanel = true }
-                                    }
+                                    },
+                                    voiceWidth: voiceWidth, besidePredictions: besidePredictions
                                 )
                                 .frame(width: proxy.size.width, height: proxy.size.height)
                             }
@@ -1022,6 +1065,9 @@ public struct KeyboardPanelView: View {
         .padding(.horizontal, 4)
         .padding(.top, CGFloat(plan.contentTop))
         .padding(.bottom, KeyboardPanelGeometry.verticalPadding)
+        .allowsHitTesting(voiceReview == nil)
+        .accessibilityHidden(voiceReview != nil)
+        .overlay { if let voiceReview { reviewPanel(voiceReview) } }
         .environment(\.keyboardKeyHeight, keyHeight)
         .environment(\.keyboardPopupSurface, popupSurface)
         .environment(\.keyboardFlashSurface, popupSurface)
@@ -1095,10 +1141,73 @@ public struct KeyboardPanelView: View {
         .dynamicTypeSize(.small ... .accessibility3)
     }
 
+    private func dismissReview(_ pending: PendingVoiceReview) {
+        if voiceReview?.id == pending.id { voiceReview = nil }
+    }
+
+    private func submitReview(_ pending: PendingVoiceReview, text: String) -> Bool {
+        guard voiceReview?.id == pending.id else { return false }
+        guard pending.destination.valid() else {
+            dismissReview(pending)
+            return false
+        }
+        // Dispatch is synchronous, but the host may echo the write later. Only
+        // offer a retry if nothing was sent and the same field is still active.
+        let sent = pending.destination.insert(text)
+        if sent || !pending.destination.valid() { dismissReview(pending) }
+        return sent
+    }
+
+    private func reviewHostLeft(_ notification: Notification) {
+        guard let panelHostLifetime, notification.object as? KeyboardPanelHostLifetime === panelHostLifetime else {
+            return
+        }
+        voiceReview = nil
+    }
+
+    private func reviewPanel(_ pending: PendingVoiceReview) -> some View {
+        VoiceReviewView(
+            review: pending.review, destination: pending.destination,
+            onLookup: { window in
+                guard voiceReview?.id == pending.id, pending.destination.valid(),
+                    let backend = controller.session.engine as? RimeBackend,
+                    let data = await backend.voiceChoicesJSON(window.text, start: window.start, end: window.end),
+                    !Task.isCancelled, voiceReview?.id == pending.id, pending.destination.valid()
+                else { return [] }
+                return (try? JSONDecoder().decode([VoiceReview.Choice].self, from: data)) ?? []
+            },
+            onInsert: { submitReview(pending, text: $0) },
+            onCancel: { dismissReview(pending) }
+        )
+        .id(pending.id)
+        .onReceive(NotificationCenter.default.publisher(for: UIScene.willDeactivateNotification)) { _ in
+            dismissReview(pending)
+        }
+        .task(id: pending.id) {
+            while voiceReview?.id == pending.id {
+                guard pending.destination.valid() else {
+                    dismissReview(pending)
+                    return
+                }
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            }
+        }
+    }
+
     /// The named modifier group keeps the SwiftUI type-checker from re-solving the
     /// whole panel surface and every lifecycle modifier as one expression.
     private func panelBody(isWide: Bool) -> some View {
-        panelLifecycleModifiers(panelSurface(isWide: isWide))
+        // Keep the observers alive while the symbol library owns the full panel.
+        // Opacity alone retains every key, gesture target and backing layer.
+        panelLifecycleModifiers(
+            ZStack(alignment: .topLeading) {
+                if showsSymbolLibrary {
+                    Color.clear
+                } else {
+                    panelSurface(isWide: isWide)
+                }
+            }
+        )
     }
 
     private func panelLifecycleModifiers<Content: View>(_ content: Content) -> some View {
@@ -1111,6 +1220,9 @@ public struct KeyboardPanelView: View {
 
     private func observeControllerChanges<Content: View>(_ content: Content) -> some View {
         content
+            .onChange(of: showsAllCandidates || showsSymbolLibrary) { _, browsing in
+                if !browsing { (controller.session.engine as? RimeBackend)?.setBrowsing(false) }
+            }
             .onChange(of: controller.snapshot.isComposing) {
                 if !controller.snapshot.isComposing {
                     showsAllCandidates = false
@@ -1193,6 +1305,8 @@ public struct KeyboardPanelView: View {
             .onAppear { refreshContentDock() }
             .onAppear { withAnimation(.easeOut(duration: 0.2)) { headerRevealed = true } }
             .onChange(of: hostBindingTick) {
+                voiceReview = nil
+                voiceExpanded = false
                 refreshContentDock()
                 clearSymbolMarksOverride()
                 refreshKana12Preferences()
@@ -1227,6 +1341,7 @@ public struct KeyboardPanelView: View {
 
     /// Presentation, layout and dock-change hooks only; never per key.
     private func refreshContentDock() {
+        voiceEnabled = KeyboardRecipeStore.canWriteSharedContainer && VoicePreferences.isEnabled
         idleToolbarEnabled = KeyboardIdleToolbarPreferences.read(from: KeyboardIdleToolbarPreferences.defaults)
         idleToolbarLayout = KeyboardIdleToolbarLayoutPreferences.read(
             from: KeyboardIdleToolbarLayoutPreferences.defaults)
@@ -1246,6 +1361,11 @@ public struct KeyboardPanelView: View {
 
     private func observeFeedbackLifecycle<Content: View>(_ content: Content) -> some View {
         content
+            // The extension can be suspended before the next field check,
+            // including between recognition and presentation of the review.
+            .onReceive(NotificationCenter.default.publisher(for: .keyboardPanelHostWillDisappear)) { notification in
+                reviewHostLeft(notification)
+            }
             .onAppear {
                 // Feedback lifecycle (token-paired): on appear, refresh shared preferences and warm up lightly
                 // (process capabilities are already declared by the host); disappear ends with this session's token;
@@ -1256,7 +1376,11 @@ public struct KeyboardPanelView: View {
                 feedbackLifecycleToken = feedback.prepare()
                 installKana12PanelBinding()
             }
-            .onDisappear(perform: finishPanelLifecycle)
+            .onDisappear {
+                voiceReview = nil
+                voiceExpanded = false
+                finishPanelLifecycle()
+            }
     }
 
 }

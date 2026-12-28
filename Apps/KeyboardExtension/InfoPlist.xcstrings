@@ -22,6 +22,28 @@
           }
         }
       }
+    },
+    "NSMicrophoneUsageDescription": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松烟用麦克风把你说的话转成文字。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙用麥克風把你說的話轉成文字。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙は話した内容を文字にするためにマイクを使います。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

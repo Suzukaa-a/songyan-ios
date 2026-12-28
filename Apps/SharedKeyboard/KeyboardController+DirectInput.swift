@@ -165,7 +165,27 @@ extension KeyboardController {
         if deleteSwipeText != nil { deleteSwipeText = nil }
     }
 
-    /// Inserts a piece of text directly (digit/symbol page keys and English-mode letters all come here):
+    // Only physical keys can extend an amount. Pasted text and tool output
+    // must keep the direct-insert contract, even for a single digit.
+    @discardableResult
+    func insertLiteralKey(_ text: String) -> Bool {
+        if text.utf8.count == 1, let byte = text.utf8.first, byte == 46 || (48...57).contains(byte),
+            layout == .qwerty26, !session.compactSpellingLayout, !session.numericTransportLayout,
+            isComposingOrDecoding, isNativeImeActive, let backend = session.engine as? RimeBackend
+        {
+            // The last letter of the shortcut may still be on the engine queue.
+            session.settlePendingCodes()
+            if !retired, backend.consumeAmountKey(byte) {
+                clearCommitUndo()
+                punctuationCycle.reset()
+                session.refresh()
+                return true
+            }
+        }
+        return insertLiteral(text)
+    }
+
+    /// Inserts text directly (including pasted text and English-mode letters):
     /// while composing it first confirms (`session.commitComposition`), then commits the text without going through the engine.
     /// True only when this literal reached a live host outlet. Partial composition
     /// commits do not count; public proxy APIs do not promise document acceptance.
@@ -196,6 +216,12 @@ extension KeyboardController {
     @discardableResult
     func dispatchCommit(_ text: String) -> Bool {
         guard !retired else { return false }
+        // A host can still echo the old selection immediately after a write.
+        let rawInput = lastComposingRawInput
+        let canUndo =
+            externalLiteralDepth == 0 && !committingRawEnter && !isEnglishMode
+            && !hostIsSecureTextEntry && !rawInput.isEmpty && commitUndoEnabled()
+        let undo = canUndo ? onPrepareCommitUndo?(text) : nil
         let dispatched: Bool
         if let onDispatchCommit {
             dispatched = onDispatchCommit(text)
@@ -209,11 +235,7 @@ extension KeyboardController {
             commitSequence += 1
             if committingRawEnter { learnExplicitEnglishCandidate(text) }
             if externalLiteralDepth == 0 { noteCommitForEnglishWord(text) }
-            if externalLiteralDepth == 0, !committingRawEnter, !isEnglishMode,
-                !hostIsSecureTextEntry, !lastComposingRawInput.isEmpty
-            {
-                pendingCommitForUndo = (text, lastComposingRawInput)
-            }
+            if let undo { pendingCommitForUndo = (text, rawInput, undo) }
         }
         return dispatched
     }

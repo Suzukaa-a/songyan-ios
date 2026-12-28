@@ -2,6 +2,7 @@ import Foundation
 
 /// The idle-toolbar entries the user can turn off and reorder; `rawValue` is the stored name.
 public enum IdleToolbarItem: String, CaseIterable, Sendable {
+    case voice
     case emoji
     case oneHand = "one_hand"
     case settings
@@ -24,9 +25,9 @@ public struct IdleToolbarLayout: Equatable, Sendable {
 
     private init(validated entries: [Entry]) { self.entries = entries }
 
-    /// Today's idle toolbar: kaomoji, one-handed mode, then settings.
+    /// A disabled feature keeps its slot preference until it is enabled again.
     public static let `default` = IdleToolbarLayout(
-        validated: [IdleToolbarItem.emoji, .oneHand, .settings].map { Entry(item: $0, shown: true) })
+        validated: IdleToolbarItem.allCases.map { Entry(item: $0, shown: true) })
 
     public var shown: [IdleToolbarItem] { entries.filter(\.shown).map(\.item) }
     public var isDefault: Bool { self == .default }
@@ -51,7 +52,7 @@ public struct IdleToolbarLayout: Equatable, Sendable {
     }
 
     /// Nothing stored gives the default; unknown or repeated names are skipped and items the value
-    /// does not mention are appended on, so an older or damaged value never hides a button for good.
+    /// does not mention keep their default visibility.
     /// A removed item (the old clipboard or tools button) is an unknown name and simply drops out.
     public static func parse(_ wire: String?) -> IdleToolbarLayout {
         guard let wire, !wire.trimmingCharacters(in: .whitespaces).isEmpty else { return .default }
@@ -66,14 +67,20 @@ public struct IdleToolbarLayout: Equatable, Sendable {
         }
         guard !seen.isEmpty else { return .default }
         for entry in Self.default.entries where !seen.contains(where: { $0.item == entry.item }) {
-            seen.append(entry)
+            // Before it was configurable, the microphone occupied the leading slot.
+            if entry.item == .voice {
+                seen.insert(entry, at: 0)
+            } else {
+                seen.append(entry)
+            }
         }
         return IdleToolbarLayout(validated: seen)
     }
 }
 
 /// One drawn idle-toolbar slot.
-public enum IdleToolbarSlot: Equatable, Sendable {
+public enum IdleToolbarSlot: Hashable, Sendable {
+    case voice
     case emoji
     case oneHand
     case settings
@@ -125,11 +132,12 @@ public enum IdleToolbarAssembly {
     /// The shown items in the user's order. A choice can only remove entries, never add one. The
     /// one-handed button needs a surface that offers one-handed mode, so it is left out elsewhere.
     public static func slots(
-        layout: IdleToolbarLayout, hidden: Bool, oneHandAvailable: Bool
+        layout: IdleToolbarLayout, hidden: Bool, oneHandAvailable: Bool, voiceAvailable: Bool = false
     ) -> [IdleToolbarSlot] {
         guard !hidden else { return [] }
         return layout.shown.compactMap { item -> IdleToolbarSlot? in
             switch item {
+            case .voice: voiceAvailable ? .voice : nil
             case .emoji: .emoji
             case .oneHand: oneHandAvailable ? .oneHand : nil
             case .settings: .settings
@@ -186,9 +194,30 @@ public struct IdleToolbarInput: Equatable, Sendable {
         self.isCovered = isCovered
     }
 
-    public var allowsToolbar: Bool {
-        !isComposing && !hasPrediction && !hasCandidates && !hasEnglishSuggestions
+    /// Predictions leave the insertion point free. Keep the microphone in
+    /// reach while the other tools give the row to the next words.
+    public var allowsDictation: Bool {
+        !isComposing && (!hasCandidates || hasPrediction)
             && !hasActiveEnglishInput && !hasStatus && !hasCompositionFallback
             && !hasReadingContent && !hasPendingQueries && !isExpanded && !isCovered
+    }
+
+    public var allowsToolbar: Bool {
+        allowsDictation && !hasPrediction && !hasEnglishSuggestions
+    }
+}
+
+/// Horizontal drift should never interrupt dictation.
+public enum DictationSlide: Equatable, Sendable {
+    case normal, cancel, lock
+
+    public init(dx _: CGFloat, dy: CGFloat) {
+        if dy >= 34 {
+            self = .cancel
+        } else if dy <= -34 {
+            self = .lock
+        } else {
+            self = .normal
+        }
     }
 }

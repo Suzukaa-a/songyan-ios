@@ -829,6 +829,8 @@ public struct KeyboardAppearance: Equatable, Sendable {
     var trayVeil: Color? { palette.trayVeil }
     public var uiAccentForeground: UIColor { palette.accentForeground }
 
+    var uiAccentOnKey: UIColor { palette.accentOnKey }
+
     /// Every skin's key size sits on one scale: the default 22 draws the system keyboard's sizes, so
     /// the built-in appearances (and copies) match the system default, and an edited size scales
     /// smoothly instead of jumping to a literal point size.
@@ -946,6 +948,7 @@ private final class KeyboardPalette: Sendable {
     private let texts: [String: UIColor]
     private let secondaryTexts: [String: UIColor]
     let accentForeground: UIColor
+    let accentOnKey: UIColor
     let outlinesControls: Bool
     /// Laid over the skin's background when the letter keys cannot part from it on their own.
     let trayVeil: Color?
@@ -976,6 +979,8 @@ private final class KeyboardPalette: Sendable {
         let panel = (colors["panel"] ?? colors["key"]!).composited(over: surface)
         let accent = (colors["accent"] ?? panel).composited(over: panel)
         accentForeground = ui(Self.legibleAccent(accent, text: colors["accentText"], on: panel))
+        let key = colors["key"]!.composited(over: panel)
+        accentOnKey = ui(Self.legibleAccent(accent, text: colors["text"], on: key))
         outlinesControls = skin.outlinesFunctionKeys(dark: dark)
     }
 

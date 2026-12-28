@@ -19,6 +19,7 @@ public protocol KeyboardPadHost: AnyObject {
     func keyboardSelectionChanged(_ change: KeyboardSelectionChange)
     func readDocumentContext() -> String?
     func replaceLiteralSuffix(expected: String, old: String, new: String) -> Bool
+    func prepareCommitUndo(_ text: String) -> (@MainActor () -> Bool)?
     /// Backspace on an empty composition: the host deletes an already committed character.
     func deleteBackward()
     /// Re-reads host text-input traits (`hasText` etc.) now; see `KeyboardController.onRequestHostTraitsRefresh`.
@@ -906,6 +907,7 @@ public final class KeyboardPadSession: ObservableObject {
             guard let host = self?.host, host.hostContextIdentifier() != nil else { return false }
             return host.replaceLiteralSuffix(expected: expected, old: old, new: new)
         }
+        ctrl.onPrepareCommitUndo = { [weak self] text in self?.host?.prepareCommitUndo(text) }
         ctrl.onRequestHostTraitsRefresh = { [weak self] in self?.host?.refreshHostTraits() }
         ctrl.onWillHandleKey = { [weak self] in self?.host?.adoptChangedDocument() }
         ctrl.onRequestSwitchKeyboard = { [weak self] in self?.host?.switchKeyboard() }
@@ -991,7 +993,7 @@ public final class KeyboardPadSession: ObservableObject {
         let typed = startupKeys
         startupKeys = []
         for action in typed {
-            if case .literal(let text) = action { _ = ctrl.insertLiteral(text) } else { ctrl.handle(action) }
+            if case .literal(let text) = action { ctrl.insertLiteralKey(text) } else { ctrl.handle(action) }
         }
         // Once ready the user can switch schemas; after the await returns, do not write this boot's selection back to state.
         await refreshPublishedKeyboards()

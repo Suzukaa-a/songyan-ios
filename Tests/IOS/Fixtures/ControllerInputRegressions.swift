@@ -21,13 +21,27 @@ extension Logger {
     static let keyboardController = Logger(subsystem: "app.songyan.ime", category: "KeyboardController")
 }
 
-// RimeBackend is only a production downcast for diagnostics/persistence. The
-// behavioral fixture below uses EngineBackend and real InputSession instead.
+// The controller downcasts to the iOS backend to reach native-only operations.
+// ProbeEngine drives the real InputSession without activating that middleware.
 class RimeBackend: EngineBackend {
     let kind: EngineBackendKind = .demoSimulator("controller-regression")
     var lastErrorText: String?
     var optionPersistenceError: Error?
     var onOptionPersistenceCompleted: (@MainActor (Error?) -> Void)?
+    var onNativeImeRescored: (@MainActor @Sendable (NativeImeSnapshot) -> Void)?
+    var onNativePrediction: (@MainActor @Sendable () -> Void)?
+    let isNativeImeMiddlewareActive = false
+    func consumeAmountKey(_ byte: UInt8) -> Bool { false }
+    let lastNativeImeSnapshot: NativeImeSnapshot? = nil
+    let availableSchemas: [KeyboardSchemaDescriptor] = []
+    func setNativeImeContextLeft(_ text: String) {}
+    func setNativeImePrivacy(_ enabled: Bool) {}
+    @discardableResult func bumpNativeImeGenerationHint() -> UInt64 { 0 }
+    @discardableResult func bindUserActionToDisplayedNativeGeneration() -> UInt64 { 0 }
+    func nativeImeLockSyllable(_ spelling: String, spanStart: Int, spanEnd: Int) -> NativeImeSnapshot? { nil }
+    func acceptRescoredNativeSnapshot(_ snapshot: NativeImeSnapshot) -> EngineSnapshot {
+        preconditionFailure("Native rescoring requires the iOS engine")
+    }
     var statusSummary: String { "fixture" }
     func setup(sharedDirectory: URL, userDirectory: URL) throws {}
     func selectSchema(_ schemaID: String) throws {}
@@ -580,6 +594,71 @@ final class ManualQueue: EngineWorkQueue {
         controller.retire()
     }
 
+    @MainActor static func markedEchoIsNotCommittedContext() async {
+        final class ContextBackend: RimeBackend {
+            var left = ""
+            let probe = ProbeEngine()
+            override func setNativeImeContextLeft(_ text: String) { left = text }
+            override func processKey(_ keyValue: String) throws -> EngineSnapshot {
+                try probe.processKey(keyValue)
+            }
+            override func currentSnapshot() -> EngineSnapshot { probe.state }
+        }
+
+        let engine = ContextBackend()
+        engine.probe.composingCode = "n"
+        let controller = KeyboardController(engine: engine)
+        let queue = ManualQueue()
+        controller.session.codeKeyQueue = queue
+        var marked: MarkedComposition?
+        controller.onMarkedComposition = { marked = $0 }
+        func refresh(_ text: String, secure: Bool = false) {
+            controller.updateHostTraits(
+                keyboardType: .default, returnKeyType: .default, keyboardAppearance: .default,
+                beforeCursor: text, isSecureTextEntry: secure)
+        }
+
+        let prefix = "今天开会。"
+        refresh(prefix)
+        controller.handle(.code("n"))
+        await eventually("the pending spelling must reach the host") { marked?.text == "n" }
+        refresh(prefix + "n")
+        precondition(engine.left == prefix, "a pending mark must not change the candidate context")
+        queue.runAll()
+        await eventually("the first key must finish decoding") { controller.snapshot.isComposing }
+        refresh(prefix)
+        refresh(prefix + "n")
+        precondition(engine.left == prefix, "an active mark must not change the candidate context")
+        refresh("", secure: true)
+        precondition(engine.left.isEmpty, "secure fields must clear context even while composing")
+        controller.retire()
+    }
+
+    @MainActor static func changingPrivacyClearsInput() {
+        let engine = ProbeEngine()
+        engine.composingCode = "n"
+        let controller = KeyboardController(engine: engine)
+        defer { controller.retire() }
+        let queue = ManualQueue()
+        controller.session.codeKeyQueue = queue
+        func setSecure(_ enabled: Bool) {
+            controller.updateHostTraits(
+                keyboardType: .default, returnKeyType: .default, keyboardAppearance: .default,
+                beforeCursor: "", isSecureTextEntry: enabled)
+        }
+        controller.handle(.code("n"))
+        setSecure(true)
+        queue.runAll()
+        controller.session.settlePendingCodes()
+        precondition(!controller.snapshot.isComposing, "queued letters belong to the previous field")
+        controller.handle(.code("n"))
+        controller.session.settlePendingCodes()
+        setSecure(true)
+        precondition(controller.snapshot.isComposing, "refreshing the same field preserves the spelling")
+        setSecure(false)
+        precondition(!controller.snapshot.isComposing, "a private spelling must not outlive the field")
+    }
+
     @MainActor static func pendingFirstKeyFallback() async {
         let engine = ProbeEngine()
         engine.composingCode = "n"
@@ -1009,6 +1088,24 @@ final class ManualQueue: EngineWorkQueue {
             precondition(!release(), "host refusal must reach the UI without success feedback")
             controller.retire()
         }
+        do {
+            let engine = SelectionEngine(candidates: ["渠道", "舞蹈", "骑到", "取到"])
+            let controller = KeyboardController(engine: engine)
+            var document = ""
+            controller.onDispatchCommit = {
+                document += $0
+                return true
+            }
+            let sink = CandidateAreaActionSink.live(controller: controller, onExpand: {}, onCollapse: {})
+            controller.loadMoreCandidates()
+            await eventually("the second page did not land") { controller.candidateBrowser.count == 4 }
+            engine.replaceCandidates(["渠道", "舞蹈", "取到", "骑到"])
+            guard let release = sink.prepare(.selectOnPage(page: 1, index: 0)) else {
+                preconditionFailure("a word visible in the browser must prepare")
+            }
+            precondition(release() && document == "骑到", "a pending rerank changed the browsed word")
+            controller.retire()
+        }
         for finishesBeforeRelease in [false, true] {
             let engine = SelectionEngine(candidates: ["你好", "拟好"])
             let controller = KeyboardController(engine: engine)
@@ -1257,6 +1354,7 @@ final class ManualQueue: EngineWorkQueue {
     }
 
     @MainActor static func main() async {
+        UndoHost.checkCommitLocation()
         letters(ascii: false)
         letters(ascii: true)
         boardSwitch()
@@ -1270,9 +1368,97 @@ final class ManualQueue: EngineWorkQueue {
         await staleCandidateSink()
         await candidateSinkDuringDecode()
         await firstKeyDeferred()
+        await markedEchoIsNotCommittedContext()
+        changingPrivacyClearsInput()
         await pendingFirstKeyFallback()
         await compositionDeleteOffMain()
         await keypadReadingInTheBatchHop()
         print("controller input regression checks passed")
+    }
+}
+
+/// The production undo and suffix-replacement methods run against this proxy.
+@MainActor final class UndoHost {
+    struct CancelledMarkedEcho { let context: ProxyDocumentContext }
+    var document = UUID()
+    lazy var activeDocumentID: UUID? = document
+    var markedInsertionContext: ProxyDocumentContext?
+    var cancelledMarkedEcho: CancelledMarkedEcho?
+    var expectedContext: ProxyDocumentContext?
+    var before = "咖啡和"
+    var after = ""
+    var selectedText: String? = "绿茶"
+    var isSecureTextEntry = false
+    var window: Int?
+    var delayedEcho = false
+    var textDocumentProxy: UndoHost { self }
+    var documentContextBeforeInput: String? { window.map { String(before.suffix($0)) } ?? before }
+    var documentContextAfterInput: String? { after }
+    var contents: String { before + (selectedText ?? "") + after }
+    func writableDocument() -> UUID? { document }
+    func syncNeuralContext(force: Bool) {}
+    func deleteBackward() { before.removeLast() }
+    func insertText(_ text: String) {
+        selectedText = nil
+        before += text
+    }
+    func writeProxy(_ action: () -> Void) {
+        action()
+        guard !delayedEcho else { return }
+        expectedContext = ProxyDocumentContext(
+            before: documentContextBeforeInput, after: documentContextAfterInput, selected: selectedText)
+    }
+
+    static func checkCommitLocation() {
+        func check(
+            prefix: String = "咖啡和", word: String = "咖啡", delayed: Bool = false,
+            undo: Bool = false, move: (UndoHost) -> Void
+        ) {
+            let host = UndoHost()
+            host.before = prefix
+            host.expectedContext = ProxyDocumentContext(before: prefix, after: "", selected: host.selectedText)
+            host.delayedEcho = delayed
+            let engine = SelectionEngine(candidates: [word])
+            _ = try! engine.processKey("x")
+            let controller = KeyboardController(engine: engine)
+            defer { controller.retire() }
+            controller.commitUndoEnabled = { true }
+            controller.onReadDocumentContext = host.readDocumentContext
+            controller.onReplaceLiteralSuffix = host.replaceLiteralSuffix
+            controller.onPrepareCommitUndo = host.prepareCommitUndo
+            controller.onDispatchCommit = { text in
+                host.writeProxy { host.insertText(text) }
+                return true
+            }
+            controller.session.refresh()
+            controller.selectCandidate(0)
+            precondition(host.contents == prefix + word && controller.activeCommitUndoOffer != nil)
+            move(host)
+            let original = host.contents
+            engine.nextCandidatesOnCode = [word]
+            controller.undoLastCommit()
+            precondition(host.contents == (undo ? prefix : original), "undo edited a different occurrence")
+            precondition(controller.snapshot.isComposing == undo && controller.activeCommitUndoOffer == nil)
+        }
+
+        check(undo: true) { _ in }
+        check(delayed: true, undo: true) { _ in }
+        // Move to the earlier occurrence before any selection callback.
+        check {
+            $0.before = "咖啡"
+            $0.after = "和咖啡"
+        }
+        check { $0.document = UUID() }
+        check { $0.isSecureTextEntry = true }
+        check { $0.selectedText = "甜点" }
+        check { $0.window = 2 }
+        let long = String(repeating: "咖啡和", count: 20)
+        check(prefix: long, undo: true) { $0.window = 40 }
+        check(prefix: long + "咖啡和" + long) {
+            $0.before = long + "咖啡"
+            $0.after = "和" + long + "咖啡"
+        }
+        check(word: long, undo: true) { _ in }
+        check(word: long) { $0.window = 40 }
     }
 }

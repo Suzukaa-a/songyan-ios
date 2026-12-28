@@ -29,13 +29,35 @@ private final class IdleEngine: EngineBackend {
     let readingEntered = DispatchSemaphore(value: 0)
     let ambiguityEntered = DispatchSemaphore(value: 0)
     var report: AmbiguitySpellingsReport?
+    var aliases: [String: String] = [:]
 
     func setup(sharedDirectory: URL, userDirectory: URL) throws {}
     func selectSchema(_ schemaID: String) throws { state.schemaID = schemaID }
     func currentSnapshot() -> EngineSnapshot { state }
     func processKey(_ key: String) throws -> EngineSnapshot {
         if failsKey { throw EngineBackendError.operationFailed("fixture-key-failure") }
+        if !aliases.isEmpty {
+            state.rawInput = key == "\u{08}" ? String(state.rawInput.dropLast()) : state.rawInput + key
+            state.preedit = state.rawInput
+        }
         return state
+    }
+    func applyAmbiguitySpelling(
+        expectedInput: String, segment: Range<Int>, option: String
+    ) throws -> AmbiguityApplyOutcome {
+        guard let code = aliases[option] else { return .unsupported }
+        return rewrite(expectedInput, segment, code)
+    }
+    func restoreAmbiguitySpelling(
+        expectedInput: String, segment: Range<Int>, expectedOption: String, reducedCode: String
+    ) throws -> AmbiguityApplyOutcome {
+        rewrite(expectedInput, segment, reducedCode)
+    }
+    private func rewrite(_ input: String, _ span: Range<Int>, _ value: String) -> AmbiguityApplyOutcome {
+        guard state.rawInput == input else { return .stale }
+        state.rawInput = input.prefix(span.lowerBound) + value + input.dropFirst(span.upperBound)
+        state.preedit = state.rawInput
+        return .applied
     }
     func selectCandidate(_ index: Int) throws -> EngineSnapshot { state }
     func nextPage() throws -> EngineSnapshot { state }
@@ -276,17 +298,19 @@ private struct NativeHeightProbe {
         readingController.retire()
 
         let ambiguityEngine = IdleEngine()
-        let ambiguityController = KeyboardController(engine: ambiguityEngine)
+        let ambiguityController = KeyboardController(layout: .merged14, engine: ambiguityEngine)
         let ambiguityPanel = IdlePanelProbe(controller: ambiguityController, quickSymbols: qs)
         ambiguityController.updateCompactSpellingLayout(true)
         let ambiguityGate = DispatchSemaphore(value: 0)
         ambiguityEngine.ambiguityGate = ambiguityGate
+        ambiguityEngine.aliases = ["ni": "90219", "hao": "90117"]
         ambiguityEngine.report = AmbiguitySpellingsReport(
-            revisionInput: "z", segment: 0..<1,
-            options: ["na", "ni"], allSpellings: ["na", "ni"], lockMode: .tokenAlias, isComplete: true)
+            revisionInput: "bu", segment: 0..<2,
+            options: ["bu", "ni"], allSpellings: ["bu", "ni"], lockMode: .tokenAlias, isComplete: true,
+            continuationDelimiter: "'")
         ambiguityEngine.state.isComposing = true
-        ambiguityEngine.state.rawInput = "z"
-        ambiguityEngine.state.preedit = "z"
+        ambiguityEngine.state.rawInput = "bu"
+        ambiguityEngine.state.preedit = "bu"
         ambiguityController.session.refresh()
         precondition(ambiguityController.ambiguityQueryPending && ambiguityPanel.input.hasPendingQueries)
         await wait(ambiguityEngine.ambiguityEntered)
@@ -296,6 +320,32 @@ private struct NativeHeightProbe {
         precondition(
             ambiguityController.ambiguityPicker.showsPicker && ambiguityPanel.input.hasReadingContent
                 && !ambiguityPanel.input.allowsToolbar)
+
+        // A locked syllable stays readable while the next syllable gets its own choices.
+        ambiguityEngine.ambiguityGate = nil
+        ambiguityController.selectAmbiguityOption("ni")
+        ambiguityEngine.report = AmbiguitySpellingsReport(
+            revisionInput: "90219'gc", segment: 6..<8,
+            options: ["gao", "hao"], allSpellings: ["gao", "hao"], lockMode: .tokenAlias, isComplete: true,
+            continuationDelimiter: "'")
+        ambiguityController.handle(.code("g"))
+        ambiguityController.handle(.code("c"))
+        await eventually("the next syllable did not settle") { !ambiguityController.ambiguityQueryPending }
+        precondition(ambiguityController.ambiguityPicker.report?.options == ["gao", "hao"])
+        precondition(ambiguityController.markedComposition.text == "ni'gc")
+
+        // A key with no reading of its own must not erase either undo.
+        ambiguityController.selectAmbiguityOption("hao")
+        ambiguityEngine.report = nil
+        ambiguityController.handle(.code("m"))
+        await eventually("the final key did not settle") { !ambiguityController.ambiguityQueryPending }
+        ambiguityController.handle(.backspace)
+        ambiguityController.handle(.backspace)
+        precondition(ambiguityController.markedComposition.text == "ni'gc")
+        for _ in 0..<3 { ambiguityController.handle(.backspace) }
+        precondition(ambiguityController.markedComposition.text == "bu")
+        ambiguityController.handle(.backspace)
+        precondition(ambiguityController.markedComposition.text == "b")
         ambiguityController.retire()
         print(
             "PASS I5: actual controller candidate needs-earlier/retry, blocked reading and ambiguity queries, reading filter and spelling picker all block the idle toolbar"

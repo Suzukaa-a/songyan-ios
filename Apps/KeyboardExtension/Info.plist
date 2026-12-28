@@ -20,6 +20,8 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>松烟用麦克风把你说的话转成文字。</string>
 	<key>SongyanAppGroup</key>
 	<string>$(SONGYAN_APP_GROUP)</string>
 	<key>SongyanS0ProbeHTTPURL</key>

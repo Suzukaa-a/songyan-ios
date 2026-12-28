@@ -79,6 +79,7 @@ struct ExtensionKeyboardPanel: View {
     /// no injected tool runtime, no tools, no editable field or a password field.
     let toolPanel: ((@escaping () -> Void) -> AnyView)?
     let toolPanelEntry: ((@escaping () -> Void) -> AnyView)?
+    let voiceDocument: VoiceDocument
     @State private var showsRouteDetails = false
 
     var body: some View {
@@ -104,6 +105,7 @@ struct ExtensionKeyboardPanel: View {
         )
         .environment(\.colorScheme, route.systemColorScheme)
         .environment(\.keyboardPanelHostLifetime, panelHostLifetime)
+        .environment(\.voiceDocument, voiceDocument)
         .disabled(showsRouteDetails)
         .accessibilityHidden(showsRouteDetails)
         .overlay { if showsRouteDetails { routeDetails } }

@@ -61,6 +61,14 @@ struct MainTabView: View {
                             subtitle: String(localized: "按键声音、工具栏、手势与键盘高度"),
                             systemImage: "slider.horizontal.3")
                     }
+                    NavigationLink {
+                        VoiceInputSettingsView()
+                    } label: {
+                        HomeRow(
+                            title: String(localized: "语音输入"),
+                            subtitle: String(localized: "语音模型与自动润色"),
+                            systemImage: "mic")
+                    }
                     if let songyanID = activeSongyanPinyinPackageID {
                         NavigationLink {
                             SongyanPinyinSettingsView(packageID: songyanID)

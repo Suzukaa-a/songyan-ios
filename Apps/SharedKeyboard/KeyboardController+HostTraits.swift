@@ -46,12 +46,19 @@ extension KeyboardController {
         hostDocumentIsEmpty = documentIsEmpty
         self.hostIsSecureTextEntry = isSecureTextEntry
         if secureChanged {
+            // The same document can change privacy while a key is still queued.
+            // Neither its displayed candidates nor pending letters belong to the next field.
+            if isComposingOrDecoding || snapshot.isPrediction {
+                _ = discardComposition()
+            }
             (session.engine as? RimeBackend)?.setNativeImePrivacy(isSecureTextEntry)
             if isSecureTextEntry {
                 (session.engine as? RimeBackend)?.setNativeImeContextLeft("")
                 hostContextDidChange()
             }
-        } else if contextChanged, !isSecureTextEntry, let beforeCursor {
+        } else if contextChanged, !isSecureTextEntry, !isComposingOrDecoding, let beforeCursor {
+            // The proxy can echo our marked spelling even before the first key finishes
+            // decoding. Feeding that back as committed text invalidates the visible candidates.
             (session.engine as? RimeBackend)?.setNativeImeContextLeft(beforeCursor)
         }
         if kindChanged { reconcileHostInput() }
