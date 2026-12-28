@@ -3,6 +3,8 @@
 # Never commits scheme files into git: caches under .local/bundled-schemes/ (gitignored).
 #
 # Usage: Tools/CI/scripts/fetch-songyan-pinyin.sh [--refresh]
+#   The cached archive is reused only while it matches the latest release's SHA256SUMS.txt.
+#   When the checksum cannot be fetched, a valid cached archive is used with a warning.
 # Env:
 #   SONGYAN_PINYIN_ZIP   Optional local zip path to use instead of downloading.
 #   SONGYAN_PINYIN_URL   Override download URL (default: latest GitHub Release asset).
@@ -60,10 +62,27 @@ fi
 
 mkdir -p "${CACHE_DIR}"
 
+# The published checksum of the archive at URL; empty for an override or when it is unreachable.
+EXPECTED_SHA=""
+if [[ -z "${SONGYAN_PINYIN_URL:-}" ]]; then
+  EXPECTED_SHA="$(curl --fail --location --silent --retry 2 --connect-timeout 10 --max-time 30 \
+    "${DEFAULT_URL%/*}/SHA256SUMS.txt" | awk '$2 ~ /songyan-pinyin\.zip$/ {print $1; exit}' || true)"
+fi
+
+sha256_of() { shasum -a 256 "$1" | awk '{print $1}'; }
+
 if (( ! REFRESH )) && [[ -f "${DEST}" ]] && verify_zip "${DEST}" 2>/dev/null; then
-  echo "[fetch-songyan-pinyin] using cached ${DEST}" >&2
-  printf '%s\n' "${DEST}"
-  exit 0
+  if [[ -z "${EXPECTED_SHA}" ]]; then
+    echo "[fetch-songyan-pinyin] warning: could not check for a newer release; using cached ${DEST}" >&2
+    printf '%s\n' "${DEST}"
+    exit 0
+  fi
+  if [[ "$(sha256_of "${DEST}")" == "${EXPECTED_SHA}" ]]; then
+    echo "[fetch-songyan-pinyin] cached ${DEST} is the latest release" >&2
+    printf '%s\n' "${DEST}"
+    exit 0
+  fi
+  echo "[fetch-songyan-pinyin] cached archive is not the latest release" >&2
 fi
 
 TMP="${DEST}.tmp.$$"
@@ -73,6 +92,10 @@ curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
   --connect-timeout 20 --max-time 300 \
   --output "${TMP}" "${URL}"
 verify_zip "${TMP}"
+if [[ -n "${EXPECTED_SHA}" && "$(sha256_of "${TMP}")" != "${EXPECTED_SHA}" ]]; then
+  echo "[fetch-songyan-pinyin] checksum mismatch for ${URL}" >&2
+  exit 1
+fi
 mv -f "${TMP}" "${DEST}"
 trap - EXIT
 echo "[fetch-songyan-pinyin] ready: ${DEST}" >&2
