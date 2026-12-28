@@ -95,12 +95,15 @@ extension KeyboardPanelView {
     /// Candidate text and the key area each stay in place thanks to fixed frames; scrolling is managed by the candidates' own ScrollView.
     /// **Appears only with real content** (candidates / composition fallback / disambiguation / status); idle draws nothing.
     /// The header is transparent so the iOS keyboard surface shows through. The status-detail overlay appears only when explicitly opened.
-    var compositionArea: some View {
+    func compositionArea(covered: Bool) -> some View {
         CandidateHeaderSurface(
             height: candidateRowHeight,
             backing: .clear
         ) {
-            if let marked = controller.deleteSwipeText {
+            if covered {
+                // Keep the toolbar at the same height while dictation takes the place of the prediction list.
+                Color.clear
+            } else if let marked = controller.deleteSwipeText {
                 deleteSwipePreview(marked)
             } else if controller.isEnglishMode && !controller.englishSuggestions.isEmpty && statusMessage == nil {
                 englishSuggestionStrip
@@ -385,24 +388,27 @@ extension KeyboardPanelView {
     func readingRow(height: Double) -> some View {
         let displayed = displayedReadingRowContent
         let content = displayed.content
+        let offersIng = displayed.interactive && readingRowEligibleNow && canAppendMicrosoftIng
         return ZStack(alignment: .leading) {
             Color.clear
             // The scroller stays mounted across keys; only its cells change.
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 2) {
-                    readingRowItems(content, height: height, interactive: displayed.interactive)
+                    readingRowItems(
+                        content, height: height, interactive: displayed.interactive, offersIng: offersIng)
                 }
                 // A lazy stack kept cells from the previous content on screen (four
                 // spelling options → two readings left `ni nu` ghosts that were no
                 // longer buttons). New content rebuilds the stack.
                 .id(content)
+                .id(offersIng)
                 .padding(.horizontal, 4)
             }
             .sharpCandidateScrollEdges()
-            .scrollDisabled(content.isEmpty)
+            .scrollDisabled(content.isEmpty && !offersIng)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(String(localized: "读音"))
-            .accessibilityHidden(content.isEmpty)
+            .accessibilityHidden(content.isEmpty && !offersIng)
         }
         .frame(maxWidth: .infinity)
         .frame(height: height)
@@ -419,7 +425,8 @@ extension KeyboardPanelView {
     private func inlineReadingSection(rowWidth: CGFloat) -> some View {
         if inlineReadingsActive {
             let displayed = displayedReadingRowContent
-            let items = displayed.content.inlineItems
+            let items = displayed.content.inlineItems(
+                offeringMicrosoftIng: displayed.interactive && canAppendMicrosoftIng)
             if !items.isEmpty {
                 let font = appearance.candidateUIFont(appearance.candidateFontSize)
                 // Leave the candidates at least half of the row beside the expand control.
@@ -441,6 +448,7 @@ extension KeyboardPanelView {
                             switch action {
                             case .lockSpelling(let option): controller.selectAmbiguityOption(option)
                             case .selectReading(let reading): controller.selectReading(reading)
+                            case .appendMicrosoftIng: appendMicrosoftIng()
                             }
                         }
                     },
@@ -506,18 +514,21 @@ extension KeyboardPanelView {
     @ViewBuilder
     private func readingRowItems(
         _ content: CandidateReadingRowContent, height: Double,
-        interactive: Bool
+        interactive: Bool, offersIng: Bool
     ) -> some View {
         let font = appearance.candidateFont(
             verticalSizeClass == .compact
                 ? CandidateReadingRowPolicy.compactFontSize : CandidateReadingRowPolicy.fontSize)
+        let finalKey = readingRowCell(height: height, interactive: interactive, action: appendMicrosoftIng) {
+            Text(verbatim: MicrosoftPinyinFinal.ing.title).font(font)
+        }
         switch content {
         case .empty:
-            EmptyView()
+            if offersIng { finalKey }
         case .options(let options):
             // Positional identity: a reordered list rebuilds cells in place instead of
             // moving live buttons, whose hit areas were observed to stay behind.
-            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+            ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                 readingRowCell(
                     height: height, interactive: interactive, action: { controller.selectAmbiguityOption(option) }
                 ) {
@@ -525,6 +536,7 @@ extension KeyboardPanelView {
                 }
                 .accessibilityLabel(String(localized: "锁定组合 \(option)"))
                 .accessibilityInputLabels([Text(verbatim: option), Text("锁定组合 \(option)")])
+                if index == 0 && offersIng { finalKey }
             }
         case .locked(let chosen):
             // Backspace undoes the lock (`KeyboardController.handleBackspaceTap`).
@@ -538,13 +550,15 @@ extension KeyboardPanelView {
                     .accessibilityLabel(String(localized: "已选读音 \(selected.joined(separator: " "))"))
                     .accessibilityHint(String(localized: "按删除键取消上一音节"))
             }
-            ForEach(Array(options.enumerated()), id: \.offset) { _, reading in
+            if options.isEmpty && offersIng { finalKey }
+            ForEach(Array(options.enumerated()), id: \.offset) { index, reading in
                 readingRowCell(height: height, interactive: interactive, action: { controller.selectReading(reading) })
                 {
                     Text(reading).font(font).lineLimit(1)
                 }
                 .accessibilityLabel(String(localized: "选择读音 \(reading)"))
                 .accessibilityInputLabels([Text(verbatim: reading), Text("选择读音 \(reading)")])
+                if index == 0 && offersIng { finalKey }
             }
             // Only reached when scrolled to the end: reads the next real candidate
             // page instead of decoding the whole list up front.

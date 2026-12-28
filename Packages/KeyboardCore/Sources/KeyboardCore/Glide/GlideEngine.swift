@@ -221,12 +221,15 @@ public enum SongyanShuangpin {
         "iao": "c", "ui": "v", "ou": "b", "in": "n", "ian": "m",
     ]
 
+    /// This final needs a physical code key beyond the 26 letters.
+    public static let microsoftIngKey: Character = ";"
+
     private static let mspyFinals: [String: Character] = [
         "a": "a", "o": "o", "e": "e", "i": "i", "u": "u", "v": "y",
         "iu": "q", "ia": "w", "ua": "w", "er": "r", "uan": "r", "ue": "t",
         "ve": "v", "uai": "y", "uo": "o", "un": "p", "ong": "s", "iong": "s",
         "iang": "d", "uang": "d", "en": "f", "eng": "g", "ang": "h", "an": "j",
-        "ao": "k", "ai": "l", "ing": ";", "ei": "z", "ie": "x", "iao": "c",
+        "ao": "k", "ai": "l", "ing": microsoftIngKey, "ei": "z", "ie": "x", "iao": "c",
         "ui": "v", "ou": "b", "in": "n", "ian": "m",
     ]
 }

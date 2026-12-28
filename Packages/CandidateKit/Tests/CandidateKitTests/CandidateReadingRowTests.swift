@@ -9,6 +9,83 @@ import XCTest
 /// Appearance, hit testing and transitions still need acceptance on an installed keyboard/device.
 final class CandidateReadingRowTests: XCTestCase {
 
+    private func offersIng(
+        _ raw: String, layout: KeyboardLayoutKind = .merged18, schemaID: String = "songyan_mspy",
+        definitionID: String? = nil, alphabet: String = "abcdefghijklmnopqrstuvwxyz;",
+        preedit: String? = nil, caret: Int? = nil, ascii: Bool = false
+    ) -> Bool {
+        var snapshot = EngineSnapshot(preedit: preedit ?? raw, rawInput: raw, isComposing: !raw.isEmpty)
+        snapshot.preeditCaretByte = caret ?? snapshot.preedit.utf8.count
+        snapshot.isAsciiMode = ascii
+        return MicrosoftPinyinFinal.canAppendIng(
+            schemaID: schemaID, alphabet: alphabet, layout: layout, definitionID: definitionID ?? layout.rawValue,
+            snapshot: snapshot, nativeCursor: layout == .qwerty26)
+    }
+
+    func testMicrosoftIngUsesADirectCodeKeyOnThePlainBoard() throws {
+        let alphabet = "abcdefghijklmnopqrstuvwxyz;"
+        let schema = "songyan_mspy"
+        let board = BuiltinLayouts.qwerty26
+        func supplemented(_ layout: LayoutDefinition, _ id: String = "songyan_mspy") -> LayoutDefinition? {
+            MicrosoftPinyinFinal.supplementedBoard(for: layout, schemaID: id, alphabet: alphabet)
+        }
+        let rows = try XCTUnwrap(supplemented(board)).rows
+        XCTAssertEqual(rows.dropLast().map { $0.keys.count }, [10, 10, 7])
+        XCTAssertEqual(rows.last, board.rows.last)
+        XCTAssertEqual(Array(rows[1].keys.dropLast()), board.rows[1].keys)
+        let final = try XCTUnwrap(rows[1].keys.last)
+        XCTAssertEqual(final.label, ";")
+        XCTAssertEqual(final.secondaryLabel, "ing")
+        XCTAssertEqual(final.action, LayoutAction(.code, value: ";"))
+        let initial = try XCTUnwrap(rows[0].keys.first { $0.label == "t" })
+        XCTAssertEqual(
+            [initial, final].compactMap(\.action.value).joined(),
+            SongyanShuangpin.encodeSyllable("ting", profile: .mspy))
+        XCTAssertFalse(offersIng("t", layout: .qwerty26))
+        XCTAssertNil(supplemented(GeneratedLayouts.keys26(schemaID: schema, name: "auto", codes: [";"])))
+        XCTAssertNil(supplemented(board.copy(name: "custom")))
+        XCTAssertNil(supplemented(board, "songyan_flypy"))
+        XCTAssertNil(
+            MicrosoftPinyinFinal.supplementedBoard(
+                for: board, schemaID: schema, alphabet: "abcdefghijklmnopqrstuvwxyz"))
+    }
+
+    func testMicrosoftIngCompletesOnlyAPendingInitial() {
+        XCTAssertEqual(MicrosoftPinyinFinal.ing.title, "ing")
+        XCTAssertEqual(MicrosoftPinyinFinal.ing.action, .code(";"))
+        XCTAssertTrue(offersIng("nit", preedit: "ni t"))
+        XCTAssertTrue(offersIng("ni't"))
+        XCTAssertFalse(offersIng("t;"))
+        XCTAssertFalse(offersIng("tt"))
+        XCTAssertFalse(offersIng("nt", caret: 1))
+        XCTAssertFalse(offersIng("t", caret: 0))
+        XCTAssertFalse(offersIng("t", schemaID: "songyan_flypy"))
+        XCTAssertFalse(offersIng("t", alphabet: "abcdefghijklmnopqrstuvwxyz"))
+        XCTAssertFalse(offersIng("t", ascii: true))
+        XCTAssertFalse(offersIng("t", definitionID: GeneratedLayouts.keys26ID(schemaID: "songyan_mspy")))
+        XCTAssertFalse(offersIng("t", definitionID: "custom"))
+    }
+
+    func testMicrosoftIngFollowsPhysicalGroupsAndExactFlicks() throws {
+        for layout in [KeyboardLayoutKind.merged14, .merged18, .phone9] {
+            let fold = try XCTUnwrap(layout.compactFold)
+            for initial in "bpmdtnljqxy" {
+                let tap = try XCTUnwrap(fold.map[initial])
+                XCTAssertTrue(offersIng(String(tap), layout: layout))
+                XCTAssertFalse(offersIng("\(tap);", layout: layout))
+            }
+        }
+        // 18-key R shares a key with T. Swiping R explicitly excludes T.
+        XCTAssertTrue(offersIng("r", layout: .merged18))
+        XCTAssertFalse(offersIng(String(try XCTUnwrap(CompactFold.merged18.exactTokens["r"])), layout: .merged18))
+        XCTAssertTrue(offersIng(String(try XCTUnwrap(CompactFold.merged14.exactTokens["t"])), layout: .merged14))
+        XCTAssertTrue(offersIng("648", layout: .phone9, preedit: "ni t"))
+        XCTAssertFalse(offersIng("648", layout: .phone9, preedit: "ni t", caret: 2))
+        XCTAssertFalse(offersIng("90008", layout: .phone9))
+        XCTAssertFalse(offersIng("t", layout: .phone9))
+        XCTAssertFalse(offersIng("4", layout: .phone9))
+    }
+
     // MARK: Eligibility: physical definition content only
 
     func testOnlyNonPhoneCompactStructuresAreEligible() {

@@ -2,6 +2,56 @@ import Foundation
 import KeyboardCore
 import LayoutKit
 
+/// The Microsoft double-pinyin final is an input code, never punctuation
+/// or a reading selected from the current candidates.
+public enum MicrosoftPinyinFinal {
+    private static let scheme = SongyanGlideProfile.mspy.rawValue
+    private static let code = String(SongyanShuangpin.microsoftIngKey)
+    public static let ing = KeyCap(id: "mspy-ing", title: "ing", action: .code(code))
+
+    // Older keyboards can still point at the plain board. Reuse the generator for
+    // its letter rows without replacing the saved layout or the native footer.
+    private static let supplemented = GeneratedLayouts.keys26(
+        schemaID: scheme, name: BuiltinLayouts.qwerty26.name, codes: [code], codeHints: [code: ing.title])
+
+    public static func supplementedBoard(
+        for definition: LayoutDefinition?, schemaID: String, alphabet: String
+    ) -> LayoutDefinition? {
+        guard schemaID == scheme, alphabet.contains(SongyanShuangpin.microsoftIngKey),
+            definition == BuiltinLayouts.qwerty26
+        else { return nil }
+        return supplemented
+    }
+
+    public static func canAppendIng(
+        schemaID: String, alphabet: String, layout: KeyboardLayoutKind, definitionID: String?,
+        snapshot: EngineSnapshot, nativeCursor: Bool
+    ) -> Bool {
+        guard let fold = layout.compactFold, schemaID == scheme, definitionID == layout.rawValue,
+            alphabet.contains(SongyanShuangpin.microsoftIngKey),
+            snapshot.isComposing, !snapshot.isAsciiMode, !snapshot.isPrediction,
+            !snapshot.isFullyConfirmedComposition, let key = snapshot.rawInput.last
+        else { return false }
+        // Native IME reports the raw byte position, while librime reports
+        // the caret in the formatted spelling (including its separators).
+        let end = nativeCursor ? snapshot.rawInput.utf8.count : snapshot.preedit.utf8.count
+        guard snapshot.preeditCaretByte == end else { return false }
+        let tail = snapshot.rawInput.reversed().prefix { $0 != "'" && $0 != " " }
+        guard !tail.count.isMultiple(of: 2) else { return false }
+        // Locked readings use numeric aliases containing 0 or 1. Their
+        // trailing digits are not a newly typed initial.
+        if layout == .phone9 {
+            guard "23456789".contains(key), !tail.contains(where: { $0 == "0" || $0 == "1" })
+            else { return false }
+        }
+        let initials = "bpmdtnljqxy"
+        if initials.contains(key) { return true }
+        return zip(fold.source, fold.target).contains { letter, tap in
+            initials.contains(letter) && (tap == key || fold.exactTokens[letter] == key)
+        }
+    }
+}
+
 // MARK: - Standalone trusted reading row (declared by the physical layout's capability)
 //
 // Readings/disambiguation must not overlap word candidates. Definitions without an explicit declaration

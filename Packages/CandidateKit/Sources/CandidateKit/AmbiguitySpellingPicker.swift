@@ -121,8 +121,8 @@ public struct AmbiguitySpellingPicker: Equatable, Sendable {
             return
         }
         guard let newReport else {
-            clear()
-            revision = newRevision
+            // The next key may not form a syllable yet. Earlier choices still apply.
+            releaseActiveLockForContinuedInput()
             return
         }
         allSpellings = newReport.allSpellings
@@ -175,31 +175,37 @@ public struct AmbiguitySpellingPicker: Equatable, Sendable {
     public mutating func releaseActiveLockForContinuedInput() {
         lock = nil
         report = nil
+        allSpellings = []
         phase = .idle
         message = nil
+    }
+
+    /// Hide stale choices while reading the new tail, preserving only unchanged prefixes.
+    public mutating func beginRefresh(rawInput: String) {
+        releaseActiveLockForContinuedInput()
+        if !lockedPrefixes.isEmpty {
+            _ = matchingTrailingPrefixLock(for: rawInput)
+        }
     }
 
     /// Returns the trailing locked prefix (and its UTF-8 byte range inside `rawInput`) when
     /// `rawInput` ends right at that locked alias (with or without its continuation delimiter).
     public mutating func matchingTrailingPrefixLock(for rawInput: String) -> (lock: Lock, segment: Range<Int>)? {
-        let inputBytes = Array(rawInput.utf8)
+        let inputBytes = rawInput.utf8
         while let last = lockedPrefixes.last {
-            let rewrittenBytes = Array(last.rewrittenInput.utf8)
+            let rewrittenBytes = last.rewrittenInput.utf8
             guard last.rewrittenSegment.lowerBound >= 0,
                 last.rewrittenSegment.upperBound <= rewrittenBytes.count
             else {
                 lockedPrefixes.removeLast()
                 continue
             }
-            var aliasSlice = Array(rewrittenBytes[last.rewrittenSegment])
+            var prefixEnd = last.rewrittenSegment.upperBound
             let delimByte = last.continuationDelimiter?.utf8.first
-            if let delimByte, aliasSlice.last == delimByte {
-                aliasSlice.removeLast()
+            if let delimByte, !last.rewrittenSegment.isEmpty, rewrittenBytes.prefix(prefixEnd).last == delimByte {
+                prefixEnd -= 1
             }
-            let prefixEnd = last.rewrittenSegment.lowerBound + aliasSlice.count
-            guard prefixEnd <= inputBytes.count,
-                Array(inputBytes[last.rewrittenSegment.lowerBound..<prefixEnd]) == aliasSlice
-            else {
+            guard inputBytes.starts(with: rewrittenBytes.prefix(prefixEnd)) else {
                 // Input no longer contains this locked prefix (e.g. partial commit or manual edit).
                 lockedPrefixes.removeLast()
                 continue
@@ -207,7 +213,7 @@ public struct AmbiguitySpellingPicker: Equatable, Sendable {
             if inputBytes.count == prefixEnd {
                 return (last, last.rewrittenSegment.lowerBound..<prefixEnd)
             }
-            if let delimByte, inputBytes.count == prefixEnd + 1, inputBytes[prefixEnd] == delimByte {
+            if let delimByte, inputBytes.count == prefixEnd + 1, inputBytes.last == delimByte {
                 return (last, last.rewrittenSegment.lowerBound..<(prefixEnd + 1))
             }
             return nil
@@ -263,11 +269,7 @@ public struct AmbiguitySpellingPicker: Equatable, Sendable {
 
     /// Layout/schema/mode/commit/clear state changes: reset the state completely.
     public mutating func clear() {
-        phase = .idle
-        report = nil
-        allSpellings = []
-        lock = nil
+        releaseActiveLockForContinuedInput()
         lockedPrefixes = []
-        message = nil
     }
 }

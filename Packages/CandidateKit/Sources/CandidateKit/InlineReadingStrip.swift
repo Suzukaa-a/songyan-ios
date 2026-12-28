@@ -31,6 +31,7 @@ public enum ReadingPlacementStorage {
 public enum InlineReadingAction: Hashable, Sendable {
     case lockSpelling(String)
     case selectReading(String)
+    case appendMicrosoftIng
 }
 
 /// One cell of the inline readings section.
@@ -51,6 +52,21 @@ public struct InlineReadingItem: Hashable, Sendable {
 }
 
 extension CandidateReadingRowContent {
+    /// Keep the engine's first choice in its usual place. A selected prefix
+    /// is only a caption, so it doesn't count as the first choice.
+    public func inlineItems(offeringMicrosoftIng: Bool) -> [InlineReadingItem] {
+        var items = inlineItems
+        guard offeringMicrosoftIng else { return items }
+        let index = items.firstIndex { $0.action != nil }.map { $0 + 1 } ?? items.endIndex
+        let label = MicrosoftPinyinFinal.ing.title
+        items.insert(
+            InlineReadingItem(
+                label: label, kind: .choice, action: .appendMicrosoftIng,
+                accessibilityLabel: label, accessibilityHint: nil, inputLabels: [label]),
+            at: index)
+        return items
+    }
+
     /// The cells the inline section shows for this content, with the labels the reading row uses.
     public var inlineItems: [InlineReadingItem] {
         switch self {

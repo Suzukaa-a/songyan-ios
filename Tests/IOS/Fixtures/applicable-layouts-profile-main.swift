@@ -90,6 +90,18 @@ checkEqual(
 checkEqual(
     offered("microsoft", microsoft).first { $0.layoutID == "qwerty26" }?.missingCodes, [";"],
     "plain 26 keys warn about the symbol the spelling uses")
+let songyanMicrosoft = HostLayoutAvailability.applicableLayouts(
+    schemaID: "songyan_mspy", shapes: all,
+    descriptors: [
+        KeyboardSchemaDescriptor(
+            id: "songyan_mspy", name: "Microsoft", alphabet: letters.joined() + ";", profile: microsoft)
+    ], in: registry)
+checkEqual(
+    songyanMicrosoft.first?.layoutID, "auto.songyan_mspy.keys26",
+    "the auto layout stays first for new Microsoft keyboards")
+checkEqual(
+    songyanMicrosoft.first { $0.layoutID == "qwerty26" }?.missingCodes, [],
+    "a saved plain Microsoft keyboard already shows the missing final")
 
 // Unknown: plain 26 keys only. No profile: as before.
 checkEqual(

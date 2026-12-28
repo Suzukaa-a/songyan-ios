@@ -181,22 +181,26 @@ private struct CandidateLoadingActions: ViewModifier {
 /// end and watching them arrive. The tail sentinel stays for short lists.
 @available(macOS 14.0, iOS 17.0, *)
 private struct CandidatePrefetch: ViewModifier {
-    let context: CandidateAreaContext
-    let isTrigger: Bool
-    let kind: CandidateSentinelIdentity.Kind
+    private let identity: CandidateSentinelIdentity?
+    private let actions: CandidateAreaActionSink?
+
+    init(context: CandidateAreaContext, isTrigger: Bool, kind: CandidateSentinelIdentity.Kind) {
+        // Each row outlives its first appearance. Retain only the page trigger,
+        // not the entire browser snapshot as it grows.
+        identity =
+            isTrigger
+            ? CandidateSentinelIdentity(
+                generation: context.browser.generation, frontier: context.entryFrontier, kind: kind)
+            : nil
+        // A failed page waits for an explicit retry, as at the tail.
+        let canLoad = context.visibleEntries != nil || !context.browser.hasIncompletePage
+        actions = isTrigger && canLoad ? context.actions : nil
+    }
 
     func body(content: Content) -> some View {
-        content.task(
-            id: isTrigger
-                ? CandidateSentinelIdentity(
-                    generation: context.browser.generation, frontier: context.entryFrontier, kind: kind)
-                : nil
-        ) {
-            // A failed page waits for an explicit retry, as at the tail.
-            guard isTrigger, !Task.isCancelled,
-                context.visibleEntries != nil || !context.browser.hasIncompletePage
-            else { return }
-            context.actions.perform(.loadMore)
+        content.task(id: identity) {
+            guard !Task.isCancelled else { return }
+            actions?.perform(.loadMore)
         }
     }
 }
@@ -224,7 +228,8 @@ extension CandidateAreaContext {
         let entries = sourceEntries
         // Every surface (strip, grid, list, side column) and every width estimate reads these entries,
         // so dropping the comment here removes it from all of them at once.
-        return showsComments ? entries : entries.map { $0.withoutComment() }
+        guard !showsComments, entries.contains(where: { !$0.comment.isEmpty }) else { return entries }
+        return entries.map { $0.withoutComment() }
     }
 
     private var sourceEntries: [BrowserCandidate] {
@@ -497,9 +502,11 @@ struct CollapsedCandidateRow: View {
         LazyHStack(spacing: 0) {
             ForEach(Array(stride(from: 0, to: count, by: Self.chunkSize)), id: \.self) { start in
                 let chunk = start..<min(start + Self.chunkSize, count)
-                HStack(spacing: 0) {
-                    ForEach(chunk, id: \.self) { index in
-                        cell(entries[index], width: cellWidths.indices.contains(index) ? cellWidths[index] : 44)
+                LazyScrollItem {
+                    HStack(spacing: 0) {
+                        ForEach(chunk, id: \.self) { index in
+                            cell(entries[index], width: cellWidths.indices.contains(index) ? cellWidths[index] : 44)
+                        }
                     }
                 }
             }
@@ -555,8 +562,10 @@ struct CollapsedCandidateRow: View {
                 typography: context.typography, hasComment: false),
             budget: budget)
         let lift = CandidateCollapsedFlow.clampedLift(context.contentLift, blockHeight: blockHeight, budget: budget)
+        let actions = context.actions
+        let selection = context.selectAction(entry)
         Button {
-            context.actions.perform(context.selectAction(entry))
+            actions.perform(selection)
         } label: {
             VStack(spacing: 1) {
                 // Baseline alignment keeps the smaller comment on the candidate's writing line instead of floating at its centre.
@@ -619,7 +628,7 @@ struct CollapsedCandidateRow: View {
             CandidateTapStyle(
                 tint: skin.candidateColor, horizontalInset: CandidateTouchMetrics.horizontalInset + spacing / 2,
                 extraTopInset: bandSlack, extraBottomInset: lift * 2 + bandSlack,
-                prepareAction: { context.actions.prepare(context.selectAction(entry)) })
+                prepareAction: { actions.prepare(selection) })
         )
         .candidateAccessibility(entry, highlighted: highlighted)
     }
@@ -777,6 +786,37 @@ private struct DefaultExpandedCandidates: View {
 
 }
 
+/// Lazy stacks and grids can retain many screens of buttons. Keep their
+/// measured space while offscreen so the scroll offset stays put, including
+/// when a candidate wraps or a row uses variable-width cells.
+@available(macOS 14.0, iOS 17.0, *)
+public struct LazyScrollItem<Content: View>: View {
+    private let content: () -> Content
+    @State private var size = CGSize.zero
+    @State private var visible = true
+
+    public init(@ViewBuilder content: @escaping () -> Content) {
+        self.content = content
+    }
+
+    public var body: some View {
+        ZStack {
+            if visible || size == .zero {
+                content()
+                    .onGeometryChange(for: CGSize.self) {
+                        $0.size
+                    } action: {
+                        size = $0
+                    }
+            } else {
+                Color.clear.frame(width: size.width, height: size.height)
+            }
+        }
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+    }
+}
+
 /// The **real row content** of the expanded area (adaptive / list / grid + cells + tail sentinel). `ScrollView`
 /// is only its scroll container; production and tests use this **same** view so tests do not copy a drifting layout
 /// (and to work around `ImageRenderer` being unable to rasterize `ScrollView` content offscreen).
@@ -851,8 +891,10 @@ struct ExpandedCandidateRows: View {
         let prefetch = prefetchRow(rowCounts: rows.map(\.count))
         LazyVStack(spacing: bar.expandedRowSpacing) {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                fixedRow(row, rowHeight: rowHeight)
-                    .modifier(CandidatePrefetch(context: context, isTrigger: index == prefetch, kind: .expandedTail))
+                LazyScrollItem {
+                    fixedRow(row, rowHeight: rowHeight)
+                }
+                .modifier(CandidatePrefetch(context: context, isTrigger: index == prefetch, kind: .expandedTail))
             }
             tailSentinel
         }
@@ -903,7 +945,7 @@ struct ExpandedCandidateRows: View {
         // Cells and rows keep the appearance's expanded spacing; hairlines run down the middle of it.
         LazyVStack(spacing: rowGap) {
             ForEach(items, id: \.id) { item in
-                Group {
+                LazyScrollItem {
                     if let row = item.row {
                         adaptiveRow(row, rowHeight: rowHeight, gap: columnGap)
                     } else {
@@ -970,8 +1012,10 @@ struct ExpandedCandidateRows: View {
         reservesCommentLine: Bool = false, alignment: Alignment = .leading
     ) -> some View {
         let highlighted = context.isHighlighted(entry)
+        let actions = context.actions
+        let selection = context.selectAction(entry)
         Button {
-            context.actions.perform(context.selectAction(entry))
+            actions.perform(selection)
         } label: {
             VStack(alignment: alignment == .center ? .center : .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -1034,7 +1078,7 @@ struct ExpandedCandidateRows: View {
         .buttonStyle(
             CandidateTapStyle(
                 tint: skin.candidateColor,
-                prepareAction: { context.actions.prepare(context.selectAction(entry)) })
+                prepareAction: { actions.prepare(selection) })
         )
         .candidateAccessibility(entry, highlighted: highlighted)
     }

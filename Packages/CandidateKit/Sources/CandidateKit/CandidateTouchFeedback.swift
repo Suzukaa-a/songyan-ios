@@ -199,10 +199,9 @@ private struct CandidateTapBody: View {
                     horizontalInset: press.horizontalInset,
                     extraTopInset: press.extraTopInset, extraBottomInset: press.extraBottomInset
                 )
-                .background(KeyboardTapFlash.AnchorView(anchor: anchor))
                 .overlay {
                     CandidateTouchSurface(
-                        isEnabled: isEnabled,
+                        isEnabled: isEnabled, anchor: anchor,
                         onPressChanged: { isPressed = $0 }, prepareTap: prepareSelection
                     )
                     .accessibilityHidden(true)
@@ -212,7 +211,7 @@ private struct CandidateTapBody: View {
                 .accessibilityAction { select() }
         #else
             Button(action: select) {
-                configuration.label.background(KeyboardTapFlash.AnchorView(anchor: anchor))
+                configuration.label
             }
             .buttonStyle(press)
         #endif
@@ -297,18 +296,6 @@ public enum KeyboardTapFlash {
     }
 
     #if canImport(UIKit)
-        struct AnchorView: UIViewRepresentable {
-            let anchor: Anchor
-            func makeUIView(context: Context) -> UIView {
-                let view = UIView()
-                view.isUserInteractionEnabled = false
-                view.isAccessibilityElement = false
-                anchor.view = view
-                return view
-            }
-            func updateUIView(_ view: UIView, context: Context) { anchor.view = view }
-        }
-
         /// Adds a non-interactive rounded flash at `rect` (in `source` coordinates)
         /// to the panel overlay and removes it after it fades.
         @MainActor
@@ -346,11 +333,6 @@ public enum KeyboardTapFlash {
                     flash.removeFromSuperview()
                 }
             }
-        }
-    #else
-        struct AnchorView: View {
-            let anchor: Anchor
-            var body: some View { Color.clear }
         }
     #endif
 }

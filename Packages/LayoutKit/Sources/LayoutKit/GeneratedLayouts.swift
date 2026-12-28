@@ -38,7 +38,12 @@ public enum GeneratedLayouts {
     /// The built-in 26-key board plus the codes it cannot send: needed digits become a new top row
     /// in keyboard order, the first two other symbols end row two, and any more join the top row.
     /// Every added key is a code key captioned with its character. `codes` are the profile's codes.
-    public static func keys26(schemaID: String, name: String, codes: [String]) -> LayoutDefinition {
+    public static func keys26(
+        schemaID: String, name: String, codes: [String], codeHints: [String: String] = [:]
+    ) -> LayoutDefinition {
+        func codeKey(_ code: String) -> LayoutKey {
+            LayoutKey(label: code, secondaryLabel: codeHints[code], action: LayoutAction(.code, value: code))
+        }
         let base = BuiltinLayouts.qwerty26
         let missing = LayoutCodeCoverage.missing(base, needed: codes)
         let neededDigits = digits.filter { missing.contains($0) }
@@ -71,9 +76,5 @@ public enum GeneratedLayouts {
                 LayoutRow(keys: Array(keys.dropFirst(3)) + [backspace]),
                 BuiltinLayouts.qwerty26.rows[BuiltinLayouts.qwerty26.rows.count - 1],
             ])
-    }
-
-    private static func codeKey(_ code: String) -> LayoutKey {
-        LayoutKey(label: code, action: LayoutAction(.code, value: code))
     }
 }

@@ -45,11 +45,14 @@ def kana_surface_contract(directory):
 
 def controller_sources(directory):
     """Every production KeyboardController file, with UIKit swapped for the macOS QuartzCore seam."""
-    paths = []
+    # The macOS probes use the production rail and snapshot types directly.
+    # The remaining RimeBridge sources link the iOS-only RimeKit XCFramework.
+    paths = [ROOT / "Packages/RimeBridge/Sources/RimeBridge/NativeImeCoordinator.swift"]
     for source in type_sources(ROOT / "Apps/SharedKeyboard", "KeyboardController"):
         target = directory / source.name
-        target.write_text(source.read_text(encoding="utf-8").replace("import UIKit", "import QuartzCore").replace("import QuickContentKit", ""),
-                          encoding="utf-8")
+        contents = source.read_text(encoding="utf-8").replace("import UIKit", "import QuartzCore")
+        contents = contents.replace("import QuickContentKit", "").replace("import RimeBridge", "")
+        target.write_text(contents, encoding="utf-8")
         paths.append(target)
     paths.append(kana_surface_contract(directory))
     paths.extend((ROOT / "Packages/QuickContentKit/Sources/QuickContentKit").rglob("*.swift"))

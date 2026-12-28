@@ -45,12 +45,15 @@ struct CandidateTouchTracking {
 
     struct CandidateTouchSurface: UIViewRepresentable {
         let isEnabled: Bool
+        let anchor: KeyboardTapFlash.Anchor
         let onPressChanged: (Bool) -> Void
         let prepareTap: @MainActor () -> CandidateAreaActionSink.PreparedAction?
 
         func makeUIView(context: Context) -> CandidateTouchView { CandidateTouchView() }
 
         func updateUIView(_ view: CandidateTouchView, context: Context) {
+            // The touch surface already fills the cell, including both half-gaps between candidates.
+            anchor.view = view
             view.onPressChanged = onPressChanged
             view.prepareTap = prepareTap
             view.isUserInteractionEnabled = isEnabled

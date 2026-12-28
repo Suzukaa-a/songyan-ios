@@ -1,3 +1,4 @@
+import CandidateKit
 import KeyboardCore
 import LayoutKit
 import SwiftUI
@@ -100,7 +101,8 @@ extension HostLayoutAvailability {
     ) -> [ApplicableLayout] {
         let family = family(schemaID: schemaID, descriptors: descriptors)
         let availability = policy(schemaID: schemaID, descriptors: descriptors)
-        let profile = descriptors.first { $0.id == schemaID }?.profile
+        let descriptor = descriptors.first { $0.id == schemaID }
+        let profile = descriptor?.profile
         let shipped = Set(BuiltinLayouts.all.map(\.id))
         var result: [ApplicableLayout] = []
         for shape in KeyboardLayoutKind.allCases
@@ -114,12 +116,16 @@ extension HostLayoutAvailability {
             let preset = BuiltinLayouts.preset(for: shape.builtinLayout).id
             let own = boards.isEmpty ? [preset].filter(candidates.contains) : boards
             var entries: [ApplicableLayout] = (own + candidates.filter { !shipped.contains($0) }).compactMap { id in
-                let missing =
+                let missing: [String] =
                     profile.flatMap { profile in
-                        registry.resolvedLayout(id: id).map {
+                        registry.resolvedLayout(id: id).map { layout in
+                            let board =
+                                MicrosoftPinyinFinal.supplementedBoard(
+                                    for: layout, schemaID: schemaID, alphabet: descriptor?.alphabet ?? "") ?? layout
                             // A missing delimiter or auxiliary key is normal on a plain board: not worth a warning.
-                            LayoutCodeCoverage.missingToReport(
-                                $0, kind: shape.builtinLayout, needed: profile.codes, optional: profile.optionalCodes)
+                            return LayoutCodeCoverage.missingToReport(
+                                board, kind: shape.builtinLayout, needed: profile.codes, optional: profile.optionalCodes
+                            )
                         }
                     } ?? []
                 // Every layout stays listed: which codes a scheme needs is read from its rules and can be

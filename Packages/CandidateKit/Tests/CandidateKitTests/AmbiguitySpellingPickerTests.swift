@@ -170,4 +170,45 @@ final class AmbiguitySpellingPickerTests: XCTestCase {
         picker.popTrailingPrefixLock()
         XCTAssertTrue(picker.lockedPrefixes.isEmpty)
     }
+
+    func testEmptyTailReportKeepsTheChosenReadingAndItsUndo() {
+        var picker = AmbiguitySpellingPicker()
+        picker.markLocked(
+            option: "ni", originalInput: "bu", originalSegment: 0..<2,
+            rewrittenInput: "90219", rewrittenSegment: 0..<5, continuationDelimiter: "'")
+        picker.releaseActiveLockForContinuedInput()
+        picker.update(report: nil, revision: 2, isEligible: true)
+
+        var snapshot = EngineSnapshot()
+        snapshot.rawInput = "90219'g"
+        snapshot.preedit = snapshot.rawInput
+        XCTAssertEqual(ChosenReadings.shown(snapshot, readings: picker.chosenReadings).preedit, "ni'g")
+        XCTAssertFalse(picker.showsPicker)
+        XCTAssertEqual(picker.matchingTrailingPrefixLock(for: "90219'")?.lock.originalInput, "bu")
+
+        picker.update(report: nil, revision: 3, isEligible: false)
+        XCTAssertNil(picker.matchingTrailingPrefixLock(for: "90219'"))
+    }
+
+    func testRestoringTheLastSyllableKeepsOnlyTheUnchangedPrefix() {
+        var picker = AmbiguitySpellingPicker()
+        picker.markLocked(
+            option: "ni", originalInput: "bu", originalSegment: 0..<2,
+            rewrittenInput: "90219", rewrittenSegment: 0..<5, continuationDelimiter: "'")
+        picker.beginRefresh(rawInput: "90219'gc")
+        picker.markLocked(
+            option: "hao", originalInput: "90219'gc", originalSegment: 6..<8,
+            rewrittenInput: "90219'90117", rewrittenSegment: 6..<11, continuationDelimiter: "'")
+        picker.beginRefresh(rawInput: "90219'90117'm")
+        XCTAssertEqual(picker.chosenReadings, ["90219": "ni", "90117": "hao"])
+        XCTAssertEqual(picker.matchingTrailingPrefixLock(for: "90219'90117'")?.segment, 6..<12)
+
+        var changedPrefix = picker
+        changedPrefix.beginRefresh(rawInput: "90117'90117")
+        XCTAssertTrue(changedPrefix.chosenReadings.isEmpty)
+
+        picker.beginRefresh(rawInput: "90219'gc")
+        XCTAssertEqual(picker.chosenReadings, ["90219": "ni"])
+        XCTAssertEqual(picker.matchingTrailingPrefixLock(for: "90219'")?.lock.originalInput, "bu")
+    }
 }

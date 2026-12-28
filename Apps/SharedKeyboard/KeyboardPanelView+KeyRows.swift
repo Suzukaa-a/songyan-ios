@@ -263,12 +263,17 @@ extension KeyboardPanelView {
                 showsKeyPreview: true, split: activeSplit, rowIndex: index,
                 fixedKeyWidth: CGFloat(metrics.keyWidth), splitGap: CGFloat(metrics.gap)
             ) { handleKey($0.action) }
-        } else if definitionMainRows.indices.contains(index) {
-            definitionRow(
-                definitionMainRows[index], id: "row-\(index)",
-                split: activeSplit, rowIndex: index,
-                fixedKeyWidth: definitionFacts.usesStandardQwertyColumns ? CGFloat(metrics.keyWidth) : nil,
-                splitGap: CGFloat(metrics.gap))
+        } else {
+            let board = MicrosoftPinyinFinal.supplementedBoard(
+                for: activeDefinition, schemaID: controller.selectedSchemaID, alphabet: controller.activeSchemaAlphabet)
+            let rows = board?.rows ?? definitionMainRows
+            if rows.indices.contains(index) {
+                definitionRow(
+                    rows[index], id: "row-\(index)",
+                    split: activeSplit, rowIndex: index,
+                    fixedKeyWidth: definitionFacts.usesStandardQwertyColumns ? CGFloat(metrics.keyWidth) : nil,
+                    splitGap: CGFloat(metrics.gap))
+            }
         }
     }
 

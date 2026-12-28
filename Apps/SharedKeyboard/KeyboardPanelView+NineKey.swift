@@ -51,7 +51,9 @@ extension KeyboardPanelView {
             controller.snapshot.isComposing
             // Interactive means `displayed.choices` are the live ones; resolving them
             // again here and in `t9ReadingChoices` cost two more passes per render.
-            && (displayed.interactive ? !displayed.choices.isEmpty : heldT9RailChoices != nil)
+            && (displayed.interactive
+                ? !displayed.choices.isEmpty || canAppendMicrosoftIng
+                : heldT9RailChoices != nil)
         return ZStack {
             if showsReadingChoices {
                 ScrollView(.vertical, showsIndicators: false) {
@@ -110,11 +112,17 @@ extension KeyboardPanelView {
             let lockOptions = choices.canUndoLock ? [] : choices.lockOptions
             let hasLocked = choices.lockedOption != nil
             let hasFiltering = choices.isFiltering
+            let offersIng = displayed.interactive && canAppendMicrosoftIng
             let totalRows =
                 (hasLocked ? 1 : 0) + (hasFiltering ? 1 : 0) + lockOptions.count + choices.readings.count
             let filteringRow = hasLocked ? 1 : 0
             let lockStartRow = filteringRow + (hasFiltering ? 1 : 0)
             let readingStartRow = lockStartRow + lockOptions.count
+            let ingKey = t9RailChoiceKey(
+                MicrosoftPinyinFinal.ing.title, id: MicrosoftPinyinFinal.ing.id, slot: "mspy-ing",
+                hint: String(localized: "选择读音"), metrics: metrics,
+                showsDivider: lockOptions.count + choices.readings.count > 1,
+                perform: appendMicrosoftIng)
             // Undo is the delete key (`KeyboardController.handleBackspaceTap`): the rail
             // only offers choices, never a separate back button.
             Group {
@@ -135,19 +143,23 @@ extension KeyboardPanelView {
                     t9RailChoiceKey(
                         option, id: "lock-\(option)", slot: "lock-\(index)",
                         hint: String(localized: "锁定组合"), metrics: metrics,
-                        showsDivider: lockStartRow + index + 1 < totalRows
+                        showsDivider: lockStartRow + index + 1 < totalRows || (offersIng && index == 0)
                     ) {
                         controller.selectRailSpelling(option)
                     }
+                    if offersIng && index == 0 { ingKey }
                 }
+                if offersIng && lockOptions.isEmpty && choices.readings.isEmpty { ingKey }
                 ForEach(Array(choices.readings.enumerated()), id: \.offset) { index, reading in
                     t9RailChoiceKey(
                         reading, id: "reading-\(index)-\(reading)", slot: "reading-\(index)",
                         hint: String(localized: "选择读音"), metrics: metrics,
                         showsDivider: readingStartRow + index + 1 < totalRows
+                            || (offersIng && lockOptions.isEmpty && index == 0)
                     ) {
                         controller.selectRailReading(reading, expectedPrefix: choices.readingPrefix)
                     }
+                    if offersIng && lockOptions.isEmpty && index == 0 { ingKey }
                 }
             }
             if displayed.interactive && controller.readingFilter.hasMore

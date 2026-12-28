@@ -5,6 +5,23 @@ import LayoutKit
 import SwiftUI
 
 extension KeyboardPanelView {
+    var canAppendMicrosoftIng: Bool {
+        guard controller.layout != .qwerty26, controller.selectedSchemaID == SongyanGlideProfile.mspy.rawValue,
+            page == .letters, !controller.isEnglishMode,
+            isBundledDefinition, controller.session.pendingCodes.isEmpty,
+            let alphabet = controller.session.engine.spellerAlphabet(schemaID: controller.snapshot.schemaID)
+        else { return false }
+        return MicrosoftPinyinFinal.canAppendIng(
+            schemaID: controller.selectedSchemaID, alphabet: alphabet,
+            layout: controller.layout, definitionID: activeDefinition?.id,
+            snapshot: controller.snapshot, nativeCursor: controller.isNativeImeActive)
+    }
+
+    func appendMicrosoftIng() {
+        guard canAppendMicrosoftIng else { return }
+        controller.handle(MicrosoftPinyinFinal.ing.action)
+    }
+
     /// Keys keep the definition's codes; the Chinese merged page has no case, so the Shift slot becomes word-split.
     var mergedKeypad: some View {
         KeyboardMergedPad(

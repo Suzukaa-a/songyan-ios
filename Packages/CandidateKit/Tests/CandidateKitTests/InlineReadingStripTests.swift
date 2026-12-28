@@ -4,6 +4,19 @@ import XCTest
 @testable import CandidateKit
 
 final class InlineReadingStripTests: XCTestCase {
+    func testMicrosoftIngKeepsTheFirstChoiceAndDoesNotSelectAReading() {
+        let options = CandidateReadingRowContent.options(["t", "y"])
+        XCTAssertEqual(options.inlineItems(offeringMicrosoftIng: false), options.inlineItems)
+        XCTAssertEqual(
+            options.inlineItems(offeringMicrosoftIng: true).map(\.action),
+            [.lockSpelling("t"), .appendMicrosoftIng, .lockSpelling("y")])
+        let readings = CandidateReadingRowContent.readings(selected: ["ni"], options: ["ta", "te"])
+        XCTAssertEqual(
+            readings.inlineItems(offeringMicrosoftIng: true).map(\.action),
+            [nil, .selectReading("ta"), .appendMicrosoftIng, .selectReading("te")])
+        XCTAssertEqual(CandidateReadingRowContent.empty.inlineItems(offeringMicrosoftIng: true).map(\.label), ["ing"])
+    }
+
     private let minCell = InlineReadingStrip.minimumCellWidth
     private let start = InlineReadingStrip.startInset
 
