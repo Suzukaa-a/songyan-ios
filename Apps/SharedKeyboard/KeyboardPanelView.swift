@@ -100,6 +100,8 @@ public struct KeyboardPanelView: View {
     @Environment(\.voiceDocument) private var voiceDocument
     @State private var voiceEnabled = false
     @State private var voiceExpanded = false
+    /// Off from the first key until input has rested, see `IdleToolbarInput.showsInput`.
+    @State var toolbarRested = true
     @State private var voiceReview: PendingVoiceReview?
     /// Set only when the system refused the hop to the app; nothing is claimed on success.
     @State var hostAppUnavailable = false
@@ -333,7 +335,13 @@ public struct KeyboardPanelView: View {
                     // Each carries the key area's invisible hit surface: iOS drops touches on
                     // fully transparent pixels of a keyboard extension, the panel beneath is at
                     // opacity 0, so on device a drag starting between cells never reached the scroll view.
-                    if showsSymbolLibrary {
+                    if let voiceReview {
+                        reviewPanel(voiceReview)
+                            .environment(\.keyboardAppearance, keyAppearance)
+                            .frame(width: contentWidth, height: geometry.size.height)
+                            .background(Color.black.opacity(0.001))
+                            .clipped()
+                    } else if showsSymbolLibrary {
                         // A new controller identity (session reconnect) rebuilds the model wholesale, so no stale onInsert callback survives.
                         SymbolLibraryPanel(
                             controller: controller, initialSection: quickContentSection,
@@ -587,7 +595,7 @@ public struct KeyboardPanelView: View {
             } : nil
         var context = CandidateAreaContext(
             state: candidateState,
-            bar: sideColumn ? sideColumnBar : keyAppearance.scalingCandidateBar(candidateBarDefinition),
+            bar: sideColumn ? sideColumnBar : stripBar,
             actions: sink,
             typography: candidateTypography,
             browser: controller.candidateBrowser,
@@ -607,6 +615,13 @@ public struct KeyboardPanelView: View {
     private var sideColumnBar: CandidateBarDefinition {
         var bar = keyAppearance.scalingCandidateBar(candidateBarDefinition)
         bar.controls.showsExpand = false
+        return bar
+    }
+
+    /// Beside the microphone the toolbar draws the expand control, so that it keeps the band's end.
+    private var stripBar: CandidateBarDefinition {
+        var bar = keyAppearance.scalingCandidateBar(candidateBarDefinition)
+        if showsMicrophone { bar.controls.showsExpand = false }
         return bar
     }
 
@@ -813,7 +828,7 @@ public struct KeyboardPanelView: View {
     /// Any panel that covers the keys; while one is open the key area takes no touches and is
     /// hidden from VoiceOver, and the idle toolbar treats the panel as covered.
     private var showsCoveringPanel: Bool {
-        showsUtilitiesMenu || showsSymbolLibrary || showsToolPanel
+        showsUtilitiesMenu || showsSymbolLibrary || showsToolPanel || voiceReview != nil
     }
 
     private func idleTool(
@@ -855,20 +870,18 @@ public struct KeyboardPanelView: View {
             action: control.toggle)
     }
 
-    /// The idle toolbar in the user's order, cut to what the real toolbar width holds.
-    private func idleToolbar(
-        width: CGFloat, fixedSlots: Int, trailingInset: CGFloat, leadingSlot: AnyView? = nil,
-        voiceWidth: CGFloat, besidePredictions: Bool
-    ) -> some View {
+    /// The toolbar in the user's order, cut to what its real width holds. Beside predictions it
+    /// keeps only the microphone, and a recording takes the whole row.
+    private func idleToolbar(width: CGFloat, idle: Bool) -> some View {
         let chosen = IdleToolbarAssembly.slots(
-            layout: idleToolbarLayout, hidden: false, oneHandAvailable: oneHand != nil, voiceAvailable: voiceWidth > 0)
-        let expanded = voiceWidth > 0 && voiceExpanded
-        let extra = max(0, Double(voiceWidth) - IdleToolbarCapacity.minIconSlot)
+            layout: idleToolbarLayout, hidden: false, oneHandAvailable: oneHand != nil,
+            voiceAvailable: showsMicrophone)
         let slots =
-            expanded || besidePredictions
-            ? [.voice] : IdleToolbarAssembly.fitting(chosen, width: Double(width) - extra, fixedSlots: fixedSlots)
-        return HStack(spacing: 4) {
-            if !expanded, !besidePredictions, let leadingSlot { leadingSlot }
+            !idle || voiceExpanded
+            ? chosen.filter { $0 == .voice }
+            : IdleToolbarAssembly.fitting(chosen, width: Double(width), fixedSlots: toolPanelEntry == nil ? 0 : 1)
+        return HStack(spacing: idle ? 4 : 0) {
+            if idle, !voiceExpanded, let toolPanelEntry { toolPanelEntry { showsToolPanel = true } }
             // Keep the same control under the finger as its neighbours disappear.
             ForEach(slots, id: \.self) { slot in
                 switch slot {
@@ -881,14 +894,14 @@ public struct KeyboardPanelView: View {
                             ink: appearance.text(on: "key"),
                             accent: appearance.uiAccentOnKey,
                             onReview: { voiceReview = $0 },
-                            onExpanded: { voiceExpanded = $0 }
+                            onExpanded: { expanded in
+                                voiceExpanded = expanded
+                                // Dictated text ends the predictions, not the toolbar it came from.
+                                if expanded { toolbarRested = true }
+                            }
                         )
                         .id(hostBindingTick)
-                        .frame(width: expanded ? nil : voiceWidth)
-                        .frame(
-                            maxWidth: expanded ? .infinity : nil, minHeight: min(44, CGFloat(layoutPlan.headerHeight))
-                        )
-                        .background(Color.black.opacity(0.001))
+                        .frame(maxWidth: .infinity, minHeight: min(44, CGFloat(layoutPlan.headerHeight)))
                     }
                 case .emoji:
                     idleTool(String(localized: "颜文字"), icon: "face.smiling") {
@@ -901,9 +914,25 @@ public struct KeyboardPanelView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 8)
-        .padding(.trailing, trailingInset)
+    }
+
+    private var toolbarAvailable: Bool {
+        idleToolbarEnabled && layoutPlan.headerHeight >= 32 && controller.deleteSwipeText == nil
+    }
+
+    /// The whole toolbar, as opposed to the microphone alone beside predictions.
+    private var showsIdleToolbar: Bool {
+        toolbarAvailable && toolbarRested && idleToolbarInput.allowsToolbar
+            && controller.activeCommitUndoOffer == nil
+    }
+
+    /// A key still decoding does not hide it: the row changes once, with the key's own candidates.
+    private var showsMicrophone: Bool {
+        let input = idleToolbarInput
+        return toolbarAvailable && voiceEnabled && idleToolbarLayout.shown.contains(.voice)
+            && voiceDocument != nil && input.allowsDictation && !controller.hostIsSecureTextEntry
+            && (toolbarRested || input.hasPrediction || input.hasEnglishSuggestions)
+            && (!input.hasEnglishSuggestions || controller.englishSuggestionsArePredictions)
     }
 
     private var idleToolbarInput: IdleToolbarInput {
@@ -927,17 +956,13 @@ public struct KeyboardPanelView: View {
     private func panelSurface(isWide: Bool) -> some View {
         let plan = layoutPlan
         let showsWideDismiss = isWide && dismissKeyboard != nil
-        let input = idleToolbarInput
-        let toolbarAvailable = idleToolbarEnabled && plan.headerHeight >= 32 && controller.deleteSwipeText == nil
-        let idle = toolbarAvailable && input.allowsToolbar && controller.activeCommitUndoOffer == nil
-        let microphone =
-            toolbarAvailable && voiceEnabled && idleToolbarLayout.shown.contains(.voice)
-            && voiceDocument != nil && input.allowsDictation
-            && !controller.hostIsSecureTextEntry && !controller.isComposingOrDecoding
-            && (!input.hasEnglishSuggestions || controller.englishSuggestionsArePredictions)
-        let voiceWidth: CGFloat = microphone ? 72 : 0
-        let besidePredictions = microphone && !idle
+        let idle = showsIdleToolbar
+        let microphone = showsMicrophone
         let recording = microphone && voiceExpanded
+        let wholeRow = idle || recording
+        let expandControl =
+            microphone && !wholeRow && !controller.isEnglishMode && !controller.snapshot.candidates.isEmpty
+            && !widthBox.showsSideCandidates && candidateBarDefinition.controls.showsExpand
         return VStack(spacing: 0) {
             // Predictions share the row with the microphone. Active spelling uses the full row.
             // Height belongs solely to `CandidateHeaderSurface` (`surfaceHeight == effectiveHeight`).
@@ -949,45 +974,43 @@ public struct KeyboardPanelView: View {
                     .frame(height: CGFloat(plan.readingRowHeight), alignment: .bottom)
             }
             if plan.headerHeight > 0 {
-                compositionArea(covered: recording)
-                    .padding(.leading, besidePredictions ? voiceWidth + 8 : 0)
-                    .padding(.trailing, showsWideDismiss ? 44 : 0)
-                    .allowsHitTesting(!recording)
-                    .accessibilityHidden(recording)
-                    .overlay(alignment: .trailing) {
-                        if idle || microphone {
-                            GeometryReader { proxy in
-                                idleToolbar(
-                                    width: proxy.size.width - 16,
-                                    fixedSlots: (showsWideDismiss ? 1 : 0)
-                                        + (toolPanelEntry == nil ? 0 : 1),
-                                    trailingInset: showsWideDismiss ? 44 : 0,
-                                    leadingSlot: toolPanelEntry.map { entry in
-                                        entry { showsToolPanel = true }
-                                    },
-                                    voiceWidth: voiceWidth, besidePredictions: besidePredictions
-                                )
+                HStack(spacing: 0) {
+                    compositionArea(covered: recording)
+                        .frame(width: wholeRow ? 0 : nil)
+                        .allowsHitTesting(!recording)
+                        .accessibilityHidden(recording)
+                    if idle || microphone {
+                        // After the candidates, so that they start in the same place with or without it.
+                        GeometryReader { proxy in
+                            idleToolbar(width: proxy.size.width, idle: idle)
                                 .frame(width: proxy.size.width, height: proxy.size.height)
-                            }
-                            .opacity(headerRevealed ? 1 : 0)
                         }
+                        .frame(width: wholeRow ? nil : 44, height: candidateRowHeight)
+                        .padding(.horizontal, wholeRow ? 8 : 0)
+                        .offset(y: wholeRow ? 0 : candidateDrop)
+                        .opacity(headerRevealed ? 1 : 0)
                     }
-                    .overlay(alignment: .trailing) {
-                        if showsWideDismiss, let dismissKeyboard {
-                            Button(action: dismissKeyboard) {
-                                Image(systemName: "keyboard.chevron.compact.down")
-                                    .font(appearance.font(appearance.controlIconSize))
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            }
-                            .buttonStyle(KeyboardPressStyle())
-                            .frame(width: 44, height: min(44, CGFloat(plan.headerHeight)))
-                            .contentShape(Rectangle())
-                            .accessibilityLabel(String(localized: "收起键盘"))
-                            .accessibilityIdentifier("keyboard.wideDismiss")
-                            .opacity(headerRevealed ? 1 : 0)
+                    if expandControl {
+                        CandidateExpandControl(context: candidateAreaContext())
+                            .offset(y: candidateDrop)
+                    }
+                    if showsWideDismiss, let dismissKeyboard {
+                        Button(action: dismissKeyboard) {
+                            Image(systemName: "keyboard.chevron.compact.down")
+                                .font(appearance.font(appearance.controlIconSize))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
+                        .buttonStyle(KeyboardPressStyle())
+                        .frame(width: 44, height: min(44, CGFloat(plan.headerHeight)))
+                        .contentShape(Rectangle())
+                        .accessibilityLabel(String(localized: "收起键盘"))
+                        .accessibilityIdentifier("keyboard.wideDismiss")
+                        .opacity(headerRevealed ? 1 : 0)
                     }
-                    .frame(height: CGFloat(plan.headerHeight), alignment: .bottom)
+                }
+                // iOS drops touches on fully transparent pixels, so a tap beside a tool's glyph needs this.
+                .background(Color.black.opacity(0.001))
+                .frame(height: CGFloat(plan.headerHeight), alignment: .bottom)
             }
             VStack(spacing: 4) {
                 switch keyAreaRenderer {
@@ -1065,9 +1088,6 @@ public struct KeyboardPanelView: View {
         .padding(.horizontal, 4)
         .padding(.top, CGFloat(plan.contentTop))
         .padding(.bottom, KeyboardPanelGeometry.verticalPadding)
-        .allowsHitTesting(voiceReview == nil)
-        .accessibilityHidden(voiceReview != nil)
-        .overlay { if let voiceReview { reviewPanel(voiceReview) } }
         .environment(\.keyboardKeyHeight, keyHeight)
         .environment(\.keyboardPopupSurface, popupSurface)
         .environment(\.keyboardFlashSurface, popupSurface)
@@ -1303,6 +1323,14 @@ public struct KeyboardPanelView: View {
                 if layoutHintName != nil { layoutHintName = currentInputMethodName }
             }
             .onAppear { refreshContentDock() }
+            .onChange(of: idleToolbarInput.showsInput) { _, shows in
+                if shows { toolbarRested = false }
+            }
+            .task(id: idleToolbarInput.showsInput) {
+                guard !idleToolbarInput.showsInput, !toolbarRested else { return }
+                try? await Task.sleep(for: IdleToolbarInput.restDelay)
+                if !Task.isCancelled { toolbarRested = true }
+            }
             .onAppear { withAnimation(.easeOut(duration: 0.2)) { headerRevealed = true } }
             .onChange(of: hostBindingTick) {
                 voiceReview = nil

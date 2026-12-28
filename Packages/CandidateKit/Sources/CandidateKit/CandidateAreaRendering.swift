@@ -252,6 +252,15 @@ extension CandidateAreaContext {
             && entry.pageLocalIndex == state.highlightedIndex
     }
 
+    var collapsedHeight: CGFloat {
+        CGFloat(
+            CandidateBarDefinition.Collapsed.effectiveHeight(
+                bar.collapsed.height, candidateSize: typography.candidateSize))
+    }
+    /// The band the host seats the strip in, never shorter than the strip's own budget: every cell
+    /// and control answers to all of it, while the drawing keeps the budget's size in its middle.
+    var collapsedHitHeight: CGFloat { max(collapsedHeight, CGFloat(rowHeight ?? 0)) }
+
     var scrollIdentity: CandidateScrollIdentity {
         CandidateScrollIdentity(
             generation: browser.generation, rawInput: state.rawInput,
@@ -306,26 +315,18 @@ private struct DefaultCollapsedCandidateBar: View {
     private var entries: [BrowserCandidate] { context.displayEntries }
 
     private var stripDefinition: CandidateBarDefinition.Collapsed { bar.collapsed }
-    private var effectiveHeaderHeight: CGFloat {
-        CGFloat(
-            CandidateBarDefinition.Collapsed.effectiveHeight(
-                stripDefinition.height, candidateSize: context.typography.candidateSize))
-    }
-    /// The band the host seats the strip in, never shorter than the strip's own budget: every cell
-    /// and control answers to all of it, while the drawing keeps the budget's size in its middle.
-    private var hitHeight: CGFloat { max(effectiveHeaderHeight, CGFloat(context.rowHeight ?? 0)) }
-    private var bandSlack: CGFloat { (hitHeight - effectiveHeaderHeight) / 2 }
+    private var hitHeight: CGFloat { context.collapsedHitHeight }
 
     var body: some View {
         HStack(spacing: 0) {
             if context.visibleEntries == nil && context.browser.needsEarlier {
                 let retrying = context.browser.hasIncompleteEarlierPage
-                pageButton(
-                    retrying ? "arrow.clockwise" : "chevron.left",
+                CandidatePageButton(
+                    context: context, symbol: retrying ? "arrow.clockwise" : "chevron.left",
                     label: retrying
                         ? String(localized: "candidate.control.retryLoadEarlier", bundle: .module)
                         : String(localized: "candidate.control.loadEarlier", bundle: .module),
-                    disabled: false, action: .loadMore)
+                    action: .loadMore)
             }
             // Expanded, the strip stays where it is: it is the first row of the list below it.
             if entries.isEmpty && context.visibleEntries == nil {
@@ -341,19 +342,13 @@ private struct DefaultCollapsedCandidateBar: View {
             }
             // Scrolling loads naturally. A retry is shown only after an actual failed read.
             if context.visibleEntries == nil && context.browser.hasIncompletePage && !context.browser.needsEarlier {
-                pageButton(
-                    "arrow.clockwise",
+                CandidatePageButton(
+                    context: context, symbol: "arrow.clockwise",
                     label: String(localized: "candidate.control.retryLoad", bundle: .module),
-                    disabled: false, action: .loadMore)
+                    action: .loadMore)
             }
             if bar.controls.showsExpand, !entries.isEmpty {
-                pageButton(
-                    // Down opens the list below the strip; up folds it back.
-                    context.isExpanded ? "chevron.up" : "chevron.down",
-                    label: context.isExpanded
-                        ? String(localized: "candidate.control.collapse", bundle: .module)
-                        : String(localized: "candidate.control.expand", bundle: .module),
-                    disabled: false, action: context.isExpanded ? .collapse : .expand)
+                CandidateExpandControl(context: context)
             }
         }
         .frame(height: hitHeight)
@@ -478,14 +473,8 @@ struct CollapsedCandidateRow: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var stripDefinition: CandidateBarDefinition.Collapsed { context.bar.collapsed }
-    private var effectiveHeaderHeight: CGFloat {
-        CGFloat(
-            CandidateBarDefinition.Collapsed.effectiveHeight(
-                stripDefinition.height, candidateSize: context.typography.candidateSize))
-    }
-    /// The band the host seats the strip in, never shorter than the strip's own budget: every cell
-    /// and control answers to all of it, while the drawing keeps the budget's size in its middle.
-    private var hitHeight: CGFloat { max(effectiveHeaderHeight, CGFloat(context.rowHeight ?? 0)) }
+    private var effectiveHeaderHeight: CGFloat { context.collapsedHeight }
+    private var hitHeight: CGFloat { context.collapsedHitHeight }
     private var bandSlack: CGFloat { (hitHeight - effectiveHeaderHeight) / 2 }
 
     /// Cells per lazy child. One lazy child per cell makes every appended page re-place
@@ -644,31 +633,38 @@ struct CollapsedCandidateRow: View {
 
 }
 
+/// One control beside the strip: paging, retry or expand.
 @available(macOS 14.0, iOS 17.0, *)
-private extension DefaultCollapsedCandidateBar {
-    private func pageButton(
-        _ symbol: String, label: String, disabled: Bool,
-        action: CandidateAreaAction
-    ) -> some View {
+private struct CandidatePageButton: View {
+    let context: CandidateAreaContext
+    let symbol: String
+    let label: String
+    let action: CandidateAreaAction
+    @Environment(\.candidateSkinToken) private var skin
+
+    var body: some View {
         // Follows the candidates' lift: the chip keeps its top inset and gives up
         // the lifted amount at the bottom, so arrow and glyphs share one centre.
-        let pill = CandidateTouchMetrics.pillHeight(hitHeight: effectiveHeaderHeight)
+        let height = context.collapsedHeight
+        let hitHeight = context.collapsedHitHeight
+        let bandSlack = (hitHeight - height) / 2
+        let pill = CandidateTouchMetrics.pillHeight(hitHeight: height)
         let block = CandidateCollapsedFlow.fittedBlockHeight(
             blockHeight: CandidateCollapsedFlow.estimatedBlockHeight(
                 typography: context.typography,
                 hasComment: false),
-            budget: effectiveHeaderHeight)
+            budget: height)
         let lift = CandidateCollapsedFlow.clampedLift(
             context.contentLift, blockHeight: block,
-            budget: effectiveHeaderHeight)
-        return Button {
+            budget: height)
+        Button {
             context.actions.perform(action)
         } label: {
             KeyboardControlSymbol(systemName: symbol)
                 // A bare glyph like the delete key beside it in the expanded header: no plate of its
                 // own, which read as a lone button in another style. The press pill still shows it.
                 .font(.system(size: 18, weight: .regular))
-                .foregroundStyle(disabled ? skin.secondaryColor.opacity(0.45) : skin.candidateColor)
+                .foregroundStyle(skin.candidateColor)
                 .frame(width: CandidateTouchMetrics.controlChipWidth, height: pill - lift * 2)
                 .padding(.bottom, lift * 2)
                 .frame(width: 44, height: hitHeight)
@@ -681,8 +677,27 @@ private extension DefaultCollapsedCandidateBar {
                 horizontalInset: CandidateTouchMetrics.controlHorizontalInset,
                 extraTopInset: bandSlack, extraBottomInset: lift * 2 + bandSlack)
         )
-        .disabled(disabled)
         .accessibilityLabel(label)
+    }
+}
+
+/// The strip's expand and collapse control. A host that seats its own tools between the strip and
+/// this control turns off `controls.showsExpand` and draws it here, in the same place and look.
+@available(macOS 14.0, iOS 17.0, *)
+public struct CandidateExpandControl: View {
+    let context: CandidateAreaContext
+
+    public init(context: CandidateAreaContext) { self.context = context }
+
+    public var body: some View {
+        CandidatePageButton(
+            context: context,
+            // Down opens the list below the strip; up folds it back.
+            symbol: context.isExpanded ? "chevron.up" : "chevron.down",
+            label: context.isExpanded
+                ? String(localized: "candidate.control.collapse", bundle: .module)
+                : String(localized: "candidate.control.expand", bundle: .module),
+            action: context.isExpanded ? .collapse : .expand)
     }
 }
 

@@ -24,7 +24,7 @@ class ToolPanelWiringTests(unittest.TestCase):
         self.assertIn("let toolPanel: ((@escaping () -> Void) -> AnyView)?", text)
         self.assertIn("let toolPanelEntry: ((@escaping () -> Void) -> AnyView)?", text)
         self.assertIn("toolPanel { showsToolPanel = false }", text)
-        self.assertIn("leadingSlot: toolPanelEntry.map", text)
+        self.assertIn("toolPanelEntry { showsToolPanel = true }", text)
 
     def test_host_forwards_both_slots_to_the_shared_panel(self):
         text = source(SHARED / "KeyboardPanelHost.swift")

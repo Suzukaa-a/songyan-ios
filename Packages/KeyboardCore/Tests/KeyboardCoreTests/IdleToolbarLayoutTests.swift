@@ -117,6 +117,21 @@ final class IdleToolbarLayoutTests: XCTestCase {
         XCTAssertFalse(input.allowsDictation)
     }
 
+    func testInputHoldsTheToolbarBackButPanelsAndNoticesDoNot() {
+        let typing: [WritableKeyPath<IdleToolbarInput, Bool>] = [
+            \.isComposing, \.hasPrediction, \.hasCandidates, \.hasEnglishSuggestions, \.hasActiveEnglishInput,
+            \.hasCompositionFallback, \.hasReadingContent, \.hasPendingQueries,
+        ]
+        XCTAssertFalse(IdleToolbarInput().showsInput)
+        for key in typing {
+            var input = IdleToolbarInput()
+            input[keyPath: key] = true
+            XCTAssertTrue(input.showsInput)
+        }
+        // Closing a panel or a notice brings the toolbar back at once.
+        XCTAssertFalse(IdleToolbarInput(hasStatus: true, isExpanded: true, isCovered: true).showsInput)
+    }
+
     func testFittingKeepsFrontOfUsersOrder() {
         let layout = IdleToolbarLayout.parse("settings,emoji,-one_hand")
         let chosen = IdleToolbarAssembly.slots(layout: layout, hidden: false, oneHandAvailable: true)

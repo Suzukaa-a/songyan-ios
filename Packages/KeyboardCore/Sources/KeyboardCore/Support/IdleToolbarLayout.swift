@@ -205,6 +205,15 @@ public struct IdleToolbarInput: Equatable, Sendable {
     public var allowsToolbar: Bool {
         allowsDictation && !hasPrediction && !hasEnglishSuggestions
     }
+
+    /// Input fills the band. Between two words it empties for a moment, and tools shown then would
+    /// only flash, so they come back after `restDelay` without input.
+    public var showsInput: Bool {
+        isComposing || hasPrediction || hasCandidates || hasEnglishSuggestions || hasActiveEnglishInput
+            || hasCompositionFallback || hasReadingContent || hasPendingQueries
+    }
+
+    public static let restDelay: Duration = .milliseconds(300)
 }
 
 /// Horizontal drift should never interrupt dictation.

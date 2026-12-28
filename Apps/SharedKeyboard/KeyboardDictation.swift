@@ -220,6 +220,7 @@ final class VoiceButtonView: UIControl {
     private let surface = UIView()
     private let readyTint = UIView()
     private var revealOnLayout = false
+    private var compactWidth: CGFloat = 0
     private let caption = VoiceCaption()
     private let elapsed = UILabel()
     private let stop = UIImageView(image: UIImage(systemName: "stop.circle.fill"))
@@ -288,7 +289,7 @@ final class VoiceButtonView: UIControl {
         surface.frame = bar
         surface.layer.cornerRadius = height / 2
         readyTint.frame = surface.bounds
-        if revealOnLayout, bar.width > 72, height > 0 {
+        if revealOnLayout, bar.width > compactWidth + 1, height > 0 {
             revealOnLayout = false
             expand(from: convert(point, from: window).x, in: bar)
         }
@@ -347,6 +348,7 @@ final class VoiceButtonView: UIControl {
         let stopped = (phase == .listening || phase == .locked) && (next == .ending || next == .decoding)
         let becameReady = !phase.live && next.live
         if wasCompact && next == .holding {
+            compactWidth = bounds.width
             revealOnLayout = !reduceMotion && UIView.areAnimationsEnabled && !handsFree
         } else if next.compact {
             revealOnLayout = false

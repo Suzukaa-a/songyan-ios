@@ -111,7 +111,7 @@ extension KeyboardPanelView {
                 compositionAreaContent
                     .foregroundStyle(Color(uiColor: appearance.text(on: "panel")))
                     .frame(maxWidth: .infinity, alignment: .leading)
-            } else if let offer = controller.activeCommitUndoOffer, statusMessage == nil {
+            } else if toolbarRested, let offer = controller.activeCommitUndoOffer, statusMessage == nil {
                 commitUndoPill(offer)
             } else {
                 // Idle: draw no content (no fake caption bar). The fixed budget is kept; under the system default
@@ -119,8 +119,6 @@ extension KeyboardPanelView {
                 Color.clear
             }
         }
-        // Candidate cells hit-test their whole frame, not only the glyphs (see readingRow).
-        .background(Color.black.opacity(0.001))
         .task(id: controller.readingFilter.revision) {
             if controller.snapshot.isComposing && controller.readingFilter.entries.isEmpty {
                 controller.loadMoreReadings()
@@ -357,15 +355,19 @@ extension KeyboardPanelView {
                             alignment: .trailing)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
-                .offset(
-                    y: CGFloat(
-                        layoutPlan.readingRowHeight > 0
-                            ? CandidateReadingRowPolicy.candidateDrop : CandidateReadingRowPolicy.plainCandidateDrop))
+                .offset(y: candidateDrop)
             }
             // A GeometryReader pins its content to its top; bound it to the row so
             // the surface can seat the row on the band's bottom edge.
             .frame(height: candidateRowHeight)
         }
+    }
+
+    /// Seats what shares the candidates' row on their line.
+    var candidateDrop: CGFloat {
+        CGFloat(
+            layoutPlan.readingRowHeight > 0
+                ? CandidateReadingRowPolicy.candidateDrop : CandidateReadingRowPolicy.plainCandidateDrop)
     }
 
     private func statusRow(minHeight: CGFloat) -> some View {
