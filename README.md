@@ -65,6 +65,7 @@ Songyan bundles **Songyan Pinyin** and prepares it automatically on first launch
 - **Glide typing:** Optional swipe input for Songyan Pinyin across **26-, 18-, 14-key, and custom letter layouts** (including the 26-key English page of 9-key; Full Pinyin, Xiaohe / Ziranma / Microsoft Double Pinyin, and English), with live candidates while sliding, continuous composing, and stroke-by-stroke Backspace undo.
 - **Typo repair & English memory:** 26-key neighboring-key touch-position correction works even with the language model off (including trailing `-ian`/`-ain` transpositions and Ziranma/Microsoft Double Pinyin), and English mode surfaces spelling suggestions for mistyped words. Completed English words are remembered locally (disabled in password fields).
 - **Gestures & undo:** Spacebar cursor drag, progressive-speed **Swipe left on Delete to select**, optional **Swipe up on Delete to clear input**, and optional **Post-commit undo** to revert a committed Chinese phrase back to its spelling.
+- **Offline dictation**. In **Voice Input**, turn on **Offline recognition**, download the model (about 694 MB) or import its ZIP file, and try it in the app. To use the microphone in other apps, turn on **Allow Full Access** for Songyan. Hold the toolbar microphone and speak when the bubble changes color. Slide down to cancel or up to lock recording. Choose whether to insert text on release or review it first.
 - **JavaScript scripts:** Add custom JS snippets (for example, calling your own LLM API to polish or translate text) with result preview and undo.
 
 ## Install
@@ -77,6 +78,8 @@ Requires **iOS 17.0+** or **iPadOS 17.0+**.
 2. Enable Songyan under **Settings → General → Keyboard → Keyboards**. Typing works without **Allow Full Access**; turn it on for key sounds, phrases, and scripts that access the network.
 
 ## Privacy
+
+Songyan processes offline dictation on your device and keeps audio in memory only.
 
 The RIME engine, `.sygr` / `.sylm` models, and learned dictionaries run locally on device. Network requests occur only when you download a scheme, dictionary, or model, or when you run a JavaScript script you added (restricted to declared hosts or addresses you enter, requiring Allow Full Access). Password fields disable learning and post-commit undo.
 
@@ -91,8 +94,8 @@ The RIME engine, `.sygr` / `.sylm` models, and learned dictionaries run locally 
 | **songyan-ios** (this repo) | Customizable RIME keyboard for iPhone and iPad |
 | [songyan-android](https://github.com/Suzukaa-a/songyan-android) | Customizable RIME keyboard for Android |
 | [songyan-pinyin](https://github.com/Suzukaa-a/songyan-pinyin) | Modern Simplified Chinese Pinyin & Double Pinyin RIME scheme, lexicon, Cantonese table & hotwords |
-| [songyan-lm](https://github.com/Suzukaa-a/songyan-lm) | On-device `.sylm` language models, `.sygr` grammar models, C++ `mmap` runtimes & `librime` plugin |
-| [songyan-asr](https://github.com/Suzukaa-a/songyan-asr) | On-device streaming Mandarin / Cantonese / English ASR (`.syasr`) & standalone Android addon |
+| [songyan-lm](https://github.com/Suzukaa-a/songyan-lm) | Typing, grammar and speech recognition models, on-device inference and the `librime` plugin |
+| [songyan-asr](https://github.com/Suzukaa-a/songyan-asr) | On-device cleanup, punctuation and number formatting for Songyan dictation |
 
 ## Community
 

@@ -242,8 +242,14 @@ root, so it asks for sudo) and it keeps the matching lines in
   from a paired device itself needs the device and was not run here. This Mac's
   `xcrun devicectl device info files --help` lists the domain types `temporary`,
   `appDataContainer`, `appGroupDataContainer` and `systemCrashLogs` (the container domains need
-  their domain identifier, for example the bundle ID); reading any of them from an actual device
-  was not run here, so how a device's shared container is collected stays unverified.
+  their domain identifier, for example the bundle ID). Use `device info files` to inspect an
+  app's directories and `device copy from` with a specific source to collect an authorized file.
+
+  **Never use `device copy to --remove-existing-content true` on an app or App Group container.**
+  It can erase unrelated files at the container root even with a nested destination. A failed
+  transfer can still have removed files. Have the diagnostic build remove only its own files
+  with `FileManager` after collection. Check that sibling data is still present before updating
+  the app.
 
 Only a probe build fills those Info.plist keys; `Identity.xcconfig` defaults both to empty, so
 Release and ordinary Debug describe nothing and no code reads them (the whole probe file is
