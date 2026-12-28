@@ -1527,7 +1527,7 @@ struct sym_aed {
                    bool tiled, bool compact, int* stop, uint32_t& english_windows,
                    RecordingRoute* route, Window window,
                    songyan::mobile::SpeechReview* review = nullptr,
-                   songyan::mobile::aed::ReadAhead* ahead = nullptr, bool long_take = false) const {
+                   songyan::mobile::aed::ReadAhead* ahead = nullptr) const {
     if (activity && songyan::mobile::aed::tone_only({pcm, samples})) {
       *stop = SYM_EOS;
       return {};
@@ -1590,7 +1590,7 @@ struct sym_aed {
                          adapt && mixed_decoder ? *mixed_decoder : decoder;
     songyan::mobile::aed::Decoder::FinalChoices alternatives;
     auto* choices = review ? &alternatives : nullptr;
-    const bool check = recovery && long_take && can_split && !use_english &&
+    const bool check = recovery && can_split && !use_english &&
                        compact && beam==2 && !quiet && samples<=10*16000;
     auto path = compact
         ? active.run<songyan::SpeechQ4G32>(q,memory,n,beam,adapt,can_split,interrupt,choices,check,
@@ -1664,8 +1664,7 @@ struct sym_aed {
                  uint32_t beam, uint32_t seconds, bool compact, char* dst, size_t capacity,
                  int* stop, uint32_t& english_windows, RecordingRoute* route=nullptr,
                  songyan::mobile::SpeechReview* review=nullptr,
-                 songyan::mobile::aed::ReadAhead* ahead=nullptr, bool at_start=true,
-                 bool ongoing=false) const try {
+                 songyan::mobile::aed::ReadAhead* ahead=nullptr, bool at_start=true) const try {
     // The last candidate cut can be at the window boundary. Inspect another
     // 40 ms for its energy without rereading it on the next call.
     songyan::mobile::Floats carry;
@@ -1683,7 +1682,6 @@ struct sym_aed {
     std::string text;
     english_windows = 0;
     *stop = SYM_EOS;
-    const bool long_take = ongoing || !at_start || samples > seconds*16000;
     // A tail left by a silence cut is not a separate short recording.
     const auto span = at_start && samples < 2*16000 ? Window::ShortRecording : Window::Full;
     while (samples) {
@@ -1702,7 +1700,7 @@ struct sym_aed {
       if (reader && n < window.size()) carry.assign(window.begin()+n,window.end());
       if (!std::all_of(pcm,pcm+n,[v=*pcm](float a){ return a == v; })) {
         int end;
-        auto part = read(q,pcm,n,beam,reader!=nullptr,compact,&end,english_windows,route,span,review,ahead,long_take);
+        auto part = read(q,pcm,n,beam,reader!=nullptr,compact,&end,english_windows,route,span,review,ahead);
         // A different language later in the recording invalidates earlier
         // specialist results. No partial transcript has been committed yet.
         if (route && (route->status<0 || route->choice.restart())) return route->status;
@@ -2130,7 +2128,7 @@ struct sym_recording {
     const uint32_t win_sec = english_long ? english_max_window / hz : window / hz;
     const int n = model->transcribe(nullptr,pending ? peek : read,
                                     pending ? static_cast<void*>(&cursor) : this,end-offset,2,win_sec,true,
-                                    text.get(),capacity,&stop,english,nullptr,choices ? &*choices : nullptr,&ahead,offset==0,end<samples);
+                                    text.get(),capacity,&stop,english,nullptr,choices ? &*choices : nullptr,&ahead,offset==0);
     if (n < 0) return n;
     if (stop != SYM_EOS) return SYM_LIMIT;
     if (pending) pending->english = english;
