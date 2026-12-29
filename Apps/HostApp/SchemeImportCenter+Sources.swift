@@ -45,7 +45,9 @@ extension SchemeImportCenter {
                 message = nil
             }
             do {
-                let orders = try await RimeSourceOrder.expand(target)
+                let batch = RimeSourceAcquisitionBatch()
+                defer { batch.invalidate() }
+                let orders = try await batch.expand(target)
                 guard !orders.isEmpty, orders.count <= 64 else {
                     throw RecipeInstallError.invalidResource(String(localized: "请填写1至64个来源"))
                 }
@@ -60,18 +62,8 @@ extension SchemeImportCenter {
                 let identity = refs.keys.sorted().joined(separator: "\n")
                 let hash = SHA256.hash(data: Data(identity.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
                 let packageID = updatingPackageID ?? "source-" + hash
-                var acquired: [AcquiredRimeSource] = []
-                for order in orders {
-                    let sourceBytes = acquired.reduce(0) { $0 + $1.files.values.reduce(0) { $0 + $1.count } }
-                    let modelBytes = acquired.reduce(0) { $0 + $1.models.values.reduce(0) { $0 + $1.size } }
-                    acquired.append(
-                        try await AcquiredRimeSource.fetch(
-                            order,
-                            sourceBudget: RecipeResourceBudget.sourceTotal - sourceBytes,
-                            modelBudget: RecipeResourceBudget.modelTotal - modelBytes
-                        ) { note in
-                            Task { @MainActor in self.message = note }
-                        })
+                var acquired = try await batch.fetch(orders) { note in
+                    Task { @MainActor in self.message = note }
                 }
                 var externalURLs: [String: URL] = [:]
                 var fixedRevisions: [String: String] = [:]
@@ -101,7 +93,7 @@ extension SchemeImportCenter {
                         active.installation.generation
                     )
                 }
-                acquired = try await RimeSourceDependencies.acquire(
+                acquired = try await batch.acquireDependencies(
                     for: acquired, existingFiles: baseline.0?.files ?? [:],
                     sharedOpenCCDirectory: Bundle.main.url(
                         forResource: "opencc", withExtension: nil, subdirectory: "EngineResources")
