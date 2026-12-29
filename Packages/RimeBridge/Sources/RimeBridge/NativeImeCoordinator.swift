@@ -85,6 +85,27 @@ public struct NativeImeSnapshot: Equatable, Sendable {
         !rawInput.isEmpty || !preedit.isEmpty || !committedPrefix.isEmpty
     }
 
+    public var shownPreedit: String { preedit.isEmpty ? rawInput : preedit }
+
+    /// The caret in `shownPreedit`. `cursorPos` counts typed keys, while the preedit adds the
+    /// confirmed prefix and a space between syllables.
+    public var preeditCaret: String.Index {
+        let shown = shownPreedit
+        let keys = Array(rawInput.utf8)
+        guard cursorPos < keys.count else { return shown.endIndex }
+        var index = shown.hasPrefix(committedPrefix) ? committedPrefix.endIndex : shown.startIndex
+        if index > shown.startIndex, index < shown.endIndex, shown[index] == " " {
+            index = shown.index(after: index)
+        }
+        var typed = 0
+        while typed < cursorPos, index < shown.endIndex {
+            // A typed separator can be shown as the space between two syllables.
+            if shown[index] != " " || keys[typed] == UInt8(ascii: "'") { typed += 1 }
+            index = shown.index(after: index)
+        }
+        return index
+    }
+
     /// A partial choice stays editable in the decoder. Only its final commit
     /// contains the confirmed prefix, and an idle snapshot can retain an older commit.
     public func committingLiteral(

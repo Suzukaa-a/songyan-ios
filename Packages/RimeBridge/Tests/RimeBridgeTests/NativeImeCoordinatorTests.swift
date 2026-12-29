@@ -11,6 +11,7 @@ final class NativeImeCoordinatorTests: XCTestCase {
         preedit: String = "ni hao",
         committedPrefix: String = "",
         commitText: String = "",
+        cursorPos: Int? = nil,
         candidates: [NativeImeCandidate] = [
             NativeImeCandidate(text: "\u{4F60}\u{597D}", canonicalSyllables: "ni hao", spanEnd: 5, score: 1.0)
         ],
@@ -26,7 +27,7 @@ final class NativeImeCoordinatorTests: XCTestCase {
             committedPrefix: committedPrefix,
             rawInput: rawInput,
             commitText: commitText,
-            cursorPos: preedit.utf8.count,
+            cursorPos: cursorPos ?? rawInput.utf8.count,
             allowedPacksMask: 0x03,
             hasMore: false,
             totalLoaded: candidates.count,
@@ -34,6 +35,25 @@ final class NativeImeCoordinatorTests: XCTestCase {
             railLocked: railLocked,
             railOptions: railOptions
         )
+    }
+
+    func testCaretFollowsTheTypedKeysThroughTheShownSpelling() {
+        func beforeCaret(_ raw: String, _ preedit: String, _ cursor: Int, prefix: String = "") -> String {
+            let snapshot = makeSnapshot(
+                generation: 1, rawInput: raw, preedit: preedit, committedPrefix: prefix, cursorPos: cursor)
+            return String(snapshot.shownPreedit[..<snapshot.preeditCaret])
+        }
+        XCTAssertEqual(beforeCaret("nihaom", "ni hao m", 6), "ni hao m")
+        XCTAssertEqual(beforeCaret("nihaom", "ni hao m", 5), "ni hao")
+        XCTAssertEqual(beforeCaret("nihaom", "ni hao m", 2), "ni")
+        XCTAssertEqual(beforeCaret("nihaom", "ni hao m", 0), "")
+        XCTAssertEqual(beforeCaret("nihaom", "", 3), "nih")
+        XCTAssertEqual(beforeCaret("64426", "ni hao", 5), "ni hao")
+        XCTAssertEqual(beforeCaret("haoma", "你 hao ma", 5, prefix: "你"), "你 hao ma")
+        XCTAssertEqual(beforeCaret("haoma", "你 hao ma", 4, prefix: "你"), "你 hao m")
+        XCTAssertEqual(beforeCaret("haoma", "你 hao ma", 0, prefix: "你"), "你 ")
+        XCTAssertEqual(beforeCaret("xi'anma", "xi an ma", 5), "xi an")
+        XCTAssertEqual(beforeCaret("xi'anma", "xi'an ma", 5), "xi'an")
     }
 
     func testPunctuationWaitsForACompleteChoiceAfterLockingAnUnlistedReading() {

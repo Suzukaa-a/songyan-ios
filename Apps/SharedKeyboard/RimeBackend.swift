@@ -2176,7 +2176,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         for (i, c) in native.candidates.enumerated() {
             candidates.append(Candidate(index: i, text: c.text, comment: ""))
         }
-        let preedit = native.preedit.isEmpty ? native.rawInput : native.preedit
+        let preedit = native.shownPreedit
         var snap = EngineSnapshot(
             committed: native.commitText,
             candidates: candidates,
@@ -2189,7 +2189,9 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             isLastPage: !native.hasMore
         )
         snap.schemaID = schemaID
-        snap.preeditCaretByte = min(max(0, native.cursorPos), preedit.utf8.count)
+        let beforeCaret = preedit[..<native.preeditCaret]
+        snap.preeditCaretByte = beforeCaret.utf8.count
+        snap.preeditSelection = NSRange(location: beforeCaret.utf16.count, length: 0)
         return snap
     }
 
