@@ -130,6 +130,8 @@ struct VoiceInputSettingsView: View {
     @AppStorage(VoicePreferences.spaced, store: VoicePreferences.defaults) private var spaced = false
     @AppStorage(VoicePreferences.reviewBeforeInsert, store: VoicePreferences.defaults) private var reviewBeforeInsert =
         false
+    @AppStorage(VoicePreferences.ending, store: VoicePreferences.defaults) private var ending =
+        VoicePreferences.defaultEnding.rawValue
     @State private var deleting = false
     @State private var preview = ""
     @State private var microphoneDenied = false
@@ -191,6 +193,25 @@ struct VoiceInputSettingsView: View {
                     Text(
                         spaced
                             ? String(localized: "例如：我很 like 这样的设计。") : String(localized: "例如：我很like这样的设计。"))
+                }
+            }
+
+            if settings.model?.hasEditor == true, polish {
+                Section {
+                    Picker(String(localized: "句末标点"), selection: $ending) {
+                        Text(String(localized: "关")).tag(Dictation.Ending.off.rawValue)
+                        Text(String(localized: "仅长句")).tag(Dictation.Ending.long.rawValue)
+                        Text(String(localized: "开")).tag(Dictation.Ending.on.rawValue)
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(!enabled || settings.busy)
+                    .accessibilityIdentifier("voice.ending-picker")
+                } header: {
+                    Text(String(localized: "句末标点"))
+                } footer: {
+                    if ending == Dictation.Ending.long.rawValue {
+                        Text(String(localized: "超过 15 个字才加。"))
+                    }
                 }
             }
 

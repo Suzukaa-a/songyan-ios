@@ -65,6 +65,14 @@ public enum KeyLabelPolicy {
         }
     }
 
+    public static func voiceTitle(script: KeyLabelScript) -> String {
+        switch script {
+        case .simplifiedChinese: return "语音"
+        case .traditionalChinese: return "語音"
+        case .japanese: return "音声"
+        }
+    }
+
     public static func shiftTitle(script: KeyLabelScript) -> String {
         switch script {
         case .simplifiedChinese: return "上档"

@@ -9,6 +9,8 @@
 - 「语音输入」支持离线听写。打开「离线识别」下载模型（约 694 MB），再按住工具栏的麦克风说话；松开结束，上滑保持听写，下滑取消。
 - 听写后可以直接上屏，也可以「先校对」：容易听错的词会高亮，轻点就能改选。
 - 「中英文之间加空格」（默认关闭）：听写时在英文两侧各加一个空格。
+- 「句末标点」：听写结果的句末标点可以选「关」「仅长句」或「开」，默认「仅长句」。
+- 「键盘布局」里，按键和长按选项可以设为「语音输入」。
 - 9 键、14 键和 18 键支持中英混输。
 - 「滑行输入」（默认关闭）：使用松烟拼音时，在字母键上连滑拼写全拼、双拼或英文。
 - 「上屏后提示撤销」（默认关闭）：撤回刚上屏的词，重新选字。
@@ -59,7 +61,8 @@
 - Offline dictation in Voice Input. Turn on Offline recognition to download the model (about 694 MB), then hold the toolbar microphone to speak. Release to finish, slide up to keep recording, or slide down to cancel.
 - Insert dictation immediately or review it first. Uncertain words are highlighted; tap one to pick another.
 - Space around English (off by default): put a space on each side of English words in Chinese dictation.
-- Complete English localization across the host app, keyboard extension, and all built-in packages.
+- Closing punctuation: keep it off, for long sentences only (the default), or on in dictation.
+- In Keyboard layouts, a key or a long-press choice can be Voice input.
 - Type Chinese and English together on 9-key, 14-key and 18-key layouts.
 - Glide typing (off by default): with Songyan Pinyin, slide across the letters to type full pinyin, double pinyin or English.
 - Post-commit undo (off by default): take back the word you just inserted and choose again.
@@ -70,6 +73,7 @@
 - Keyboard layouts let you choose which codes share a key on 14-, 18- and 9-key layouts.
 - Edit the built-in pages in Page library, or restore the originals.
 - English mode remembers the words you type and suggests corrections.
+- Complete English localization across the host app, keyboard extension, and all built-in packages.
 
 ### Improved
 
