@@ -6383,6 +6383,40 @@ std::string format_dictation(std::string_view input, bool spaced) {
   return out;
 }
 
+// Length of text without its closing punctuation. The point of U.S. or a.m. is part of the word.
+size_t without_ending(std::string_view s) {
+  static constexpr std::string_view marks[] = {"。", "，", "？", "！", "：", "；", "、", "…", "．",
+                                               ".", ",", "?", "!", ":", ";", " "};
+  for (;;) {
+    const auto mark = std::find_if(std::begin(marks), std::end(marks), [&](auto m) { return s.ends_with(m); });
+    if (mark == std::end(marks)) return s.size();
+    if (*mark == ".") {
+      const auto word = s.substr(0, s.size()-1);
+      if (word.size() > 2 && ascii_letter(word.back()) && word[word.size()-2] == '.' &&
+          ascii_letter(word[word.size()-3]))
+        return s.size();
+    }
+    s.remove_suffix(mark->size());
+  }
+}
+
+// Chinese characters and words, the way a reader counts how long a message is.
+size_t count_words(std::string_view s) {
+  size_t count = 0;
+  for (size_t i = 0; i < s.size();) {
+    if (han_lead(s, i)) {
+      ++count;
+      i += (uint8_t(s[i]) >= 0xf0) ? 4 : 3;
+    } else if (ascii_letter(s[i]) || ascii_digit(s[i])) {
+      ++count;
+      while (i < s.size() && (ascii_letter(s[i]) || ascii_digit(s[i]) || s[i] == '\'' || s[i] == '.')) ++i;
+    } else {
+      ++i;
+    }
+  }
+  return count;
+}
+
 std::string run_sypost_on_ids(
     const syasr_model& model,
     const syasr_postproc* pp,
@@ -6446,6 +6480,16 @@ size_t syasr_postproc_apply(
 
 size_t syasr_format_dictation(const char* input_utf8, int spaced, char* out_utf8, size_t out_cap) {
   return write_out_string(input_utf8 ? format_dictation(input_utf8, spaced != 0) : std::string(), out_utf8, out_cap);
+}
+
+size_t syasr_trim_ending(char* text_utf8, size_t length, int ending) {
+  if (!text_utf8 || ending == SYASR_ENDING_ON) return length;
+  constexpr size_t kShortMessage = 15;
+  const std::string_view text(text_utf8, length);
+  if (ending == SYASR_ENDING_LONG && count_words(text) > kShortMessage) return length;
+  const size_t kept = without_ending(text);
+  if (kept < length) text_utf8[kept] = 0;
+  return kept;
 }
 
 size_t syasr_session_get_last_token_conf(

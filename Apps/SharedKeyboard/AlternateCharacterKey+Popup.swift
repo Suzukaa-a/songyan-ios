@@ -19,8 +19,33 @@ extension AlternateCharacterKey.CharacterButton {
     /// here can reach their preference writes.
     func holdDelayElapsed() {
         holdTimer = nil
+        // Alone in the list, dictation needs no choosing: the same hold already speaks.
+        if !layoutPicker, alternates.count == 1, alternates[0].action == .dictation {
+            _ = beginDictation(held: true)
+            return
+        }
         if !opensOnDefaultAlternate { didHold = true }
         showAlternates()
+    }
+
+    /// Hands this touch to the toolbar's microphone. False leaves the key an ordinary press, so while
+    /// a composition is open a long press still types the key itself.
+    func beginDictation(held: Bool) -> Bool {
+        guard let voiceKey else { return false }
+        switch voiceKey.press(at: lastLocation, held: held) {
+        case .refused: return false
+        case .held:
+            keyPreview?.hide(for: self, immediately: true)
+            keyPreview = nil
+            KeyRollover.release(self)
+            dictating = true
+            didHold = true
+            return true
+        case .handsFree:
+            cancelPress()
+            consumed = true
+            return true
+        }
     }
 
     /// The popup release uses the one pure policy
@@ -66,6 +91,10 @@ extension AlternateCharacterKey.CharacterButton {
     }
 
     @objc func cancelPress() {
+        if dictating {
+            dictating = false
+            voiceKey?.remote.cancel()
+        }
         resetFlickVisual()
         holdTimer?.invalidate()
         holdTimer = nil

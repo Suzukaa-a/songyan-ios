@@ -282,6 +282,7 @@ struct KeyboardAuthoredPageKey: View {
             // A page-level action has no engine face; the tap is routed through the action table
             // (the kana gestures reach the kana handler there), so the face only picks the tone.
             return .cycleLayout
+        case .voice: return .dictation
         }
     }
 

@@ -66,6 +66,15 @@ public extension LayoutKey {
     }
 }
 
+public extension LayoutOption {
+    /// An option that still shows the text it typed takes the dictation key's name with its action.
+    func settingAction(_ action: LayoutAction) -> LayoutOption {
+        let named = action.type == .voice && (label.isEmpty || label == self.action.value)
+        return LayoutOption(
+            label: named ? KeyLabelPolicy.voiceTitle(script: .simplifiedChinese) : label, action: action)
+    }
+}
+
 public extension LayoutAction.PageJump {
     /// The title of the page a jump opens, the same as that page's own switch key.
     var pageLabel: String { page == .symbols ? "符号" : "123" }
@@ -81,7 +90,7 @@ public extension LayoutAction.Kind {
         if allowsFunctionActions {
             kinds += [
                 .space, .enter, .backspace, .globe, .modeSwitch, .shift, .pageSwitch, .languageSwitch, .symbolLock,
-                .symbolLibrary, .clearInput,
+                .symbolLibrary, .clearInput, .voice,
             ]
             if allowsJump { kinds.append(.layoutPageSwitch) }
         }
