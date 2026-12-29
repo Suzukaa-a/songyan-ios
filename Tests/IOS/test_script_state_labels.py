@@ -13,7 +13,7 @@ KEYS = {
     "zh_tw": "script.state.taiwan",
     "zh_hk": "script.state.hongKong",
 }
-LANGUAGES = ("zh-Hans", "zh-Hant", "ja")
+LANGUAGES = ("zh-Hans", "zh-Hant", "ja", "en")
 
 
 def production_source():

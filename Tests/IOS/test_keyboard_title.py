@@ -14,7 +14,7 @@ KEYS = {
     "cangjie26": "layout.name.cangjie26",
     "romaji26": "layout.name.romaji26",
 }
-LANGUAGES = ("zh-Hans", "zh-Hant", "ja")
+LANGUAGES = ("zh-Hans", "zh-Hant", "ja", "en")
 
 
 def production_source():
@@ -24,7 +24,7 @@ def production_source():
 
 @unittest.skipUnless(sys.platform == "darwin", "requires the macOS Swift toolchain")
 class KeyboardTitleTests(unittest.TestCase):
-    def test_bundled_physical_boards_are_named_in_three_languages(self):
+    def test_bundled_physical_boards_are_named_in_four_languages(self):
         self.assertTrue(CATALOG.exists(), "the shared string catalog must exist")
         catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
         self.assertTrue(

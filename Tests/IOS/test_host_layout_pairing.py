@@ -11,7 +11,7 @@ COMPOSITION = ROOT / "Apps/HostApp/KeyboardCompositionView.swift"
 CATALOG = ROOT / "Resources/Localizable.xcstrings"
 START = "extension KeyboardLayoutKind {"
 END = "/// Names the keyboards a layout or page is paired with."
-LANGUAGES = ("zh-Hans", "zh-Hant", "ja")
+LANGUAGES = ("zh-Hans", "zh-Hant", "ja", "en")
 
 
 def production_source():
