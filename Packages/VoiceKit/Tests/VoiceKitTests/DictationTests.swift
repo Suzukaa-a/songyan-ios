@@ -36,6 +36,25 @@ final class DictationTests: XCTestCase {
         XCTAssertTrue(interrupted)
     }
 
+    func testAsrErrorCodeMapsAllSevenNativeCodes() {
+        let expected: [(Int32, AsrErrorCode)] = [
+            (-1, .invalid),
+            (-2, .io),
+            (-3, .format),
+            (-4, .limit),
+            (-5, .noAudio),
+            (-6, .memory),
+            (-7, .cancelled),
+        ]
+        XCTAssertEqual(AsrErrorCode.allCases.count, 7)
+        for (status, code) in expected {
+            XCTAssertEqual(AsrErrorCode(status: status), code)
+            XCTAssertEqual(code.rawValue, status)
+        }
+        XCTAssertEqual(AsrErrorCode(status: -99), .invalid)
+        XCTAssertEqual(AsrErrorCode(status: 0), .invalid)
+    }
+
     func testMixedLanguageTextUsesChinesePunctuationAndTheChosenSpacing() {
         let heard = "请打开 wifi,然后把 usb插上."
         XCTAssertEqual(Dictation.format(heard, spaced: false), "请打开wifi，然后把USB插上。")

@@ -10,7 +10,7 @@ extern "C" {
 #pragma GCC visibility push(default)
 
 typedef struct sy_voice sy_voice;
-sy_voice* sy_voice_open(const char* folder, int polish, int spaced, int keyboard, int (*cancelled)(void*));
+sy_voice* sy_voice_open(const char* folder, int polish, int spaced, int keyboard, int (*cancelled)(void*), int* status_out);
 void sy_voice_close(sy_voice* voice);
 void sy_voice_enable_review(sy_voice* voice);
 int sy_voice_append(sy_voice* voice, const uint8_t* bytes, size_t size);
