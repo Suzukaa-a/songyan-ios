@@ -24017,6 +24017,12 @@
             "state": "translated",
             "value": "開啟「語音輸入」後才能顯示麥克風。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on \"Voice input\" to show the microphone."
+          }
         }
       }
     },
@@ -43814,6 +43820,12 @@
             "state": "translated",
             "value": "指令碼 擴充功能 外掛 自動化"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "scripts extensions plugins automation"
+          }
         }
       }
     },
@@ -46535,6 +46547,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "語音輸入 語音 麥克風 聽寫 辨識 語音模型 後處理"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "voice input speech microphone dictation recognition voice model post-processing"
           }
         }
       }
@@ -49296,6 +49314,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入方案 方案 方案包 匯入 拼音 五筆 倉頡 粵拼"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "input schemes import package pinyin wubi cangjie jyutping"
           }
         }
       }

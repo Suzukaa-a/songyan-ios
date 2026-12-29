@@ -36,7 +36,7 @@
 - 从 GitHub 下载输入方案更快。
 - 英文模式查找拼写建议时，不再拖慢后面的按键。
 - 输入网址时，空格旁边有「.」和「/」。
-- 设置搜索可以直接找到「语音输入」「输入方案」和「脚本」；未打开「语音输入」时，「工具栏」页会直接提供入口。
+- 设置搜索可以找到「语音输入」「输入方案」和「脚本」。
 - 移除「在网页上编辑外观」。
 
 ### 修复
@@ -92,7 +92,7 @@
 - Input schemes download faster from GitHub.
 - Looking up spelling suggestions in English mode no longer delays the next key.
 - Web address fields have "." and "/" beside the space bar.
-- Settings search now finds Voice Input, Input Schemes, and Scripts; Toolbar settings link to Voice Input while it is turned off.
+- Settings search finds Voice input, Input Schemes and Scripts.
 - Removed the web appearance editor.
 
 ### Fixed
