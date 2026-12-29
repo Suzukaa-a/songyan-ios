@@ -35,10 +35,12 @@ struct ScriptAddonBridge: Sendable {
         }
         guard status == SONGYAN_SCRIPT_OK else {
             songyan_script_header_free(&header)
-            throw BridgeError.header(message: Self.text(failure), line: Int(failure.line))
+            throw BridgeError.header(
+                message: ScriptBridgeMarshalling.headerErrorMessage(from: failure),
+                line: Int(failure.line))
         }
         defer { songyan_script_header_free(&header) }
-        return Self.declarations(from: header)
+        return ScriptBridgeMarshalling.declarations(from: header)
     }
 
     // MARK: - Try run
@@ -92,7 +94,9 @@ struct ScriptAddonBridge: Sendable {
                 defer { songyan_script_run_result_free(&result) }
                 collector.lines.forEach(onLog)
                 if result.error == SONGYAN_SCRIPT_OK && step != SONGYAN_SCRIPT_STEP_INVALID {
-                    return TryRunResult(outputs: Self.strings(result), logs: collector.lines, failure: nil)
+                    return TryRunResult(
+                        outputs: ScriptBridgeMarshalling.outputs(from: result),
+                        logs: collector.lines, failure: nil)
                 }
                 if step == SONGYAN_SCRIPT_STEP_INVALID {
                     return TryRunResult(outputs: [], logs: collector.lines, failure: .invalidConfiguration)
@@ -113,36 +117,6 @@ struct ScriptAddonBridge: Sendable {
     }
 
     // MARK: - Marshalling
-
-    private static func declarations(from header: songyan_script_header) -> ScriptDeclarations {
-        let hosts = (0..<header.connect_count).map { String(cString: header.connects[$0]!) }
-        let settings = (0..<header.setting_count).map { index -> ScriptDeclarations.Setting in
-            let setting = header.settings[index]
-            let kind: ScriptDeclarations.SettingKind =
-                switch setting.kind {
-                case SONGYAN_SCRIPT_SETTING_URL: .url
-                case SONGYAN_SCRIPT_SETTING_CHOICE: .choice
-                default: .text
-                }
-            let options = (0..<Int(setting.option_count)).map {
-                String(cString: setting.options[$0]!)
-            }
-            return ScriptDeclarations.Setting(
-                key: String(cString: setting.key), kind: kind,
-                label: String(cString: setting.label), options: options)
-        }
-        let secrets = (0..<header.secret_count).map { index in
-            ScriptDeclarations.Secret(
-                key: String(cString: header.secrets[index].key),
-                label: String(cString: header.secrets[index].label))
-        }
-        return ScriptDeclarations(
-            apiVersion: Int(header.api), name: String(cString: header.name),
-            summary: header.description.map { String(cString: $0) }, connectHosts: hosts,
-            settings: settings, secrets: secrets,
-            needsAudio: header.needs & SONGYAN_SCRIPT_CAPABILITY_AUDIO.rawValue != 0,
-            timeoutSeconds: header.timeout_seconds > 0 ? Int(header.timeout_seconds) : nil)
-    }
 
     /// Maps the shared result to what the try box can say. The host's own reason is more specific
     /// than the bridge's single network code, so it wins when both are present.
@@ -172,22 +146,6 @@ struct ScriptAddonBridge: Sendable {
         }
     }
 
-    fileprivate static func text(_ failure: songyan_script_header_error) -> String {
-        var failure = failure
-        return withUnsafePointer(to: &failure.message) { pointer in
-            pointer.withMemoryRebound(to: CChar.self, capacity: 256) { String(cString: $0) }
-        }
-    }
-
-    private static func strings(_ result: songyan_script_run_result) -> [String] {
-        (0..<result.output_count).map { index in
-            guard let pointer = result.outputs?[index] else { return "" }
-            let length = result.output_lengths?[index] ?? 0
-            let raw = UnsafeRawBufferPointer(start: pointer, count: length)
-            return String(decoding: raw.bindMemory(to: UInt8.self), as: UTF8.self)
-        }
-    }
-
     private final class LogCollector {
         var lines: [String] = []
     }
@@ -210,7 +168,9 @@ struct ScriptAddonBridge: Sendable {
             }
             header.initialize(to: value)
             guard status == SONGYAN_SCRIPT_OK else {
-                throw BridgeError.header(message: ScriptAddonBridge.text(failure), line: Int(failure.line))
+                throw BridgeError.header(
+                    message: ScriptBridgeMarshalling.headerErrorMessage(from: failure),
+                    line: Int(failure.line))
             }
         }
 

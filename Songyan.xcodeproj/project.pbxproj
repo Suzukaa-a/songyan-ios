@@ -300,6 +300,9 @@
 		ST2611180000000000000029 /* ScriptFetchHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = ST2611180000000000000028 /* ScriptFetchHost.swift */; };
 		ST2611180000000000000030 /* ScriptFetchHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = ST2611180000000000000028 /* ScriptFetchHost.swift */; };
 		ST2611180000000000000032 /* ScriptFetchHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = ST2611180000000000000028 /* ScriptFetchHost.swift */; };
+		ST2611180000000000000034 /* ScriptBridgeMarshalling.swift in Sources */ = {isa = PBXBuildFile; fileRef = ST2611180000000000000033 /* ScriptBridgeMarshalling.swift */; };
+		ST2611180000000000000035 /* ScriptBridgeMarshalling.swift in Sources */ = {isa = PBXBuildFile; fileRef = ST2611180000000000000033 /* ScriptBridgeMarshalling.swift */; };
+		ST2611180000000000000036 /* ScriptBridgeMarshalling.swift in Sources */ = {isa = PBXBuildFile; fileRef = ST2611180000000000000033 /* ScriptBridgeMarshalling.swift */; };
 		SY2612030000000000000003 /* SongyanPinyinSettingsCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = SY2612030000000000000001 /* SongyanPinyinSettingsCenter.swift */; };
 		SY2612030000000000000004 /* SongyanPinyinSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SY2612030000000000000002 /* SongyanPinyinSettingsView.swift */; };
 		SY2612080000000000000002 /* HotwordsSyncCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = SY2612080000000000000001 /* HotwordsSyncCenter.swift */; };
@@ -540,6 +543,7 @@
 		ST2611180000000000000024 /* Tests/ScriptTool/ToolPanelDriverStub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/ScriptTool/ToolPanelDriverStub.swift; sourceTree = SOURCE_ROOT; };
 		ST2611180000000000000026 /* Tests/ScriptTool/ScriptNetworkingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/ScriptTool/ScriptNetworkingTests.swift; sourceTree = SOURCE_ROOT; };
 		ST2611180000000000000028 /* ScriptFetchHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptFetchHost.swift; sourceTree = "<group>"; };
+		ST2611180000000000000033 /* ScriptBridgeMarshalling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptBridgeMarshalling.swift; sourceTree = "<group>"; };
 		SY2612030000000000000001 /* SongyanPinyinSettingsCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongyanPinyinSettingsCenter.swift; sourceTree = "<group>"; };
 		SY2612030000000000000002 /* SongyanPinyinSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongyanPinyinSettingsView.swift; sourceTree = "<group>"; };
 		SY2612080000000000000001 /* HotwordsSyncCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotwordsSyncCenter.swift; sourceTree = "<group>"; };
@@ -763,6 +767,7 @@
 			isa = PBXGroup;
 			children = (
 				ST2611180000000000000028 /* ScriptFetchHost.swift */,
+				ST2611180000000000000033 /* ScriptBridgeMarshalling.swift */,
 				A0000000000000000000000034 /* KeyboardController.swift */,
 				A0000000000000000000000037 /* KeyboardPanelView.swift */,
 				CA6B3B07DA234E47A79863C6 /* EngineOwnershipCoordinator.swift */,
@@ -1172,6 +1177,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				ST2611180000000000000032 /* ScriptFetchHost.swift in Sources */,
+				ST2611180000000000000036 /* ScriptBridgeMarshalling.swift in Sources */,
 				HE2611180000000000000011 /* ScriptAddonBridge.swift in Sources */,
 				HE2611180000000000000012 /* ScriptAddonCenter.swift in Sources */,
 				HE2611180000000000000013 /* ScriptAddonCenterView.swift in Sources */,
@@ -1418,6 +1424,7 @@
 				ST2611180000000000000013 /* Tools/Script/src/fetch.c in Sources */,
 				ST2611180000000000000014 /* ScriptTextTool.swift in Sources */,
 				ST2611180000000000000029 /* ScriptFetchHost.swift in Sources */,
+				ST2611180000000000000034 /* ScriptBridgeMarshalling.swift in Sources */,
 				SA2611180000000000000011 /* ScriptAddonCatalog.swift in Sources */,
 				SA2611180000000000000012 /* ScriptAddonDirectory.swift in Sources */,
 				ST2611180000000000000015 /* ScriptToolRuntimeExtension.swift in Sources */,
@@ -1445,6 +1452,7 @@
 				SC2611180000000000000016 /* Tests/ScriptContract/ScriptContractTests.swift in Sources */,
 				ST2611180000000000000017 /* ScriptTextTool.swift in Sources */,
 				ST2611180000000000000030 /* ScriptFetchHost.swift in Sources */,
+				ST2611180000000000000035 /* ScriptBridgeMarshalling.swift in Sources */,
 				SA2611180000000000000013 /* ScriptAddonCatalog.swift in Sources */,
 				SA2611180000000000000014 /* Tests/ScriptTool/ScriptAddonCatalogTests.swift in Sources */,
 				ST2611180000000000000018 /* ToolDocumentGateway.swift in Sources */,

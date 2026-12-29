@@ -1,4 +1,5 @@
 import Darwin
+import ScriptAddonKit
 import XCTest
 
 // The shared contract and runner are compiled into this bundle from Tools/Script/src. main.c is
@@ -224,5 +225,168 @@ final class ScriptContractTests: XCTestCase {
         }
         print("execution cases: \(cases.count). (shared Tools/Script/tests/execution/cases)")
         XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
+    }
+
+    func testDeclarationsMappingFromParsedHeader() {
+        let richSource = """
+            // @api 1
+            // @name 翻译助手
+            // @description 调用远程接口翻译文本
+            // @connect API.Example.COM
+            // @connect backup.example.org
+            // @setting endpoint url 接口地址
+            // @setting tone choice 语气
+            // @option tone 正式
+            // @option tone 轻松
+            // @setting prompt text 提示词
+            // @secret api_key API 密钥
+            // @input audio
+            // @timeout 90
+            export default async ({ text }) => [text];
+            """
+        var richHeader = songyan_script_header()
+        var richError = songyan_script_header_error()
+        let richBytes = Array(richSource.utf8)
+        let richStatus = richBytes.withUnsafeBytes { raw in
+            songyan_script_header_parse(
+                raw.baseAddress?.assumingMemoryBound(to: CChar.self), richBytes.count,
+                &richHeader, &richError)
+        }
+        XCTAssertEqual(richStatus, SONGYAN_SCRIPT_OK)
+        defer { songyan_script_header_free(&richHeader) }
+
+        let rich = ScriptBridgeMarshalling.declarations(from: richHeader)
+        XCTAssertEqual(rich.apiVersion, 1)
+        XCTAssertEqual(rich.name, "翻译助手")
+        XCTAssertEqual(rich.summary, "调用远程接口翻译文本")
+        XCTAssertEqual(rich.connectHosts, ["api.example.com", "backup.example.org"])
+        XCTAssertEqual(
+            rich.settings,
+            [
+                ScriptDeclarations.Setting(key: "endpoint", kind: .url, label: "接口地址"),
+                ScriptDeclarations.Setting(
+                    key: "tone", kind: .choice, label: "语气", options: ["正式", "轻松"]),
+                ScriptDeclarations.Setting(key: "prompt", kind: .text, label: "提示词"),
+            ])
+        XCTAssertEqual(rich.secrets, [ScriptDeclarations.Secret(key: "api_key", label: "API 密钥")])
+        XCTAssertTrue(rich.needsAudio)
+        XCTAssertEqual(rich.timeoutSeconds, 90)
+
+        let minimalSource = """
+            // @api 1
+            // @name 最小脚本
+            export default async ({ text }) => [text];
+            """
+        var minimalHeader = songyan_script_header()
+        var minimalError = songyan_script_header_error()
+        let minimalBytes = Array(minimalSource.utf8)
+        let minimalStatus = minimalBytes.withUnsafeBytes { raw in
+            songyan_script_header_parse(
+                raw.baseAddress?.assumingMemoryBound(to: CChar.self), minimalBytes.count,
+                &minimalHeader, &minimalError)
+        }
+        XCTAssertEqual(minimalStatus, SONGYAN_SCRIPT_OK)
+        defer { songyan_script_header_free(&minimalHeader) }
+
+        let minimal = ScriptBridgeMarshalling.declarations(from: minimalHeader)
+        XCTAssertEqual(minimal.apiVersion, 1)
+        XCTAssertEqual(minimal.name, "最小脚本")
+        XCTAssertNil(minimal.summary)
+        XCTAssertEqual(minimal.connectHosts, [])
+        XCTAssertEqual(minimal.settings, [])
+        XCTAssertEqual(minimal.secrets, [])
+        XCTAssertFalse(minimal.needsAudio)
+        XCTAssertNil(minimal.timeoutSeconds)
+    }
+
+    func testOutputsDecodingFromRunResult() {
+        let empty = songyan_script_run_result()
+        XCTAssertEqual(ScriptBridgeMarshalling.outputs(from: empty), [])
+
+        var first = Array("你好，松烟！🚀".utf8).map(CChar.init(bitPattern:))
+        var zeroLength: [CChar] = [0]
+        var truncated = Array("hello-ignored".utf8).map(CChar.init(bitPattern:))
+
+        first.withUnsafeMutableBufferPointer { firstBuffer in
+            zeroLength.withUnsafeMutableBufferPointer { zeroBuffer in
+                truncated.withUnsafeMutableBufferPointer { truncatedBuffer in
+                    var pointers: [UnsafeMutablePointer<CChar>?] = [
+                        firstBuffer.baseAddress,
+                        zeroBuffer.baseAddress,
+                        nil,
+                        truncatedBuffer.baseAddress,
+                    ]
+                    var lengths: [Int] = [firstBuffer.count, 0, 5, 5]
+
+                    pointers.withUnsafeMutableBufferPointer { outputsBuffer in
+                        lengths.withUnsafeMutableBufferPointer { lengthsBuffer in
+                            var nilLengths = songyan_script_run_result()
+                            nilLengths.outputs = outputsBuffer.baseAddress
+                            nilLengths.output_lengths = nil
+                            nilLengths.output_count = outputsBuffer.count
+                            XCTAssertEqual(ScriptBridgeMarshalling.outputs(from: nilLengths), [])
+
+                            var nilOutputs = songyan_script_run_result()
+                            nilOutputs.outputs = nil
+                            nilOutputs.output_lengths = lengthsBuffer.baseAddress
+                            nilOutputs.output_count = outputsBuffer.count
+                            XCTAssertEqual(ScriptBridgeMarshalling.outputs(from: nilOutputs), [])
+
+                            var zeroCount = songyan_script_run_result()
+                            zeroCount.outputs = outputsBuffer.baseAddress
+                            zeroCount.output_lengths = lengthsBuffer.baseAddress
+                            zeroCount.output_count = 0
+                            XCTAssertEqual(ScriptBridgeMarshalling.outputs(from: zeroCount), [])
+
+                            var valid = songyan_script_run_result()
+                            valid.outputs = outputsBuffer.baseAddress
+                            valid.output_lengths = lengthsBuffer.baseAddress
+                            valid.output_count = outputsBuffer.count
+                            XCTAssertEqual(
+                                ScriptBridgeMarshalling.outputs(from: valid),
+                                ["你好，松烟！🚀", "", "", "hello"])
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testHeaderErrorMessageDecoding() {
+        var parsedHeader = songyan_script_header()
+        var parsedError = songyan_script_header_error()
+        let invalidSource = Array("// @unknown value\nexport default () => [];\n".utf8)
+        let status = invalidSource.withUnsafeBytes { raw in
+            songyan_script_header_parse(
+                raw.baseAddress?.assumingMemoryBound(to: CChar.self), invalidSource.count,
+                &parsedHeader, &parsedError)
+        }
+        songyan_script_header_free(&parsedHeader)
+        XCTAssertEqual(status, SONGYAN_SCRIPT_ERROR_HEADER)
+        XCTAssertEqual(parsedError.line, 1)
+        XCTAssertFalse(ScriptBridgeMarshalling.headerErrorMessage(from: parsedError).isEmpty)
+
+        var nulTerminated = songyan_script_header_error()
+        withUnsafeMutableBytes(of: &nulTerminated.message) { raw in
+            for index in 0..<raw.count { raw[index] = UInt8(ascii: "x") }
+            let messageBytes = Array("missing @name".utf8)
+            raw.copyBytes(from: messageBytes)
+            raw[messageBytes.count] = 0
+        }
+        XCTAssertEqual(
+            ScriptBridgeMarshalling.headerErrorMessage(from: nulTerminated),
+            "missing @name")
+
+        let emptyError = songyan_script_header_error()
+        XCTAssertEqual(ScriptBridgeMarshalling.headerErrorMessage(from: emptyError), "")
+
+        var fullBufferError = songyan_script_header_error()
+        let fullLength = MemoryLayout.size(ofValue: fullBufferError.message)
+        withUnsafeMutableBytes(of: &fullBufferError.message) { raw in
+            for index in 0..<raw.count { raw[index] = UInt8(ascii: "A") }
+        }
+        XCTAssertEqual(
+            ScriptBridgeMarshalling.headerErrorMessage(from: fullBufferError),
+            String(repeating: "A", count: fullLength))
     }
 }
