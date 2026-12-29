@@ -43483,6 +43483,28 @@
         }
       }
     },
+    "高级宽度阈值": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "詳細な幅のしきい値"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高级宽度阈值"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高階寬度閾值"
+          }
+        }
+      }
+    },
     "麦克风打不开，请检查录音权限。": {
       "localizations": {
         "ja": {

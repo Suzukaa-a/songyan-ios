@@ -56,9 +56,12 @@ struct InputOptionsView: View {
         var id: OptionPreferenceKey { OptionPreferenceKey(descriptor) }
     }
 
+    @StateObject private var userKeyboardCenter = UserKeyboardCenter.scoped(to: .active)
     @State private var rows: [OptionRow] = []
     @State private var hasActiveScheme = true
     @State private var isSongyanPinyinActive = false
+    @State private var publishedKeyboards: [PublishedKeyboard] = []
+    @State private var activeSchemaIDs: [String] = []
     @State private var loadError: String?
     @State private var saveErrors: [OptionPreferenceKey: String] = [:]
     @State private var saveRequests: [OptionPreferenceKey: UUID] = [:]
@@ -130,6 +133,7 @@ struct InputOptionsView: View {
     @State private var middleGapDraft = Double(WideMiddleGap.defaultPercent)
     @State private var splitModeDraft = KeyboardSplitMode.layout
     @State private var sideMarginPercentDraft = KeyboardWidthSettings.defaultSideMarginPercent
+    @State private var advancedWidthExpanded = false
 
     var body: some View {
         List {
@@ -217,7 +221,9 @@ struct InputOptionsView: View {
                 .accessibilityIdentifier("inputOptions.commitUndo")
             }
             keyboardHeightSection
-            readingPlacementSection
+            if showReadingPlacement {
+                readingPlacementSection
+            }
             if UIDevice.current.userInterfaceIdiom == .phone {
                 oneHandSection
                 Section {
@@ -242,19 +248,21 @@ struct InputOptionsView: View {
                 wideDockSection
                 keyboardWidthSection
             }
-            Section {
-                NavigationLink {
-                    ShuangpinHintManagementView()
-                } label: {
-                    HStack {
-                        Text("双拼提示")
-                        Spacer()
-                        Text(shuangpinStatusSummary)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+            if showShuangpinHints {
+                Section {
+                    NavigationLink {
+                        ShuangpinHintManagementView()
+                    } label: {
+                        HStack {
+                            Text("双拼提示")
+                            Spacer()
+                            Text(shuangpinStatusSummary)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
+                    .accessibilityIdentifier("inputOptions.shuangpinHints")
                 }
-                .accessibilityIdentifier("inputOptions.shuangpinHints")
             }
             feedbackSection
             keyFeelSection
@@ -267,6 +275,7 @@ struct InputOptionsView: View {
         .task {
             reloadWideDocks()
             reloadWidthSettings()
+            await userKeyboardCenter.refresh()
             await reload()
         }
         .onDisappear {
@@ -274,6 +283,52 @@ struct InputOptionsView: View {
             loadRequest = UUID()
             saveRequests = [:]
         }
+    }
+
+    private var effectivePublishedKeyboards: [PublishedKeyboard] {
+        var result = publishedKeyboards
+        var seen = Set(result.map(\.id))
+        for keyboard in userKeyboardCenter.publishedKeyboards {
+            let published = keyboard.published
+            if seen.insert(published.id).inserted {
+                result.append(published)
+            }
+        }
+        return result
+    }
+
+    private var effectiveSchemaIDs: Set<String> {
+        var ids = Set(activeSchemaIDs)
+        for keyboard in userKeyboardCenter.publishedKeyboards {
+            ids.insert(keyboard.inputMethodID)
+        }
+        return ids
+    }
+
+    private var showShuangpinHints: Bool {
+        if shuangpinHintManager.isEnabled { return true }
+        return effectiveSchemaIDs.contains(where: Self.isShuangpinSchemaID)
+    }
+
+    private var showReadingPlacement: Bool {
+        if ReadingPlacement.resolve(readingPlacementValue) != .row { return true }
+        return effectivePublishedKeyboards.contains { $0.layout == .merged14 || $0.layout == .merged18 }
+    }
+
+    private var showKanaFlickOnly: Bool {
+        if kanaFlickOnly != KeyboardKana12Preferences.defaultFlickOnly { return true }
+        return effectivePublishedKeyboards.contains { $0.board == "kana12" }
+    }
+
+    private static func isShuangpinSchemaID(_ schemaID: String) -> Bool {
+        if SongyanGlideProfile.from(schemaID: schemaID)?.isShuangpin == true { return true }
+        if schemaID == BuiltinTemplateSchemas.flypy { return true }
+        let lower = schemaID.lowercased()
+        return lower.contains("double_pinyin")
+            || lower.contains("shuangpin")
+            || lower.contains("flypy")
+            || lower.contains("ziranma")
+            || lower.contains("mspy")
     }
 
     private var shuangpinStatusSummary: String {
@@ -433,67 +488,71 @@ struct InputOptionsView: View {
             }
             .onChange(of: splitModeDraft) { _, mode in KeyboardWidthPreferences.set(splitMode: mode) }
             .accessibilityIdentifier("inputOptions.splitMode")
-            widthRow(
-                title: String(localized: "拆分判定宽度"),
-                subtitle: String(localized: "键盘宽度超过 \(Int(splitWidthDraft)) pt 时自动拆分"),
-                value: $splitWidthDraft,
-                range: Double(
-                    KeyboardWidthSettings.splitWidthRange.lowerBound)...Double(
-                        KeyboardWidthSettings.splitWidthRange.upperBound),
-                step: Double(KeyboardWidthSettings.splitWidthStep),
-                isDefault: Int(splitWidthDraft) == KeyboardWidthSettings.defaultSplitWidth,
-                identifier: "inputOptions.splitWidth",
-                commit: { KeyboardWidthPreferences.set(splitWidth: Int($0)) },
-                reset: {
-                    splitWidthDraft = Double(KeyboardWidthSettings.defaultSplitWidth)
-                    KeyboardWidthPreferences.set(splitWidth: KeyboardWidthSettings.defaultSplitWidth)
-                })
-            widthRow(
-                title: String(localized: "留白判定宽度"),
-                subtitle: String(localized: "键盘宽度超过 \(Int(marginWidthDraft)) pt 时两侧留白"),
-                value: $marginWidthDraft,
-                range: Double(
-                    KeyboardWidthSettings.splitWidthRange.lowerBound)...Double(
-                        KeyboardWidthSettings.splitWidthRange.upperBound),
-                step: Double(KeyboardWidthSettings.splitWidthStep),
-                isDefault: Int(marginWidthDraft) == KeyboardWidthSettings.defaultSplitWidth,
-                identifier: "inputOptions.marginWidth",
-                commit: { KeyboardWidthPreferences.set(marginWidth: Int($0)) },
-                reset: {
-                    marginWidthDraft = Double(KeyboardWidthSettings.defaultSplitWidth)
-                    KeyboardWidthPreferences.set(marginWidth: KeyboardWidthSettings.defaultSplitWidth)
-                })
-            widthRow(
-                title: String(localized: "宽屏中间间距"),
-                subtitle: String(
-                    localized: "键盘宽 1000 pt 时约 \(Int(middleGapDraft * 10)) pt，越宽越大"),
-                value: $middleGapDraft,
-                range: Double(WideMiddleGap.percentRange.lowerBound)...Double(WideMiddleGap.percentRange.upperBound),
-                step: Double(WideMiddleGap.percentStep),
-                isDefault: Int(middleGapDraft) == WideMiddleGap.defaultPercent,
-                identifier: "inputOptions.middleGap",
-                commit: { KeyboardWidthPreferences.set(middleGapPercent: Int($0)) },
-                reset: {
-                    middleGapDraft = Double(WideMiddleGap.defaultPercent)
-                    KeyboardWidthPreferences.set(middleGapPercent: WideMiddleGap.defaultPercent)
-                })
-            widthRow(
-                title: String(localized: "大屏两侧留白"),
-                subtitle: sideMarginPercentDraft == 0
-                    ? String(localized: "无")
-                    : String(
-                        localized:
-                            "宽度的 \(sideMarginPercentDraft.formatted(.number.precision(.fractionLength(0...1))))%"),
-                value: $sideMarginPercentDraft,
-                range: KeyboardWidthSettings.sideMarginPercentRange,
-                step: KeyboardWidthSettings.sideMarginPercentStep,
-                isDefault: sideMarginPercentDraft == KeyboardWidthSettings.defaultSideMarginPercent,
-                identifier: "inputOptions.sideMargin",
-                commit: { KeyboardWidthPreferences.set(sideMarginPercent: $0) },
-                reset: {
-                    sideMarginPercentDraft = KeyboardWidthSettings.defaultSideMarginPercent
-                    KeyboardWidthPreferences.resetSideMargin()
-                })
+            DisclosureGroup(String(localized: "高级宽度阈值"), isExpanded: $advancedWidthExpanded) {
+                widthRow(
+                    title: String(localized: "拆分判定宽度"),
+                    subtitle: String(localized: "键盘宽度超过 \(Int(splitWidthDraft)) pt 时自动拆分"),
+                    value: $splitWidthDraft,
+                    range: Double(
+                        KeyboardWidthSettings.splitWidthRange.lowerBound)...Double(
+                            KeyboardWidthSettings.splitWidthRange.upperBound),
+                    step: Double(KeyboardWidthSettings.splitWidthStep),
+                    isDefault: Int(splitWidthDraft) == KeyboardWidthSettings.defaultSplitWidth,
+                    identifier: "inputOptions.splitWidth",
+                    commit: { KeyboardWidthPreferences.set(splitWidth: Int($0)) },
+                    reset: {
+                        splitWidthDraft = Double(KeyboardWidthSettings.defaultSplitWidth)
+                        KeyboardWidthPreferences.set(splitWidth: KeyboardWidthSettings.defaultSplitWidth)
+                    })
+                widthRow(
+                    title: String(localized: "留白判定宽度"),
+                    subtitle: String(localized: "键盘宽度超过 \(Int(marginWidthDraft)) pt 时两侧留白"),
+                    value: $marginWidthDraft,
+                    range: Double(
+                        KeyboardWidthSettings.splitWidthRange.lowerBound)...Double(
+                            KeyboardWidthSettings.splitWidthRange.upperBound),
+                    step: Double(KeyboardWidthSettings.splitWidthStep),
+                    isDefault: Int(marginWidthDraft) == KeyboardWidthSettings.defaultSplitWidth,
+                    identifier: "inputOptions.marginWidth",
+                    commit: { KeyboardWidthPreferences.set(marginWidth: Int($0)) },
+                    reset: {
+                        marginWidthDraft = Double(KeyboardWidthSettings.defaultSplitWidth)
+                        KeyboardWidthPreferences.set(marginWidth: KeyboardWidthSettings.defaultSplitWidth)
+                    })
+                widthRow(
+                    title: String(localized: "宽屏中间间距"),
+                    subtitle: String(
+                        localized: "键盘宽 1000 pt 时约 \(Int(middleGapDraft * 10)) pt，越宽越大"),
+                    value: $middleGapDraft,
+                    range: Double(WideMiddleGap.percentRange.lowerBound)...Double(
+                        WideMiddleGap.percentRange.upperBound),
+                    step: Double(WideMiddleGap.percentStep),
+                    isDefault: Int(middleGapDraft) == WideMiddleGap.defaultPercent,
+                    identifier: "inputOptions.middleGap",
+                    commit: { KeyboardWidthPreferences.set(middleGapPercent: Int($0)) },
+                    reset: {
+                        middleGapDraft = Double(WideMiddleGap.defaultPercent)
+                        KeyboardWidthPreferences.set(middleGapPercent: WideMiddleGap.defaultPercent)
+                    })
+                widthRow(
+                    title: String(localized: "大屏两侧留白"),
+                    subtitle: sideMarginPercentDraft == 0
+                        ? String(localized: "无")
+                        : String(
+                            localized:
+                                "宽度的 \(sideMarginPercentDraft.formatted(.number.precision(.fractionLength(0...1))))%"),
+                    value: $sideMarginPercentDraft,
+                    range: KeyboardWidthSettings.sideMarginPercentRange,
+                    step: KeyboardWidthSettings.sideMarginPercentStep,
+                    isDefault: sideMarginPercentDraft == KeyboardWidthSettings.defaultSideMarginPercent,
+                    identifier: "inputOptions.sideMargin",
+                    commit: { KeyboardWidthPreferences.set(sideMarginPercent: $0) },
+                    reset: {
+                        sideMarginPercentDraft = KeyboardWidthSettings.defaultSideMarginPercent
+                        KeyboardWidthPreferences.resetSideMargin()
+                    })
+            }
+            .accessibilityIdentifier("inputOptions.advancedWidthThresholds")
         } footer: {
             Text("下次打开键盘时生效。")
         }
@@ -627,10 +686,12 @@ struct InputOptionsView: View {
                 }
             }
             .accessibilityIdentifier("inputOptions.longPressDelay")
-            Toggle(isOn: $kanaFlickOnly) {
-                Text(Kana12Wording.flickOnlyTitle)
+            if showKanaFlickOnly {
+                Toggle(isOn: $kanaFlickOnly) {
+                    Text(Kana12Wording.flickOnlyTitle)
+                }
+                .accessibilityIdentifier("inputOptions.kanaFlickOnly")
             }
-            .accessibilityIdentifier("inputOptions.kanaFlickOnly")
         } header: {
             Text("按键手感")
         } footer: {
@@ -819,6 +880,13 @@ struct InputOptionsView: View {
 
     // MARK: - Data source (same as the keyboard extension)
 
+    private struct ReloadSource: Sendable {
+        let isSongyanPinyin: Bool
+        let entries: [(EngineOptionDescriptor, Bool)]
+        let keyboards: [PublishedKeyboard]
+        let schemaIDs: [String]
+    }
+
     /// Resource metadata uses the read queue; preferences share the save FIFO.
     private func reload() async {
         let request = UUID()
@@ -826,19 +894,38 @@ struct InputOptionsView: View {
         let scope = viewRevision
         loadError = nil
         do {
-            let source = try await KeyboardResourceReadQueue.async {
-                () throws -> (isSongyanPinyin: Bool, entries: [(EngineOptionDescriptor, Bool)])? in
+            let source = try await KeyboardResourceReadQueue.async { () throws -> ReloadSource? in
                 guard let snapshot = try KeyboardRecipeStore.snapshot(selectedOnly: true) else { return nil }
                 let activation = snapshot.activation
+                var enabledKeyboards = activation.keyboards
+                if let selected = activation.selectedKeyboard,
+                    !enabledKeyboards.contains(where: { $0.id == selected.id })
+                {
+                    enabledKeyboards.append(selected)
+                }
+                var enabledSchemaIDs = enabledKeyboards.map(\.schemaID)
+                if let selectedSchemaID = activation.selectedSchemaID,
+                    !enabledSchemaIDs.contains(selectedSchemaID)
+                {
+                    enabledSchemaIDs.append(selectedSchemaID)
+                }
                 let activeSchemas = Set(
                     activation.requiredSchemaIDs + (activation.selectedSchemaID.map { [$0] } ?? []))
                 if SongyanPinyinScheme.isSongyanPinyin(schemaIDs: Array(activeSchemas)) {
-                    return (true, [])
+                    return ReloadSource(
+                        isSongyanPinyin: true,
+                        entries: [],
+                        keyboards: enabledKeyboards,
+                        schemaIDs: enabledSchemaIDs)
                 }
                 // Only read capabilities of the selected schema; without a selection, the first required schema
                 // (same order as runtime selectSchema).
                 guard let schemaID = activation.selectedSchemaID ?? activation.requiredSchemaIDs.first else {
-                    return (false, [])
+                    return ReloadSource(
+                        isSongyanPinyin: false,
+                        entries: [],
+                        keyboards: enabledKeyboards,
+                        schemaIDs: enabledSchemaIDs)
                 }
                 let descriptors = Self.readDescriptors(
                     resourceID: activation.resourceID,
@@ -853,7 +940,11 @@ struct InputOptionsView: View {
                             compiledDirectory: snapshot.build)
                     )
                 }
-                return (false, entries)
+                return ReloadSource(
+                    isSongyanPinyin: false,
+                    entries: entries,
+                    keyboards: enabledKeyboards,
+                    schemaIDs: enabledSchemaIDs)
             }
             guard viewRevision == scope, loadRequest == request, !Task.isCancelled else { return }
             let loaded = try await OptionPersistenceIO.enqueue { () throws -> [OptionRow]? in
@@ -871,6 +962,8 @@ struct InputOptionsView: View {
             }.value
             guard viewRevision == scope, loadRequest == request, !Task.isCancelled else { return }
             isSongyanPinyinActive = source?.isSongyanPinyin == true
+            publishedKeyboards = source?.keyboards ?? []
+            activeSchemaIDs = source?.schemaIDs ?? []
             hasActiveScheme = loaded != nil
             rows = loaded ?? []
         } catch {
