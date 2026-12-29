@@ -31,7 +31,7 @@
 ## 松烟拼音、词库与端侧模型
 
 <p align="center">
-  <img src=".github/screenshots/lm-demo.gif" width="820" alt="松烟拼音与端侧语言模型演示 — 热词长句、生僻字整句重排与上屏预测">
+  <img src=".github/screenshots/lm-demo.webp" width="820" alt="松烟拼音与端侧语言模型演示 — 热词长句、生僻字整句重排与上屏预测">
 </p>
 
 安装包内置**松烟拼音**，首次打开自动准备并默认启用。
@@ -68,7 +68,7 @@
 - **离线语音输入**　在「语音输入」里打开「离线识别」，下载模型（约 694 MB）或导入 ZIP 文件，再用「试说一句」试试。在其他 App 里使用时，请为松烟键盘打开「允许完全访问」。按住工具栏的麦克风，等气泡变色后说话。下滑取消，上滑保持听写。松开后可以直接上屏或先校对。
 
 <p align="center">
-  <img src=".github/screenshots/voice-demo.gif" width="820" alt="离线语音输入演示 — 松开直接上屏，或先校对改词再上屏">
+  <img src=".github/screenshots/voice-demo.webp" width="820" alt="离线语音输入演示 — 松开直接上屏，或先校对改词再上屏">
 </p>
 
 - **JavaScript 脚本：** 粘贴或导入 JS 代码扩展键盘能力（如接入自己的大模型润色、翻译），结果先预览再替换或插入，支持撤销。

@@ -31,7 +31,7 @@ English · [简体中文](README.zh-CN.md)
 ## Songyan Pinyin, Dictionaries & On-Device Models
 
 <p align="center">
-  <img src=".github/screenshots/lm-demo.gif" width="820" alt="Songyan Pinyin and on-device LM demo — hotwords, literary whole-sentence reranking, and next-word prediction">
+  <img src=".github/screenshots/lm-demo.webp" width="820" alt="Songyan Pinyin and on-device LM demo — hotwords, literary whole-sentence reranking, and next-word prediction">
 </p>
 
 Songyan bundles **Songyan Pinyin** and prepares it automatically on first launch.
@@ -68,7 +68,7 @@ Songyan bundles **Songyan Pinyin** and prepares it automatically on first launch
 - **Offline dictation**. In **Voice Input**, turn on **Offline recognition**, download the model (about 694 MB) or import its ZIP file, and try it in the app. To use the microphone in other apps, turn on **Allow Full Access** for Songyan. Hold the toolbar microphone and speak when the bubble changes color. Slide down to cancel or up to lock recording. Choose whether to insert text on release or review it first.
 
 <p align="center">
-  <img src=".github/screenshots/voice-demo.gif" width="820" alt="Offline dictation — insert on release, or review and fix a word first">
+  <img src=".github/screenshots/voice-demo.webp" width="820" alt="Offline dictation — insert on release, or review and fix a word first">
 </p>
 
 - **JavaScript scripts:** Add custom JS snippets (for example, calling your own LLM API to polish or translate text) with result preview and undo.
