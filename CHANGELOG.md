@@ -8,6 +8,7 @@
 - 「松烟拼音设置」：调整智能模型、上屏联想预测、简繁、表情和标点，也可以打开「粤语词库」。
 - 「语音输入」支持离线听写。打开「离线识别」下载模型（约 694 MB），再按住工具栏的麦克风说话；松开结束，上滑保持听写，下滑取消。
 - 听写后可以直接上屏，也可以「先校对」：容易听错的词会高亮，轻点就能改选。
+- 「中英文之间加空格」（默认关闭）：听写时在英文两侧各加一个空格。
 - 9 键、14 键和 18 键支持中英混输。
 - 「滑行输入」（默认关闭）：使用松烟拼音时，在字母键上连滑拼写全拼、双拼或英文。
 - 「上屏后提示撤销」（默认关闭）：撤回刚上屏的词，重新选字。
@@ -54,6 +55,7 @@
 - Songyan Pinyin settings: adjust the smart model, next-word prediction, script, emoji and punctuation, or turn on the Cantonese lexicon.
 - Offline dictation in Voice Input. Turn on Offline recognition to download the model (about 694 MB), then hold the toolbar microphone to speak. Release to finish, slide up to keep recording, or slide down to cancel.
 - Insert dictation immediately or review it first. Uncertain words are highlighted; tap one to pick another.
+- Space around English (off by default): put a space on each side of English words in Chinese dictation.
 - Type Chinese and English together on 9-key, 14-key and 18-key layouts.
 - Glide typing (off by default): with Songyan Pinyin, slide across the letters to type full pinyin, double pinyin or English.
 - Post-commit undo (off by default): take back the word you just inserted and choose again.

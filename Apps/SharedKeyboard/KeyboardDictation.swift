@@ -6,6 +6,7 @@ import VoiceKit
 enum VoicePreferences {
     static let enabled = "voice.showMicrophone"
     static let polish = "voice.polish"
+    static let spaced = "voice.spaceAroundEnglish"
     static let reviewBeforeInsert = "voice.reviewBeforeInsert"
     static var defaults: UserDefaults { KeyboardRecipeStore.sharedDefaults() ?? .standard }
     static var isEnabled: Bool { defaults.bool(forKey: enabled) }
@@ -566,6 +567,7 @@ final class VoiceButtonView: UIControl {
         sink = pipe.continuation
         // The editor finishes sentences; a replaced word sits in the middle of one.
         let polish = !replacingWord && VoicePreferences.defaults.bool(forKey: VoicePreferences.polish)
+        let spaced = VoicePreferences.defaults.bool(forKey: VoicePreferences.spaced)
         reviewing = onReview != nil && VoicePreferences.shouldReviewBeforeInsert
         let collectChoices = reviewing
         show(.holding)
@@ -585,7 +587,8 @@ final class VoiceButtonView: UIControl {
         worker = Task { [weak self] in
             do {
                 let result = try await Dictation.recognize(
-                    from: store, polish: polish, audio: pipe.stream, preview: updates, collectChoices: collectChoices)
+                    from: store, polish: polish, spaced: spaced, audio: pipe.stream, preview: updates,
+                    collectChoices: collectChoices)
                 let text = result.text
                 guard let self, self.takeID == token, self.phase == .decoding else { return }
                 guard self.destination?.valid() == true else {

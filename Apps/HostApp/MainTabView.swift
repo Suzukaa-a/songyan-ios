@@ -71,7 +71,7 @@ struct MainTabView: View {
                     } label: {
                         HomeRow(
                             title: String(localized: "语音输入"),
-                            subtitle: String(localized: "语音模型与自动润色"),
+                            subtitle: String(localized: "语音模型与后处理"),
                             systemImage: "mic")
                     }
                     if let songyanID = activeSongyanPinyinPackageID {

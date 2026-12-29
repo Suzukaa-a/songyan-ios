@@ -6197,6 +6197,192 @@ std::string edit_transcript(const syasr_postproc* pp, std::string_view input, Th
   return apply_chinese_itn(out);
 }
 
+// Letters the speaker read out one by one. The recognizer writes every word in
+// lowercase, so an initialism only differs from a word by its spelling.
+std::string initialism(std::string_view word, bool alone) {
+  static constexpr std::string_view known[] = {
+      "ACG", "AED", "AGI", "AI", "AIGC", "API", "APK", "APM", "ASMR", "ASR", "ATM", "AWS",
+      "BMI", "CBA", "CEO", "CFO", "CIA", "CIO", "COO", "CPA", "CPI", "CPU", "DIY", "DNA",
+      "EDM", "EMBA", "EMS", "EP", "EPC", "EQ", "ERP", "ETF", "EU", "EV", "FAQ",
+      "FBI", "GDP", "GPA", "GPU", "GUI", "HDMI", "HIV", "IBM", "ICU", "ID", "IDC", "IDE",
+      "IE", "IMF", "IO", "IP", "IPO", "IPTV", "IQ", "ISBN", "ISO", "ISP", "KOL", "KPI",
+      "LCD", "MBA", "MBTI", "MCU", "MIT", "MRI", "NBA", "NGO", "NPU", "OA", "OCR", "ODM",
+      "OEM", "OK", "OKR", "OLED", "OTA", "OTC", "PUA", "QA", "RNA", "ROI", "SEO", "SOP",
+      "SOS", "SUV", "TPU", "UFC", "UFO", "UGC", "UI", "UID", "UK", "URI", "URL",
+      "USA", "USB", "USD", "USDT", "UTC", "UUID", "UV", "UX", "VIP", "VOA", "WTO", "iOS", "PhD",
+  };
+  // These are also English words, so they need Chinese on both sides.
+  static constexpr std::string_view words[] = {"AA", "ABS", "AR", "ETC", "IT", "LED", "PE", "UPS", "US"};
+  // Abbreviations read as whole words, units and interjections.
+  static constexpr std::string_view lowercase[] = {
+      "brr", "cm", "dr", "ft", "ghz", "grr", "hm", "hmm", "hz", "jr", "kg", "khz", "km", "lb", "lbs", "ltd",
+      "mg", "mhz", "ml", "mm", "mmm", "mph", "mr", "mrs", "ms", "nd", "ng", "nth", "pfft", "pls", "psst", "pst",
+      "rd", "sh", "shh", "shhh", "sr", "st", "th", "thx", "tsk", "vs", "zzz",
+  };
+  const auto same = [word](std::string_view other) {
+    return std::equal(word.begin(), word.end(), other.begin(), other.end(),
+                      [](char a, char b) { return a == (b | 0x20); });
+  };
+  for (const auto item : known) if (same(item)) return std::string(item);
+  if (alone) for (const auto item : words) if (same(item)) return std::string(item);
+  if (word.size() < 2 || word.size() > 6) return {};
+  for (const auto item : lowercase) if (word == item) return {};
+  bool alphabet = word.size() >= 3;
+  for (size_t i = 1; i < word.size(); ++i) alphabet &= word[i] == word[i-1] + 1;
+  if (!alphabet && word.find_first_of("aeiouy") != word.npos) return {};
+  std::string upper(word);
+  for (char& c : upper) c = char(c & ~0x20);
+  return upper;
+}
+
+bool ascii_letter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+bool ascii_digit(char c) { return c >= '0' && c <= '9'; }
+
+// The input is valid UTF-8. CJK ideographs take three bytes up to U+9FFF and four from U+20000.
+bool han_lead(std::string_view s, size_t at) {
+  if (at >= s.size()) return false;
+  const auto a = uint8_t(s[at]);
+  if (a == 0xf0) return at+1 < s.size() && uint8_t(s[at+1]) >= 0xa0;
+  if (at+2 >= s.size()) return false;
+  const auto b = uint8_t(s[at+1]);
+  return (a == 0xe3 && (b >= 0x90 || (b == 0x80 && uint8_t(s[at+2]) == 0x87))) || (a >= 0xe4 && a <= 0xe9);
+}
+
+bool han_before(std::string_view s, size_t end) {
+  size_t at = end;
+  while (at && (uint8_t(s[--at]) & 0xc0) == 0x80) {}
+  return end && han_lead(s, at);
+}
+
+void capitalize_letters(std::string& s, bool mixed) {
+  const auto part = [](char c) { return ascii_letter(c) || ascii_digit(c); };
+  // Length of the word that only spaces separate from this position.
+  const auto left = [&](size_t at) {
+    while (at && s[at-1] == ' ') --at;
+    size_t n = 0;
+    while (at && (part(s[at-1]) || s[at-1] == '\'')) --at, ++n;
+    return n;
+  };
+  const auto right = [&](size_t at) {
+    while (at < s.size() && s[at] == ' ') ++at;
+    size_t n = 0;
+    while (at < s.size() && (part(s[at]) || s[at] == '\'')) ++at, ++n;
+    return n;
+  };
+  for (size_t i = 0; i < s.size();) {
+    if (!part(s[i])) {
+      ++i;
+      continue;
+    }
+    const size_t begin = i;
+    bool lower = true, digits = false;
+    for (; i < s.size() && (part(s[i]) || s[i] == '\''); ++i) {
+      lower &= s[i] < 'A' || s[i] > 'Z';
+      digits |= ascii_digit(s[i]);
+    }
+    // Leave names that already have their own capitals, and addresses, alone.
+    const auto address = [&](size_t at, size_t beyond) {
+      return at < s.size() && beyond < s.size() && std::string_view("._@/\\").find(s[at]) != std::string_view::npos &&
+             part(s[beyond]);
+    };
+    if (!lower || address(i, i+1) || (begin > 1 && address(begin-1, begin-2))) continue;
+    const auto word = std::string_view(s).substr(begin, i-begin);
+    if (word.find('\'') != word.npos) {
+      if (word.starts_with("i'")) s[begin] = 'I';
+      continue;
+    }
+    const size_t before = left(begin), after = right(i);
+    const bool alone = mixed && !before && !after;
+    for (size_t j = begin; j < i;) {
+      if (ascii_digit(s[j])) {
+        ++j;
+        continue;
+      }
+      const size_t from = j;
+      while (j < i && !ascii_digit(s[j])) ++j;
+      const auto run = std::string_view(s).substr(from, j-from);
+      const bool counted = from ? ascii_digit(s[from-1]) || (from > 1 && s[from-1] == ' ' && ascii_digit(s[from-2])) : false;
+      if (run.size() == 1) {
+        const bool hyphen = !digits && ((begin && s[begin-1] == '-') || (i < s.size() && s[i] == '-'));
+        const bool article = run == "a" && !digits && after > 1;
+        const bool plural = run == "s" && counted;
+        if (!hyphen && !article && !plural) s[from] = char(run[0] & ~0x20);
+      } else if (!(counted && (run == "am" || run == "pm"))) {
+        const auto spelled = initialism(run, alone && !digits);
+        std::copy(spelled.begin(), spelled.end(), s.begin()+from);
+      }
+    }
+  }
+}
+
+// Chinese text takes Chinese punctuation, also after an English word. A mark
+// inside a token belongs to it: 3.5, 8:30, node.js, U.S.
+std::string widen_punctuation(std::string_view s) {
+  static constexpr std::string_view narrow = ",.?!:;";
+  static constexpr std::string_view wide[] = {"，", "。", "？", "！", "：", "；"};
+  std::string out;
+  out.reserve(s.size() + 16);
+  for (size_t i = 0; i < s.size(); ++i) {
+    const auto mark = narrow.find(s[i]);
+    const char next = i+1 < s.size() ? s[i+1] : ' ';
+    bool keep = mark == narrow.npos ||
+                !(next == ' ' || uint8_t(next) >= 0x80 || next == '?' || next == '!' || next == '"' || next == ')');
+    if (!keep && s[i] == '.') {
+      size_t from = i;
+      while (from && (ascii_letter(s[from-1]) || s[from-1] == '.')) --from;
+      auto word = s.substr(from, i-from);
+      keep = i && s[i-1] == '.';
+      // U.S. keeps its last point, but "node.js." ends a sentence.
+      if (word.size() > 2 && word[1] == '.' && word[word.size()-2] == '.') keep = true;
+      // A title is always followed by a name.
+      if (i+2 < s.size() && next == ' ' && ascii_letter(s[i+2]))
+        for (std::string_view title : {"mr", "mrs", "ms", "dr"})
+          keep |= std::equal(word.begin(), word.end(), title.begin(), title.end(),
+                             [](char a, char b) { return (a | 0x20) == b; });
+    }
+    if (keep) {
+      out.push_back(s[i]);
+      continue;
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    out += wide[mark];
+    while (i+1 < s.size() && s[i+1] == ' ') ++i;
+  }
+  return out;
+}
+
+std::string format_dictation(std::string_view input, bool spaced) {
+  std::string s(input);
+  bool mixed = false;
+  for (size_t i = 0; i < s.size() && !mixed; ++i) mixed = han_lead(s, i);
+  capitalize_letters(s, mixed);
+  if (!mixed) return s;
+  s = widen_punctuation(s);
+  std::string out;
+  out.reserve(s.size() + 32);
+  for (size_t i = 0; i < s.size();) {
+    if (uint8_t(s[i]) >= 0x80 || s[i] == '\n' || s[i] == '\r' || s[i] == '\t') {
+      out.push_back(s[i++]);
+      continue;
+    }
+    const size_t begin = i;
+    bool english = false;
+    for (; i < s.size() && uint8_t(s[i]) < 0x80 && uint8_t(s[i]) >= ' '; ++i) english |= ascii_letter(s[i]);
+    auto run = std::string_view(s).substr(begin, i-begin);
+    const auto first = run.find_first_not_of(' ');
+    if (first == run.npos) {
+      // A space between two Chinese phrases marks a pause. Punctuation already does.
+      if (han_before(s, begin) && han_lead(s, i)) out.push_back(' ');
+      continue;
+    }
+    run = run.substr(first, run.find_last_not_of(' ')-first+1);
+    if (spaced && english && han_before(s, begin)) out.push_back(' ');
+    out += run;
+    if (spaced && english && han_lead(s, i)) out.push_back(' ');
+  }
+  return out;
+}
+
 std::string run_sypost_on_ids(
     const syasr_model& model,
     const syasr_postproc* pp,
@@ -6256,6 +6442,10 @@ size_t syasr_postproc_apply(
   }
   std::string cleaned = run_sypost_on_ids(*model, pp, ids);
   return write_out_string(cleaned, out_utf8, out_cap);
+}
+
+size_t syasr_format_dictation(const char* input_utf8, int spaced, char* out_utf8, size_t out_cap) {
+  return write_out_string(input_utf8 ? format_dictation(input_utf8, spaced != 0) : std::string(), out_utf8, out_cap);
 }
 
 size_t syasr_session_get_last_token_conf(

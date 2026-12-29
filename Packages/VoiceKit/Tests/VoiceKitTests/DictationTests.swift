@@ -36,6 +36,28 @@ final class DictationTests: XCTestCase {
         XCTAssertTrue(interrupted)
     }
 
+    func testMixedLanguageTextUsesChinesePunctuationAndTheChosenSpacing() {
+        let heard = "请打开 wifi,然后把 usb插上."
+        XCTAssertEqual(Dictation.format(heard, spaced: false), "请打开wifi，然后把USB插上。")
+        XCTAssertEqual(Dictation.format(heard, spaced: true), "请打开 wifi，然后把 USB 插上。")
+        XCTAssertEqual(Dictation.format("plan b, okay.", spaced: false), "plan B, okay.")
+        XCTAssertEqual(Dictation.format("", spaced: true), "")
+    }
+
+    func testAlternativesReadLikeTheSentenceAroundThem() {
+        func shown(_ replacement: String, _ text: String, _ range: Range<Int>, spaced: Bool = false) -> String {
+            let choice = VoiceReview.Choice(start: range.lowerBound, end: range.upperBound, replacement: replacement)
+            return Dictation.present(choice, in: text, spaced: spaced).replacement
+        }
+        XCTAssertEqual(shown("api", "请调用RPI接口。", 3..<6), "API")
+        XCTAssertEqual(shown("api", "请调用 RPI 接口。", 4..<7, spaced: true), "API")
+        XCTAssertEqual(shown("app", "这个诶很好。", 2..<3, spaced: true), "app")
+        XCTAssertEqual(shown("like 这么", "😀我like这样的设计", 3..<9), "like这么")
+        XCTAssertEqual(shown("a", "I have the plan.", 7..<10), "a")
+        XCTAssertEqual(shown("黎明", "查李明。", 1..<3), "黎明")
+        XCTAssertEqual(shown("api", "短", 0..<9), "api")
+    }
+
     func testAnUnreadableImportDoesNotActivateAndLeavesNothingBehind() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

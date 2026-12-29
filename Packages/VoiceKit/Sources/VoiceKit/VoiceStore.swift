@@ -59,7 +59,9 @@ public struct VoiceStore: Sendable {
         do {
             try await unpack(folder)
             let hasEditor = fm.fileExists(atPath: folder.appendingPathComponent("voice.sypost").path)
-            guard let test = sy_voice_open(folder.path, hasEditor ? 1 : 0, 0, nil) else { throw VoiceError.unavailable }
+            guard let test = sy_voice_open(folder.path, hasEditor ? 1 : 0, 0, 0, nil) else {
+                throw VoiceError.unavailable
+            }
             sy_voice_close(test)
             try Task.checkCancellation()
             try Data(id.utf8).write(to: selection, options: .atomic)

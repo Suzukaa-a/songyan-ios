@@ -95,7 +95,7 @@ RIME 引擎、`.sygr` / `.sylm` 模型和用户词典均在本地运行。只有
 | [songyan-android](https://github.com/Suzukaa-a/songyan-android) | 松烟输入法 Android 版 |
 | [songyan-pinyin](https://github.com/Suzukaa-a/songyan-pinyin) | 松烟拼音与双拼 RIME 输入方案、词库、粤语词表与热词库 |
 | [songyan-lm](https://github.com/Suzukaa-a/songyan-lm) | 打字、语法和语音识别模型，端侧推理引擎与 `librime` 插件 |
-| [songyan-asr](https://github.com/Suzukaa-a/songyan-asr) | 松烟键盘的离线语音润色、标点和数字格式处理 |
+| [songyan-asr](https://github.com/Suzukaa-a/songyan-asr) | 松烟键盘的离线语音后处理（标点、数字格式、去掉重复的词） |
 
 ## 交流与反馈
 

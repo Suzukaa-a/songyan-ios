@@ -203,7 +203,7 @@ Shared container root: the App Group directory; recipe publication lives under `
 | Path | Content | Access |
 | --- | --- | --- |
 | `VoiceModels/selected` | folder name of the active speech model under `VoiceModels/` | host writes, both targets read |
-| App Group `UserDefaults` | `voice.showMicrophone`, `voice.polish` and `voice.reviewBeforeInsert` | host writes, both targets read |
+| App Group `UserDefaults` | `voice.showMicrophone`, `voice.polish`, `voice.spaceAroundEnglish` and `voice.reviewBeforeInsert` | host writes, both targets read |
 | `KeyboardRecipes/active.json` | the only persisted selection record | host writes; host and extension read |
 | `KeyboardRecipes/versions/<generation>/resources` | immutable published resources including `build/` | written on publish; only the new and the previous generation are kept |
 | `KeyboardRecipes/versions/<generation>/resources/build/key-profiles.json` | what each enabled schema's speller needs (kind, codes, stroke captions, dictionary language), written at deployment from the compiled schemas by `SchemeImportCenter.verifyRecipeDeployment` and carried in `keyboard-schemas.json`; an install made before it has none, and the host computes the profiles when it reads the package | host writes; host and extension read |

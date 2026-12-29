@@ -20,10 +20,30 @@ public struct VoiceReview: Equatable, Sendable {
 
     public let text: String
     public let choices: [Choice]
+    /// Whether English inside Chinese text has a space on each side.
+    public let spaced: Bool
 
-    public init(text: String, choices: [Choice]) {
+    public init(text: String, choices: [Choice], spaced: Bool = false) {
         self.text = text
         self.choices = choices
+        self.spaced = spaced
+    }
+
+    private enum Script {
+        case han, letter, digit
+
+        init?(_ character: Character?) {
+            guard let character else { return nil }
+            if character.isASCII, character.isLetter {
+                self = .letter
+            } else if character.isASCII, character.isNumber {
+                self = .digit
+            } else if character.unicodeScalars.first?.properties.isIdeographic == true {
+                self = .han
+            } else {
+                return nil
+            }
+        }
     }
 
     public struct Phrase: Hashable, Sendable {
@@ -54,6 +74,7 @@ public struct VoiceReview: Equatable, Sendable {
         private var partialChoices: [Word.ID: Alternatives] = [:]
         private let phrases: [Phrase]
         private let trailing: String
+        private let spaced: Bool
         private struct Edit: Sendable {
             let range: Range<Int>
             let previous: [Word]
@@ -64,6 +85,7 @@ public struct VoiceReview: Equatable, Sendable {
 
         public init(_ review: VoiceReview) {
             let text = review.text
+            spaced = review.spaced
             var cursor = text.startIndex
             let parts = review.spans()
             phrases = parts.phrases
@@ -168,15 +190,29 @@ public struct VoiceReview: Equatable, Sendable {
 
         public var text: String {
             var result = ""
-            for word in words {
+            for (index, word) in words.enumerated() {
                 // Remove a deleted word's separator, preserving deliberate
                 // spacing, indentation and line breaks elsewhere.
                 if word.leading != " " || !(word.isDeleted || (word.id > 0 && result.isEmpty)) {
-                    result += word.leading
+                    result += separator(at: index, after: result)
                 }
                 result += word.text
             }
             return result + trailing
+        }
+
+        /// An edit can put English where Chinese was, or join two words that Chinese kept apart.
+        private func separator(at index: Int, after text: String) -> String {
+            let word = words[index]
+            guard index > 0, word.leading.isEmpty || word.leading == " ",
+                let left = Script(text.last), let right = Script(word.text.first),
+                left != Script(words[index - 1].original.last) || right != Script(word.original.first)
+            else { return word.leading }
+            switch (left, right) {
+            case (.han, .han), (.han, .digit), (.digit, .han): return ""
+            case (.han, .letter), (.letter, .han): return spaced ? " " : ""
+            default: return " "
+            }
         }
     }
 

@@ -127,6 +127,7 @@ struct VoiceInputSettingsView: View {
     @ObservedObject private var settings = VoiceSettings.shared
     @AppStorage(VoicePreferences.enabled, store: VoicePreferences.defaults) private var enabled = false
     @AppStorage(VoicePreferences.polish, store: VoicePreferences.defaults) private var polish = false
+    @AppStorage(VoicePreferences.spaced, store: VoicePreferences.defaults) private var spaced = false
     @AppStorage(VoicePreferences.reviewBeforeInsert, store: VoicePreferences.defaults) private var reviewBeforeInsert =
         false
     @State private var deleting = false
@@ -161,7 +162,7 @@ struct VoiceInputSettingsView: View {
                     .disabled(settings.busy)
                     .accessibilityIdentifier("voice.recognition-toggle")
                 if settings.model?.hasEditor == true {
-                    Toggle(String(localized: "自动润色"), isOn: $polish)
+                    Toggle(String(localized: "后处理"), isOn: $polish)
                         .disabled(!enabled || settings.busy)
                 }
                 if enabled, microphoneDenied {
@@ -172,9 +173,24 @@ struct VoiceInputSettingsView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(String(localized: "支持普通话、粤语和英语，录音只在设备上处理。"))
+                    if settings.model?.hasEditor == true {
+                        Text(String(localized: "后处理会补上标点，整理数字格式，去掉重复的词和语气词。"))
+                    }
                     if enabled {
                         Text(String(localized: "在其他 App 里使用时，请为松烟键盘打开「允许完全访问」。"))
                     }
+                }
+            }
+
+            if settings.model != nil {
+                Section {
+                    Toggle(String(localized: "中英文之间加空格"), isOn: $spaced)
+                        .disabled(!enabled || settings.busy)
+                        .accessibilityIdentifier("voice.spacing-toggle")
+                } footer: {
+                    Text(
+                        spaced
+                            ? String(localized: "例如：我很 like 这样的设计。") : String(localized: "例如：我很like这样的设计。"))
                 }
             }
 

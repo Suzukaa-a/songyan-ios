@@ -26,6 +26,28 @@ final class VoiceReviewTests: XCTestCase {
         XCTAssertEqual(draft.text, text)
     }
 
+    func testEditsKeepTheSpacingAroundEnglish() throws {
+        func edited(_ text: String, _ word: String, _ replacement: String, spaced: Bool = false) throws -> String {
+            var draft = VoiceReview.Draft(VoiceReview(text: text, choices: [], spaced: spaced))
+            let id = try XCTUnwrap(draft.words.first { $0.original == word }, "\(draft.words.map(\.original))").id
+            draft.replace(id, with: replacement)
+            let result = draft.text
+            draft.restore(id)
+            XCTAssertEqual(draft.text, text)
+            return result
+        }
+        // Two English words must not run together once the Chinese between them is gone.
+        XCTAssertEqual(try edited("app的UI", "的", ""), "app UI")
+        XCTAssertEqual(try edited("我很like你", "很", "really"), "我really like你")
+        XCTAssertEqual(try edited("我很like你", "like", "喜欢"), "我很喜欢你")
+        XCTAssertEqual(try edited("我很 like 你", "like", "喜欢", spaced: true), "我很喜欢你")
+        XCTAssertEqual(try edited("我很 like 你", "like", "", spaced: true), "我很你")
+        XCTAssertEqual(try edited("我很像你", "像", "like", spaced: true), "我很 like 你")
+        XCTAssertEqual(try edited("I like it", "like", "love"), "I love it")
+        XCTAssertEqual(try edited("I like it", "like", "喜欢"), "I喜欢it")
+        XCTAssertEqual(try edited("你好 今天", "今天", "明天"), "你好 明天")
+    }
+
     func testTypedChoicesUseCurrentDraftAndPreserveTheOtherEdits() throws {
         var draft = VoiceReview.Draft(
             VoiceReview(

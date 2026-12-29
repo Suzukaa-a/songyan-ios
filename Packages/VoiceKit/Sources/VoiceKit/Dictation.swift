@@ -65,12 +65,13 @@ public enum Dictation {
     /// Starts opening the model on touch-down. The capture source starts producing
     /// mono PCM16 only after the hold is confirmed and stops before finishing.
     public static func recognize(
-        from store: VoiceStore, polish: Bool, audio: Recording, preview: Preview? = nil, collectChoices: Bool
+        from store: VoiceStore, polish: Bool, spaced: Bool = false, audio: Recording, preview: Preview? = nil,
+        collectChoices: Bool
     ) async throws -> VoiceReview {
         try Task.checkCancellation()
         guard let model = store.current(),
             let engine = sy_voice_open(
-                model.folder.path, model.hasEditor && polish ? 1 : 0,
+                model.folder.path, model.hasEditor && polish ? 1 : 0, spaced ? 1 : 0,
                 Bundle.main.bundleURL.pathExtension == "appex" ? 1 : 0, { _ in Task.isCancelled ? 1 : 0 })
         else { throw VoiceError.unavailable }
         defer { sy_voice_close(engine) }
@@ -106,9 +107,38 @@ public enum Dictation {
             let size = text.withCString { sy_voice_review(engine, $0, length, &bytes, bytes.count) }
             if size > 2 {
                 let json = bytes.withUnsafeBytes { Data($0.prefix(Int(size))) }
-                choices = (try? JSONDecoder().decode([VoiceReview.Choice].self, from: json)) ?? []
+                choices = ((try? JSONDecoder().decode([VoiceReview.Choice].self, from: json)) ?? [])
+                    .map { present($0, in: text, spaced: spaced) }
             }
         }
-        return VoiceReview(text: text, choices: choices)
+        return VoiceReview(text: text, choices: choices, spaced: spaced)
+    }
+
+    /// How dictated text reads on screen: capitals for spelled letters, and
+    /// Chinese punctuation and spacing around English in Chinese text.
+    static func format(_ text: String, spaced: Bool) -> String {
+        var bytes = [CChar](repeating: 0, count: 2 * text.utf8.count + 64)
+        let count = sy_voice_format(text, spaced ? 1 : 0, &bytes, bytes.count)
+        return bytes.withUnsafeBytes { String(bytes: $0.prefix(count), encoding: .utf8) } ?? text
+    }
+
+    /// The recognizer offers words as it heard them. Show each one as it would read in this sentence.
+    static func present(_ choice: VoiceReview.Choice, in text: String, spaced: Bool) -> VoiceReview.Choice {
+        let source = text as NSString
+        guard choice.replacement.utf8.contains(where: { $0 < 0x80 }), 0 <= choice.start, choice.start < choice.end,
+            choice.end <= source.length
+        else { return choice }
+        let before = source.substring(to: choice.start)
+        let after = source.substring(from: choice.end)
+        let shown = format(before + choice.replacement + after, spaced: spaced)
+        guard shown.utf16.count > before.utf16.count + after.utf16.count, shown.hasPrefix(before),
+            shown.hasSuffix(after)
+        else { return choice }
+        let replacement = shown.dropFirst(before.count).dropLast(after.count)
+            .trimmingCharacters(in: .whitespaces)
+        guard !replacement.isEmpty else { return choice }
+        return VoiceReview.Choice(
+            start: choice.start, end: choice.end, replacement: replacement, secondary: choice.secondary,
+            label: choice.label)
     }
 }

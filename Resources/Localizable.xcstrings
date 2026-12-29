@@ -4094,6 +4094,28 @@
         }
       }
     },
+    "中英文之间加空格": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中国語と英語の間に空白を入れる"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中英文之间加空格"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中英文之間加空格"
+          }
+        }
+      }
+    },
     "中英混输": {
       "localizations": {
         "ja": {
@@ -5344,6 +5366,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "例如：dz、sh"
+          }
+        }
+      }
+    },
+    "例如：我很 like 这样的设计。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例：我很 like 这样的设计。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如：我很 like 这样的设计。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如：我很 like 這樣的設計。"
+          }
+        }
+      }
+    },
+    "例如：我很like这样的设计。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例：我很like这样的设计。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如：我很like这样的设计。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如：我很like這樣的設計。"
           }
         }
       }
@@ -9172,6 +9238,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "名稱"
+          }
+        }
+      }
+    },
+    "后处理": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "後処理"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后处理"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "後處理"
+          }
+        }
+      }
+    },
+    "后处理会补上标点，整理数字格式，去掉重复的词和语气词。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "後処理では句読点を補い、数字の表記を整え、重複や言いよどみを取り除きます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后处理会补上标点，整理数字格式，去掉重复的词和语气词。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "後處理會補上標點，整理數字格式，去掉重複的詞和語氣詞。"
           }
         }
       }
@@ -34011,28 +34121,6 @@
         }
       }
     },
-    "自动润色": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自動校正"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自动润色"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自動潤色"
-          }
-        }
-      }
-    },
     "自动纠正误按的相邻字母，仅适用于 26 键。": {
       "localizations": {
         "ja": {
@@ -35622,24 +35710,24 @@
         }
       }
     },
-    "语音模型与自动润色": {
+    "语音模型与后处理": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "音声モデルと自動校正"
+            "value": "音声モデルと後処理"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "语音模型与自动润色"
+            "value": "语音模型与后处理"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "語音模型與自動潤色"
+            "value": "語音模型與後處理"
           }
         }
       }

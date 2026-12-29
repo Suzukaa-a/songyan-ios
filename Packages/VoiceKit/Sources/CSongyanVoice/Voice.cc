@@ -12,6 +12,7 @@ struct sy_voice {
   sym_recording* take = nullptr;
   bool keyboard = false;
   bool review = false;
+  bool spaced = false;
   int (*cancelled)(void*) = nullptr;
   syasr_postproc_t* editor = nullptr;
 
@@ -20,9 +21,20 @@ struct sy_voice {
     sym_recording_close(take);
     sym_aed_close(model);
   }
+
+  // Drafts and final text share one form, so nothing changes shape on release.
+  int show(char* text, int n, size_t capacity) const {
+    text[n] = 0;
+    std::vector<char> shown(capacity);
+    const auto bytes = syasr_format_dictation(text, spaced, shown.data(), capacity);
+    if (bytes >= capacity - 1) return n;
+    std::memcpy(text, shown.data(), bytes);
+    return int(bytes);
+  }
 };
 
-extern "C" sy_voice* sy_voice_open(const char* folder, int polish, int keyboard, int (*cancelled)(void*)) {
+extern "C" sy_voice* sy_voice_open(const char* folder, int polish, int spaced, int keyboard,
+                                  int (*cancelled)(void*)) {
   try {
     std::string dir(folder);
     auto voice = std::make_unique<sy_voice>();
@@ -32,6 +44,7 @@ extern "C" sy_voice* sy_voice_open(const char* folder, int polish, int keyboard,
     voice->cancelled = cancelled;
     sym_aed_set_cancel_check(voice->model, cancelled, nullptr);
     voice->keyboard = keyboard != 0;
+    voice->spaced = spaced != 0;
     if (polish) {
       char error[128]{};
       voice->editor = syasr_postproc_open((dir + "/voice.sypost").c_str(), error, sizeof(error));
@@ -46,6 +59,10 @@ extern "C" sy_voice* sy_voice_open(const char* folder, int polish, int keyboard,
 extern "C" void sy_voice_close(sy_voice* voice) { delete voice; }
 
 extern "C" void sy_voice_enable_review(sy_voice* voice) { voice->review = true; }
+
+extern "C" size_t sy_voice_format(const char* text, int spaced, char* out, size_t capacity) {
+  return syasr_format_dictation(text, spaced, out, capacity);
+}
 
 extern "C" int sy_voice_review(sy_voice* voice, const char* text, size_t length, char* json,
                                 size_t capacity) {
@@ -86,9 +103,9 @@ extern "C" int sy_voice_preview(sy_voice* voice, char* text, size_t capacity,
     const auto& r = *static_cast<const Request*>(opaque);
     return r.stop && r.stop(r.context, sym_recording_required_samples(r.take));
   }, &request);
-  const int n = sym_recording_preview(voice->take, text, capacity);
+  const int n = sym_recording_preview(voice->take, text, capacity - 1);
   sym_aed_set_cancel_check(voice->model, voice->cancelled, nullptr);
-  return n;
+  return n > 0 ? voice->show(text, n, capacity) : n;
 } catch (...) {
   sym_aed_set_cancel_check(voice->model, voice->cancelled, nullptr);
   return -1;
@@ -108,7 +125,7 @@ extern "C" int sy_voice_finish(sy_voice* voice, char* text, size_t capacity) {
         n = int(bytes);
       }
     }
-    return n;
+    return n ? voice->show(text, n, capacity) : 0;
   } catch (...) {
     return -1;
   }

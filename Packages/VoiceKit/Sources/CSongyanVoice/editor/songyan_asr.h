@@ -120,6 +120,12 @@ size_t syasr_postproc_apply(
     char* out_utf8,
     size_t out_cap);
 
+// The form dictated text is shown in, for drafts and final text alike. Letters read out one by one
+// become capitals (usb -> USB, x y z -> X Y Z). Text with any Chinese in it also gets Chinese
+// punctuation throughout and no spaces around English, or one on each side when spaced is nonzero.
+// Text without Chinese keeps its punctuation and spaces.
+size_t syasr_format_dictation(const char* input_utf8, int spaced, char* out_utf8, size_t out_cap);
+
 // Per-token acoustic confidence and Top-3 alternatives captured during final ASR decoding.
 // Enables zero-hallucination downstream LM/grammar surgical correction (e.g., Songyan .sylm + .sygr)
 // strictly gated on acoustically uncertain spans.
