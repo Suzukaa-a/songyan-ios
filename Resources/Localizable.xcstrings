@@ -23997,6 +23997,35 @@
         }
       }
     },
+    "打开「语音输入」后才能显示麦克风。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「音声入力」をオンにするとマイクを表示できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开「语音输入」后才能显示麦克风。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟「語音輸入」後才能顯示麥克風。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on \"Voice input\" to show the microphone."
+          }
+        }
+      }
+    },
     "打开后轻点「键盘」；也可以在「通用」→「键盘」→「键盘」中添加。": {
       "localizations": {
         "ja": {
@@ -43771,6 +43800,35 @@
         }
       }
     },
+    "脚本 扩展 插件 自动化": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スクリプト 拡張 プラグイン 自動化"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "脚本 扩展 插件 自动化"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指令碼 擴充功能 外掛 自動化"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "scripts extensions plugins automation"
+          }
+        }
+      }
+    },
     "脚本以 // @api 1 开头": {
       "localizations": {
         "ja": {
@@ -46466,6 +46524,35 @@
           "stringUnit": {
             "state": "translated",
             "value": "Voice input"
+          }
+        }
+      }
+    },
+    "语音输入 语音 麦克风 听写 识别 语音模型 后处理": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力 音声 マイク ディクテーション 認識 音声モデル 後処理"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音输入 语音 麦克风 听写 识别 语音模型 后处理"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語音輸入 語音 麥克風 聽寫 辨識 語音模型 後處理"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "voice input speech microphone dictation recognition voice model post-processing"
           }
         }
       }
@@ -49204,6 +49291,35 @@
           "stringUnit": {
             "state": "translated",
             "value": "Input scheme %@ is not in the enabled list; current input was kept."
+          }
+        }
+      }
+    },
+    "输入方案 方案 方案包 导入 拼音 五笔 仓颉 粤拼": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力スキーム スキーム パッケージ インポート ピンイン 五筆 倉頡 広東語"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入方案 方案 方案包 导入 拼音 五笔 仓颉 粤拼"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入方案 方案 方案包 匯入 拼音 五筆 倉頡 粵拼"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "input schemes import package pinyin wubi cangjie jyutping"
           }
         }
       }
