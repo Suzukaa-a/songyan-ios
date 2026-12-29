@@ -10,8 +10,16 @@ extension KeyboardController {
     // MARK: ABC word guessing (the current input scheme's own English candidates, read-only session)
 
     static let englishSuggestionLimit = 3
+    static let englishTypoProbeHopSize = EnglishTypoProbeBatch.defaultHopSize
     /// Raw candidates scanned per query: a pinyin scheme mixes Chinese results in.
     nonisolated static let englishCandidateScan = 40
+
+    @discardableResult
+    func advanceEnglishQueryID() -> UInt64 {
+        englishQueryGeneration &+= 1
+        liveEnglishQueryID.set(englishQueryGeneration)
+        return englishQueryGeneration
+    }
 
     /// The scheme the user installed, not a layout adapter or a fixed recipe id:
     /// whatever English translator that source mounts is what ABC suggests from.
@@ -21,6 +29,8 @@ extension KeyboardController {
 
     func releaseWordSession() {
         englishQueryTask?.cancel()
+        englishQueryTask = nil
+        advanceEnglishQueryID()
         // EngineBackend is not Sendable; its calls are serialized on EngineOpQueue.
         nonisolated(unsafe) let engine = session.engine
         Task { @MainActor in try? await EngineOpQueue.async { engine.releaseWordCompletions() } }
@@ -170,6 +180,9 @@ extension KeyboardController {
     /// touches live-glide state or `glideGeneration`: a stroke may have started after that work was queued.
     /// UI events that must end a glide cancel it themselves first.
     public func resetEnglishWord() {
+        englishQueryTask?.cancel()
+        englishQueryTask = nil
+        advanceEnglishQueryID()
         englishDocumentGeneration &+= 1
         settleGlideEnglishCommit()
         lastGlideStrokeLengths.removeAll()
@@ -195,6 +208,7 @@ extension KeyboardController {
 
     func scheduleEnglishSuggestions() {
         englishQueryTask?.cancel()
+        let queryID = advanceEnglishQueryID()
         guard !hostIsSecureTextEntry else {
             englishQueryTask = nil
             englishEnginePredictionIndices = []
@@ -245,47 +259,66 @@ extension KeyboardController {
             // Coalesce fast typing: only the word the user pauses on is queried, so
             // the serial engine queue is not filled ahead of the next key.
             do { try await Task.sleep(nanoseconds: 30_000_000) } catch { return }
+            @MainActor func isCurrent() -> Bool {
+                !Task.isCancelled && !retired && session.engine === engine
+                    && englishWord == word && liveEnglishQueryID.matches(queryID)
+            }
+            guard isCurrent() else { return }
             let lower = word.lowercased()
             let canFallback = learned.isEmpty && EnglishTypoSuggestions.isEligible(word)
-            let fetched: (exact: [String], repairs: [String])? = try? await EngineOpQueue.async {
-                let raw =
-                    try engine.wordCompletions(
-                        prefix: lower, schemaID: schemaID,
-                        limit: Self.englishCandidateScan) ?? []
-                let exact = Self.englishWords(raw)
-                guard exact.isEmpty, canFallback else { return (exact, []) }
-                var repairs: [String] = []
-                var seen = Set<String>()
-                for probe in EnglishTypoSuggestions.exactEditProbes(for: word) {
-                    guard repairs.count < 2 else { break }
-                    let probeRaw =
-                        try engine.wordCompletions(prefix: probe, schemaID: schemaID, limit: 4) ?? []
-                    if let match = Self.englishWords(probeRaw).first(where: { $0.lowercased() == probe }),
-                        seen.insert(probe).inserted
-                    {
-                        repairs.append(match)
-                    }
-                }
-                if repairs.count < 2 {
-                    let bucket =
+            var exact: [String] = []
+            var repairs: [String] = []
+            do {
+                exact = try await EngineOpQueue.async { [liveEnglishQueryID] in
+                    guard liveEnglishQueryID.matches(queryID) else { throw CancellationError() }
+                    let raw =
                         try engine.wordCompletions(
-                            prefix: EnglishTypoSuggestions.bucketPrefix(for: word),
-                            schemaID: schemaID,
-                            limit: EnglishTypoSuggestions.prefixBucketLimit) ?? []
-                    for match in EnglishTypoSuggestions.rankPrefixBucket(
-                        typed: word, candidates: Self.englishWords(bucket), limit: 2)
-                    {
-                        guard repairs.count < 2 else { break }
-                        if seen.insert(match.lowercased()).inserted {
-                            repairs.append(match)
-                        }
-                    }
+                            prefix: lower, schemaID: schemaID,
+                            limit: Self.englishCandidateScan) ?? []
+                    return Self.englishWords(raw)
                 }
-                return ([], repairs)
+                guard isCurrent() else { return }
+                if exact.isEmpty, canFallback {
+                    repairs = try await EnglishTypoProbeBatch.resolveRepairs(
+                        for: word,
+                        hopSize: Self.englishTypoProbeHopSize,
+                        isCurrent: isCurrent,
+                        probeChunk: { [liveEnglishQueryID] chunk, remaining in
+                            try await EngineOpQueue.async {
+                                guard liveEnglishQueryID.matches(queryID) else { throw CancellationError() }
+                                var matches: [String] = []
+                                for probe in chunk {
+                                    guard matches.count < remaining else { break }
+                                    guard liveEnglishQueryID.matches(queryID) else { throw CancellationError() }
+                                    let probeRaw =
+                                        try engine.wordCompletions(prefix: probe, schemaID: schemaID, limit: 4) ?? []
+                                    if let match = Self.englishWords(probeRaw).first(where: {
+                                        $0.lowercased() == probe
+                                    }) {
+                                        matches.append(match)
+                                    }
+                                }
+                                return matches
+                            }
+                        },
+                        fetchBucket: { [liveEnglishQueryID] prefix, limit in
+                            try await EngineOpQueue.async {
+                                guard liveEnglishQueryID.matches(queryID) else { throw CancellationError() }
+                                let bucket =
+                                    try engine.wordCompletions(
+                                        prefix: prefix, schemaID: schemaID, limit: limit) ?? []
+                                return Self.englishWords(bucket)
+                            }
+                        })
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                exact = []
+                repairs = []
             }
-            guard !Task.isCancelled, !retired, session.engine === engine, englishWord == word else { return }
-            let merged = learned + (fetched?.exact ?? [])
-            let repairs = fetched?.repairs ?? []
+            guard isCurrent() else { return }
+            let merged = learned + exact
             let source = merged.isEmpty && !repairs.isEmpty ? [word] + repairs : merged
             let shaped = Self.shapeEnglishSuggestions(source, typed: word)
             englishSuggestionsArePredictions = false
@@ -761,6 +794,7 @@ extension KeyboardController {
         reconcileShiftAfterLetterInput()
         englishQueryTask?.cancel()
         englishQueryTask = nil
+        advanceEnglishQueryID()
         englishDocumentGeneration &+= 1
         // The tracker sees the word as finished: the space after it is pending. Nothing is learned yet;
         // the word is learned once the next input confirms it.
