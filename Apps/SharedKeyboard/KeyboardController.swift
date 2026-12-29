@@ -191,6 +191,7 @@ public final class KeyboardController: ObservableObject {
     /// typed past is skipped instead of holding the engine for the next key's decode.
     let liveAmbiguityRead = EngineQueryStamp<UUID>()
     let liveCompositionRevision = EngineQueryStamp<Int>()
+    let liveEnglishQueryID = EngineQueryStamp<UInt64>()
     var ambiguityDebounceTask: Task<Void, Never>?
     /// On-demand Tier-3 typing-pause debounce (100 ms after settled composing input).
     var tier3DebounceTask: Task<Void, Never>?
@@ -395,6 +396,7 @@ public final class KeyboardController: ObservableObject {
     /// Last engine prediction texts the ABC row was built from.
     var englishEnginePredictionTexts: [String] = []
     var englishQueryTask: Task<Void, Never>?
+    var englishQueryGeneration: UInt64 = 0
     var englishProbeSchemaID: String?
     /// The schema ABC queries: the first one the source scheme mounts (or the scheme
     /// itself) that really completes a common English prefix. None = fail closed.
@@ -809,6 +811,8 @@ public final class KeyboardController: ObservableObject {
         retired = true
         deferredRailSelection = nil
         englishQueryTask?.cancel()
+        englishQueryTask = nil
+        advanceEnglishQueryID()
         glideGeneration &+= 1
         cancelLiveGlidePreview(revertRimePreview: false)
         glideFinishTask?.cancel()
