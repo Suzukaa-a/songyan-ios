@@ -144,7 +144,7 @@ fi
 echo "[stage] installed App Group container verified"
 
 # Enable the keyboard once; a reboot is required for AppleKeyboards to take effect.
-if ! "${SIMCTL[@]}" spawn "${UDID}" defaults read -g AppleKeyboards 2>/dev/null | grep -q "${EXT_ID}"; then
+if ! grep -q "${EXT_ID}" < <("${SIMCTL[@]}" spawn "${UDID}" defaults read -g AppleKeyboards 2>/dev/null); then
   # Write the full list plus AppleKeyboardsExpanded: -array-add on a fresh simulator leaves
   # ours as the only entry and the globe picker then never lists it.
   "${SIMCTL[@]}" spawn "${UDID}" defaults write -g AppleKeyboards -array \
@@ -164,8 +164,8 @@ if ((LAUNCH)); then
   sleep 2
   if [[ "${CONFIGURATION}" == Release ]]; then
     echo "[stage] Release build: Debug runtime probe not available; skipped"
-  elif "${XCRUN[@]}" simctl spawn "${UDID}" log show --last 30s --style compact \
-      --predicate 'category == "DebugProbe"' 2>/dev/null | grep -q "role=hostApp.*appGroup=ok"; then
+  elif grep -q "role=hostApp.*appGroup=ok" < <("${XCRUN[@]}" simctl spawn "${UDID}" log show --last 30s \
+      --style compact --predicate 'category == "DebugProbe"' 2>/dev/null); then
     echo "[stage] runtime probe: appGroup=ok"
   else
     echo "[stage] WARNING: runtime probe did not report appGroup=ok (see: make sim-log)" >&2

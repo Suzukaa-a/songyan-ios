@@ -153,7 +153,7 @@ check_guide() {
     set -e
     if [[ "${status}" -ne 0 ]]; then
       fail "${platform} guide $(basename "${example}"): header refused"
-    elif ! tr -d ' \n' <"${SCRATCH}/guide.json" | grep -q '"missing":\[\]'; then
+    elif ! grep -q '"missing":\[\]' < <(tr -d ' \n' <"${SCRATCH}/guide.json"); then
       fail "${platform} guide $(basename "${example}"): needs a capability ${platform} lacks"
     else
       pass
