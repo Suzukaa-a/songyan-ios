@@ -212,6 +212,7 @@ final class ConcurrentAcquisitionTests: XCTestCase {
         XCTAssertLessThan(Self.seconds(parElapsed), Self.seconds(seqElapsed) * 0.55)
 
         // Injectable fetch closure also runs concurrently within the bound and preserves SHA-256 checks.
+        let fixtures = files
         let tracker = ConcurrencyTracker()
         let injectedManager = RecipePackageManager(
             rootURL: FileManager.default.temporaryDirectory.appendingPathComponent("inj-" + UUID().uuidString),
@@ -219,7 +220,7 @@ final class ConcurrentAcquisitionTests: XCTestCase {
                 tracker.enter()
                 defer { tracker.leave() }
                 try await Task.sleep(for: .milliseconds(40))
-                return files[url.lastPathComponent]!
+                return fixtures[url.lastPathComponent]!
             })
         let injectedPrepared = try await injectedManager.prefetch(manifest)
         XCTAssertEqual(injectedPrepared.bytes, files)
@@ -232,7 +233,7 @@ final class ConcurrentAcquisitionTests: XCTestCase {
                 if url.lastPathComponent == "d3.dict.yaml" {
                     return Data("name: tampered\n".utf8)
                 }
-                return files[url.lastPathComponent]!
+                return fixtures[url.lastPathComponent]!
             })
         do {
             _ = try await corruptManager.prefetch(manifest)
