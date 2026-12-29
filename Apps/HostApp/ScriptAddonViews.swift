@@ -26,13 +26,6 @@ private func scriptName(_ center: ScriptAddonCenter, _ addon: ScriptAddonStore.A
         ?? String(localized: "未命名脚本")
 }
 
-@MainActor
-private func scriptDescription(
-    _ center: ScriptAddonCenter, _ addon: ScriptAddonStore.Addon
-) -> String? {
-    (try? center.declarations(for: addon.state.id))?.summary
-}
-
 /// Where the script goes online (declared hosts and the address the user fills in) and how long
 /// it may run. A script with neither a host nor a url setting says it stays offline.
 private struct ScriptNetworkSections: View {
@@ -65,13 +58,6 @@ private struct ScriptNetworkSections: View {
             }
         }
     }
-}
-
-@MainActor
-private func scriptNeedsAudio(
-    _ center: ScriptAddonCenter, _ addon: ScriptAddonStore.Addon
-) -> Bool {
-    (try? center.declarations(for: addon.state.id).needsAudio) ?? false
 }
 
 /// The confirmation page every addition passes through: what the script is called, what

@@ -96,11 +96,8 @@ tracked() {
   git -C "${ROOT}" ls-files -z -- "$@" ':!:Packages/*/Vendored/**'
 }
 
-# FuzzyPinyinState.swift is a template with production code spliced in by its
-# test, so it does not parse on its own.
 swift_sources() {
-  tracked 'Apps/*.swift' 'Packages/*.swift' 'Tools/*.swift' 'Tests/*.swift' \
-    ':!:Tests/IOS/Fixtures/FuzzyPinyinState.swift'
+  tracked 'Apps/*.swift' 'Packages/*.swift' 'Tools/*.swift' 'Tests/*.swift'
 }
 
 # Prefer an installed ruff; otherwise run it through uv or pipx.
