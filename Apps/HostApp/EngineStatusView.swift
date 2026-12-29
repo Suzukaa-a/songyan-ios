@@ -81,6 +81,7 @@ struct SettingsAndAboutView: View {
     private enum Route: String, CaseIterable, Identifiable {
         case inputOptions, songyanPinyinSettings, grammarModel, neuralModel, quickContent, keyboardAccess, advanced
         case symbols, userKeyboards, appearance, dictionary, learningBackup
+        case voiceInput, inputSchemes, scripts, fuzzyPinyin
         var id: String { rawValue }
         var visibleByDefault: Bool {
             switch self {
@@ -104,6 +105,10 @@ struct SettingsAndAboutView: View {
             case .appearance: return UserTerminology.keyboardAppearance
             case .dictionary: return UserTerminology.dictionary
             case .learningBackup: return String(localized: "备份与恢复")
+            case .voiceInput: return String(localized: "语音输入")
+            case .inputSchemes: return UserTerminology.inputScheme
+            case .scripts: return UserTerminology.script
+            case .fuzzyPinyin: return String(localized: "模糊音")
             }
         }
         func keywords(isActiveSongyanPinyin: Bool) -> String {
@@ -124,6 +129,10 @@ struct SettingsAndAboutView: View {
             case .appearance: return String(localized: "键盘外观 皮肤 颜色 主题")
             case .dictionary: return String(localized: "词库 词典 词汇 热词 热词库 自动同步")
             case .learningBackup: return String(localized: "iCloud 备份 恢复 学习数据 词频 设置 换机")
+            case .voiceInput: return String(localized: "语音输入 语音 麦克风 听写 识别 语音模型 后处理")
+            case .inputSchemes: return String(localized: "输入方案 方案 方案包 导入 拼音 五笔 仓颉 粤拼")
+            case .scripts: return String(localized: "脚本 扩展 插件 自动化 Lua")
+            case .fuzzyPinyin: return String(localized: "模糊音 纠错 拼写 前后鼻音 平翘舌 拼音")
             }
         }
     }
@@ -160,6 +169,10 @@ struct SettingsAndAboutView: View {
         case .appearance: SkinManagementView()
         case .dictionary: DictionaryImportView()
         case .learningBackup: LearningBackupView()
+        case .voiceInput: VoiceInputSettingsView()
+        case .inputSchemes: InputSchemeListView()
+        case .scripts: ScriptAddonCenterView(center: ScriptAddonCenter.shared)
+        case .fuzzyPinyin: FuzzyPinyinSettingsView()
         }
     }
 

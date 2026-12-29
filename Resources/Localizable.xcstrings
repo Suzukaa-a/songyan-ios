@@ -8110,6 +8110,29 @@
         }
       }
     },
+    "前往语音输入设置": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力設定を開く"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往语音输入设置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往語音輸入設定"
+          }
+        }
+      }
+    },
     "前移": {
       "localizations": {
         "ja": {
@@ -27063,6 +27086,29 @@
         }
       }
     },
+    "模糊音 纠错 拼写 前后鼻音 平翘舌 拼音": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あいまい音 補正 綴り ピンイン"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模糊音 纠错 拼写 前后鼻音 平翘舌 拼音"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模糊音 糾錯 拼寫 前後鼻音 平翹舌 拼音"
+          }
+        }
+      }
+    },
     "模糊音已保存，但键盘还没用上新设置，请再保存一次。": {
       "localizations": {
         "ja": {
@@ -33681,6 +33727,29 @@
         }
       }
     },
+    "脚本 扩展 插件 自动化 Lua": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スクリプト 拡張 プラグイン 自動化 Lua"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "脚本 扩展 插件 自动化 Lua"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指令碼 擴充功能 外掛 自動化 Lua"
+          }
+        }
+      }
+    },
     "脚本以 // @api 1 开头": {
       "localizations": {
         "ja": {
@@ -35732,6 +35801,52 @@
         }
       }
     },
+    "语音输入 语音 麦克风 听写 识别 语音模型 后处理": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力 音声 マイク ディクテーション 認識 音声モデル 後処理"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音输入 语音 麦克风 听写 识别 语音模型 后处理"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語音輸入 語音 麥克風 聽寫 辨識 語音模型 後處理"
+          }
+        }
+      }
+    },
+    "语音输入当前已关闭，开启后才能在工具栏显示语音输入按钮。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力は現在オフです。ツールバーに音声入力ボタンを表示するには、先にオンにしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音输入当前已关闭，开启后才能在工具栏显示语音输入按钮。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語音輸入當前已關閉，開啟後才能在工具欄顯示語音輸入按鈕。"
+          }
+        }
+      }
+    },
     "请先在「我的键盘」中使用一个键盘，再备份学习数据。": {
       "localizations": {
         "ja": {
@@ -37768,6 +37883,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入方案 %@ 不在當前已啟用的列表中，已保留當前輸入。"
+          }
+        }
+      }
+    },
+    "输入方案 方案 方案包 导入 拼音 五笔 仓颉 粤拼": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力スキーム スキーム パッケージ インポート ピンイン 五筆 倉頡 広東語"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入方案 方案 方案包 导入 拼音 五笔 仓颉 粤拼"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入方案 方案 方案包 匯入 拼音 五筆 倉頡 粵拼"
           }
         }
       }
