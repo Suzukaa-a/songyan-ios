@@ -429,7 +429,7 @@ struct AppearanceDetailView: View {
             Section(String(localized: "预览")) {
                 if layouts.isEmpty { DelayedSpinner() }
                 Picker(String(localized: "键盘布局"), selection: $layoutID) {
-                    ForEach(layouts) { Text($0.name).tag($0.id) }
+                    ForEach(layouts) { Text($0.listName).tag($0.id) }
                 }
                 Toggle(String(localized: "深色预览"), isOn: $dark)
                 if let layout = layouts.first(where: { $0.id == layoutID }) {

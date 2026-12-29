@@ -51,7 +51,7 @@ class BuiltResourceBundleTests(unittest.TestCase):
                 bundle = container / f"{package}_{package}.bundle"
                 self.assertTrue(bundle.is_dir(), f"{bundle.relative_to(app)} is missing from the build")
                 languages = {path.stem for path in bundle.glob("*.lproj")}
-                self.assertTrue({"zh-Hans", "zh-Hant", "ja"} <= languages, f"{bundle.name}: {sorted(languages)}")
+                self.assertTrue({"zh-Hans", "zh-Hant", "ja", "en"} <= languages, f"{bundle.name}: {sorted(languages)}")
 
 
 if __name__ == "__main__":

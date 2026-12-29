@@ -323,6 +323,7 @@ def recipe_store_source():
         "Engine/PublishedKeyboardRoster.swift",
         "Engine/KeyboardPublicationSource.swift",
         "Engine/UserKeyboardPublicationTransaction.swift",
+        "Support/InterfacePunctuation.swift",
         "Support/UserTerminology.swift",
         "Support/RefreshCoordination.swift",
         "Support/BoundedFileRead.swift",

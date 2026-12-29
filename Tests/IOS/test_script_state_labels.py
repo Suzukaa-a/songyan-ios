@@ -14,7 +14,7 @@ KEYS = {
     "zh_tw": "script.state.taiwan",
     "zh_hk": "script.state.hongKong",
 }
-LANGUAGES = ("zh-Hans", "zh-Hant", "ja")
+LANGUAGES = ("zh-Hans", "zh-Hant", "ja", "en")
 
 
 def production_source():
@@ -41,8 +41,9 @@ class ScriptStateLabelTests(unittest.TestCase):
         for key in KEYS.values():
             self.assertEqual(sorted(catalog["strings"][key]["localizations"]), sorted(LANGUAGES), key)
         with scratch_directory("script-state-labels") as directory:
-            compiled = directory / "catalog"
-            compiled.mkdir()
+            # Beside the binary, so the process itself has these languages: without any, Foundation
+            # reads every bundle in English.
+            compiled = directory
             run(
                 [
                     "xcrun",

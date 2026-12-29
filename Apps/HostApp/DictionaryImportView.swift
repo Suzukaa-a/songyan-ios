@@ -268,9 +268,10 @@ struct DictionaryImportView: View {
         if usingInstalledRevision {
             return "\(entryNote) · \(UserTerminology.statusInUse)"
         }
-        if appliedDictionaryName != nil {
-            return
-                "\(entryNote) · \(UserTerminology.statusNotApplied)（\(UserTerminology.statusInUse)「\(appliedDictionaryName!)」）"
+        if let appliedDictionaryName {
+            let inUse = InterfacePunctuation.adjoined(
+                UserTerminology.statusInUse, InterfacePunctuation.quoted(appliedDictionaryName))
+            return "\(entryNote) · \(InterfacePunctuation.noted(UserTerminology.statusNotApplied, inUse))"
         }
         return "\(entryNote) · \(UserTerminology.statusNotApplied)"
     }
