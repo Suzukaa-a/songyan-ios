@@ -132,15 +132,9 @@ struct VoiceInputSettingsView: View {
         false
     @AppStorage(VoicePreferences.ending, store: VoicePreferences.defaults) private var ending =
         VoicePreferences.defaultEnding.rawValue
-    private enum MicrophoneStatus {
-        case granted, denied, undetermined
-    }
-
     @State private var deleting = false
     @State private var preview = ""
-    @State private var microphoneStatus: MicrophoneStatus = .undetermined
-    @State private var fullAccessSeen = false
-    @State private var readinessExpanded = false
+    @State private var microphoneDenied = false
     @Environment(\.openURL) private var openURL
 
     private var recognition: Binding<Bool> {
@@ -156,129 +150,11 @@ struct VoiceInputSettingsView: View {
             })
     }
 
-    private var modelReady: Bool { settings.model != nil }
-    private var microphoneReady: Bool { microphoneStatus == .granted }
-    private var allReady: Bool { modelReady && microphoneReady && fullAccessSeen }
-
-    private func refreshFullAccess() {
-        fullAccessSeen = KeyboardPresenceStamp.lastFullAccessSeen() != nil
-    }
-
-    private func updateMicrophoneStatus() {
-        switch AVAudioApplication.shared.recordPermission {
-        case .granted: microphoneStatus = .granted
-        case .denied: microphoneStatus = .denied
-        case .undetermined: microphoneStatus = .undetermined
-        @unknown default: microphoneStatus = .undetermined
-        }
-    }
-
     private func checkMicrophone(asking: Bool) {
-        refreshFullAccess()
-        updateMicrophoneStatus()
-        guard asking else { return }
         Task {
-            _ = await AVAudioApplication.requestRecordPermission()
-            updateMicrophoneStatus()
+            if asking { _ = await AVAudioApplication.requestRecordPermission() }
+            microphoneDenied = AVAudioApplication.shared.recordPermission == .denied
         }
-    }
-
-    private func openSettings() {
-        if let url = URL(string: UIApplication.openSettingsURLString) {
-            openURL(url)
-        }
-    }
-
-    private func readinessRow(ready: Bool, title: String, subtitle: String? = nil) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: ready ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                .font(.title3)
-                .foregroundStyle(ready ? Color.accentColor : Color.orange)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private var readinessItems: some View {
-        readinessRow(
-            ready: modelReady,
-            title: modelReady ? String(localized: "语音模型已就绪") : String(localized: "语音模型未安装"),
-            subtitle: modelReady ? String(localized: "已安装离线模型") : String(localized: "需先下载或导入离线语音模型")
-        )
-        if !modelReady, !settings.busy {
-            Button {
-                settings.apply(.download)
-            } label: {
-                Label(String(localized: "下载语音模型（约 694 MB）"), systemImage: "icloud.and.arrow.down")
-            }
-            Button {
-                settings.picking = true
-            } label: {
-                Label(String(localized: "导入语音模型"), systemImage: "square.and.arrow.down")
-            }
-        }
-
-        readinessRow(
-            ready: microphoneReady,
-            title: microphoneReady
-                ? String(localized: "麦克风权限已开启")
-                : (microphoneStatus == .denied
-                    ? String(localized: "麦克风权限未开启")
-                    : String(localized: "等待麦克风权限")),
-            subtitle: microphoneReady ? nil : String(localized: "语音输入需要使用设备麦克风，录音仅在本地处理")
-        )
-        if !microphoneReady {
-            if microphoneStatus == .denied {
-                Button {
-                    openSettings()
-                } label: {
-                    HStack {
-                        Text(String(localized: "前往系统设置开启麦克风"))
-                        Spacer()
-                        Image(systemName: "arrow.up.right.square")
-                            .font(.subheadline)
-                    }
-                }
-                .accessibilityIdentifier("voice.microphone-openSettings")
-            } else {
-                Button(String(localized: "授权使用麦克风")) {
-                    checkMicrophone(asking: true)
-                }
-                .accessibilityIdentifier("voice.microphone-request")
-            }
-        }
-
-        readinessRow(
-            ready: fullAccessSeen,
-            title: fullAccessSeen ? String(localized: "已检测到允许完全访问") : String(localized: "允许完全访问未检测到"),
-            subtitle: fullAccessSeen ? nil : String(localized: "在其他 App 中使用语音输入需开启此权限")
-        )
-        if !fullAccessSeen {
-            Button {
-                openSettings()
-            } label: {
-                HStack {
-                    Text(String(localized: "前往系统设置开启"))
-                    Spacer()
-                    Image(systemName: "arrow.up.right.square")
-                        .font(.subheadline)
-                }
-            }
-            .accessibilityIdentifier("voice.fullAccess-openSettings")
-        }
-        NavigationLink(String(localized: "查看完全访问说明")) {
-            FullAccessView()
-        }
-        .accessibilityIdentifier("voice.fullAccess-guide")
     }
 
     var body: some View {
@@ -291,35 +167,20 @@ struct VoiceInputSettingsView: View {
                     Toggle(String(localized: "后处理"), isOn: $polish)
                         .disabled(!enabled || settings.busy)
                 }
+                if enabled, microphoneDenied {
+                    Button(String(localized: "在系统设置中允许使用麦克风")) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                }
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(String(localized: "支持普通话、粤语和英语，录音只在设备上处理。"))
+                    Text(String(localized: "支持普通话、粤语和英语。"))
                     if settings.model?.hasEditor == true {
                         Text(String(localized: "后处理会补上标点，整理数字格式，去掉重复的词和语气词。"))
                     }
-                }
-            }
-
-            if enabled {
-                Section {
-                    if allReady {
-                        DisclosureGroup(isExpanded: $readinessExpanded) {
-                            readinessItems
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(Color.accentColor)
-                                    .accessibilityHidden(true)
-                                Text(String(localized: "语音输入已就绪"))
-                            }
-                        }
-                        .accessibilityIdentifier("voice.readiness-summary")
-                    } else {
-                        readinessItems
+                    if enabled {
+                        Text(String(localized: "在其他 App 里使用时，请为松烟键盘打开「允许完全访问」。"))
                     }
-                } header: {
-                    Text(String(localized: "使用前准备"))
                 }
             }
 
@@ -416,12 +277,7 @@ struct VoiceInputSettingsView: View {
                 } header: {
                     Text(String(localized: "试说一句"))
                 } footer: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(String(localized: "按住说话，松开结束。下滑取消，上滑保持听写，轻点结束。"))
-                        if !fullAccessSeen {
-                            Text(String(localized: "在松烟 App 内可直接试说；在其他 App 中使用时需先开启「允许完全访问」。"))
-                        }
-                    }
+                    Text(String(localized: "按住说话，松开结束。下滑取消，上滑保持听写，轻点结束。"))
                 }
             }
         }
@@ -432,10 +288,7 @@ struct VoiceInputSettingsView: View {
             settings.apply(.reload)
             checkMicrophone(asking: false)
         }
-        .onChange(of: enabled) { _, on in
-            refreshFullAccess()
-            if on { checkMicrophone(asking: true) }
-        }
+        .onChange(of: enabled) { _, on in if on { checkMicrophone(asking: true) } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             checkMicrophone(asking: false)
         }

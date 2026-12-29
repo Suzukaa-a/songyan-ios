@@ -5238,28 +5238,6 @@
         }
       }
     },
-    "使用前准备": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用前の準備"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用前准备"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用前準備"
-          }
-        }
-      }
-    },
     "使用已选的输入方案": {
       "localizations": {
         "ja": {
@@ -6351,28 +6329,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "允許完整取用"
-          }
-        }
-      }
-    },
-    "允许完全访问未检测到": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "フルアクセスの許可が未確認です"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "允许完全访问未检测到"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "允許完整取用未檢測到"
           }
         }
       }
@@ -8176,50 +8132,6 @@
         }
       }
     },
-    "前往系统设置开启": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "設定を開いてオンにする"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "前往系统设置开启"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "前往系統設定開啟"
-          }
-        }
-      }
-    },
-    "前往系统设置开启麦克风": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "設定でマイクを許可"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "前往系统设置开启麦克风"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "前往系統設定開啟麥克風"
-          }
-        }
-      }
-    },
     "前往设置": {
       "localizations": {
         "ja": {
@@ -9791,24 +9703,24 @@
         }
       }
     },
-    "在其他 App 中使用语音输入需开启此权限": {
+    "在其他 App 里使用时，请为松烟键盘打开「允许完全访问」。": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ほかの App で音声入力を使うにはこの権限が必要です"
+            "value": "ほかのアプリで使うには、松煙キーボードの「フルアクセスを許可」をオンにしてください。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在其他 App 中使用语音输入需开启此权限"
+            "value": "在其他 App 里使用时，请为松烟键盘打开「允许完全访问」。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在其他 App 中使用語音輸入需開啟此權限"
+            "value": "在其他 App 裡使用時，請為松煙鍵盤開啟「允許完整取用」。"
           }
         }
       }
@@ -9946,28 +9858,6 @@
         }
       }
     },
-    "在松烟 App 内可直接试说；在其他 App 中使用时需先开启「允许完全访问」。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "松煙 App 内ではそのまま試せます。ほかの App で使うには先に「フルアクセスを許可」をオンにしてください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在松烟 App 内可直接试说；在其他 App 中使用时需先开启「允许完全访问」。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在松煙 App 內可直接試說；在其他 App 中使用時需先開啟「允許完整取用」。"
-          }
-        }
-      }
-    },
     "在松烟 App 的「常用语」中添加常用语": {
       "localizations": {
         "ja": {
@@ -9986,6 +9876,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "在松煙 App 的「常用語」中新增常用語"
+          }
+        }
+      }
+    },
+    "在系统设置中允许使用麦克风": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定でマイクを許可"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在系统设置中允许使用麦克风"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在系統設定中允許使用麥克風"
           }
         }
       }
@@ -14666,28 +14578,6 @@
         }
       }
     },
-    "已安装离线模型": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "オフラインモデルをインストール済み"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已安装离线模型"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已安裝離線模型"
-          }
-        }
-      }
-    },
     "已安装词库": {
       "localizations": {
         "ja": {
@@ -15360,28 +15250,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "已有請求正在等待鍵盤響應，請先取消或完成該請求。"
-          }
-        }
-      }
-    },
-    "已检测到允许完全访问": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "フルアクセスの許可を確認済み"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已检测到允许完全访问"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已檢測到允許完整取用"
           }
         }
       }
@@ -20145,28 +20013,6 @@
         }
       }
     },
-    "授权使用麦克风": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "マイクの使用を許可"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "授权使用麦克风"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "授權使用麥克風"
-          }
-        }
-      }
-    },
     "推荐": {
       "localizations": {
         "ja": {
@@ -20739,24 +20585,24 @@
         }
       }
     },
-    "支持普通话、粤语和英语，录音只在设备上处理。": {
+    "支持普通话、粤语和英语。": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "中国語（標準語）、広東語、英語に対応。録音はデバイス上だけで処理します。"
+            "value": "中国語（標準語）、広東語、英語に対応。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "支持普通话、粤语和英语，录音只在设备上处理。"
+            "value": "支持普通话、粤语和英语。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "支援普通話、粵語和英語，錄音只在裝置上處理。"
+            "value": "支援普通話、粵語和英語。"
           }
         }
       }
@@ -26579,28 +26425,6 @@
         }
       }
     },
-    "查看完全访问说明": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "フルアクセスの説明を見る"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "查看完全访问说明"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "檢視完整取用說明"
-          }
-        }
-      }
-    },
     "查看方案": {
       "localizations": {
         "ja": {
@@ -31754,24 +31578,24 @@
         }
       }
     },
-    "离线语音输入（录音仅在设备上处理）": {
+    "离线语音输入": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "オフライン音声入力（録音は端末内のみで処理）"
+            "value": "オフライン音声入力"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "离线语音输入（录音仅在设备上处理）"
+            "value": "离线语音输入"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "離線語音輸入（錄音僅在裝置上處理）"
+            "value": "離線語音輸入"
           }
         }
       }
@@ -32487,28 +32311,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "等待鍵盤響應：請調出「松煙」鍵盤一次。"
-          }
-        }
-      }
-    },
-    "等待麦克风权限": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "マイクへのアクセス許可が必要です"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "等待麦克风权限"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "等待麥克風權限"
           }
         }
       }
@@ -36018,50 +35820,6 @@
         }
       }
     },
-    "语音模型已就绪": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "音声モデルの準備が完了しました"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "语音模型已就绪"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "語音模型已就緒"
-          }
-        }
-      }
-    },
-    "语音模型未安装": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "音声モデルが未インストールです"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "语音模型未安装"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "語音模型未安裝"
-          }
-        }
-      }
-    },
     "语音输入": {
       "localizations": {
         "ja": {
@@ -36080,50 +35838,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "語音輸入"
-          }
-        }
-      }
-    },
-    "语音输入已就绪": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "音声入力の準備が完了しました"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "语音输入已就绪"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "語音輸入已就緒"
-          }
-        }
-      }
-    },
-    "语音输入需要使用设备麦克风，录音仅在本地处理": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "音声入力にはデバイスのマイクが必要です。録音は端末内のみで処理されます"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "语音输入需要使用设备麦克风，录音仅在本地处理"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "語音輸入需要使用裝置麥克風，錄音僅在本地處理"
           }
         }
       }
@@ -43269,28 +42983,6 @@
         }
       }
     },
-    "需先下载或导入离线语音模型": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "先にオフライン音声モデルをダウンロードまたは読み込んでください"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "需先下载或导入离线语音模型"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "需先下載或匯入離線語音模型"
-          }
-        }
-      }
-    },
     "需在系统「设置」中添加并启用键盘扩展。": {
       "localizations": {
         "ja": {
@@ -43985,50 +43677,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "麥克風打不開，請檢查錄音權限。"
-          }
-        }
-      }
-    },
-    "麦克风权限已开启": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "マイクへのアクセスが許可されています"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "麦克风权限已开启"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "麥克風權限已開啟"
-          }
-        }
-      }
-    },
-    "麦克风权限未开启": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "マイクへのアクセスが未許可です"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "麦克风权限未开启"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "麥克風權限未開啟"
           }
         }
       }

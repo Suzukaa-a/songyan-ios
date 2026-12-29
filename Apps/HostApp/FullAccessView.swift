@@ -47,7 +47,7 @@ struct FullAccessView: View {
             Section {
                 row("speaker.wave.2", String(localized: "按键声音和按键触感"))
                 row("text.quote", String(localized: "常用语"))
-                row("mic", String(localized: "离线语音输入（录音仅在设备上处理）"))
+                row("mic", String(localized: "离线语音输入"))
                 row("network", String(localized: "联网的脚本"))
                 row("arrow.triangle.2.circlepath", String(localized: "学习记录的备份与合并"))
             } header: {
