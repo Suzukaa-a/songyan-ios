@@ -1,0 +1,37 @@
+name: Docs
+
+# Runs documentation and third-party notice checks on Linux for the paths that
+# ci.yml ignores, without affecting the CI run that release.yml gates on.
+on:
+  pull_request:
+    paths:
+      - '**/*.md'
+      - '.github/screenshots/**'
+      - 'LICENSE'
+  push:
+    branches:
+      - main
+    paths:
+      - '**/*.md'
+      - '.github/screenshots/**'
+      - 'LICENSE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  docs:
+    name: Documentation and notice checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run documentation and notice checks
+        run: python3 -m unittest Tests/ProjectStructure/test_documentation_links.py Tests/ProjectStructure/test_third_party_notices_contract.py -v

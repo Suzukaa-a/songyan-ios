@@ -1,13 +1,21 @@
 name: CI
 
-# Docs-only changes run documentation and notice checks on Linux and skip the
-# heavy Xcode jobs; code changes and manual runs execute the full suite.
-# release.yml publishes a tag only after this workflow passed on the same commit.
+# Lint and tests on every run; which device builds run depends on the trigger
+# (see the build matrix). release.yml publishes a tag only after this passed
+# on the same commit.
 on:
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - '.github/screenshots/**'
+      - 'LICENSE'
   push:
     branches:
       - main
+    paths-ignore:
+      - '**/*.md'
+      - '.github/screenshots/**'
+      - 'LICENSE'
   workflow_dispatch:
 
 permissions:
@@ -24,72 +32,8 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
 
 jobs:
-  changes:
-    name: Changes
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      code: ${{ steps.filter.outputs.code }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Classify changed files
-        id: filter
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          set -euo pipefail
-          zero_sha="0000000000000000000000000000000000000000"
-          code=true
-
-          if [[ "${EVENT_NAME}" == "pull_request" ]]; then
-            base="${PR_BASE_SHA}"
-            if [[ -n "${base}" && "${base}" != "${zero_sha}" ]] \
-              && git cat-file -e "${base}^{commit}" 2>/dev/null \
-              && git merge-base "${base}" HEAD >/dev/null 2>&1; then
-              diff_spec="${base}...HEAD"
-            fi
-          elif [[ "${EVENT_NAME}" == "push" ]]; then
-            base="${PUSH_BEFORE_SHA}"
-            if [[ -n "${base}" && "${base}" != "${zero_sha}" ]] \
-              && git cat-file -e "${base}^{commit}" 2>/dev/null \
-              && git merge-base --is-ancestor "${base}" HEAD 2>/dev/null; then
-              diff_spec="${base}..HEAD"
-            fi
-          fi
-
-          if [[ -n "${diff_spec:-}" ]]; then
-            count=0
-            non_doc=0
-            while IFS= read -r -d '' path; do
-              count=$((count + 1))
-              case "${path}" in
-                *.md | .github/screenshots/* | LICENSE)
-                  ;;
-                *)
-                  non_doc=$((non_doc + 1))
-                  ;;
-              esac
-            done < <(git diff --no-renames --name-only -z "${diff_spec}")
-
-            if [[ "${count}" -gt 0 && "${non_doc}" -eq 0 ]]; then
-              code=false
-            fi
-          fi
-
-          echo "code=${code}"
-          echo "code=${code}" >>"${GITHUB_OUTPUT}"
-      - name: Run documentation and notice checks
-        run: python3 -m unittest Tests/ProjectStructure/test_documentation_links.py Tests/ProjectStructure/test_third_party_notices_contract.py -v
-
   lint:
     name: Lint
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
     runs-on: xcode-27
     timeout-minutes: 15
     steps:
@@ -107,8 +51,6 @@ jobs:
   # slower half, not the sum.
   tests:
     name: Tests (${{ matrix.part }})
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
     runs-on: xcode-27
     timeout-minutes: 45
     strategy:
@@ -177,8 +119,6 @@ jobs:
   # probes, with their own DerivedData cache so warm runs finish in minutes instead of cold-building.
   script-tests:
     name: Script Tests
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -218,8 +158,6 @@ jobs:
 
   build:
     name: Build (${{ matrix.configuration }}, ${{ matrix.platform }})
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
     runs-on: xcode-27
     timeout-minutes: 30
     strategy:
