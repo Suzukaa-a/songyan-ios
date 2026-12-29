@@ -21,6 +21,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 env:
   # Same Xcode as ci.yml.
   DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
@@ -68,6 +72,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -141,6 +147,14 @@ jobs:
       # Signed for no team: the installer re-signs it under their own (package-ipa.sh).
       - name: Package IPA
         run: Tools/CI/scripts/package-ipa.sh "dist/Songyan-${{ steps.version.outputs.files }}.ipa"
+      - name: Generate SHA-256 checksums
+        run: |
+          (cd dist && LC_ALL=C shasum -a 256 *.ipa > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.ipa
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -156,13 +170,15 @@ jobs:
           else
             notes="$(Tools/CI/scripts/changelog-section.sh "${SECTION}")"
           fi
+          checksums="$(cat dist/SHA256SUMS.txt)"
+          notes="$(printf '%s\n\n### SHA-256 Checksum\n```\n%s\n```' "${notes}" "${checksums}")"
           flags=(--title "松烟 ${VERSION}" --notes "${notes}")
           if [[ "${PRERELEASE}" == true ]]; then
             flags+=(--prerelease --target "${GITHUB_SHA}")
           else
             flags+=(--verify-tag)
           fi
-          gh release create "${TAG}" dist/*.ipa "${flags[@]}"
+          gh release create "${TAG}" dist/*.ipa dist/SHA256SUMS.txt "${flags[@]}"
       - name: Upload failed build logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
