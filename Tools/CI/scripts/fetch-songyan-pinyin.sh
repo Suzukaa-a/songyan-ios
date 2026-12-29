@@ -3,11 +3,15 @@
 # Never commits scheme files into git: caches under .local/bundled-schemes/ (gitignored).
 #
 # Usage: Tools/CI/scripts/fetch-songyan-pinyin.sh [--refresh]
-#   The cached archive is reused only while it matches the latest release's SHA256SUMS.txt.
-#   When the checksum cannot be fetched, a valid cached archive is used with a warning.
+#   The release tag, URL and SHA-256 digest are pinned in Tools/CI/songyan-pinyin.env.
+#   The cached archive is reused only while it passes zip validation and matches the pinned SHA-256.
+#   Missing, malformed or mismatched checksums fail closed with a non-zero exit code.
 # Env:
-#   SONGYAN_PINYIN_ZIP   Optional local zip path to use instead of downloading.
-#   SONGYAN_PINYIN_URL   Override download URL (default: latest GitHub Release asset).
+#   SONGYAN_PINYIN_ZIP       Optional local zip path to use instead of downloading.
+#   SONGYAN_PINYIN_URL       Override download URL (default: pinned URL from manifest).
+#   SONGYAN_PINYIN_SHA256    Override expected 64-hex SHA-256 digest (default: manifest).
+#   SONGYAN_PINYIN_MANIFEST  Override manifest path (default: Tools/CI/songyan-pinyin.env).
+#   SONGYAN_PINYIN_CACHE_DIR Override cache directory (default: .local/bundled-schemes).
 # Output:
 #   Prints the verified path to songyan-pinyin.zip on stdout; diagnostics go to stderr.
 set -euo pipefail
@@ -23,11 +27,6 @@ for arg in "$@"; do
     *) echo "usage: fetch-songyan-pinyin.sh [--refresh]" >&2; exit 64 ;;
   esac
 done
-
-DEFAULT_URL="https://github.com/Suzukaa-a/songyan-pinyin/releases/latest/download/songyan-pinyin.zip"
-URL="${SONGYAN_PINYIN_URL:-${DEFAULT_URL}}"
-CACHE_DIR="${CI_ROOT}/.local/bundled-schemes"
-DEST="${CACHE_DIR}/songyan-pinyin.zip"
 
 verify_zip() {
   local zip_path="$1"
@@ -60,29 +59,51 @@ if [[ -n "${SONGYAN_PINYIN_ZIP:-}" ]]; then
   exit 0
 fi
 
-mkdir -p "${CACHE_DIR}"
-
-# The published checksum of the archive at URL; empty for an override or when it is unreachable.
-EXPECTED_SHA=""
-if [[ -z "${SONGYAN_PINYIN_URL:-}" ]]; then
-  EXPECTED_SHA="$(curl --fail --location --silent --retry 2 --connect-timeout 10 --max-time 30 \
-    "${DEFAULT_URL%/*}/SHA256SUMS.txt" | awk '$2 ~ /songyan-pinyin\.zip$/ {print $1; exit}' || true)"
+URL_OVERRIDE="${SONGYAN_PINYIN_URL:-}"
+HAS_SHA_OVERRIDE=0
+SHA_OVERRIDE=""
+if [[ "${SONGYAN_PINYIN_SHA256+x}" == "x" ]]; then
+  HAS_SHA_OVERRIDE=1
+  SHA_OVERRIDE="${SONGYAN_PINYIN_SHA256}"
 fi
+
+MANIFEST="${SONGYAN_PINYIN_MANIFEST:-${SCRIPT_DIR}/../songyan-pinyin.env}"
+if [[ ! -f "${MANIFEST}" ]]; then
+  echo "[fetch-songyan-pinyin] missing manifest: ${MANIFEST}" >&2
+  exit 1
+fi
+# shellcheck source=../songyan-pinyin.env
+source "${MANIFEST}"
+
+URL="${URL_OVERRIDE:-${SONGYAN_PINYIN_URL:-}}"
+if (( HAS_SHA_OVERRIDE )); then
+  EXPECTED_SHA="${SHA_OVERRIDE}"
+else
+  EXPECTED_SHA="${SONGYAN_PINYIN_SHA256:-}"
+fi
+
+if [[ -z "${URL}" ]]; then
+  echo "[fetch-songyan-pinyin] missing download URL in ${MANIFEST}" >&2
+  exit 1
+fi
+if [[ ! "${EXPECTED_SHA}" =~ ^[0-9a-f]{64}$ ]]; then
+  echo "[fetch-songyan-pinyin] invalid or missing expected SHA-256 digest: '${EXPECTED_SHA}'" >&2
+  exit 1
+fi
+
+CACHE_DIR="${SONGYAN_PINYIN_CACHE_DIR:-${CI_ROOT}/.local/bundled-schemes}"
+DEST="${CACHE_DIR}/songyan-pinyin.zip"
+mkdir -p "${CACHE_DIR}"
 
 sha256_of() { shasum -a 256 "$1" | awk '{print $1}'; }
 
-if (( ! REFRESH )) && [[ -f "${DEST}" ]] && verify_zip "${DEST}" 2>/dev/null; then
-  if [[ -z "${EXPECTED_SHA}" ]]; then
-    echo "[fetch-songyan-pinyin] warning: could not check for a newer release; using cached ${DEST}" >&2
+if (( ! REFRESH )) && [[ -f "${DEST}" ]]; then
+  if verify_zip "${DEST}" 2>/dev/null && [[ "$(sha256_of "${DEST}")" == "${EXPECTED_SHA}" ]]; then
+    echo "[fetch-songyan-pinyin] cached ${DEST} matches pinned ${SONGYAN_PINYIN_VERSION:-archive}" >&2
     printf '%s\n' "${DEST}"
     exit 0
   fi
-  if [[ "$(sha256_of "${DEST}")" == "${EXPECTED_SHA}" ]]; then
-    echo "[fetch-songyan-pinyin] cached ${DEST} is the latest release" >&2
-    printf '%s\n' "${DEST}"
-    exit 0
-  fi
-  echo "[fetch-songyan-pinyin] cached archive is not the latest release" >&2
+  echo "[fetch-songyan-pinyin] cached archive does not match pinned checksum; re-downloading" >&2
 fi
 
 TMP="${DEST}.tmp.$$"
@@ -92,8 +113,9 @@ curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
   --connect-timeout 20 --max-time 300 \
   --output "${TMP}" "${URL}"
 verify_zip "${TMP}"
-if [[ -n "${EXPECTED_SHA}" && "$(sha256_of "${TMP}")" != "${EXPECTED_SHA}" ]]; then
-  echo "[fetch-songyan-pinyin] checksum mismatch for ${URL}" >&2
+ACTUAL_SHA="$(sha256_of "${TMP}")"
+if [[ "${ACTUAL_SHA}" != "${EXPECTED_SHA}" ]]; then
+  echo "[fetch-songyan-pinyin] checksum mismatch for ${URL}: expected ${EXPECTED_SHA}, got ${ACTUAL_SHA}" >&2
   exit 1
 fi
 mv -f "${TMP}" "${DEST}"
