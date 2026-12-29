@@ -4429,6 +4429,28 @@
         }
       }
     },
+    "仅长句": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長文のみ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅长句"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅長句"
+          }
+        }
+      }
+    },
     "仅限指定输入方式": {
       "localizations": {
         "ja": {
@@ -6553,6 +6575,28 @@
         }
       }
     },
+    "关": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關"
+          }
+        }
+      }
+    },
     "关掉的按钮不会出现在工具栏上。": {
       "localizations": {
         "ja": {
@@ -8556,6 +8600,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "取消等待"
+          }
+        }
+      }
+    },
+    "句末标点": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文末の句読点"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "句末标点"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "句末標點"
           }
         }
       }
@@ -15920,6 +15986,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "底部對齊"
+          }
+        }
+      }
+    },
+    "开": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オン"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開"
           }
         }
       }
@@ -35732,6 +35820,28 @@
         }
       }
     },
+    "请为松烟键盘打开「允许完全访问」。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙キーボードの「フルアクセスを許可」をオンにしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请为松烟键盘打开「允许完全访问」。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請為松煙鍵盤開啟「允許完整取用」。"
+          }
+        }
+      }
+    },
     "请先在「我的键盘」中使用一个键盘，再备份学习数据。": {
       "localizations": {
         "ja": {
@@ -35750,6 +35860,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "請先在「我的鍵盤」中使用一個鍵盤，再備份學習資料。"
+          }
+        }
+      }
+    },
+    "请先在松烟的「语音输入」里打开「离线识别」。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先に松煙の「音声入力」で「オフライン認識」をオンにしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先在松烟的「语音输入」里打开「离线识别」。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先在松煙的「語音輸入」裡開啟「離線辨識」。"
           }
         }
       }
@@ -36734,6 +36866,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "超出寬度，不顯示"
+          }
+        }
+      }
+    },
+    "超过 15 个字才加。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "15 文字を超えるときだけ付けます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超过 15 个字才加。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超過 15 個字才加。"
           }
         }
       }

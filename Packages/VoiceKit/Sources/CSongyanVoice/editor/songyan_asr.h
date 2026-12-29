@@ -126,6 +126,13 @@ size_t syasr_postproc_apply(
 // Text without Chinese keeps its punctuation and spaces.
 size_t syasr_format_dictation(const char* input_utf8, int spaced, char* out_utf8, size_t out_cap);
 
+// Whether dictated text keeps the punctuation at its very end. Marks inside the text always stay.
+#define SYASR_ENDING_OFF 0
+#define SYASR_ENDING_LONG 1  // Only when the text has more than 15 Chinese characters and words.
+#define SYASR_ENDING_ON 2
+// Removes the closing marks the setting leaves out, in place, and returns the new length.
+size_t syasr_trim_ending(char* text_utf8, size_t length, int ending);
+
 // Per-token acoustic confidence and Top-3 alternatives captured during final ASR decoding.
 // Enables zero-hallucination downstream LM/grammar surgical correction (e.g., Songyan .sylm + .sygr)
 // strictly gated on acoustically uncertain spans.

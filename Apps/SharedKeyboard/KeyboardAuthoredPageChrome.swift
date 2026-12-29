@@ -215,6 +215,7 @@ struct KeyboardPageAuthoredState: Equatable {
     /// Native disabled state. clearInput (重输) only clears a live composition.
     func isEnabled(_ key: LayoutKey) -> Bool {
         if key.action.type == .clearInput { return isComposing }
+        if key.action.type == .voice { return !isComposing }
         if key.action.type == .shift { return isEnglishMode }
         if key.action.type == .globe { return hasGlobe }
         return true
@@ -265,6 +266,7 @@ enum KeyboardPageControlFace {
         case .symbolLibrary: return policy.symbolLibraryTitle
         case .clearInput: return KeyLabelPolicy.clearInputTitle(script: policy.script)
         case .shift: return KeyLabelPolicy.shiftTitle(script: policy.script)
+        case .voice: return KeyLabelPolicy.voiceTitle(script: policy.script)
         default: return nil
         }
     }
@@ -290,6 +292,7 @@ enum KeyboardPageControlFace {
         case .symbolLock: return String(localized: "锁定符号页")
         case .symbolLibrary: return KeyLabelPolicy.symbolLibraryAccessibilityLabel()
         case .shift: return String(localized: "上档键")
+        case .voice: return String(localized: "语音输入")
         default: return title(for: key, policy: policy)
         }
     }
@@ -328,7 +331,7 @@ extension LayoutAction.Kind {
     var isPageUI: Bool {
         switch self {
         case .shift, .pageSwitch, .languageSwitch, .symbolLock, .symbolLibrary, .clearInput, .layoutPageSwitch,
-            .kana, .kanaModifier, .cursorLeft:
+            .kana, .kanaModifier, .cursorLeft, .voice:
             return true
         default: return false
         }

@@ -68,4 +68,24 @@ final class LayoutKeyFaceEditingTests: XCTestCase {
         XCTAssertEqual(LayoutKey(label: "空格", action: LayoutAction(.space)).displayedTitleMode, .custom)
         XCTAssertEqual(enter.displayedTitleMode, .automatic)
     }
+
+    func testDictationIsAPlainFunctionAction() throws {
+        let key = LayoutKey(label: "a", action: .init(.voice), longPress: [.init(label: "語", action: .init(.voice))])
+        XCTAssertNoThrow(try key.action.validate())
+        XCTAssertThrowsError(try LayoutAction(.voice, value: "a").validate())
+        let stored = try JSONEncoder().encode(key)
+        XCTAssertTrue(String(decoding: stored, as: UTF8.self).contains(#""type":"voice""#))
+        XCTAssertEqual(try JSONDecoder().decode(LayoutKey.self, from: stored), key)
+        let choices = LayoutAction.Kind.editorChoices(
+            allowsCode: true, allowsFunctionActions: true, allowsJump: false, stored: .code)
+        XCTAssertTrue(choices.contains(.voice))
+    }
+
+    func testDictationNamesAnOptionThatStillShowsItsText() {
+        let fresh = LayoutOption(label: "。", action: .init(.literal, value: "。"))
+        XCTAssertEqual(fresh.settingAction(.init(.voice)), LayoutOption(label: "语音", action: .init(.voice)))
+        let named = LayoutOption(label: "句号", action: .init(.literal, value: "。"))
+        XCTAssertEqual(named.settingAction(.init(.voice)).label, "句号")
+        XCTAssertEqual(fresh.settingAction(.init(.enter)).label, "。")
+    }
 }

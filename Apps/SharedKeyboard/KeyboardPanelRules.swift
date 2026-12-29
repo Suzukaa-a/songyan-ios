@@ -255,6 +255,7 @@ extension LayoutAction {
             // stored kana action must not be flattened into one.
             .kana, .kanaModifier, .cursorLeft:
             return .cycleLayout
+        case .voice: return .dictation
         }
     }
 }
