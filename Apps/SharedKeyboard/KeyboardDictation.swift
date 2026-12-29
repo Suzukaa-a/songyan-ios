@@ -89,7 +89,11 @@ final class VoiceKeyRemote: ObservableObject {
     }
 
     func cancel() {
-        if pending != nil { settle() } else { _ = button?.accessibilityPerformEscape() }
+        if pending != nil {
+            settle()
+        } else if !isRecovering {
+            _ = button?.accessibilityPerformEscape()
+        }
     }
 
     /// The take and its message are over.
@@ -449,7 +453,11 @@ final class VoiceButtonView: UIControl {
         // Centre the expanded control in the part the user can actually see.
         let top = window.map { max(0, -convert(bounds, to: $0).minY) } ?? 0
         let visible = bounds.inset(by: UIEdgeInsets(top: top, left: 0, bottom: 0, right: 0))
-        let height = max(0, min(36, visible.height - 6))
+        let regularHeight = max(0, min(36, visible.height - 6))
+        let height =
+            phase == .recovery
+            ? max(0, min(36, max(regularHeight, min(30, visible.height - 2))))
+            : regularHeight
         let bar = CGRect(x: 0, y: visible.midY - height / 2, width: bounds.width, height: height)
         surface.frame = bar
         surface.layer.cornerRadius = height / 2
@@ -467,6 +475,9 @@ final class VoiceButtonView: UIControl {
         elapsed.frame = CGRect(x: bar.maxX - 54, y: bar.minY, width: 40, height: height)
 
         if phase == .recovery {
+            let compact = height < 32
+            label.font = .systemFont(ofSize: compact ? 12 : 13, weight: .medium)
+            recoveryReasonLabel.font = .systemFont(ofSize: compact ? 9.5 : 10, weight: .regular)
             icon.frame = CGRect(x: 10, y: bar.midY - 7, width: 14, height: 14)
             let buttonHeight = min(26, max(20, height - 8))
             let buttonY = bar.midY - buttonHeight / 2
@@ -692,11 +703,11 @@ final class VoiceButtonView: UIControl {
     }
 
     func touchUp(at location: CGPoint?) {
+        guard phase == .holding || phase == .starting || phase == .listening || phase == .locked else { return }
         guard let location else {
             cancelTake()
             return
         }
-        guard phase == .holding || phase == .starting || phase == .listening || phase == .locked else { return }
         slide = gesture(location)
         switch slide {
         case .cancel: cancelTake()
@@ -715,7 +726,9 @@ final class VoiceButtonView: UIControl {
         }
     }
 
-    override func cancelTracking(with event: UIEvent?) { cancelTake() }
+    override func cancelTracking(with event: UIEvent?) {
+        if phase != .recovery { cancelTake() }
+    }
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil {

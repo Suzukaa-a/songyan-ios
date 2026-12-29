@@ -231,6 +231,7 @@ print(silent.output.forwarded)
 
     def test_recovery_preserves_draft_keeps_retries_hands_free_and_dismisses_on_field_change(self):
         source = (ROOT / "Apps/SharedKeyboard/KeyboardDictation.swift").read_text(encoding="utf-8")
+        popup_source = (ROOT / "Apps/SharedKeyboard/AlternateCharacterKey+Popup.swift").read_text(encoding="utf-8")
         store = (ROOT / "Packages/VoiceKit/Sources/VoiceKit/VoiceStore.swift").read_text(encoding="utf-8")
         toolbar = (ROOT / "Packages/KeyboardCore/Sources/KeyboardCore/Support/IdleToolbarLayout.swift").read_text()
         errors = section(store, "/// Typed ASR runtime error codes", "public struct VoiceModel:")
@@ -240,8 +241,85 @@ print(silent.output.forwarded)
         handling = section(source, "    private func handle(_ event: VoiceCapture.Event)", "    private func finish()")
         recovery = section(source, "    private static func errorMessage(for error: Error)", "    private func end(_ message: String?)")
         end_fn = section(source, "    private func end(_ message: String?)", "\n}\n")
+        key_dictation = section(
+            popup_source,
+            "    func holdDelayElapsed()",
+            "    /// The popup release uses the one pure policy",
+        )
         slide = toolbar[toolbar.index("public enum DictationSlide:"):]
         run_swift("import Foundation\nimport Combine\nimport CoreGraphics\n" + errors + "\n" + slide + "\n" + remote_code + """
+enum KeyAction: Equatable {
+    case character(String)
+    case dictation
+}
+struct KeyCap {
+    let title: String
+    let action: KeyAction
+}
+enum KeyRollover {
+    @MainActor static func release(_ button: CharacterButton) {}
+}
+final class KeyPreviewStub {
+    @MainActor func hide(for button: CharacterButton, immediately: Bool) {}
+}
+@MainActor
+final class CharacterButton {
+    var cap: KeyCap?
+    var alternates: [KeyCap] = []
+    var layoutPicker = false
+    var opensOnDefaultAlternate: Bool { !layoutPicker }
+    var voiceKey: VoiceKey?
+    var onSelect: ((KeyCap) -> Void)?
+    var holdTimer: AnyObject?
+    var lastLocation = CGPoint.zero
+    var keyPreview: KeyPreviewStub?
+    var dictating = false
+    var didHold = false
+    var consumed = false
+    var isHighlighted = false
+    var showAlternatesCount = 0
+    func showAlternates() { showAlternatesCount += 1 }
+    func cancelPress() {
+        if dictating {
+            dictating = false
+            voiceKey?.remote.cancel()
+        }
+        holdTimer = nil
+        keyPreview?.hide(for: self, immediately: false)
+        keyPreview = nil
+        didHold = false
+        KeyRollover.release(self)
+        isHighlighted = false
+    }
+    func pressDown(at location: CGPoint = .zero) {
+        cancelPress()
+        consumed = false
+        isHighlighted = true
+        lastLocation = location
+        if cap?.action == .dictation, beginDictation(held: false) { return }
+        keyPreview = KeyPreviewStub()
+    }
+    func release(onKey: Bool = true, at location: CGPoint? = .zero) {
+        if dictating {
+            dictating = false
+            voiceKey?.remote.release(at: location)
+            cancelPress()
+            return
+        } else if consumed {
+            consumed = false
+            cancelPress()
+            return
+        }
+        let selected = !didHold && onKey && isHighlighted ? cap : nil
+        cancelPress()
+        if let selected { onSelect?(selected) }
+    }
+    func cancelTouch() {
+        keyPreview?.hide(for: self, immediately: true)
+        cancelPress()
+    }
+""" + key_dictation + """
+}
 struct UITouch {
     var y: CGFloat
     func location(in window: Int?) -> CGPoint { CGPoint(x: 0, y: y) }
@@ -480,12 +558,86 @@ final class VoiceButtonView: UIControl {
     keyBtn.failTake(error: VoiceError.engine(.invalid))
     precondition(keyBtn.isRecovering && remote.isActive && keyBtn.window != nil)
 
-    // 6. Dictation key presses and VoiceOver toggle are refused while recovery is shown, keeping the draft.
+    // 6. Dictation key presses, VoiceOver toggle, and holding a letter key whose only alternate is
+    // dictation are refused/consumed while recovery is shown without typing a letter or dropping the draft.
     precondition(key.press(at: .zero, held: false) == .refused)
     precondition(key.press(at: .zero, held: true) == .refused)
     key.toggle()
     precondition(!keyBtn.accessibilityActivate())
+    var typed: [String] = []
+    let letterKey = CharacterButton()
+    letterKey.cap = KeyCap(title: "v", action: .character("v"))
+    letterKey.alternates = [KeyCap(title: "语音", action: .dictation)]
+    letterKey.voiceKey = key
+    letterKey.onSelect = { selected in
+        if case .character(let ch) = selected.action {
+            typed.append(ch)
+            fieldValid = false
+        }
+    }
+    letterKey.pressDown()
+    letterKey.holdDelayElapsed()
+    letterKey.release(onKey: true)
+    precondition(typed.isEmpty, "Holding a letter key during recovery must consume the touch without typing")
+    precondition(fieldValid, "Consumed hold must not invalidate the destination")
     precondition(keyBtn.isRecovering && keyBtn.keptDraft == "半句话" && remote.isActive)
+
+    let micKey = CharacterButton()
+    micKey.cap = KeyCap(title: "语音", action: .dictation)
+    micKey.voiceKey = key
+    micKey.onSelect = { _ in typed.append("mic") }
+    micKey.pressDown()
+    micKey.release(onKey: true)
+    precondition(typed.isEmpty && keyBtn.isRecovering && keyBtn.keptDraft == "半句话" && remote.isActive)
+
+    // 6b. If a take fails while the finger is still on the key and the system cancels that touch,
+    // remote.cancel() (and nil release / cancelTracking) must leave the recovery card and draft alone.
+    let cancelRemote = VoiceKeyRemote()
+    let cancelBtn = VoiceButtonView()
+    cancelBtn.destinationProvider = { outlet }
+    cancelBtn.onExpanded = { [weak cancelBtn] expanded in
+        if !expanded { cancelRemote.settle() }
+        if !cancelRemote.isActive, let cancelBtn, cancelBtn.window != nil {
+            cancelBtn.window = nil
+            cancelBtn.didMoveToWindow()
+        }
+    }
+    cancelBtn.remote = cancelRemote
+    let cancelKey = VoiceKey(remote: cancelRemote, access: { .held }, showToolbar: {})
+    let heldKey = CharacterButton()
+    heldKey.cap = KeyCap(title: "v", action: .character("v"))
+    heldKey.alternates = [KeyCap(title: "语音", action: .dictation)]
+    heldKey.voiceKey = cancelKey
+    heldKey.pressDown()
+    heldKey.holdDelayElapsed()
+    precondition(heldKey.dictating && cancelRemote.isActive)
+    cancelBtn.beginTake(locked: false, draft: "手指没松开", destination: outlet)
+    cancelBtn.failTake(error: VoiceError.engine(.memory))
+    precondition(cancelBtn.isRecovering && cancelBtn.keptDraft == "手指没松开")
+    heldKey.cancelTouch()
+    precondition(!heldKey.dictating)
+    precondition(
+        cancelBtn.isRecovering && cancelBtn.keptDraft == "手指没松开" && cancelRemote.isActive && cancelBtn.window != nil,
+        "System touch cancellation while finger is still on the key must not drop the recovery draft")
+    cancelRemote.release(at: nil)
+    cancelBtn.cancelTracking(with: nil)
+    precondition(cancelBtn.isRecovering && cancelBtn.keptDraft == "手指没松开" && cancelRemote.isActive)
+
+    // 6c. Contrast: when NOT recovering and dictation is refused (e.g. composition open), holding
+    // the letter key leaves it an ordinary press so lifting the finger still types the letter.
+    let idleRemote = VoiceKeyRemote()
+    let refusedKey = CharacterButton()
+    refusedKey.cap = KeyCap(title: "v", action: .character("v"))
+    refusedKey.alternates = [KeyCap(title: "语音", action: .dictation)]
+    refusedKey.voiceKey = VoiceKey(remote: idleRemote, access: { .refused }, showToolbar: {})
+    var composedTyped: [String] = []
+    refusedKey.onSelect = { selected in
+        if case .character(let ch) = selected.action { composedTyped.append(ch) }
+    }
+    refusedKey.pressDown()
+    refusedKey.holdDelayElapsed()
+    refusedKey.release(onKey: true)
+    precondition(composedTyped == ["v"], "Refused dictation outside recovery must still type the letter on release")
 
     // Retry from recovery must NOT pass through idle or remove the view when mic is off the toolbar.
     let expandedBeforeRetry = keyBtn.expandedEvents.count
