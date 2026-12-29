@@ -280,6 +280,8 @@ public enum KeyAction: Equatable, Sendable {
     case switchKeyboard
     /// Cycle through the built-in layouts (quick schema switching in the experimental keyboard).
     case cycleLayout
+    /// Holds the toolbar's microphone. The key view hands its touch over; nothing is typed.
+    case dictation
 
     public static func == (lhs: KeyAction, rhs: KeyAction) -> Bool {
         switch (lhs, rhs) {
@@ -287,7 +289,7 @@ public enum KeyAction: Equatable, Sendable {
         case let (.literal(a), .literal(b)): return a == b
         case let (.letterVariant(a), .letterVariant(b)): return a == b
         case (.space, .space), (.backspace, .backspace), (.enter, .enter),
-            (.switchKeyboard, .switchKeyboard), (.cycleLayout, .cycleLayout):
+            (.switchKeyboard, .switchKeyboard), (.cycleLayout, .cycleLayout), (.dictation, .dictation):
             return true
         default: return false
         }

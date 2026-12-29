@@ -100,6 +100,7 @@ public struct KeyboardPanelView: View {
     @Environment(\.voiceDocument) private var voiceDocument
     @State private var voiceEnabled = false
     @State private var voiceExpanded = false
+    @StateObject private var voiceRemote = VoiceKeyRemote()
     /// Off from the first key until input has rested, see `IdleToolbarInput.showsInput`.
     @State var toolbarRested = true
     @State private var voiceReview: PendingVoiceReview?
@@ -877,11 +878,15 @@ public struct KeyboardPanelView: View {
             layout: idleToolbarLayout, hidden: false, oneHandAvailable: oneHand != nil,
             voiceAvailable: showsMicrophone)
         let slots =
-            !idle || voiceExpanded
-            ? chosen.filter { $0 == .voice }
-            : IdleToolbarAssembly.fitting(chosen, width: Double(width), fixedSlots: toolPanelEntry == nil ? 0 : 1)
+            voiceRemote.isActive
+            ? [.voice]
+            : !idle || voiceExpanded
+                ? chosen.filter { $0 == .voice }
+                : IdleToolbarAssembly.fitting(chosen, width: Double(width), fixedSlots: toolPanelEntry == nil ? 0 : 1)
         return HStack(spacing: idle ? 4 : 0) {
-            if idle, !voiceExpanded, let toolPanelEntry { toolPanelEntry { showsToolPanel = true } }
+            if idle, !voiceExpanded, !voiceRemote.isActive, let toolPanelEntry {
+                toolPanelEntry { showsToolPanel = true }
+            }
             // Keep the same control under the finger as its neighbours disappear.
             ForEach(slots, id: \.self) { slot in
                 switch slot {
@@ -893,9 +898,11 @@ public struct KeyboardPanelView: View {
                             surface: appearance.uiColor("key").withAlphaComponent(0.83),
                             ink: appearance.text(on: "key"),
                             accent: appearance.uiAccentOnKey,
+                            remote: voiceRemote,
                             onReview: { voiceReview = $0 },
                             onExpanded: { expanded in
                                 voiceExpanded = expanded
+                                if !expanded { voiceRemote.settle() }
                                 // Dictated text ends the predictions, not the toolbar it came from.
                                 if expanded { toolbarRested = true }
                             }
@@ -929,10 +936,26 @@ public struct KeyboardPanelView: View {
     /// A key still decoding does not hide it: the row changes once, with the key's own candidates.
     private var showsMicrophone: Bool {
         let input = idleToolbarInput
+        guard voiceDocument != nil, input.allowsDictation, !controller.hostIsSecureTextEntry else { return false }
+        if voiceRemote.isActive { return layoutPlan.headerHeight >= 32 }
         return toolbarAvailable && voiceEnabled && idleToolbarLayout.shown.contains(.voice)
-            && voiceDocument != nil && input.allowsDictation && !controller.hostIsSecureTextEntry
             && (toolbarRested || input.hasPrediction || input.hasEnglishSuggestions)
             && (!input.hasEnglishSuggestions || controller.englishSuggestionsArePredictions)
+    }
+
+    /// A dictation key works wherever the microphone could: with nothing being spelled, and with a
+    /// row to show the recording in. The symbol pages have none, so they give way to the letters.
+    var voiceKey: VoiceKey {
+        VoiceKey(
+            remote: voiceRemote,
+            access: {
+                guard voiceDocument != nil, idleToolbarInput.allowsDictation, !controller.hostIsSecureTextEntry,
+                    controller.deleteSwipeText == nil
+                else { return .refused }
+                if layoutPlan.headerHeight >= 32 { return .held }
+                return page == .letters ? .refused : .handsFree
+            },
+            showToolbar: { if layoutPlan.headerHeight < 32 { page = .letters } })
     }
 
     private var idleToolbarInput: IdleToolbarInput {
@@ -958,7 +981,7 @@ public struct KeyboardPanelView: View {
         let showsWideDismiss = isWide && dismissKeyboard != nil
         let idle = showsIdleToolbar
         let microphone = showsMicrophone
-        let recording = microphone && voiceExpanded
+        let recording = microphone && (voiceExpanded || voiceRemote.isActive)
         let wholeRow = idle || recording
         let expandControl =
             microphone && !wholeRow && !controller.isEnglishMode && !controller.snapshot.candidates.isEmpty
@@ -1146,6 +1169,7 @@ public struct KeyboardPanelView: View {
                     return controller.discardComposition()
                 })
         )
+        .environment(\.voiceKey, voiceKey)
         .environment(
             \.keyboardDeleteHasComposition,
             { controller.snapshot.isComposing || !controller.session.pendingCodes.isEmpty }
@@ -1335,6 +1359,7 @@ public struct KeyboardPanelView: View {
             .onChange(of: hostBindingTick) {
                 voiceReview = nil
                 voiceExpanded = false
+                voiceRemote.settle()
                 refreshContentDock()
                 clearSymbolMarksOverride()
                 refreshKana12Preferences()
@@ -1407,6 +1432,7 @@ public struct KeyboardPanelView: View {
             .onDisappear {
                 voiceReview = nil
                 voiceExpanded = false
+                voiceRemote.settle()
                 finishPanelLifecycle()
             }
     }
