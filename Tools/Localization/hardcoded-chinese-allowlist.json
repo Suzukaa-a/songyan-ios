@@ -837,6 +837,21 @@
     },
     {
       "path": "Packages/LayoutKit/Sources/LayoutKit/KeyLabelPolicy.swift",
+      "value": "语音",
+      "reason": "Explicit input-script automatic control faces, chosen by KeyLabelScript rather than app locale."
+    },
+    {
+      "path": "Packages/LayoutKit/Sources/LayoutKit/KeyLabelPolicy.swift",
+      "value": "語音",
+      "reason": "Explicit input-script automatic control faces, chosen by KeyLabelScript rather than app locale."
+    },
+    {
+      "path": "Packages/LayoutKit/Sources/LayoutKit/KeyLabelPolicy.swift",
+      "value": "音声",
+      "reason": "Explicit input-script automatic control faces, chosen by KeyLabelScript rather than app locale."
+    },
+    {
+      "path": "Packages/LayoutKit/Sources/LayoutKit/KeyLabelPolicy.swift",
       "value": "取消",
       "reason": "Explicit input-script automatic control faces, chosen by KeyLabelScript rather than app locale."
     },

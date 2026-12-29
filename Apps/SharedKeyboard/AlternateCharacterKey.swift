@@ -46,6 +46,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
     @Environment(\.keyboardInputLanguage) private var inputLanguage
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.keyboardPopupSurface) private var popupSurface
+    @Environment(\.voiceKey) private var voiceKey
     let cap: KeyCap
     let alternates: [KeyCap]
     var longPressDelay: TimeInterval = 0.35
@@ -98,6 +99,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
         let button = CharacterButton(frame: .zero)
         button.appearance = appearance
         button.popupSurface = popupSurface
+        button.voiceKey = voiceKey
         button.hostLifetime = hostLifetime
         button.accessibilityIdentifier = accessibilityID
         button.configure(
@@ -118,6 +120,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
 
     func updateUIView(_ button: CharacterButton, context: Context) {
         button.appearance = appearance
+        button.voiceKey = voiceKey
         button.popupSurface = popupSurface
         button.hostLifetime = hostLifetime
         button.accessibilityIdentifier = accessibilityID
@@ -170,6 +173,9 @@ struct AlternateCharacterKey: UIViewRepresentable {
         var layoutCheckmarks: [Int: UIImageView] = [:]
         var scrollTimer: CADisplayLink?
         weak var popupSurface: UIView?
+        var voiceKey: VoiceKey?
+        /// The toolbar's microphone has this touch until it ends.
+        var dictating = false
         var popupHostSize = CGSize.zero
         weak var popupHost: UIView?
         /// A popup *cell* index (blind-drag space), not an alternate index.
@@ -959,6 +965,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
             lastLocation = touch.location(in: window)
             layoutHoldOrigin = lastLocation
             touchOrigin = lastLocation
+            if cap?.action == .dictation, beginDictation(held: false) { return true }
             letterTracker = letterSwipe.isEmpty ? nil : LetterSwipeTracker(letterCount: letterSwipe.count)
             if joinsRollover { KeyRollover.hold(self) }
             showKeyPreviewIfNeeded()
@@ -975,6 +982,10 @@ struct AlternateCharacterKey: UIViewRepresentable {
 
         override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
             lastLocation = touch.location(in: window)
+            if dictating {
+                voiceKey?.remote.move(to: lastLocation)
+                return true
+            }
             if slidOff || consumed { return true }
             // A merged key picks a letter sideways and flicks vertically, whichever way the finger
             // first goes clearly: a swipe that locked ignores vertical travel, and a flick past the
@@ -1066,7 +1077,12 @@ struct AlternateCharacterKey: UIViewRepresentable {
 
         override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
             let selected: KeyCap?
-            if consumed {
+            if dictating {
+                dictating = false
+                voiceKey?.remote.release(at: touch?.location(in: window))
+                cancelPress()
+                return
+            } else if consumed {
                 consumed = false
                 cancelPress()
                 return

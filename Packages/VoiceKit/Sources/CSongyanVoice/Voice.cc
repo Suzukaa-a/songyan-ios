@@ -15,6 +15,7 @@ struct sy_voice {
   bool keyboard = false;
   bool review = false;
   bool spaced = false;
+  int ending = SYASR_ENDING_ON;
   int (*cancelled)(void*) = nullptr;
   syasr_postproc_t* editor = nullptr;
 
@@ -29,13 +30,15 @@ struct sy_voice {
     text[n] = 0;
     std::vector<char> shown(capacity);
     const auto bytes = syasr_format_dictation(text, spaced, shown.data(), capacity);
-    if (bytes >= capacity - 1) return n;
-    std::memcpy(text, shown.data(), bytes);
-    return int(bytes);
+    if (bytes < capacity - 1) {
+      std::memcpy(text, shown.data(), bytes);
+      n = int(bytes);
+    }
+    return int(syasr_trim_ending(text, size_t(n), ending));
   }
 };
 
-extern "C" sy_voice* sy_voice_open(const char* folder, int polish, int spaced, int keyboard,
+extern "C" sy_voice* sy_voice_open(const char* folder, int polish, int spaced, int ending, int keyboard,
                                   int (*cancelled)(void*), int* status_out) {
   auto set_status = [status_out](int rc) {
     if (status_out) *status_out = rc;
@@ -59,6 +62,7 @@ extern "C" sy_voice* sy_voice_open(const char* folder, int polish, int spaced, i
     sym_aed_set_cancel_check(voice->model, cancelled, nullptr);
     voice->keyboard = keyboard != 0;
     voice->spaced = spaced != 0;
+    voice->ending = ending;
     if (polish) {
       char error[128]{};
       voice->editor = syasr_postproc_open((dir + "/voice.sypost").c_str(), error, sizeof(error));

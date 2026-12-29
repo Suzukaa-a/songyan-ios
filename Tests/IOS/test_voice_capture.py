@@ -151,7 +151,7 @@ final class Button: UIControl {
     private var audioBytes = 0
     let output = Sink()
     private var sink: Sink? { get { output } set {} }
-    private func start(locked: Bool) { show(.holding) }
+    private func start(locked: Bool, held: Bool = false) { show(.holding) }
     private func show(_ next: Phase) { phase = next }
     private func cancelTake() { show(.idle) }
     private func end(_ message: String?) { show(message == nil ? .idle : .notice) }

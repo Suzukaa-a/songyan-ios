@@ -555,7 +555,7 @@ struct LayoutKeyFields: View {
                     action: option.action, allowsCode: allowsCode,
                     title: String(localized: "选中后")
                 ) { action in
-                    replaceOption(index, with: LayoutOption(label: option.label, action: action))
+                    replaceOption(index, with: option.settingAction(action))
                 }
                 HStack {
                     Button(String(localized: "上移")) { moveOption(index, by: -1) }.disabled(index == 0)
@@ -617,6 +617,7 @@ private struct LayoutActionFields: View {
         case .symbolLock: return String(localized: "符号锁定")
         case .symbolLibrary: return KeyLabelPolicy.symbolLibraryAccessibilityLabel()
         case .clearInput: return String(localized: "重输")
+        case .voice: return String(localized: "语音输入")
         // Kana gestures only come from the Japanese twelve-key board; the editor shows a stored
         // one when an edited copy is opened, it never offers them for an ordinary key.
         case .kana: return String(localized: "layout.action.kanaRow")
