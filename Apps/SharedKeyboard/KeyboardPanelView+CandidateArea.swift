@@ -146,9 +146,12 @@ extension KeyboardPanelView {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.uturn.backward")
                             .font(appearance.font(12))
-                        Text("\(String(localized: "撤销"))「\(offer.label())」")
-                            .font(appearance.candidateFont(appearance.skin.typography.secondarySize))
-                            .lineLimit(1)
+                        Text(
+                            InterfacePunctuation.adjoined(
+                                String(localized: "撤销"), InterfacePunctuation.quoted(offer.label()))
+                        )
+                        .font(appearance.candidateFont(appearance.skin.typography.secondarySize))
+                        .lineLimit(1)
                     }
                     .padding(.leading, 10)
                     .padding(.trailing, 6)
@@ -169,7 +172,7 @@ extension KeyboardPanelView {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(KeyboardPressStyle())
-                .accessibilityLabel(String(localized: "关闭"))
+                .accessibilityLabel(String(localized: "关闭提示"))
             }
             .foregroundStyle(Color(uiColor: appearance.text(on: "key")))
             .background(Capsule().fill(appearance.color("key")).opacity(0.95))

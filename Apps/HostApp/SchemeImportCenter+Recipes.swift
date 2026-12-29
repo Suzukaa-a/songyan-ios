@@ -28,7 +28,7 @@ extension SchemeImportCenter {
                         declaredArguments: recipe.declaredArguments, downloads: recipe.downloads,
                         installPatterns: recipe.installPatterns, patchTargets: recipe.patchTargets))
             } catch {
-                let raw = "\(path)：\(error.localizedDescription)"
+                let raw = InterfacePunctuation.labeled(path, error.localizedDescription)
                 failures.append(raw)
                 HostLog.append("recipe discovery failed: \(raw)")
                 let notice = Self.recipeDiscoveryNotice(error)
@@ -529,7 +529,7 @@ extension SchemeImportCenter {
                         declaredArguments: recipe.declaredArguments, downloads: recipe.downloads,
                         installPatterns: recipe.installPatterns, patchTargets: recipe.patchTargets))
             } catch {
-                let raw = "\(path)：\(error.localizedDescription)"
+                let raw = InterfacePunctuation.labeled(path, error.localizedDescription)
                 failures.append(raw)
                 HostLog.append("installed recipe discovery failed: \(raw)")
                 let notice = Self.recipeDiscoveryNotice(error)

@@ -1,4 +1,5 @@
 import Foundation
+import KeyboardCore
 
 /// Something a package's input methods go without because a file they refer to is neither in the
 /// package nor in another installed one: librime deploys them anyway, as on a desktop. `names` are
@@ -43,14 +44,15 @@ public struct MissingFeature: Equatable, Sendable {
     /// it is one of the well-known ones.
     public static func named(file path: String) -> String {
         let name = (path as NSString).lastPathComponent
-        return repository(of: stem(name)).map { "\(name)（\($0)）" } ?? name
+        return repository(of: stem(name)).map { InterfacePunctuation.noted(name, $0) } ?? name
     }
 
     /// The notice for this gap: what does not work, and which names are missing.
     public var userFacingDescription: String {
-        let list = names.map { name in
-            repositoryName(name).map { "\(name)（\($0)）" } ?? name
-        }.joined(separator: "、")
+        let list = InterfacePunctuation.list(
+            names.map { name in
+                repositoryName(name).map { InterfacePunctuation.noted(name, $0) } ?? name
+            })
         switch kind {
         case .reverseLookup: return PackageText.format("missingFeature.reverseLookup", list)
         case .presetVocabulary: return PackageText.format("missingFeature.presetVocabulary", list)

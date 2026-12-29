@@ -513,9 +513,9 @@ struct AlternateCharacterKey: UIViewRepresentable {
             if letterGroup.count > 1 {
                 accessibilityLabel = letterGroup.joined(separator: " ")
                 let described = zip(letterGroup, groupHints).compactMap { letter, hint in
-                    hint.map { "\(letter)：\($0)" }
+                    hint.map { InterfacePunctuation.labeled(letter, $0) }
                 }
-                accessibilityValue = described.isEmpty ? nil : described.joined(separator: "，")
+                accessibilityValue = described.isEmpty ? nil : InterfacePunctuation.clauses(described)
                 if !self.letterSwipe.isEmpty, alternates.isEmpty, accessibilityHintOverride == nil {
                     accessibilityHint = String(localized: "向左或向右滑动可输入对应的字母，也可使用辅助功能操作")
                 }

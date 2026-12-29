@@ -364,7 +364,7 @@ struct UserKeyboardManagementView: View {
         for item in items {
             let key = item.keyboard.compositionKey.rawValue
             let title = boardTitle(item, board: ownLayoutName(item, main: mainLayout(for: item)))
-            known[key] = known[key].map { $0 == title ? $0 : $0 + "、" + title } ?? title
+            known[key] = known[key].map { $0 == title ? $0 : InterfacePunctuation.list([$0, title]) } ?? title
         }
         return KeyboardNames(
             known: known,
@@ -457,7 +457,7 @@ struct UserKeyboardManagementView: View {
             .buttonStyle(.plain)
             .disabled(isBusy || !available || !center.supportsManagement)
             .accessibilityIdentifier("userKeyboard.use." + item.id)
-            .accessibilityLabel(inUse ? "\(title)，\(UserTerminology.statusInUse)" : title)
+            .accessibilityLabel(inUse ? InterfacePunctuation.clauses([title, UserTerminology.statusInUse]) : title)
             .accessibilityHint(inUse ? "" : String(localized: "轻点切换为当前键盘"))
 
             Button {

@@ -196,7 +196,7 @@ struct SettingsAndAboutView: View {
                     } label: {
                         privacyRow(
                             String(localized: "允许完全访问"), systemImage: "lock.open",
-                            text: String(localized: "不开启也能正常打字；按键声音、常用语等少数功能需要开启。"))
+                            text: String(localized: "不开启也能正常打字；按键声音、常用语、离线语音输入等少数功能需要开启。"))
                     }
                     .accessibilityIdentifier("settings.fullAccess")
                     privacyRow(

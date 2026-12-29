@@ -267,7 +267,7 @@ class ToolPanelTests(unittest.TestCase):
         for key in keys:
             entry = catalog.get(key)
             self.assertIsNotNone(entry, f"String Catalog is missing {key!r}")
-            for locale in ("zh-Hans", "zh-Hant", "ja"):
+            for locale in ("zh-Hans", "zh-Hant", "ja", "en"):
                 unit = entry["localizations"].get(locale, {}).get("stringUnit", {})
                 self.assertEqual(unit.get("state"), "translated", f"{key!r} {locale} not translated")
                 self.assertTrue(unit.get("value"), f"{key!r} {locale} empty")

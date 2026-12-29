@@ -18,8 +18,12 @@ import os
 ///   present, no embedded credentials), otherwise the redirect is refused, not followed;
 /// - cancellation cancels the underlying task; no partial `Data` is ever returned.
 final class HTTPSResourceTransport: Sendable {
+    static let defaultMaxConcurrentTransfers = 6
+
+    let maxConcurrentTransfers: Int
     private let session: URLSession
     private let delegateQueue: OperationQueue
+    private let limiter: AsyncConcurrencyLimiter
     /// Internal invariant probe: reports the bytes currently buffered by an in-flight
     /// read's delegate. Tests use it to prove the accumulated `Data` never exceeds the
     /// budget even when the peer ignores cancellation. Not part of the public surface.
@@ -27,8 +31,11 @@ final class HTTPSResourceTransport: Sendable {
 
     init(
         configuration: URLSessionConfiguration = .ephemeral,
+        maxConcurrentTransfers: Int = HTTPSResourceTransport.defaultMaxConcurrentTransfers,
         bufferedByteObserver: (@Sendable (Int) -> Void)? = nil
     ) {
+        self.maxConcurrentTransfers = max(1, maxConcurrentTransfers)
+        self.limiter = AsyncConcurrencyLimiter(limit: self.maxConcurrentTransfers)
         self.bufferedByteObserver = bufferedByteObserver
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
@@ -50,6 +57,11 @@ final class HTTPSResourceTransport: Sendable {
         session.invalidateAndCancel()
     }
 
+    /// Acquires one of this batch transport's transfer slots around a network transfer.
+    func withTransferPermit<T>(_ operation: () async throws -> T) async throws -> T {
+        try await limiter.withPermit(operation)
+    }
+
     /// Creates a download task on the shared session for a caller-owned
     /// `URLSessionDownloadDelegate`. The disk-backed model path uses this so one
     /// transport can serve a batch of file downloads too.
@@ -64,19 +76,22 @@ final class HTTPSResourceTransport: Sendable {
         try Task.checkCancellation()
         guard maximumBytes >= 0 else { throw RecipeInstallError.invalidResource("Negative byte budget") }
         try HTTPSResourceReader.validate(url)
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
-        let task = session.dataTask(with: request)
-        // A per-task delegate keeps concurrent reads on one session independent
-        // without any shared mutable state on the transport.
-        let delegate = HTTPSResourceDelegate(maximumBytes: maximumBytes, observer: bufferedByteObserver)
-        task.delegate = delegate
-        return try await withTaskCancellationHandler(
-            operation: {
-                try await delegate.run(task: task)
-            },
-            onCancel: {
-                delegate.cancel(task: task)
-            })
+        return try await limiter.withPermit {
+            try Task.checkCancellation()
+            let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
+            let task = session.dataTask(with: request)
+            // A per-task delegate keeps concurrent reads on one session independent
+            // without any shared mutable state on the transport.
+            let delegate = HTTPSResourceDelegate(maximumBytes: maximumBytes, observer: bufferedByteObserver)
+            task.delegate = delegate
+            return try await withTaskCancellationHandler(
+                operation: {
+                    try await delegate.run(task: task)
+                },
+                onCancel: {
+                    delegate.cancel(task: task)
+                })
+        }
     }
 }
 

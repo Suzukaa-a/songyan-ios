@@ -706,7 +706,7 @@ extension View {
     /// Shared accessibility description of candidate cells: label = selection marker + candidate; value = selection key + real comment/reading;
     /// the hint describes the result, not the gesture (HIG); Voice Control can speak the candidate text directly.
     fileprivate func candidateAccessibility(_ entry: BrowserCandidate, highlighted: Bool) -> some View {
-        let label = [entry.selectionBadge, entry.text].compactMap { $0 }.joined(separator: "，")
+        let label = InterfacePunctuation.clauses([entry.selectionBadge, entry.text].compactMap { $0 })
         // The visible candidate text comes first: it is what Voice Control shows and matches.
         let inputLabels = label == entry.text ? [entry.text] : [entry.text, label]
         return accessibilityLabel(label)
@@ -1107,7 +1107,7 @@ private func candidateAccessibilityValue(_ entry: BrowserCandidate) -> String {
                 format: String(localized: "candidate.accessibility.selectKey", bundle: .module), key))
     }
     if !entry.comment.isEmpty { parts.append(entry.comment) }
-    return parts.joined(separator: "，")
+    return InterfacePunctuation.clauses(parts)
 }
 
 extension CandidateRendererDescriptor {
