@@ -20,8 +20,6 @@ final class ScriptAddonCenter: ObservableObject {
         var isReplacement: Bool { replacing != nil }
     }
 
-    struct RuntimeUnavailable: Error {}
-
     @Published private(set) var addons: [ScriptAddonStore.Addon] = []
     @Published var pending: Draft?
     @Published var errorMessage: String?
@@ -331,10 +329,6 @@ final class ScriptAddonCenter: ObservableObject {
     }
 
     // MARK: - Settings and secrets
-
-    func settingValue(_ key: String, addon: ScriptAddonStore.Addon) -> String {
-        addon.state.settings[key] ?? ""
-    }
 
     func secretValue(_ key: String, addon: ScriptAddonStore.Addon) -> String {
         (try? secrets.secret(for: key, scriptID: addon.state.id)) ?? ""

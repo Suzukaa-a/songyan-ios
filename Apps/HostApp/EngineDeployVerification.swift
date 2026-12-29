@@ -122,7 +122,7 @@ enum DictionaryDeployVerifier {
                 throw RecipeInstallError.deployment(
                     String(
                         localized:
-                            "导入词库时启用的输入方式应为 \(sources.joined(separator: "、"))，实际为 \(enabled.sorted().joined(separator: "、"))；请移除自定义配置中对输入方式列表的修改后重试"
+                            "导入词库时启用的输入方式应为 \(InterfacePunctuation.list(sources))，实际为 \(InterfacePunctuation.list(enabled.sorted()))；请移除自定义配置中对输入方式列表的修改后重试"
                     )
                 )
             }

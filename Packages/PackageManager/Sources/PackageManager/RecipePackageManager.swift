@@ -43,13 +43,15 @@ public actor RecipePackageManager {
     init(
         rootURL: URL, sharedOpenCCDirectory: URL? = nil, userConfigDirectory: URL? = nil,
         userConfigStateDirectory: URL? = nil, fetch: FetchResource? = nil,
-        configuration: URLSessionConfiguration
+        configuration: URLSessionConfiguration,
+        maxConcurrentTransfers: Int = HTTPSResourceTransport.defaultMaxConcurrentTransfers
     ) {
         root = rootURL.standardizedFileURL
         self.sharedOpenCCDirectory = sharedOpenCCDirectory
         self.userConfigDirectory = userConfigDirectory
         userConfigState = UserConfigState(directory: userConfigStateDirectory)
-        let transport = HTTPSResourceTransport(configuration: configuration)
+        let transport = HTTPSResourceTransport(
+            configuration: configuration, maxConcurrentTransfers: maxConcurrentTransfers)
         self.transport = transport
         self.fetch =
             fetch ?? { url in try await transport.read(url, maximumBytes: RecipePackageManager.defaultFetchMaximumBytes)
@@ -83,17 +85,25 @@ public actor RecipePackageManager {
             throw RecipeInstallError.invalidManifest("Prepared imports already own their bytes")
         }
         try validate(manifest)
-        var bytes: [String: Data] = [:]
-        for file in manifest.files {
-            try Task.checkCancellation()
+        let fetch = self.fetch
+        let repository = manifest.repository
+        let revision = manifest.revision
+        let downloaded = try await mapConcurrently(
+            manifest.files, maxConcurrency: transport.maxConcurrentTransfers
+        ) { file -> (String, Data) in
             let url = URL(
-                string: "https://raw.githubusercontent.com/\(manifest.repository)/\(manifest.revision)/\(file.path)")!
+                string: "https://raw.githubusercontent.com/\(repository)/\(revision)/\(file.path)")!
             let data = try await fetch(url)
             try Task.checkCancellation()
             guard data.count == file.size, sha256Hex(data) == file.sha256 else {
                 throw RecipeInstallError.invalidResource(file.path)
             }
-            bytes[file.path] = data
+            return (file.path, data)
+        }
+        var bytes: [String: Data] = [:]
+        bytes.reserveCapacity(downloaded.count)
+        for (path, data) in downloaded {
+            bytes[path] = data
         }
         return PrefetchedRecipe(manifest: manifest, bytes: bytes)
     }

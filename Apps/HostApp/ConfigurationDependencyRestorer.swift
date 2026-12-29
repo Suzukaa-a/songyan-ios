@@ -45,7 +45,7 @@ enum ConfigurationDependencyRestorer {
                 state.completed.insert(key)
                 state.failures[key] = nil
             } catch is CancellationError { throw CancellationError() } catch {
-                state.failures[key] = "\(scheme.name)：\(error.localizedDescription)"
+                state.failures[key] = InterfacePunctuation.labeled(scheme.name, error.localizedDescription)
             }
             let saved = state
             try await ConfigurationBackupIO.run { try ConfigurationBackupDependencies.saveProgress(saved) }
@@ -57,7 +57,7 @@ enum ConfigurationDependencyRestorer {
                 state.completed.insert("dictionary")
                 state.failures["dictionary"] = nil
             } catch is CancellationError { throw CancellationError() } catch {
-                state.failures["dictionary"] = "\(dictionary.name)：\(error.localizedDescription)"
+                state.failures["dictionary"] = InterfacePunctuation.labeled(dictionary.name, error.localizedDescription)
             }
             let saved = state
             try await ConfigurationBackupIO.run { try ConfigurationBackupDependencies.saveProgress(saved) }

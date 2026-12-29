@@ -96,6 +96,16 @@
       "reason": "Fixed text for the input-context probe in DEBUG builds; it is a test fixture, not interface copy."
     },
     {
+      "path": "Apps/HostApp/HostApp.swift",
+      "value": "字形渲染检查：同样的文字，不同输入语言",
+      "reason": "Caption of a probe screen that exists only in DEBUG builds."
+    },
+    {
+      "path": "Apps/HostApp/HostApp.swift",
+      "value": "输入上下文检查：固定文本与选区，不读取用户内容",
+      "reason": "Caption of a probe screen that exists only in DEBUG builds."
+    },
+    {
       "path": "Packages/PackageManager/Sources/PackageManager/RimeConfigFolder.swift",
       "value": "Rime 配置",
       "reason": "Persistent configuration directory name; translating it would disconnect existing user files."

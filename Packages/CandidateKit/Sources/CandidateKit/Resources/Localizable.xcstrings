@@ -20,6 +20,12 @@
             "state": "translated",
             "value": "系統預設"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System default"
+          }
         }
       }
     },
@@ -41,6 +47,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 副本"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ copy"
           }
         }
       }
@@ -64,6 +76,12 @@
             "state": "translated",
             "value": "候選列檔案超過 128KB，請刪掉一些內容後再試。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The candidate bar file is larger than 128 KB. Remove some content and try again."
+          }
         }
       }
     },
@@ -85,6 +103,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "候選列檔案的內容無法讀取，請檢查檔案後再試。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The candidate bar file could not be read. Check the file and try again."
           }
         }
       }
@@ -108,6 +132,12 @@
             "state": "translated",
             "value": "候選列檔案裡有不支援的欄位「%1$@」（%2$@），請檢查檔案。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The candidate bar file contains an unsupported field \"%1$@\" (%2$@). Check the file."
+          }
         }
       }
     },
@@ -116,19 +146,25 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "只支持版本 %1$@ 的候选栏文件，请检查文件。"
+            "value": "只支持版本 1、2 的候选栏文件，请检查文件。"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "対応している候補列ファイルのバージョンは %1$@ だけです。ファイルを確認してください。"
+            "value": "対応している候補列ファイルのバージョンは 1、2 だけです。ファイルを確認してください。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "只支援版本 %1$@ 的候選列檔案，請檢查檔案。"
+            "value": "只支援版本 1、2 的候選列檔案，請檢查檔案。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only candidate bar file versions 1 and 2 are supported. Check the file."
           }
         }
       }
@@ -152,6 +188,12 @@
             "state": "translated",
             "value": "候選列檔案裡有一項值無效（%1$@），請檢查檔案。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The candidate bar file contains an invalid value (%1$@). Check the file."
+          }
         }
       }
     },
@@ -173,6 +215,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "拼音組合沒有全部列出，暫時無法鎖定組合。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not all pinyin combinations are listed, so locking a combination is unavailable."
           }
         }
       }
@@ -196,6 +244,12 @@
             "state": "translated",
             "value": "讀音"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Readings"
+          }
         }
       }
     },
@@ -217,6 +271,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "鎖定組合 %1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock combination %1$@"
           }
         }
       }
@@ -240,6 +300,12 @@
             "state": "translated",
             "value": "已鎖定組合 %1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Locked combination %1$@"
+          }
         }
       }
     },
@@ -261,6 +327,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "按刪除鍵撤銷組合"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press Delete to unlock"
           }
         }
       }
@@ -284,6 +356,12 @@
             "state": "translated",
             "value": "已選讀音 %1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected readings %1$@"
+          }
         }
       }
     },
@@ -305,6 +383,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "按刪除鍵取消上一音節"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press Delete to undo last syllable"
           }
         }
       }
@@ -328,6 +412,12 @@
             "state": "translated",
             "value": "選擇讀音 %1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose reading %1$@"
+          }
         }
       }
     },
@@ -349,6 +439,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "載入更早候選"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load earlier"
           }
         }
       }
@@ -372,6 +468,12 @@
             "state": "translated",
             "value": "載入更多候選"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load more"
+          }
         }
       }
     },
@@ -393,6 +495,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "重試載入更早候選"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry loading earlier"
           }
         }
       }
@@ -416,6 +524,12 @@
             "state": "translated",
             "value": "重試載入候選"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
+          }
         }
       }
     },
@@ -437,6 +551,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "收起候選"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse"
           }
         }
       }
@@ -460,6 +580,12 @@
             "state": "translated",
             "value": "展開候選"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand candidates"
+          }
         }
       }
     },
@@ -481,6 +607,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "候選"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Candidates"
           }
         }
       }
@@ -504,6 +636,12 @@
             "state": "translated",
             "value": "繼續輸入，或按回車確認"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep typing or press Return to confirm"
+          }
         }
       }
     },
@@ -525,6 +663,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "候選列表"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Candidate list"
           }
         }
       }
@@ -548,6 +692,12 @@
             "state": "translated",
             "value": "候選列表，滾動可載入更多"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Candidate list, scroll to load more"
+          }
         }
       }
     },
@@ -569,6 +719,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "上屏此候選"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert this candidate"
           }
         }
       }
@@ -592,6 +748,12 @@
             "state": "translated",
             "value": "選詞鍵 %1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selection key %1$@"
+          }
         }
       }
     },
@@ -613,6 +775,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "退格"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
           }
         }
       }

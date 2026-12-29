@@ -1,4 +1,5 @@
 import Foundation
+import KeyboardCore
 
 /// Immutable file list for a reviewed upstream recipe or a checked user dictionary import.
 public struct RecipeManifest: Codable, Sendable {
@@ -59,13 +60,13 @@ public enum RecipeInstallError: Error, LocalizedError {
         case .invalidManifest(let value): return PackageText.format("recipe.error.information", value)
         case .invalidResource(let value): return PackageText.format("recipe.error.fileCheck", value)
         case .missingSchemaFiles(let values):
-            return PackageText.format("recipe.error.schemaFilesMissed", values.joined(separator: "、"))
+            return PackageText.format("recipe.error.schemaFilesMissed", InterfacePunctuation.list(values))
         case .http(let code): return PackageText.format("recipe.error.httpFailure", code)
         case .busy: return PackageText.string("recipe.error.busy")
         case .missingComponents(let values):
-            return PackageText.format("recipe.error.componentsMissed", values.joined(separator: "、"))
+            return PackageText.format("recipe.error.componentsMissed", InterfacePunctuation.list(values))
         case .missingGrammarModels(let values):
-            return PackageText.format("recipe.error.grammarModelsMissed", values.joined(separator: "、"))
+            return PackageText.format("recipe.error.grammarModelsMissed", InterfacePunctuation.list(values))
         case .deployment(let value): return PackageText.format("recipe.error.installFailed", value)
         case .noRimeContent: return PackageText.string("recipe.error.noRimeContent")
         }
@@ -80,7 +81,7 @@ public enum RecipeInstallError: Error, LocalizedError {
             let names = paths.prefix(5).map(MissingFeature.named(file:))
             return PackageText.format(
                 "recipe.error.missingFiles",
-                names.joined(separator: "、") + (paths.count > 5 ? "…" : ""))
+                InterfacePunctuation.list(names) + (paths.count > 5 ? "…" : ""))
         case .invalidManifest, .invalidResource:
             return PackageText.string("recipe.error.filesIncomplete")
         case .http: return PackageText.string("recipe.error.downloadFailed")

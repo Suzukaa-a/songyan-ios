@@ -25,7 +25,7 @@ public enum DictionaryImportError: Error, LocalizedError {
         case .missingDependencies(let paths):
             return PackageText.format(
                 "dictionary.error.missingFiles",
-                paths.map { ($0 as NSString).lastPathComponent }.joined(separator: "、"))
+                InterfacePunctuation.list(paths.map { ($0 as NSString).lastPathComponent }))
         }
     }
 }
@@ -321,8 +321,9 @@ private struct PinyinDictionarySource {
             let word = cells[columns.firstIndex(of: "text")!]
             let code = cells[columns.firstIndex(of: "code")!]
             guard !word.isEmpty, word.unicodeScalars.allSatisfy(Self.isAcceptedHan) else {
-                let invalid = word.unicodeScalars.filter { !Self.isAcceptedHan($0) }
-                    .map { String(format: "U+%04X", $0.value) }.joined(separator: "、")
+                let invalid = InterfacePunctuation.list(
+                    word.unicodeScalars.filter { !Self.isAcceptedHan($0) }
+                        .map { String(format: "U+%04X", $0.value) })
                 throw DictionaryImportError.unsupported(
                     PackageText.format(
                         "dictionary.error.nonHanEntry", path, String(end + offset + 2),

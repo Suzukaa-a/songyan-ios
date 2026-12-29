@@ -57,8 +57,8 @@ If you cannot run a gate, say so in the pull request and list what remains unver
 
 ## Interface text
 
-- The interface lives in the String Catalogs under [Resources](Resources) and in each package that shows user-visible text, with Simplified Chinese as the source language. Every key also has Traditional Chinese (`zh-Hant`) and Japanese (`ja`) values marked translated. [test_string_catalogs.py](Tests/ProjectStructure/test_string_catalogs.py) checks that coverage, the format placeholders, that Japanese is not the Simplified text left unchanged, and that no new raw Chinese literal appears in production Swift outside a SwiftUI `Text`.
-- `zh-Hant` values are never authored by hand: change `zh-Hans` and run [gen_zh_hant_strings.py](Tools/Localization/gen_zh_hant_strings.py). It converts with the pinned OpenCC 1.1.9 `s2twp` data and the shared Taiwan wording table in [zh-Hant-overrides.json](Tools/Localization/zh-Hant-overrides.json); `--check` compares the committed catalogs. Japanese is written by hand. `make structure` runs the catalog gate.
+- The interface lives in the String Catalogs under [Resources](Resources) and in each package that shows user-visible text, with Simplified Chinese as the source language. Every key also has Traditional Chinese (`zh-Hant`), Japanese (`ja`), and English (`en`) values marked translated. [test_string_catalogs.py](Tests/ProjectStructure/test_string_catalogs.py) checks that coverage, the format placeholders, that Japanese and English are not the Simplified text left unchanged, and that no new raw Chinese literal appears in production Swift outside a SwiftUI `Text`.
+- `zh-Hant` values are never authored by hand: change `zh-Hans` and run [gen_zh_hant_strings.py](Tools/Localization/gen_zh_hant_strings.py). It converts with the pinned OpenCC 1.1.9 `s2twp` data and the shared Taiwan wording table in [zh-Hant-overrides.json](Tools/Localization/zh-Hant-overrides.json); `--check` compares the committed catalogs. Japanese and English are written by hand. `make structure` runs the catalog gate.
 
 ## Code style
 
