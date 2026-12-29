@@ -1,5 +1,6 @@
 import KeyboardCore
 import PackageManager
+import RimeBridge
 import SwiftUI
 
 /// Dedicated SwiftUI settings page for `songyan-pinyin`.
@@ -11,6 +12,7 @@ struct SongyanPinyinSettingsView: View {
     let packageID: String
     @StateObject private var center: SongyanPinyinSettingsCenter
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showingUnsavedAlert = false
     @State private var showingClearModelsConfirm = false
 
@@ -110,6 +112,11 @@ struct SongyanPinyinSettingsView: View {
                 Task { await center.refreshManagedModelStorage() }
             }
         }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active, center.available {
+                Task { await center.refreshManagedModelStorage() }
+            }
+        }
         .onDisappear { center.stopOngoingTasks() }
         .confirmationDialog(
             String(localized: "清除已下载模型"),
@@ -146,6 +153,9 @@ struct SongyanPinyinSettingsView: View {
 
     private var performanceTierSection: some View {
         Section {
+            if let status = center.degradedLoadStatus {
+                degradedStatusBanner(for: status)
+            }
             VStack(alignment: .leading, spacing: 10) {
                 Picker(
                     String(localized: "档位"),
@@ -216,6 +226,62 @@ struct SongyanPinyinSettingsView: View {
             if center.displayedPerformanceTier == .off {
                 Text(String(localized: "开启「轻量」或「均衡」后可使用上屏联想预测。"))
             }
+        }
+    }
+
+    @ViewBuilder
+    private func degradedStatusBanner(for status: SongyanLMRuntime.ModelLoadStatus) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(String(localized: "语言模型未生效"), systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.orange)
+            Text(Self.degradedStatusMessage(for: status))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            switch status {
+            case .fileNotFound, .invalidHeaderOrCorrupt, .unsupportedVersion:
+                Button(String(localized: "重新下载")) {
+                    center.reDownloadCurrentTier()
+                }
+                .buttonStyle(.bordered)
+                .disabled(center.tierBusy || center.saving)
+            case .outOfMemory:
+                if let lighter = center.lighterTier {
+                    let tierName = SongyanPinyinSettingsCenter.tierTitle(lighter)
+                    Button(String(localized: "切换到\(tierName)")) {
+                        center.switchToLighterTier()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(center.tierBusy || center.saving)
+                }
+            case .ioOrMmapFailed:
+                Button(String(localized: "重试")) {
+                    center.retryCurrentTier()
+                }
+                .buttonStyle(.bordered)
+                .disabled(center.tierBusy || center.saving)
+            case .ok, .notConfigured:
+                EmptyView()
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityIdentifier("songyan-pinyin.model-degraded-banner")
+    }
+
+    private static func degradedStatusMessage(for status: SongyanLMRuntime.ModelLoadStatus) -> String {
+        switch status {
+        case .fileNotFound:
+            return String(localized: "模型文件缺失，当前已回退到基础词库。重新下载即可恢复智能候选。")
+        case .invalidHeaderOrCorrupt:
+            return String(localized: "模型文件已损坏，当前已回退到基础词库。重新下载即可恢复智能候选。")
+        case .unsupportedVersion:
+            return String(localized: "模型版本与当前应用不兼容，当前已回退到基础词库。请重新下载以获取兼容版本。")
+        case .outOfMemory:
+            return String(localized: "设备可用内存不足，无法加载当前档位，已回退到基础词库。建议切换到更轻档位。")
+        case .ioOrMmapFailed:
+            return String(localized: "暂时无法读取模型文件，当前已回退到基础词库。请重试加载。")
+        case .ok, .notConfigured:
+            return ""
         }
     }
 

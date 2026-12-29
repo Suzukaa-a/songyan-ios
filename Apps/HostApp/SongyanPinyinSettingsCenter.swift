@@ -37,6 +37,7 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
     @Published private(set) var downloadStatusText: String?
     @Published private(set) var managedModelsBytes: Int64 = 0
     @Published private(set) var upgradeAvailable = false
+    @Published private(set) var runtimeReceipt: SongyanLMRuntime.RuntimeLoadReceipt?
     @Published private(set) var userOwned: Set<SongyanPinyinSettings.FeatureGroup> = []
     @Published private(set) var cantoneseLexiconSupported = false
     @Published private(set) var notice: String?
@@ -51,6 +52,28 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
 
     var tierBusy: Bool {
         checkingTierFiles || downloadingTier != nil || applyingTier || clearingModels
+    }
+
+    /// Non-nil when a non-`.off` tier is selected and the latest keyboard runtime receipt for a
+    /// `songyan-pinyin` schema reports a language or grammar model load failure.
+    var degradedLoadStatus: SongyanLMRuntime.ModelLoadStatus? {
+        guard saved.performanceTier != .off,
+            let receipt = runtimeReceipt,
+            let failure = receipt.primaryFailureStatus
+        else { return nil }
+        if !receipt.schemaID.isEmpty, !SongyanPinyinScheme.allSchemaIDs.contains(receipt.schemaID) {
+            return nil
+        }
+        return failure
+    }
+
+    /// Next lighter performance tier for out-of-memory recovery.
+    var lighterTier: SongyanPinyinSettings.PerformanceTier? {
+        switch saved.performanceTier {
+        case .balance: return .light
+        case .light: return .off
+        case .off: return nil
+        }
     }
 
     var hasUnsavedChanges: Bool {
@@ -111,17 +134,62 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         let store = SchemeImportCenter.shared.manager(currentPackageID)
         let active = try? await store.activeInstallation()
         let neuralDir = RimePaths.neuralModelsDirectory()
-        let result = await Task.detached(priority: .utility) { () -> (Int64, Bool) in
+        let result = await Task.detached(priority: .utility) { () -> (Int64, Bool, SongyanLMRuntime.RuntimeLoadReceipt?) in
             let extraDirs = active.map { [$0.resourceURL] } ?? []
             let bytes = SongyanLMRuntime.managedStorageBytes(
                 in: neuralDir,
                 additionalDirectories: extraDirs,
                 managedFileNames: SongyanPinyinSettings.PerformanceTier.allKnownManagedFileNames)
             let lmSettings = SongyanLMRuntime.loadSettings(in: neuralDir)
-            return (bytes, currentTier.hasManagedUpgradePending(activeModelName: lmSettings.activeModel))
+            let receipt = SongyanLMRuntime.loadRuntimeReceipt(in: neuralDir)
+            return (bytes, currentTier.hasManagedUpgradePending(activeModelName: lmSettings.activeModel), receipt)
         }.value
         managedModelsBytes = result.0
         upgradeAvailable = result.1
+        runtimeReceipt = result.2
+    }
+
+    /// Re-downloads all model files for the currently active tier to recover from missing or
+    /// corrupt local files.
+    func reDownloadCurrentTier() {
+        guard available, !saving, !tierBusy, saved.performanceTier != .off else { return }
+        let targetTier = saved.performanceTier
+        let files = targetTier.requiredFiles
+        guard !files.isEmpty else { return }
+        let pending = PendingTierDownload(
+            tier: targetTier,
+            missingFiles: files,
+            localGrammarResourceToInstall: nil)
+        downloadingTier = targetTier
+        downloadProgress = 0
+        downloadStatusText = String(localized: "正在准备下载…")
+        failure = nil
+        notice = nil
+        tierTask?.cancel()
+        tierTask = Task { [weak self] in
+            guard let self else { return }
+            await self.downloadAndApply(pending)
+        }
+    }
+
+    /// Retries applying the current tier (republishing active keyboards and clearing the degraded
+    /// receipt) without re-downloading files, for transient I/O or mmap errors.
+    func retryCurrentTier() {
+        guard available, !saving, !tierBusy, saved.performanceTier != .off else { return }
+        let targetTier = saved.performanceTier
+        failure = nil
+        notice = nil
+        tierTask?.cancel()
+        tierTask = Task { [weak self] in
+            guard let self else { return }
+            await self.applyPerformanceTier(targetTier, stagedGrammarResource: nil)
+        }
+    }
+
+    /// Switches to the next lighter performance tier to recover from out-of-memory load failures.
+    func switchToLighterTier() {
+        guard let target = lighterTier else { return }
+        requestPerformanceTier(target)
     }
 
     /// Checks and downloads updated managed model files for the currently selected non-`.off` tier.
@@ -199,7 +267,8 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
 
         do {
             _ = try await Task.detached(priority: .userInitiated) {
-                try Self.pruneSupersededManagedModels(for: .off, in: neuralDir)
+                SongyanLMRuntime.clearRuntimeReceipt(in: neuralDir)
+                return try Self.pruneSupersededManagedModels(for: .off, in: neuralDir)
             }.value
             await refreshManagedModelStorage()
             notice = String(localized: "已清除已下载模型。")
@@ -539,8 +608,10 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                     notice = String(localized: "已切换到「\(Self.tierTitle(tier))」，切换到松烟拼音后生效。")
                 }
             }
-            // Reclaim superseded managed files only after deployment succeeds so rollback stays intact.
+            // Reclaim superseded managed files and clear any stale degraded receipt only after
+            // deployment succeeds so rollback stays intact.
             await Task.detached(priority: .utility) {
+                SongyanLMRuntime.clearRuntimeReceipt(in: neuralDir)
                 _ = try? Self.pruneSupersededManagedModels(for: tier, in: neuralDir)
             }.value
             saved = targetSettings

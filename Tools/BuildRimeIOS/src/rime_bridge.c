@@ -695,6 +695,14 @@ int rb_lm_is_loaded(void) {
 #endif
 }
 
+int rb_lm_last_model_status(void) {
+#ifdef RB_WITH_SONGYAN_LM
+  return (int)sylm_rime_last_model_status();
+#else
+  return RB_LM_LOAD_NOT_CONFIGURED;
+#endif
+}
+
 void rb_lm_set_enabled(int enabled) {
 #ifdef RB_WITH_SONGYAN_LM
 #ifdef RB_WITH_SONGYAN_IME
@@ -769,6 +777,14 @@ int rb_lm_load_grammar(const char* sygr_path) {
 void rb_lm_unload_grammar(void) {
 #ifdef RB_WITH_SONGYAN_LM
   sylm_rime_unload_grammar();
+#endif
+}
+
+int rb_lm_last_grammar_status(void) {
+#ifdef RB_WITH_SONGYAN_LM
+  return (int)sylm_rime_last_grammar_status();
+#else
+  return RB_LM_LOAD_NOT_CONFIGURED;
 #endif
 }
 

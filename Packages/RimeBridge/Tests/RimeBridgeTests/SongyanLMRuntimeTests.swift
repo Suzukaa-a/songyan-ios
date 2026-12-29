@@ -151,4 +151,69 @@ final class SongyanLMRuntimeTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: tempDir.appendingPathComponent(custom).path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: schemeGrammar.path))
     }
+
+    func testRuntimeLoadReceiptPersistsAtomicallyAndPrioritizesFailures() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sylm-receipt-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        XCTAssertNil(SongyanLMRuntime.loadRuntimeReceipt(in: tempDir))
+
+        let receipt = SongyanLMRuntime.RuntimeLoadReceipt(
+            schemaID: "songyan_pinyin",
+            neuralModelName: "songyan_lm_30m_q4.sylm",
+            neuralStatus: .invalidHeaderOrCorrupt,
+            grammarModelName: "songyan_gram_12m.sygr",
+            grammarStatus: .fileNotFound,
+            updatedAtEpochMs: 1_700_000_000_000
+        )
+        try SongyanLMRuntime.saveRuntimeReceipt(receipt, in: tempDir)
+        let loaded = SongyanLMRuntime.loadRuntimeReceipt(in: tempDir)
+        XCTAssertEqual(loaded, receipt)
+        XCTAssertEqual(loaded?.primaryFailureStatus, .invalidHeaderOrCorrupt)
+
+        var grammarOnly = receipt
+        grammarOnly.neuralStatus = .ok
+        grammarOnly.grammarStatus = .unsupportedVersion
+        XCTAssertEqual(grammarOnly.primaryFailureStatus, .unsupportedVersion)
+
+        var healthy = receipt
+        healthy.neuralStatus = .ok
+        healthy.grammarStatus = .notConfigured
+        XCTAssertNil(healthy.primaryFailureStatus)
+
+        SongyanLMRuntime.clearRuntimeReceipt(in: tempDir)
+        XCTAssertNil(SongyanLMRuntime.loadRuntimeReceipt(in: tempDir))
+    }
+
+    func testDiagnoseModelAndSygrFiles() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sylm-diag-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let missing = tempDir.appendingPathComponent("missing.sylm")
+        XCTAssertEqual(SongyanLMRuntime.diagnoseModelFile(at: missing), .fileNotFound)
+        XCTAssertEqual(SongyanLMRuntime.diagnoseSygrFile(at: missing), .fileNotFound)
+
+        let badMagic = tempDir.appendingPathComponent("bad.sylm")
+        try Data(repeating: 0x00, count: 256).write(to: badMagic)
+        XCTAssertEqual(SongyanLMRuntime.diagnoseModelFile(at: badMagic), .invalidHeaderOrCorrupt)
+
+        var unsupportedSylm = Data(repeating: 0x00, count: 256)
+        unsupportedSylm.replaceSubrange(0..<4, with: Data("SYLM".utf8))
+        var v99: UInt32 = 99
+        unsupportedSylm.replaceSubrange(4..<8, with: Data(bytes: &v99, count: 4))
+        let badVersionUrl = tempDir.appendingPathComponent("v99.sylm")
+        try unsupportedSylm.write(to: badVersionUrl)
+        XCTAssertEqual(SongyanLMRuntime.diagnoseModelFile(at: badVersionUrl), .unsupportedVersion)
+
+        var unsupportedSygr = Data(repeating: 0x00, count: 128)
+        unsupportedSygr.replaceSubrange(0..<4, with: Data("SYGR".utf8))
+        unsupportedSygr.replaceSubrange(4..<8, with: Data(bytes: &v99, count: 4))
+        let badSygrUrl = tempDir.appendingPathComponent("v99.sygr")
+        try unsupportedSygr.write(to: badSygrUrl)
+        XCTAssertEqual(SongyanLMRuntime.diagnoseSygrFile(at: badSygrUrl), .unsupportedVersion)
+    }
 }
