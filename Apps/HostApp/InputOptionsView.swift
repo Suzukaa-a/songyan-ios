@@ -47,6 +47,72 @@ private struct DraggableKeyboardHeightControl: View {
     }
 }
 
+/// Visibility rules for layout- and scheme-specific controls in InputOptionsView (and Settings search).
+/// Pure logic over `KeyboardCore`, `LayoutKit`, and `CandidateKit` so unit probes compile it directly.
+enum InputOptionsVisibility {
+    /// Standard RIME full-pinyin schema IDs that never use Shuangpin hints.
+    private static let knownQuanpinSchemaIDs: Set<String> = [
+        "rime_ice", "rime_frost", "luna_pinyin", "luna_pinyin_simp", "terra_pinyin", "pinyin_simp",
+    ]
+
+    /// Whether `schemaID` is positively recognised as non-Shuangpin. Unrecognised or custom-named
+    /// schemes return `false` so their users can still turn Shuangpin hints on.
+    static func isKnownNonShuangpinSchema(
+        _ schemaID: String, descriptors: [KeyboardSchemaDescriptor] = []
+    ) -> Bool {
+        if SongyanGlideProfile.from(schemaID: schemaID) == .quanpin { return true }
+        if schemaID == BuiltinTemplateSchemas.quanpin || schemaID == "songyan_jyutping" { return true }
+        if knownQuanpinSchemaIDs.contains(schemaID) { return true }
+        if descriptors.first(where: { $0.id == schemaID })?.profile?.kind == .strokes { return true }
+        switch InputLayoutPolicy.family(schemaID: schemaID, descriptors: descriptors) {
+        case .japanese, .zhuyin, .cangjieRadicals, .latinPhonetic:
+            return true
+        case .generic:
+            return false
+        }
+    }
+
+    static func showsShuangpinHints(
+        isEnabled: Bool,
+        schemaIDs: some Collection<String>,
+        descriptors: [KeyboardSchemaDescriptor] = []
+    ) -> Bool {
+        if isEnabled { return true }
+        guard !schemaIDs.isEmpty else { return false }
+        return schemaIDs.contains { !isKnownNonShuangpinSchema($0, descriptors: descriptors) }
+    }
+
+    static func showsReadingPlacement(
+        storedValue: String, keyboards: some Collection<PublishedKeyboard>
+    ) -> Bool {
+        if ReadingPlacement.resolve(storedValue) != .row { return true }
+        return keyboards.contains { $0.layout == .merged14 || $0.layout == .merged18 }
+    }
+
+    /// Resolves each keyboard's effective main layout (handling older records with `board == nil`
+    /// and user-created copies of the 12-key kana board) and checks `Kana12Board.of(_:)`.
+    static func usesKana12Board(
+        _ keyboard: PublishedKeyboard,
+        descriptors: [KeyboardSchemaDescriptor],
+        in registry: LayoutRegistry
+    ) -> Bool {
+        let layoutID = HostLayoutAvailability.effectiveMainLayoutID(
+            schemaID: keyboard.schemaID, layout: keyboard.layout, board: keyboard.board,
+            descriptors: descriptors, in: registry)
+        return Kana12Board.of(registry.resolvedLayout(id: layoutID)) != nil
+    }
+
+    static func showsKanaFlickOnly(
+        isCustomized: Bool,
+        keyboards: some Collection<PublishedKeyboard>,
+        descriptors: [KeyboardSchemaDescriptor],
+        in registry: LayoutRegistry
+    ) -> Bool {
+        if isCustomized { return true }
+        return keyboards.contains { usesKana12Board($0, descriptors: descriptors, in: registry) }
+    }
+}
+
 struct InputOptionsView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Model of one toggle row: descriptor + current saved value (nil = not saved, use the scheme default).
@@ -56,12 +122,13 @@ struct InputOptionsView: View {
         var id: OptionPreferenceKey { OptionPreferenceKey(descriptor) }
     }
 
-    @StateObject private var userKeyboardCenter = UserKeyboardCenter.scoped(to: .active)
+    @ObservedObject private var layoutManager = LayoutManager.shared
     @State private var rows: [OptionRow] = []
     @State private var hasActiveScheme = true
-    @State private var isSongyanPinyinActive = false
-    @State private var publishedKeyboards: [PublishedKeyboard] = []
-    @State private var activeSchemaIDs: [String] = []
+    @State private var isSongyanPinyinActive: Bool
+    @State private var publishedKeyboards: [PublishedKeyboard]
+    @State private var activeSchemaIDs: [String]
+    @State private var activeSchemas: [KeyboardSchemaDescriptor]
     @State private var loadError: String?
     @State private var saveErrors: [OptionPreferenceKey: String] = [:]
     @State private var saveRequests: [OptionPreferenceKey: UUID] = [:]
@@ -133,7 +200,24 @@ struct InputOptionsView: View {
     @State private var middleGapDraft = Double(WideMiddleGap.defaultPercent)
     @State private var splitModeDraft = KeyboardSplitMode.layout
     @State private var sideMarginPercentDraft = KeyboardWidthSettings.defaultSideMarginPercent
-    @State private var advancedWidthExpanded = false
+    @State private var largeScreenLayoutExpanded = false
+
+    init() {
+        // Seed from what the home screen already read so layout-specific rows are settled on the
+        // first frame instead of appearing after `.task` returns.
+        if let snapshot = KeyboardSelectionCenter.shared.lastReadSnapshot, snapshot.recipeEnabled {
+            let active = Set(snapshot.requiredSchemaIDs + (snapshot.selectedSchemaID.map { [$0] } ?? []))
+            _isSongyanPinyinActive = State(initialValue: SongyanPinyinScheme.isSongyanPinyin(schemaIDs: active))
+            _publishedKeyboards = State(initialValue: snapshot.effectiveKeyboards)
+            _activeSchemaIDs = State(initialValue: snapshot.activeKeyboardSchemaIDs)
+            _activeSchemas = State(initialValue: snapshot.schemas)
+        } else {
+            _isSongyanPinyinActive = State(initialValue: false)
+            _publishedKeyboards = State(initialValue: [])
+            _activeSchemaIDs = State(initialValue: [])
+            _activeSchemas = State(initialValue: [])
+        }
+    }
 
     var body: some View {
         List {
@@ -275,7 +359,6 @@ struct InputOptionsView: View {
         .task {
             reloadWideDocks()
             reloadWidthSettings()
-            await userKeyboardCenter.refresh()
             await reload()
         }
         .onDisappear {
@@ -285,50 +368,25 @@ struct InputOptionsView: View {
         }
     }
 
-    private var effectivePublishedKeyboards: [PublishedKeyboard] {
-        var result = publishedKeyboards
-        var seen = Set(result.map(\.id))
-        for keyboard in userKeyboardCenter.publishedKeyboards {
-            let published = keyboard.published
-            if seen.insert(published.id).inserted {
-                result.append(published)
-            }
-        }
-        return result
-    }
-
-    private var effectiveSchemaIDs: Set<String> {
-        var ids = Set(activeSchemaIDs)
-        for keyboard in userKeyboardCenter.publishedKeyboards {
-            ids.insert(keyboard.inputMethodID)
-        }
-        return ids
-    }
-
     private var showShuangpinHints: Bool {
-        if shuangpinHintManager.isEnabled { return true }
-        return effectiveSchemaIDs.contains(where: Self.isShuangpinSchemaID)
+        InputOptionsVisibility.showsShuangpinHints(
+            isEnabled: shuangpinHintManager.isEnabled,
+            schemaIDs: activeSchemaIDs,
+            descriptors: activeSchemas)
     }
 
     private var showReadingPlacement: Bool {
-        if ReadingPlacement.resolve(readingPlacementValue) != .row { return true }
-        return effectivePublishedKeyboards.contains { $0.layout == .merged14 || $0.layout == .merged18 }
+        InputOptionsVisibility.showsReadingPlacement(
+            storedValue: readingPlacementValue,
+            keyboards: publishedKeyboards)
     }
 
     private var showKanaFlickOnly: Bool {
-        if kanaFlickOnly != KeyboardKana12Preferences.defaultFlickOnly { return true }
-        return effectivePublishedKeyboards.contains { $0.board == "kana12" }
-    }
-
-    private static func isShuangpinSchemaID(_ schemaID: String) -> Bool {
-        if SongyanGlideProfile.from(schemaID: schemaID)?.isShuangpin == true { return true }
-        if schemaID == BuiltinTemplateSchemas.flypy { return true }
-        let lower = schemaID.lowercased()
-        return lower.contains("double_pinyin")
-            || lower.contains("shuangpin")
-            || lower.contains("flypy")
-            || lower.contains("ziranma")
-            || lower.contains("mspy")
+        InputOptionsVisibility.showsKanaFlickOnly(
+            isCustomized: kanaFlickOnly != KeyboardKana12Preferences.defaultFlickOnly,
+            keyboards: publishedKeyboards,
+            descriptors: activeSchemas,
+            in: layoutManager.registry)
     }
 
     private var shuangpinStatusSummary: String {
@@ -488,7 +546,7 @@ struct InputOptionsView: View {
             }
             .onChange(of: splitModeDraft) { _, mode in KeyboardWidthPreferences.set(splitMode: mode) }
             .accessibilityIdentifier("inputOptions.splitMode")
-            DisclosureGroup(String(localized: "高级宽度阈值"), isExpanded: $advancedWidthExpanded) {
+            DisclosureGroup(String(localized: "大屏布局"), isExpanded: $largeScreenLayoutExpanded) {
                 widthRow(
                     title: String(localized: "拆分判定宽度"),
                     subtitle: String(localized: "键盘宽度超过 \(Int(splitWidthDraft)) pt 时自动拆分"),
@@ -552,7 +610,7 @@ struct InputOptionsView: View {
                         KeyboardWidthPreferences.resetSideMargin()
                     })
             }
-            .accessibilityIdentifier("inputOptions.advancedWidthThresholds")
+            .accessibilityIdentifier("inputOptions.largeScreenLayout")
         } footer: {
             Text("下次打开键盘时生效。")
         }
@@ -885,6 +943,7 @@ struct InputOptionsView: View {
         let entries: [(EngineOptionDescriptor, Bool)]
         let keyboards: [PublishedKeyboard]
         let schemaIDs: [String]
+        let schemas: [KeyboardSchemaDescriptor]
     }
 
     /// Resource metadata uses the read queue; preferences share the save FIFO.
@@ -909,6 +968,7 @@ struct InputOptionsView: View {
                 {
                     enabledSchemaIDs.append(selectedSchemaID)
                 }
+                let schemas = activation.schemas ?? []
                 let activeSchemas = Set(
                     activation.requiredSchemaIDs + (activation.selectedSchemaID.map { [$0] } ?? []))
                 if SongyanPinyinScheme.isSongyanPinyin(schemaIDs: Array(activeSchemas)) {
@@ -916,7 +976,8 @@ struct InputOptionsView: View {
                         isSongyanPinyin: true,
                         entries: [],
                         keyboards: enabledKeyboards,
-                        schemaIDs: enabledSchemaIDs)
+                        schemaIDs: enabledSchemaIDs,
+                        schemas: schemas)
                 }
                 // Only read capabilities of the selected schema; without a selection, the first required schema
                 // (same order as runtime selectSchema).
@@ -925,7 +986,8 @@ struct InputOptionsView: View {
                         isSongyanPinyin: false,
                         entries: [],
                         keyboards: enabledKeyboards,
-                        schemaIDs: enabledSchemaIDs)
+                        schemaIDs: enabledSchemaIDs,
+                        schemas: schemas)
                 }
                 let descriptors = Self.readDescriptors(
                     resourceID: activation.resourceID,
@@ -944,7 +1006,8 @@ struct InputOptionsView: View {
                     isSongyanPinyin: false,
                     entries: entries,
                     keyboards: enabledKeyboards,
-                    schemaIDs: enabledSchemaIDs)
+                    schemaIDs: enabledSchemaIDs,
+                    schemas: schemas)
             }
             guard viewRevision == scope, loadRequest == request, !Task.isCancelled else { return }
             let loaded = try await OptionPersistenceIO.enqueue { () throws -> [OptionRow]? in
@@ -964,6 +1027,7 @@ struct InputOptionsView: View {
             isSongyanPinyinActive = source?.isSongyanPinyin == true
             publishedKeyboards = source?.keyboards ?? []
             activeSchemaIDs = source?.schemaIDs ?? []
+            activeSchemas = source?.schemas ?? []
             hasActiveScheme = loaded != nil
             rows = loaded ?? []
         } catch {

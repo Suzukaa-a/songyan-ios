@@ -126,4 +126,16 @@ final class AppliedSelectionSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.displayConfigName, "我的方案")
         XCTAssertEqual(snapshot.publicationName, "source-identity")
     }
+
+    func testEffectiveKeyboardsAndActiveSchemaIDsMergeSelectedKeyboard() {
+        let kana = PublishedKeyboard(schemaID: "kagiroi", layout: .qwerty26, board: "kana12")
+        let snapshot = AppliedSelectionSnapshot(
+            recipeEnabled: true, resourceKind: userScheme,
+            selectedSchemaID: "songyan_pinyin", requiredSchemaIDs: ["kagiroi", "songyan_pinyin"],
+            selectedLayout: .merged14, publishedKeyboards: [kana])
+        XCTAssertEqual(
+            snapshot.effectiveKeyboards,
+            [kana, PublishedKeyboard(schemaID: "songyan_pinyin", layout: .merged14)])
+        XCTAssertEqual(snapshot.activeKeyboardSchemaIDs, ["kagiroi", "songyan_pinyin"])
+    }
 }

@@ -32,6 +32,7 @@
 - 9 键左侧的常用标点增加到四个。
 - 输入网址时，空格旁边有「.」和「/」。
 - 移除「在网页上编辑外观」。
+- 「输入选项」只显示当前键盘用得到的布局与双拼选项，并将宽屏尺寸滑块收进「大屏布局」。
 
 ### 修复
 
@@ -81,6 +82,7 @@
 - The 9-key side column now shows four common punctuation marks.
 - Web address fields have "." and "/" beside the space bar.
 - Removed the web appearance editor.
+- Input Options now shows layout-specific and double pinyin hint controls only when relevant to your active keyboards, and groups wide-screen sizing sliders under Large screen layout.
 
 ### Fixed
 

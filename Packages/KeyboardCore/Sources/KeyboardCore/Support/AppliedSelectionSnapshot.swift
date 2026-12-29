@@ -41,6 +41,8 @@ public struct AppliedSelectionSnapshot: Equatable, Sendable {
     public let selectedLayout: KeyboardLayoutKind?
     /// Physical board of the publication selection (`PublishedKeyboard.board`); nil = from the pairing.
     public let selectedBoard: String?
+    /// Published keyboards in the publication record; empty when none were recorded.
+    public let publishedKeyboards: [PublishedKeyboard]
 
     public init(
         recipeEnabled: Bool, resourceKind: String,
@@ -50,7 +52,8 @@ public struct AppliedSelectionSnapshot: Equatable, Sendable {
         publicationName: String? = nil, displayConfigName: String = "",
         schemas: [KeyboardSchemaDescriptor] = [],
         selectedLayout: KeyboardLayoutKind? = nil,
-        selectedBoard: String? = nil
+        selectedBoard: String? = nil,
+        publishedKeyboards: [PublishedKeyboard] = []
     ) {
         self.recipeEnabled = recipeEnabled
         self.resourceKind = resourceKind
@@ -65,6 +68,31 @@ public struct AppliedSelectionSnapshot: Equatable, Sendable {
         self.schemas = schemas
         self.selectedLayout = selectedLayout
         self.selectedBoard = selectedBoard
+        self.publishedKeyboards = publishedKeyboards
+    }
+
+    /// The published identity of the selected keyboard, board included.
+    public var selectedKeyboard: PublishedKeyboard? {
+        guard let selectedSchemaID, let selectedLayout else { return nil }
+        return PublishedKeyboard(schemaID: selectedSchemaID, layout: selectedLayout, board: selectedBoard)
+    }
+
+    /// Published keyboards plus the selected keyboard when absent from the list.
+    public var effectiveKeyboards: [PublishedKeyboard] {
+        var result = publishedKeyboards
+        if let selected = selectedKeyboard, !result.contains(where: { $0.id == selected.id }) {
+            result.append(selected)
+        }
+        return result
+    }
+
+    /// Active schema IDs across the published and selected keyboards.
+    public var activeKeyboardSchemaIDs: [String] {
+        var ids = effectiveKeyboards.map(\.schemaID)
+        if let selectedSchemaID, !ids.contains(selectedSchemaID) {
+            ids.append(selectedSchemaID)
+        }
+        return ids
     }
 
     /// Empty snapshot kept when no usable publication record exists or the read failed (not applied, no input methods).

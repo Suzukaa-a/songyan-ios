@@ -48,6 +48,7 @@ struct SettingsAndAboutView: View {
     @AppStorage(HostAppKeys.developerOptionsEnabled) private var developerOptions = false
     @ObservedObject private var selectionCenter = KeyboardSelectionCenter.shared
     @ObservedObject private var schemeImports = SchemeImportCenter.shared
+    @ObservedObject private var shuangpinHintManager = ShuangpinHintManager.shared
     /// Consecutive-tap counter on the "Version" row; reaching the threshold enables Developer Options.
     @State private var versionTapCount = 0
     @State private var showingDeveloperEnabled = false
@@ -64,6 +65,15 @@ struct SettingsAndAboutView: View {
 
     private var isActiveSongyanPinyin: Bool {
         activeSongyanPackageID != nil
+    }
+
+    private var showsShuangpinHintsInInputOptions: Bool {
+        if shuangpinHintManager.isEnabled { return true }
+        guard let snapshot = selectionCenter.lastReadSnapshot, snapshot.recipeEnabled else { return false }
+        return InputOptionsVisibility.showsShuangpinHints(
+            isEnabled: false,
+            schemaIDs: snapshot.activeKeyboardSchemaIDs,
+            descriptors: snapshot.schemas)
     }
 
     private var bundleVersion: String {
@@ -106,12 +116,17 @@ struct SettingsAndAboutView: View {
             case .learningBackup: return String(localized: "备份与恢复")
             }
         }
-        func keywords(isActiveSongyanPinyin: Bool) -> String {
+        func keywords(isActiveSongyanPinyin: Bool, showsShuangpinHints: Bool) -> String {
             switch self {
             case .inputOptions:
-                return isActiveSongyanPinyin
-                    ? String(localized: "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 双拼 提示 单手 滑行输入 滑动输入 光标 弱 适中 强 符号页 分类符号")
-                    : String(localized: "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 双拼 提示 单手 模糊音 弱 适中 强 符号页 分类符号")
+                var base =
+                    isActiveSongyanPinyin
+                    ? String(localized: "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 单手 滑行输入 滑动输入 光标 弱 适中 强 符号页 分类符号")
+                    : String(localized: "输入选项 声音 触感 纠错 联想 九键 拼写 高度 紧凑 宽松 单手 模糊音 弱 适中 强 符号页 分类符号")
+                if showsShuangpinHints {
+                    base += " " + String(localized: "双拼 提示")
+                }
+                return base
             case .songyanPinyinSettings:
                 return String(localized: "松烟拼音 设置 简繁 繁体 智能模型 档位 标点 引号 粤语 表情 快捷输入")
             case .grammarModel: return String(localized: "语法模型 模型 sygr")
@@ -137,7 +152,11 @@ struct SettingsAndAboutView: View {
                 return false
             }
             return searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ? route.visibleByDefault : matches(route.keywords(isActiveSongyanPinyin: isActiveSongyanPinyin))
+                ? route.visibleByDefault
+                : matches(
+                    route.keywords(
+                        isActiveSongyanPinyin: isActiveSongyanPinyin,
+                        showsShuangpinHints: showsShuangpinHintsInInputOptions))
         }
     }
 

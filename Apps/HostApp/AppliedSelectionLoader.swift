@@ -48,7 +48,8 @@ enum AppliedSelectionLoader {
                         displayConfigName: activation.displayConfigName,
                         schemas: activation.schemas ?? [],
                         selectedLayout: activation.selectedLayout,
-                        selectedBoard: activation.selectedBoard),
+                        selectedBoard: activation.selectedBoard,
+                        publishedKeyboards: activation.keyboards),
                     error: nil)
             }
         } catch {
@@ -84,7 +85,8 @@ enum AppliedSelectionLoader {
                     publicationName: activation.name,
                     schemas: activation.schemas ?? [],
                     selectedLayout: activation.selectedLayout,
-                    selectedBoard: activation.selectedBoard)
+                    selectedBoard: activation.selectedBoard,
+                    publishedKeyboards: activation.keyboards)
                 var resourceError: String?
                 do { _ = try KeyboardRecipeStore.snapshot(selectedOnly: true) } catch {
                     HostLog.append("published resource validation failed: \(error.localizedDescription)")
