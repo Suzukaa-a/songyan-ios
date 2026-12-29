@@ -181,8 +181,7 @@ public struct SkinDefinition: Codable, Equatable, Identifiable, Sendable {
         }
         guard let declared = source["formatVersion"] as? Int, supportedFormatVersions.contains(declared) else {
             throw SkinError(
-                String(
-                    format: String(localized: "skin.error.unsupportedVersion", bundle: .module), "1、2"))
+                String(localized: "skin.error.unsupportedVersion", bundle: .module))
         }
         let skin = try JSONDecoder().decode(
             Self.self, from: JSONSerialization.data(withJSONObject: merge(source, defaults, "$")))

@@ -242,7 +242,7 @@ struct SchemePackageImportView: View {
                     if developerOptions {
                         LabeledRow(
                             label: String(localized: "输入方式标识"),
-                            value: workspace.schemaIDs.joined(separator: "、"))
+                            value: InterfacePunctuation.list(workspace.schemaIDs))
                     } else {
                         LabeledRow(
                             label: String(localized: "输入方式"),
@@ -252,7 +252,7 @@ struct SchemePackageImportView: View {
                         if developerOptions {
                             LabeledRow(
                                 label: String(localized: "模型文件"),
-                                value: workspace.snapshot.fileResources.keys.joined(separator: "、"))
+                                value: InterfacePunctuation.list(Array(workspace.snapshot.fileResources.keys)))
                         } else {
                             let grams = workspace.snapshot.fileResources.keys.filter { $0.hasSuffix(".gram") }.count
                             if grams > 0 {

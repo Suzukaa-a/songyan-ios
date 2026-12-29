@@ -84,7 +84,7 @@ struct LayoutManagementView: View {
 
     private var removalTitle: String {
         pendingRemoval.count == 1
-            ? String(localized: "移除「\(pendingRemoval[0].name)」？")
+            ? String(localized: "移除「\(pendingRemoval[0].listName)」？")
             : String(localized: "移除 \(pendingRemoval.count) 个布局？")
     }
 
@@ -150,7 +150,7 @@ struct LayoutManagementView: View {
                 ForEach(missing) { builtin in
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(builtin.name).font(.body)
+                            Text(builtin.listName).font(.body)
                             Text(
                                 KeyboardLayoutKind(rawValue: builtin.input.builtinLayout?.rawValue ?? "").map {
                                     UserTerminology.layoutName($0)
@@ -304,10 +304,10 @@ struct LayoutDetailView: View {
                 Text("布局不存在或已被移除。").font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .navigationTitle(layout?.name ?? String(localized: "布局"))
+        .navigationTitle(layout?.listName ?? String(localized: "布局"))
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(
-            String(localized: "移除「\(layout?.name ?? String(localized: "这个布局"))」？"),
+            String(localized: "移除「\(layout?.listName ?? String(localized: "这个布局"))」？"),
             isPresented: $confirmingRemoval,
             titleVisibility: .visible
         ) {

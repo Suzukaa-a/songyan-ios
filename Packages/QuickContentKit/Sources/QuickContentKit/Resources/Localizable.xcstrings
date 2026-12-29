@@ -594,7 +594,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alias %2$@ of symbol %1$@ is empty. Check it and import the file again."
+            "value": "Search term %2$@ of symbol %1$@ is empty. Check it and import the file again."
           }
         },
         "ja": {
@@ -622,7 +622,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Symbol %1$@ has too many search aliases. Check it and import the file again."
+            "value": "Symbol %1$@ has too many search terms. Check it and import the file again."
           }
         },
         "ja": {

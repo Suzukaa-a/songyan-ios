@@ -20,6 +20,12 @@
             "state": "translated",
             "value": "松煙キーボード"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Songyan Keyboard"
+          }
         }
       }
     },
@@ -41,6 +47,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "松煙は話した内容を文字にするためにマイクを使います。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Songyan uses the microphone to turn your speech into text."
           }
         }
       }

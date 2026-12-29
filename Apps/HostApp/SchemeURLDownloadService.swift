@@ -1,4 +1,5 @@
 import Foundation
+import KeyboardCore
 import PackageManager
 
 /// Import a scheme from URL: generic direct-link HTTPS ZIP download.
@@ -415,7 +416,7 @@ extension RecommendedSchemeSource {
         }
         return String(
             format: Bundle.main.localizedString(forKey: "catalog.licenses.format", value: nil, table: nil),
-            names.joined(separator: "、"))
+            InterfacePunctuation.list(names))
     }
 
     var downloadSizeHint: String {

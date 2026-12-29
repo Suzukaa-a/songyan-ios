@@ -11,7 +11,7 @@ COMPOSITION = ROOT / "Apps/HostApp/KeyboardCompositionView.swift"
 CATALOG = ROOT / "Resources/Localizable.xcstrings"
 START = "extension KeyboardLayoutKind {"
 END = "/// Names the keyboards a layout or page is paired with."
-LANGUAGES = ("zh-Hans", "zh-Hant", "ja")
+LANGUAGES = ("zh-Hans", "zh-Hant", "ja", "en")
 
 
 def production_source():
@@ -25,8 +25,9 @@ class HostLayoutPairingTests(unittest.TestCase):
         self.assertTrue(CATALOG.exists(), "the shared string catalog must exist")
         checks = (ROOT / "Tests/IOS/Fixtures/host-pairing-main.swift").read_text(encoding="utf-8")
         with scratch_directory("host-pairing") as directory:
-            compiled = directory / "catalog"
-            compiled.mkdir()
+            # Beside the binary, so the process itself has these languages: without any, Foundation
+            # reads every bundle in English.
+            compiled = directory
             run([
                 "xcrun", "xcstringstool", "compile", str(CATALOG), "-o", str(compiled),
                 *[item for language in LANGUAGES for item in ("-l", language)],
@@ -40,7 +41,7 @@ class HostLayoutPairingTests(unittest.TestCase):
             shutil.copytree(ROOT / "Tests/IOS/Fixtures/pre-layout-keyboards", directory / "pre-layout-keyboards")
             binary = compile_swift(
                 directory, [source, probe], dependencies=("KeyboardCore", "LayoutKit", "CandidateKit"))
-            output = run([str(binary), str(compiled)])
+            output = run([str(binary), str(compiled), "-AppleLanguages", "(zh-Hans)"])
             print(output, end="")
 
 

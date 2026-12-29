@@ -14,7 +14,7 @@ KEYS = {
     "cangjie26": "layout.name.cangjie26",
     "romaji26": "layout.name.romaji26",
 }
-LANGUAGES = ("zh-Hans", "zh-Hant", "ja")
+LANGUAGES = ("zh-Hans", "zh-Hant", "ja", "en")
 
 
 def production_source():
@@ -24,7 +24,7 @@ def production_source():
 
 @unittest.skipUnless(sys.platform == "darwin", "requires the macOS Swift toolchain")
 class KeyboardTitleTests(unittest.TestCase):
-    def test_bundled_physical_boards_are_named_in_three_languages(self):
+    def test_bundled_physical_boards_are_named_in_every_language(self):
         self.assertTrue(CATALOG.exists(), "the shared string catalog must exist")
         catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
         self.assertTrue(
@@ -33,8 +33,9 @@ class KeyboardTitleTests(unittest.TestCase):
         for key in KEYS.values():
             self.assertEqual(sorted(catalog["strings"][key]["localizations"]), sorted(LANGUAGES), key)
         with scratch_directory("keyboard-title") as directory:
-            compiled = directory / "catalog"
-            compiled.mkdir()
+            # Beside the binary, so the process itself has these languages: without any, Foundation
+            # reads every bundle in English.
+            compiled = directory
             run([
                 "xcrun", "xcstringstool", "compile", str(CATALOG), "-o", str(compiled),
                 *[item for language in LANGUAGES for item in ("-l", language)],
