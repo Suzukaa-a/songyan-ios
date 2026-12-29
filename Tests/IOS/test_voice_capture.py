@@ -229,6 +229,227 @@ print(silent.output.forwarded)
         self.assertEqual(kept, "true", "An interruption must not discard what was already said")
         self.assertEqual(empty, "false", "Without any audio there is nothing to recognize")
 
+    def test_recovery_preserves_draft_keeps_retries_hands_free_and_dismisses_on_field_change(self):
+        source = (ROOT / "Apps/SharedKeyboard/KeyboardDictation.swift").read_text(encoding="utf-8")
+        store = (ROOT / "Packages/VoiceKit/Sources/VoiceKit/VoiceStore.swift").read_text(encoding="utf-8")
+        toolbar = (ROOT / "Packages/KeyboardCore/Sources/KeyboardCore/Support/IdleToolbarLayout.swift").read_text()
+        errors = section(store, "/// Typed ASR runtime error codes", "public struct VoiceModel:")
+        state = section(source, "    private enum Phase", "    private var paused")
+        tracking = section(source, "    override func beginTracking", "    override func didMoveToWindow")
+        handling = section(source, "    private func handle(_ event: VoiceCapture.Event)", "    private func finish()")
+        recovery = section(source, "    private static func errorMessage(for error: Error)", "    private func end(_ message: String?)")
+        end_fn = section(source, "    private func end(_ message: String?)", "\n}\n")
+        slide = toolbar[toolbar.index("public enum DictationSlide:"):]
+        run_swift("import Foundation\nimport CoreGraphics\n" + errors + "\n" + slide + """
+struct UITouch {
+    var y: CGFloat
+    func location(in window: Int?) -> CGPoint { CGPoint(x: 0, y: y) }
+}
+struct UIEvent {}
+@MainActor
+class UIControl: NSObject {
+    var window: Int? = 0
+    func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool { false }
+    func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool { false }
+    func endTracking(_ touch: UITouch?, with event: UIEvent?) {}
+    func cancelTracking(with event: UIEvent?) {}
+}
+enum UIAccessibility {
+    enum Notification { case announcement }
+    static var isVoiceOverRunning = false
+    static func post(notification: Notification, argument: Any?) {}
+}
+enum VoiceCapture { enum Event { case samples(Data), completed, unavailable, denied } }
+enum Dictation { static let sampleRate = 16000 }
+struct KeyboardFeedbackService {
+    static let shared = Self()
+    func selectionHaptic() {}
+}
+struct VoiceReview {
+    struct Choice {}
+    let text: String
+    let choices: [Choice]
+    let spaced: Bool
+}
+enum VoiceTarget {
+    struct Destination {
+        let valid: () -> Bool
+        let resume: () -> Void
+        let insert: (String) -> Bool
+    }
+}
+struct PendingVoiceReview {
+    let review: VoiceReview
+    let destination: VoiceTarget.Destination
+}
+final class Sink {
+    var text = ""
+    var reusable = false
+    func close() {}
+    func discard() {}
+    func stop() {}
+    func receivedAudio(through byteCount: Int) {}
+    func yield(_ data: Data) {}
+    func finish() {}
+}
+@MainActor
+final class Button: UIControl {
+""" + state + tracking + handling + recovery + end_fn + """
+    private var paused = false
+    private var takeID = UUID()
+    private var change: Task<Void, Never>?
+    private var monitor: Task<Void, Never>?
+    private var worker: Task<Void, Never>?
+    private var capture: Sink?
+    private var sink: Sink?
+    private var preview: Sink?
+    private var draft: String?
+    private var destination: VoiceTarget.Destination?
+    private var recoveryMessage: String?
+    private var recoveryDraft: String?
+    private var recoverySpaced = false
+    private var recoveryReviewing = false
+    private let elapsed = Sink()
+    private var audioBytes = 0
+    var onReview: ((PendingVoiceReview) -> Void)?
+    var startedLocked: [Bool] = []
+    var shownNotice: String?
+    var lostDestinationCount = 0
+
+    private func start(locked: Bool, held: Bool = false) {
+        startedLocked.append(locked)
+        handsFree = locked
+        hasAudio = false
+        slide = .normal
+        show(.holding)
+    }
+    private func show(_ next: Phase, notice: String? = nil) {
+        phase = next
+        shownNotice = notice
+    }
+    private func cancelTake() { if phase != .idle { end(nil) } }
+    private func finish() { show(.ending) }
+    private func schedulePreparation() {}
+    private func loseDestination() {
+        lostDestinationCount += 1
+        end(window == nil ? nil : "lost")
+    }
+
+    func beginTake(locked: Bool, draft text: String?, destination outlet: VoiceTarget.Destination) {
+        destination = outlet
+        paused = true
+        start(locked: locked)
+        show(.starting)
+        handle(.samples(Data([1, 1])))
+        draft = text
+    }
+    func failTake(error: Error, spaced: Bool = false, reviewing: Bool = false) {
+        enterRecovery(message: Self.errorMessage(for: error), spaced: spaced, reviewing: reviewing)
+    }
+    func tapKeepDraft() { keepDraftTapped() }
+    func tapRetry() { retryTapped() }
+    func tapDismiss() { dismissRecoveryTapped() }
+    func openPending() { if phase == .holding { show(.starting) } }
+    func firstAudio() { if phase == .starting { handle(.samples(Data([1, 1]))) } }
+    func tapStop() -> Bool {
+        let accepted = touchDown(at: .zero)
+        if accepted { touchUp(at: .zero) }
+        return accepted
+    }
+    var isIdle: Bool { phase == .idle }
+    var isRecovering: Bool { phase == .recovery }
+    var isLocked: Bool { phase == .locked }
+    var isEnding: Bool { phase == .ending }
+    var keptDraft: String? { recoveryDraft }
+    var resumedAfterPause: Bool { !paused }
+    static func message(for error: Error) -> String { errorMessage(for: error) }
+}
+""", """
+@MainActor func check() async throws {
+    // 1. Only three distinct error messages are exposed and never mention 60s or SYM_*.
+    let importMsg = Button.message(for: VoiceError.engine(.io))
+    let memMsg = Button.message(for: VoiceError.engine(.memory))
+    let retryMsg = Button.message(for: VoiceError.engine(.invalid))
+    precondition(Set([importMsg, memMsg, retryMsg]).count == 3)
+    precondition(Button.message(for: VoiceError.engine(.format)) == importMsg)
+    precondition(Button.message(for: VoiceError.unavailable) == importMsg)
+    precondition(Button.message(for: VoiceError.engine(.limit)) == retryMsg)
+    precondition(Button.message(for: VoiceError.engine(.noAudio)) == retryMsg)
+    precondition(Button.message(for: VoiceError.engine(.cancelled)) == retryMsg)
+    precondition(!retryMsg.contains("60") && !retryMsg.contains("SYM_"))
+
+    // 2. Failure with a draft enters recovery and Keep Draft inserts into the valid field.
+    var fieldValid = true
+    var resumed = 0
+    var inserted: [String] = []
+    let outlet = VoiceTarget.Destination(
+        valid: { fieldValid },
+        resume: { resumed += 1 },
+        insert: { inserted.append($0); return true })
+    let keep = Button()
+    keep.beginTake(locked: false, draft: "今天天气真好", destination: outlet)
+    keep.failTake(error: VoiceError.engine(.memory))
+    precondition(keep.isRecovering && keep.keptDraft == "今天天气真好" && keep.shownNotice == memMsg)
+    precondition(resumed == 1 && keep.resumedAfterPause)
+    precondition(!keep.touchDown(at: .zero), "Background tap must not dismiss recovery")
+    keep.tapKeepDraft()
+    precondition(keep.isIdle && keep.keptDraft == nil && inserted == ["今天天气真好"])
+
+    // 3. Keep Draft hands off to review when review-before-insert was active.
+    var reviewed: [String] = []
+    let reviewBtn = Button()
+    reviewBtn.onReview = { reviewed.append($0.review.text) }
+    reviewBtn.beginTake(locked: false, draft: "先校对再上屏", destination: outlet)
+    reviewBtn.failTake(error: VoiceError.engine(.limit), reviewing: true)
+    reviewBtn.tapKeepDraft()
+    precondition(reviewBtn.isIdle && reviewed == ["先校对再上屏"] && inserted == ["今天天气真好"])
+
+    // 4. Retry after a press-and-hold failure starts hands-free and can be stopped by a tap.
+    let retry = Button()
+    retry.beginTake(locked: false, draft: "半句话", destination: outlet)
+    retry.failTake(error: VoiceError.engine(.invalid))
+    precondition(retry.isRecovering)
+    retry.tapRetry()
+    precondition(retry.startedLocked.last == true, "Retry from a tap must start hands-free")
+    retry.openPending()
+    retry.firstAudio()
+    precondition(retry.isLocked, "Retried take must enter .locked so a tap can stop it")
+    precondition(retry.tapStop() && retry.isEnding, "Tapping must stop a retried take")
+
+    // 5. Dismiss drops the recovery draft without inserting.
+    let dismiss = Button()
+    dismiss.beginTake(locked: false, draft: "不要这句", destination: outlet)
+    dismiss.failTake(error: VoiceError.engine(.io))
+    dismiss.tapDismiss()
+    precondition(dismiss.isIdle && dismiss.keptDraft == nil && inserted == ["今天天气真好"])
+
+    // 6. Changed text field prevents Keep Draft from inserting and auto-dismisses via monitor.
+    let switchedTap = Button()
+    fieldValid = true
+    switchedTap.beginTake(locked: false, draft: "切框前的草稿", destination: outlet)
+    switchedTap.failTake(error: VoiceError.engine(.memory))
+    fieldValid = false
+    switchedTap.tapKeepDraft()
+    precondition(switchedTap.lostDestinationCount == 1 && switchedTap.keptDraft == nil)
+    precondition(inserted == ["今天天气真好"], "Keep Draft must never insert into a changed text field")
+
+    let switchedMonitor = Button()
+    fieldValid = true
+    switchedMonitor.beginTake(locked: false, draft: "切框自动关闭", destination: outlet)
+    switchedMonitor.failTake(error: VoiceError.engine(.memory))
+    precondition(switchedMonitor.isRecovering)
+    fieldValid = false
+    for _ in 0..<20 where !switchedMonitor.isIdle {
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    precondition(switchedMonitor.isIdle && switchedMonitor.keptDraft == nil)
+    precondition(inserted == ["今天天气真好"])
+}
+@main struct Check {
+    static func main() async throws { try await check() }
+}
+""", prefix="voice-recovery", library=True)
+
     def test_first_audio_arrives_immediately_and_release_keeps_the_tail(self):
         source = (ROOT / "Apps/SharedKeyboard/VoiceCapture.swift").read_text(encoding="utf-8")
         worklet = source.split("const code = `", 1)[1].split("`;", 1)[0]

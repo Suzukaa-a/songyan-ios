@@ -307,7 +307,6 @@ final class VoiceButtonView: UIControl {
     private var recoveryDraft: String?
     private var recoverySpaced = false
     private var recoveryReviewing = false
-    private var announcedLimitWarning = false
     var isBusy: Bool { phase != .idle && phase != .notice }
     weak var remote: VoiceKeyRemote? {
         didSet { if remote !== oldValue, window != nil { remote?.attach(self) } }
@@ -342,7 +341,6 @@ final class VoiceButtonView: UIControl {
     private let stop = UIImageView(image: UIImage(systemName: "stop.circle.fill"))
     private var audioBytes = 0
     private var accent = UIColor.systemBlue
-    private var inkColor = UIColor.label
     private let meter = UIView()
     private var holdRing: CAShapeLayer?
     private let icon = UIImageView()
@@ -351,9 +349,6 @@ final class VoiceButtonView: UIControl {
     private let retryButton = UIButton(type: .system)
     private let keepDraftButton = UIButton(type: .system)
     private let dismissButton = UIButton(type: .system)
-
-    private static let approachingLimitSeconds = 50
-    private static let stalledMicTicks = 20
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -365,8 +360,7 @@ final class VoiceButtonView: UIControl {
         surface.clipsToBounds = true
         surface.addSubview(readyTint)
         elapsed.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        elapsed.textAlignment = .center
-        elapsed.clipsToBounds = true
+        elapsed.textAlignment = .right
         stop.contentMode = .scaleAspectFit
         addSubview(surface)
         addSubview(caption)
@@ -426,10 +420,7 @@ final class VoiceButtonView: UIControl {
         readyTint.backgroundColor = accent
         label.textColor = ink
         caption.text.textColor = ink
-        inkColor = ink
-        if audioBytes / (Dictation.sampleRate * 2) < Self.approachingLimitSeconds {
-            elapsed.textColor = ink.withAlphaComponent(0.72)
-        }
+        elapsed.textColor = ink.withAlphaComponent(0.72)
         stop.tintColor = accent
         spinner.color = accent
         self.accent = accent
@@ -462,12 +453,7 @@ final class VoiceButtonView: UIControl {
         holdRing?.position = center
         meter.frame = CGRect(x: center.x - 16, y: center.y - 14, width: 32, height: 28)
         stop.frame = CGRect(x: bar.maxX - 30, y: bar.midY - 11, width: 22, height: 22)
-        let elapsedHeight = min(22, max(16, height - 10))
-        let elapsedWidth: CGFloat = 44
-        let elapsedRight = stop.isHidden ? bar.maxX - 10 : stop.frame.minX - 6
-        elapsed.frame = CGRect(
-            x: elapsedRight - elapsedWidth, y: bar.midY - elapsedHeight / 2, width: elapsedWidth, height: elapsedHeight)
-        elapsed.layer.cornerRadius = elapsedHeight / 2
+        elapsed.frame = CGRect(x: bar.maxX - 54, y: bar.minY, width: 40, height: height)
 
         if phase == .recovery {
             let buttonHeight = min(26, max(20, height - 8))
@@ -495,16 +481,7 @@ final class VoiceButtonView: UIControl {
             return
         }
 
-        let right: CGFloat =
-            if !stop.isHidden && !elapsed.isHidden {
-                bar.maxX - elapsed.frame.minX + 6
-            } else if !stop.isHidden {
-                40
-            } else if !elapsed.isHidden {
-                58
-            } else {
-                14
-            }
+        let right: CGFloat = !stop.isHidden ? 40 : !elapsed.isHidden ? 56 : 14
         let line = CGRect(x: 40, y: bar.minY, width: max(0, bar.width - right - 40), height: height)
         caption.frame = line
         label.frame = line
@@ -543,28 +520,8 @@ final class VoiceButtonView: UIControl {
         caption.isHidden = visible == nil
         caption.set(visible, animated: !reduceMotion && UIView.areAnimationsEnabled)
         stop.isHidden = phase != .locked || slide != .normal
-        elapsed.isHidden = !live || slide != .normal
+        elapsed.isHidden = phase != .listening || visible == nil
         setNeedsLayout()
-    }
-
-    private func updateElapsedAppearance(seconds: Int) {
-        let approaching = seconds >= Self.approachingLimitSeconds
-        if approaching {
-            elapsed.backgroundColor = UIColor.systemOrange.withAlphaComponent(0.22)
-            elapsed.textColor = .systemOrange
-            elapsed.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-            if !announcedLimitWarning {
-                announcedLimitWarning = true
-                if UIAccessibility.isVoiceOverRunning {
-                    UIAccessibility.post(
-                        notification: .announcement, argument: String(localized: "录音即将达到60秒上限，还剩10秒。"))
-                }
-            }
-        } else {
-            elapsed.backgroundColor = .clear
-            elapsed.textColor = inkColor.withAlphaComponent(0.72)
-            elapsed.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        }
     }
 
     private func show(_ next: Phase, notice: String? = nil) {
@@ -826,11 +783,9 @@ final class VoiceButtonView: UIControl {
         slide = .normal
         hasAudio = false
         audioBytes = 0
-        announcedLimitWarning = false
         recoveryMessage = nil
         recoveryDraft = nil
         elapsed.text = "0:00"
-        updateElapsedAppearance(seconds: 0)
         let token = UUID()
         takeID = token
         let pipe = Dictation.Recording.makeStream()
@@ -929,11 +884,8 @@ final class VoiceButtonView: UIControl {
                     return
                 }
                 ticks += 1
-                if self.phase == .starting && ticks >= Self.stalledMicTicks {
-                    self.enterRecovery(
-                        message: String(localized: "麦克风打不开，请检查录音权限。"),
-                        spaced: VoicePreferences.defaults.bool(forKey: VoicePreferences.spaced),
-                        reviewing: self.reviewing)
+                if self.phase == .starting && ticks > 60 {
+                    self.end(String(localized: "麦克风打不开，请检查录音权限。"))
                     return
                 }
                 if self.phase == .decoding { return }
@@ -962,26 +914,12 @@ final class VoiceButtonView: UIControl {
             let before = audioBytes / second
             audioBytes += pcm.count
             let now = audioBytes / second
-            if now != before {
-                elapsed.text = String(format: "%d:%02d", now / 60, now % 60)
-                updateElapsedAppearance(seconds: now)
-            }
+            if now != before { elapsed.text = String(format: "%d:%02d", now / 60, now % 60) }
             preview?.receivedAudio(through: audioBytes)
             sink?.yield(pcm)
-        case .denied:
-            enterRecovery(
-                message: String(localized: "未获麦克风权限，请在系统设置中允许录音。"),
-                spaced: VoicePreferences.defaults.bool(forKey: VoicePreferences.spaced),
-                reviewing: reviewing)
+        case .denied: end(String(localized: "未获麦克风权限，请在系统设置中允许录音。"))
         case .unavailable:
-            if hasAudio {
-                recognizeReceived()
-            } else {
-                enterRecovery(
-                    message: String(localized: "无法录音，请使用系统听写。"),
-                    spaced: VoicePreferences.defaults.bool(forKey: VoicePreferences.spaced),
-                    reviewing: reviewing)
-            }
+            if hasAudio { recognizeReceived() } else { end(String(localized: "无法录音，请使用系统听写。")) }
         case .completed: recognizeReceived()
         }
     }
@@ -1057,25 +995,16 @@ final class VoiceButtonView: UIControl {
     private static func errorMessage(for error: Error) -> String {
         if let voiceError = error as? VoiceError {
             switch voiceError {
-            case .engine(let code):
-                switch code {
-                case .invalid: return String(localized: "语音识别参数无效，请重试。")
-                case .io: return String(localized: "语音模型文件读取失败，请重新导入。")
-                case .format: return String(localized: "语音模型格式不受支持或已损坏，请重新导入。")
-                case .limit: return String(localized: "已达到60秒录音上限。")
-                case .noAudio: return String(localized: "未检测到有效语音，请重试。")
-                case .memory: return String(localized: "内存不足，语音识别已停止。")
-                case .cancelled: return String(localized: "语音识别已中断。")
-                }
-            case .unavailable:
+            case .engine(.io), .engine(.format), .unavailable:
                 return String(localized: "语音模型文件读取失败，请重新导入。")
-            case .invalidAudio:
-                return String(localized: "未检测到有效语音，请重试。")
-            case .recognitionFailed:
-                return String(localized: "识别失败，请检查语音模型后重试。")
+            case .engine(.memory):
+                return String(localized: "内存不足，语音识别已停止。")
+            case .engine(.invalid), .engine(.limit), .engine(.noAudio), .engine(.cancelled),
+                .invalidAudio, .recognitionFailed:
+                return String(localized: "识别失败，请重试。")
             }
         }
-        return String(localized: "识别失败，请检查语音模型后重试。")
+        return String(localized: "识别失败，请重试。")
     }
 
     private func enterRecovery(message: String, spaced: Bool, reviewing: Bool) {
@@ -1141,9 +1070,8 @@ final class VoiceButtonView: UIControl {
 
     @objc private func retryTapped() {
         guard phase == .recovery else { return }
-        let locked = handsFree
         end(nil)
-        start(locked: locked)
+        start(locked: true)
     }
 
     @objc private func dismissRecoveryTapped() {

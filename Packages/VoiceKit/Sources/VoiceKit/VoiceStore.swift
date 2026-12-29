@@ -78,7 +78,10 @@ public struct VoiceStore: Sendable {
             guard let test = sy_voice_open(folder.path, hasEditor ? 1 : 0, 0, 0, 0, nil, nil) else {
                 throw VoiceError.unavailable
             }
-            sy_voice_close(test)
+            defer { sy_voice_close(test) }
+            if hasEditor && sy_voice_has_editor(test) == 0 {
+                throw VoiceError.unavailable
+            }
             try Task.checkCancellation()
             try Data(id.utf8).write(to: selection, options: .atomic)
             if let old { try? fm.removeItem(at: old.folder) }

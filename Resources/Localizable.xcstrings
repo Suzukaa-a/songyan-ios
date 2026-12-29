@@ -15562,28 +15562,6 @@
         }
       }
     },
-    "已达到60秒录音上限。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "録音の上限（60秒）に達しました。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已达到60秒录音上限。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已達到60秒錄音上限。"
-          }
-        }
-      }
-    },
     "已选择": {
       "localizations": {
         "ja": {
@@ -17445,28 +17423,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "錄音不可用"
-          }
-        }
-      }
-    },
-    "录音即将达到60秒上限，还剩10秒。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "録音上限の60秒まであと10秒です。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "录音即将达到60秒上限，还剩10秒。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "錄音即將達到60秒上限，還剩10秒。"
           }
         }
       }
@@ -25416,28 +25372,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "未找到輸入方案。"
-          }
-        }
-      }
-    },
-    "未检测到有效语音，请重试。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "音声が検出されませんでした。もう一度お試しください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未检测到有效语音，请重试。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未偵測到有效語音，請重試。"
           }
         }
       }
@@ -35297,6 +35231,28 @@
         }
       }
     },
+    "识别失败，请重试。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "認識できませんでした。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别失败，请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "辨識失敗，請重試。"
+          }
+        }
+      }
+    },
     "诊断日志": {
       "localizations": {
         "ja": {
@@ -35926,72 +35882,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "語音模型檔案讀取失敗，請重新匯入。"
-          }
-        }
-      }
-    },
-    "语音模型格式不受支持或已损坏，请重新导入。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "音声モデルの形式が非対応か破損しています。もう一度読み込んでください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "语音模型格式不受支持或已损坏，请重新导入。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "語音模型格式不受支援或已損壞，請重新匯入。"
-          }
-        }
-      }
-    },
-    "语音识别参数无效，请重试。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "音声認識を開始できませんでした。もう一度お試しください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "语音识别参数无效，请重试。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "語音辨識參數無效，請重試。"
-          }
-        }
-      }
-    },
-    "语音识别已中断。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "音声認識が中断されました。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "语音识别已中断。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "語音辨識已中斷。"
           }
         }
       }

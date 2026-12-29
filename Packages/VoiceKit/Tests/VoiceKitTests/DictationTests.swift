@@ -114,6 +114,16 @@ final class DictationTests: XCTestCase {
             _ = try await store.install { _ in }
             XCTFail("An empty package was installed")
         } catch VoiceError.unavailable {}
+        do {
+            _ = try await store.install { folder in
+                for item in ["mandarin.syad", "voice.syav"] {
+                    try FileManager.default.linkItem(
+                        at: fixture.appendingPathComponent(item), to: folder.appendingPathComponent(item))
+                }
+                try Data("not a postproc".utf8).write(to: folder.appendingPathComponent("voice.sypost"))
+            }
+            XCTFail("A package with a broken voice.sypost was installed")
+        } catch VoiceError.unavailable {}
         XCTAssertEqual(model, store.current())
         let waiting = Dictation.Recording.makeStream()
         let take = Task { try await Dictation.transcribe(from: store, polish: false, audio: waiting.stream) }

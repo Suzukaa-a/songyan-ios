@@ -82,6 +82,8 @@ extern "C" sy_voice* sy_voice_open(const char* folder, int polish, int spaced, i
   }
 }
 
+extern "C" int sy_voice_has_editor(const sy_voice* voice) { return voice && voice->editor ? 1 : 0; }
+
 extern "C" void sy_voice_close(sy_voice* voice) { delete voice; }
 
 extern "C" void sy_voice_enable_review(sy_voice* voice) { voice->review = true; }

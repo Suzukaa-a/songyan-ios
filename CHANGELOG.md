@@ -24,6 +24,7 @@
 
 ### 改进
 
+- 离线听写出错时区分原因并保留已识别的草稿，可直接保留、重试或关闭。
 - 默认键盘换了新外观。
 - 键盘弹出更快，占用的内存更少。
 - 键盘高度可以在 50%–150% 之间连续调节，也可以直接在键盘上拖动。
@@ -75,6 +76,7 @@
 
 ### Improved
 
+- Offline dictation errors now explain the cause and keep the live draft so you can keep it, retry, or dismiss it.
 - The default keyboard has a new look.
 - The keyboard opens faster and uses less memory.
 - Set the keyboard height anywhere from 50% to 150%, or drag it on the keyboard itself.
