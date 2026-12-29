@@ -32,6 +32,8 @@
 - 「我的键盘」里轻点切换、左滑移除，「添加键盘」可以一次添加多个。
 - 自定义布局只要有完整的 26 个字母，就能显示双拼提示。
 - 9 键左侧的常用标点增加到四个。
+- 从 GitHub 下载输入方案更快。
+- 英文模式查找拼写建议时，不再拖慢后面的按键。
 - 输入网址时，空格旁边有「.」和「/」。
 - 移除「在网页上编辑外观」。
 
@@ -83,6 +85,8 @@
 - In My Keyboards, tap to switch and swipe left to remove. Add keyboard can add several at once.
 - Any custom layout with all 26 letters can show double pinyin hints.
 - The 9-key side column now shows four common punctuation marks.
+- Input schemes download faster from GitHub.
+- Looking up spelling suggestions in English mode no longer delays the next key.
 - Web address fields have "." and "/" beside the space bar.
 - Removed the web appearance editor.
 
