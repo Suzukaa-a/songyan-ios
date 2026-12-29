@@ -409,7 +409,8 @@ final class VoiceButtonView: UIControl {
         keepDraftButton.addTarget(self, action: #selector(keepDraftTapped), for: .touchUpInside)
 
         dismissButton.setImage(
-            UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)),
+            UIImage(
+                systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)),
             for: .normal)
         dismissButton.accessibilityLabel = String(localized: "放弃")
         dismissButton.accessibilityIdentifier = "keyboard.toolbar.voice.dismiss"
@@ -483,12 +484,14 @@ final class VoiceButtonView: UIControl {
             let buttonY = bar.midY - buttonHeight / 2
             var cursor = bar.maxX - 6
             let dismissWidth: CGFloat = 24
-            dismissButton.frame = CGRect(x: cursor - dismissWidth, y: buttonY, width: dismissWidth, height: buttonHeight)
+            dismissButton.frame = CGRect(
+                x: cursor - dismissWidth, y: buttonY, width: dismissWidth, height: buttonHeight)
             cursor -= dismissWidth + 4
 
             if !keepDraftButton.isHidden {
                 let keepWidth = max(52, ceil(keepDraftButton.intrinsicContentSize.width) + 14)
-                keepDraftButton.frame = CGRect(x: cursor - keepWidth, y: buttonY, width: keepWidth, height: buttonHeight)
+                keepDraftButton.frame = CGRect(
+                    x: cursor - keepWidth, y: buttonY, width: keepWidth, height: buttonHeight)
                 keepDraftButton.layer.cornerRadius = buttonHeight / 2
                 cursor -= keepWidth + 4
             }
@@ -1127,7 +1130,8 @@ final class VoiceButtonView: UIControl {
         monitor = nil
         if useReview, let onReview {
             end(nil)
-            onReview(PendingVoiceReview(review: VoiceReview(text: kept, choices: [], spaced: spaced), destination: outlet))
+            let review = VoiceReview(text: kept, choices: [], spaced: spaced)
+            onReview(PendingVoiceReview(review: review, destination: outlet))
             return
         }
         let ok = outlet.insert(kept)
