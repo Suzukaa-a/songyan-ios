@@ -1,7 +1,15 @@
 {
   "rationale": {
+    "englishMatchesSource": "English keeps a Simplified Chinese source string only when the string is language-neutral punctuation or placeholders. Each entry pins the exact value so a future untranslated string cannot reuse the exemption silently.",
     "japaneseMatchesSource": "Japanese keeps a Simplified Chinese string only when the wording is identical in Japanese. Each entry pins the exact value so a future translation cannot reuse the exemption silently."
   },
+  "englishMatchesSource": [
+    {
+      "catalog": "Resources/Localizable.xcstrings",
+      "key": "%@ · %@",
+      "value": "%@ · %@"
+    }
+  ],
   "japaneseMatchesSource": [
     {
       "catalog": "Resources/Localizable.xcstrings",

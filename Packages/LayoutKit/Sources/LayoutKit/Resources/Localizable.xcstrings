@@ -20,6 +20,12 @@
             "state": "translated",
             "value": "かなキーには、かな行を 1 つだけ指定できます。選び直してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A kana key can name only one kana row. Choose the row again."
+          }
         }
       }
     },
@@ -41,6 +47,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "英字記号を入力できるのは文字キーだけです。選び直してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only text keys can also specify an English symbol. Choose again."
           }
         }
       }
@@ -64,6 +76,12 @@
             "state": "translated",
             "value": "英字を入力するキーには、英字・数字・記号のいずれか 1 文字だけを指定してください。修正してから保存してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A letter input key can only contain one English letter, digit, or symbol. Edit and save again."
+          }
         }
       }
     },
@@ -85,6 +103,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "キーで入力する文字を入力してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the text for this key to type."
           }
         }
       }
@@ -108,6 +132,12 @@
             "state": "translated",
             "value": "英字記号を空にはできません。入力し直してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The English symbol cannot be empty. Enter a value."
+          }
         }
       }
     },
@@ -129,6 +159,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "配列を切り替えるキーの設定を認識できません。選び直してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unrecognized layout switch key setting. Choose again."
           }
         }
       }
@@ -152,6 +188,12 @@
             "state": "translated",
             "value": "ページ切り替えキーは、英字・数字・記号ページから選んでください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A page switch key can only target the letters, numbers, or symbols page. Choose again."
+          }
         }
       }
     },
@@ -173,6 +215,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ジャンプキーは、26 キー・14 キー・18 キー・9 キーの数字ページまたは記号ページから選んでください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A jump key can only target the numbers or symbols page for 26-key, 14-key, 18-key, or 9-key. Choose again."
           }
         }
       }
@@ -196,6 +244,12 @@
             "state": "translated",
             "value": "言語切り替えキーの動作を認識できません。選び直してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unrecognized language switch key action. Choose again."
+          }
         }
       }
     },
@@ -217,6 +271,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "このファンクションキーには入力する文字を指定しません。空にしてから保存してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This function key does not take text input. Clear it before saving."
           }
         }
       }
@@ -240,6 +300,12 @@
             "state": "translated",
             "value": "配列ファイルが大きすぎます。キーや文字を減らしてからもう一度お試しください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The layout file is too large. Remove some keys or text and try again."
+          }
         }
       }
     },
@@ -261,6 +327,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "先頭キーとクイック記号の設定は 9 キー配列だけで使えます。削除してから読み込んでください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First-key and quick-symbol settings apply only to 9-key layouts. Remove them before importing."
           }
         }
       }
@@ -284,6 +356,12 @@
             "state": "translated",
             "value": "クイック記号は 12 個までです。重複や空白は使えません。修正してから保存してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick symbols can have at most 12 entries with no duplicates or spaces. Edit and save again."
+          }
         }
       }
     },
@@ -305,6 +383,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "長押しの待ち時間は 0 秒より大きくしてください。修正してから保存してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long-press delay must be greater than 0 seconds. Edit and save again."
           }
         }
       }
@@ -328,6 +412,12 @@
             "state": "translated",
             "value": "名前を入力してから保存してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a name before saving."
+          }
         }
       }
     },
@@ -349,6 +439,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "この配列に指定された入力パックが空です。入力パックを選び直してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input scheme specified by this layout is empty. Choose an input scheme again."
           }
         }
       }
@@ -372,6 +468,12 @@
             "state": "translated",
             "value": "この配列で使う入力パック、またはキーボード（26 キー・9 キーなど）を選んでください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the input scheme or keyboard type (such as 26-key or 9-key) this layout applies to."
+          }
         }
       }
     },
@@ -393,6 +495,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "行を 1 行以上、各キーを 1 つ以上残してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep at least one row, with at least one key per row."
           }
         }
       }
@@ -416,6 +524,12 @@
             "state": "translated",
             "value": "ピンインのヒント行には候補バーが必要です。オンにしてから保存してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The pinyin reading row requires the candidate bar to be shown. Enable it before saving."
+          }
         }
       }
     },
@@ -437,6 +551,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "9 キーのピンインは左側の欄に表示されます。ピンインのヒント行をオフにしてから保存してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On 9-key, pinyin is shown in the left sidebar. Turn off the reading row before saving."
           }
         }
       }
@@ -460,6 +580,12 @@
             "state": "translated",
             "value": "英字を入力するキーには候補バーが必要です。オンにしてから保存してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letter input keys require the candidate bar to be shown. Enable it before saving."
+          }
         }
       }
     },
@@ -481,6 +607,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "選択補助エリアのキーは入力方式が自動で用意します。キーを空にしてから保存してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keys in the reading helper area are provided automatically. Clear them before saving."
           }
         }
       }
@@ -504,6 +636,12 @@
             "state": "translated",
             "value": "キーのタイトルを入力し、幅を 0 より大きい数にしてください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a key label and set width to a number greater than 0."
+          }
         }
       }
     },
@@ -525,6 +663,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "長押し項目のタイトルを入力してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a title for the long-press option."
           }
         }
       }
@@ -548,6 +692,12 @@
             "state": "translated",
             "value": "同じキーボード配列がすでにあります。置き換えるか、別名で複製してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A keyboard layout with the same ID already exists. Replace it or save as a copy."
+          }
         }
       }
     },
@@ -569,6 +719,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "このキーボード配列が見つかりません。削除された可能性があります。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This keyboard layout could not be found. It may have been deleted."
           }
         }
       }
@@ -592,6 +748,12 @@
             "state": "translated",
             "value": "%1$@ のコピー"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ copy"
+          }
         }
       }
     },
@@ -613,6 +775,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "123 ページで選べるのは「自動」か「数字キーパッド」だけです。ページを選び直してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the 123 page can use \"Automatic\" or \"Number pad\". Choose a page again."
           }
         }
       }
@@ -636,6 +804,12 @@
             "state": "translated",
             "value": "分類して表示できるのは記号ページだけです。ページを選び直してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Category browsing applies only to symbol pages. Choose a page again."
+          }
         }
       }
     },
@@ -657,6 +831,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "「自動 123」にはキーや分類を追加できません。複製してから編集してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"Automatic 123\" cannot have custom keys or categories. Duplicate it before editing."
           }
         }
       }
@@ -680,6 +860,12 @@
             "state": "translated",
             "value": "分類付きの記号ページでは、左側の欄は分類で決まります。キーは追加できません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The left sidebar of a categorized symbol page is reserved for categories and cannot hold keys."
+          }
         }
       }
     },
@@ -701,6 +887,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "分類を 1 つ以上残してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep at least one category."
           }
         }
       }
@@ -724,6 +916,12 @@
             "state": "translated",
             "value": "同じ分類が 2 つあります。どちらかを削除してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Two categories have the same name. Delete one of them."
+          }
         }
       }
     },
@@ -745,6 +943,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "分類を置けるのは分類付きの記号ページだけです。分類を削除するか、分類付きの記号ページに変更してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only categorized symbol pages can have categories. Remove the categories or switch to a categorized symbol page."
           }
         }
       }
@@ -768,6 +972,12 @@
             "state": "translated",
             "value": "この数字キーパッドにはキーがありません。「数字キーパッド」ページを複製してから編集してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This number pad has no keys. Duplicate the \"Number pad\" page before editing."
+          }
         }
       }
     },
@@ -789,6 +999,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "行を 1 行以上、各キーを 1 つ以上残してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep at least one row, with at least one key per row."
           }
         }
       }
@@ -812,6 +1028,12 @@
             "state": "translated",
             "value": "ページ名を入力してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a page name."
+          }
         }
       }
     },
@@ -833,6 +1055,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ページ名が長すぎます。短くしてから保存してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The page name is too long. Shorten it before saving."
           }
         }
       }
@@ -856,6 +1084,12 @@
             "state": "translated",
             "value": "ページ上のキーは「文字を入力」を選んでください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose \"Insert text\" for keys on this page."
+          }
         }
       }
     },
@@ -877,6 +1111,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "123ページ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "123 page"
           }
         }
       }
@@ -900,6 +1140,12 @@
             "state": "translated",
             "value": "記号ページ"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbols page"
+          }
         }
       }
     },
@@ -921,6 +1167,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ABCページ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ABC page"
           }
         }
       }
@@ -944,6 +1196,12 @@
             "state": "translated",
             "value": "このページが見つかりません。削除された可能性があります。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This page cannot be found. It may have been deleted."
+          }
         }
       }
     },
@@ -965,6 +1223,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "このページはキーボードで使われています。「ページの組み合わせ」で別のページに替えてください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This page is used by a keyboard. Switch to another page in \"Page pairing\" first."
           }
         }
       }
@@ -988,6 +1252,12 @@
             "state": "translated",
             "value": "プリセットページはいったん複製してから、その複製を編集してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicate a preset page before editing the copy."
+          }
         }
       }
     },
@@ -1009,6 +1279,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "組み込みの配列は削除できません。複製してから変更してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A built-in layout cannot be deleted. Make a copy to change it."
           }
         }
       }
@@ -1032,6 +1308,12 @@
             "state": "translated",
             "value": "このキーボード配列はキーボードで使われています。「ページの組み合わせ」で別のメイン配列に替えてください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This keyboard layout is used by a keyboard. Choose another main layout in \"Page pairing\" first."
+          }
         }
       }
     },
@@ -1053,6 +1335,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "配列の一覧に重複した配列があります。どちらかを削除してからもう一度お試しください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The layout list contains duplicate layouts. Remove one and try again."
           }
         }
       }
@@ -1076,6 +1364,12 @@
             "state": "translated",
             "value": "ページの一覧に重複したページがあります。どちらかを削除してからもう一度お試しください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The page library contains duplicate pages. Remove one and try again."
+          }
         }
       }
     },
@@ -1097,6 +1391,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "「ページの組み合わせ」にあるキーボードが見つかりません。キーボードを選び直してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A keyboard in \"Page pairing\" could not be found. Choose a keyboard again."
           }
         }
       }
@@ -1120,6 +1420,12 @@
             "state": "translated",
             "value": "「ページの組み合わせ」で選んだメイン配列がありません。選び直してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The main layout chosen in \"Page pairing\" no longer exists. Choose again."
+          }
         }
       }
     },
@@ -1141,6 +1447,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "このキーボード配列は現在の入力方式では使えません。別のキーボード配列に替えてください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This keyboard layout does not match the current input method. Choose another layout."
           }
         }
       }
@@ -1164,6 +1476,12 @@
             "state": "translated",
             "value": "「ページの組み合わせ」で選んだページがありません。選び直してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The page chosen in \"Page pairing\" no longer exists. Choose again."
+          }
         }
       }
     },
@@ -1185,6 +1503,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "すべての配列とページの合計が大きすぎて保存できませんでした。使っていない配列やページを削除してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All layouts and pages together are too large to save. Delete some unused layouts or pages first."
           }
         }
       }
@@ -1208,6 +1532,12 @@
             "state": "translated",
             "value": "分割の間隔は 0% から 85% の間にしてください。調整してから保存してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Split gap must be between 0% and 85%. Adjust it before saving."
+          }
         }
       }
     },
@@ -1229,6 +1559,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "分割時のキーボードは行数が本体と同じで、左右それぞれに 1 つ以上キーが必要です。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The split keyboard needs the same rows as the keyboard, with at least one key in each half."
           }
         }
       }
@@ -1252,6 +1588,12 @@
             "state": "translated",
             "value": "分割時のキーを個別に設定できるのはキーボード配列だけです。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only a keyboard layout can have its own split keys."
+          }
         }
       }
     },
@@ -1273,6 +1615,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "分割位置がキーの行数より多くなっています。分割位置を設定し直してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There are more split positions than key rows. Reset the split positions."
           }
         }
       }
@@ -1296,6 +1644,12 @@
             "state": "translated",
             "value": "分割位置はキーとキーの間にしてください。調整してから保存してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The split position must be between two keys. Adjust it before saving."
+          }
         }
       }
     },
@@ -1317,6 +1671,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "長すぎる文字があります。短くしてから保存してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some text is too long. Shorten it before saving."
           }
         }
       }
@@ -1340,6 +1700,12 @@
             "state": "translated",
             "value": "1 つのキーの長押し項目は最大 %1$@ 個です。いくつか削除してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A key can have at most %1$@ long-press options. Remove some."
+          }
         }
       }
     },
@@ -1361,6 +1727,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 行または片側のキーは最大 %1$@ 個です。いくつか削除してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A row or sidebar can have at most %1$@ keys. Remove some."
           }
         }
       }
@@ -1384,6 +1756,12 @@
             "state": "translated",
             "value": "キーが %1$@ 個を超えています。いくつか削除してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many keys (limit %1$@). Remove some keys."
+          }
         }
       }
     },
@@ -1405,6 +1783,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "長押し項目が %1$@ 個を超えています。いくつか削除してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many long-press options (limit %1$@). Remove some."
           }
         }
       }
@@ -1428,6 +1812,12 @@
             "state": "translated",
             "value": "文字が多すぎます。キーを減らすか、文字を短くしてください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too much text. Remove some keys or shorten the labels."
+          }
         }
       }
     },
@@ -1449,6 +1839,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "行は最大 %1$@ 行です。余分な行を削除してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At most %1$@ rows are allowed. Remove the extra rows."
           }
         }
       }
@@ -1472,6 +1868,12 @@
             "state": "translated",
             "value": "側面の欄は最大 %1$@ 個です。余分な欄を削除してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At most %1$@ sidebars are allowed. Remove the extra sidebars."
+          }
         }
       }
     },
@@ -1493,6 +1895,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "分類は最大 %1$@ 個です。いくつか削除してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At most %1$@ categories are allowed. Remove some categories."
           }
         }
       }
@@ -1516,6 +1924,12 @@
             "state": "translated",
             "value": "1 つの分類のキーは最大 %1$@ 個です。いくつか削除してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A category can have at most %1$@ keys. Remove some."
+          }
         }
       }
     },
@@ -1537,6 +1951,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "キーボード配列は最大 %1$@ 個です。使っていない配列を先に削除してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At most %1$@ keyboard layouts are allowed. Delete unused layouts first."
           }
         }
       }
@@ -1560,6 +1980,12 @@
             "state": "translated",
             "value": "ページは最大 %1$@ 個です。使っていないページを先に削除してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At most %1$@ pages are allowed. Delete unused pages first."
+          }
         }
       }
     },
@@ -1581,6 +2007,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ページの組み合わせは最大 %1$@ 個まで保存できます。すでにいっぱいです。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At most %1$@ page pairings can be saved, and the limit has been reached."
           }
         }
       }
@@ -1604,6 +2036,12 @@
             "state": "translated",
             "value": "すべての配列とページの合計が多すぎます。使っていない配列やページを先に削除してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All layouts and pages together exceed the storage limit. Delete some unused layouts or pages first."
+          }
         }
       }
     },
@@ -1625,6 +2063,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "このデバイス上のファイルだけを開けます。選び直してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only files on this device can be opened. Choose again."
           }
         }
       }
@@ -1648,6 +2092,12 @@
             "state": "translated",
             "value": "ファイルを選んでください。フォルダは選べません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a file, not a folder."
+          }
         }
       }
     },
@@ -1669,6 +2119,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ファイルが大きすぎます。もっと小さいファイルを選んでください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file is too large. Choose a smaller file."
           }
         }
       }
@@ -1692,6 +2148,12 @@
             "state": "translated",
             "value": "地球キーがありません。追加してから保存または読み込んでください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Missing Globe key. Add one before saving or importing."
+          }
         }
       }
     },
@@ -1713,6 +2175,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "左側の欄の幅を 0 より大きい数にしてください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set the left sidebar width to a number greater than 0."
           }
         }
       }
@@ -1736,6 +2204,12 @@
             "state": "translated",
             "value": "右側の欄の幅を 0 より大きい数にしてください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set the right sidebar width to a number greater than 0."
+          }
         }
       }
     },
@@ -1757,6 +2231,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "この組み合わせでは入力できません：%1$@。記号ページにこれらのキーを追加できます。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This pairing can’t type %1$@. You can add these keys to the symbol page."
           }
         }
       }
@@ -1780,6 +2260,12 @@
             "state": "translated",
             "value": "バージョン"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version"
+          }
         }
       }
     },
@@ -1798,6 +2284,12 @@
           }
         },
         "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID"
+          }
+        },
+        "en": {
           "stringUnit": {
             "state": "translated",
             "value": "ID"
@@ -1824,6 +2316,12 @@
             "state": "translated",
             "value": "名前"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
         }
       }
     },
@@ -1845,6 +2343,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ヒント項目"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hint entries"
           }
         }
       }
@@ -1868,6 +2372,12 @@
             "state": "translated",
             "value": "プリセット数"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preset count"
+          }
         }
       }
     },
@@ -1889,6 +2399,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "プリセット一覧"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preset list"
           }
         }
       }
@@ -1912,6 +2428,12 @@
             "state": "translated",
             "value": "現在のプリセット"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current preset"
+          }
         }
       }
     },
@@ -1933,6 +2455,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "スイッチ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enabled"
           }
         }
       }
@@ -1956,6 +2484,12 @@
             "state": "translated",
             "value": "ヒントファイル"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hint file"
+          }
         }
       }
     },
@@ -1977,6 +2511,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ヒント設定"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hint settings"
           }
         }
       }
@@ -2000,6 +2540,12 @@
             "state": "translated",
             "value": "ヒントのプリセットファイルを選んでください"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a hint preset file"
+          }
         }
       }
     },
@@ -2021,6 +2567,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "双拼のヒントファイルを選んでください"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a shuangpin hint file"
           }
         }
       }
@@ -2044,6 +2596,12 @@
             "state": "translated",
             "value": "バージョン %1$@ のみ対応しています"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only version %1$@ is supported"
+          }
         }
       }
     },
@@ -2065,6 +2623,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "必須で、%1$@ バイト以内にしてください"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Required, up to %1$@ bytes"
           }
         }
       }
@@ -2088,6 +2652,12 @@
             "state": "translated",
             "value": "半角英数字、ハイフン、アンダースコアだけを使えます"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use only English letters, digits, hyphens, and underscores"
+          }
         }
       }
     },
@@ -2109,6 +2679,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "最大 %1$@ 件です"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At most %1$@ entries"
           }
         }
       }
@@ -2132,6 +2708,12 @@
             "state": "translated",
             "value": "キー名には a〜z の英字 1 文字を指定してください"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Key name must be a single English letter a–z"
+          }
         }
       }
     },
@@ -2153,6 +2735,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "キー名は小文字で指定してください"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Key name must be lowercase"
           }
         }
       }
@@ -2176,6 +2764,12 @@
             "state": "translated",
             "value": "内容は %1$@ バイト以内にしてください"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Content must not exceed %1$@ bytes"
+          }
         }
       }
     },
@@ -2197,6 +2791,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "内容は改行できません"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Content cannot contain line breaks"
           }
         }
       }
@@ -2220,6 +2820,12 @@
             "state": "translated",
             "value": "プリセットの一覧が必要です"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A list of presets is required"
+          }
         }
       }
     },
@@ -2241,6 +2847,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "最大 %1$@ 個です"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At most %1$@"
           }
         }
       }
@@ -2264,6 +2876,12 @@
             "state": "translated",
             "value": "各項目はプリセットである必要があります"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each item must be a preset"
+          }
         }
       }
     },
@@ -2285,6 +2903,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ID を重複させることはできません"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IDs must be unique"
           }
         }
       }
@@ -2308,6 +2932,12 @@
             "state": "translated",
             "value": "プリセットを 1 つ選ぶ必要があります"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A preset must be selected"
+          }
         }
       }
     },
@@ -2329,6 +2959,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ID %1$@ のプリセットが見つかりません"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preset with ID %1$@ not found"
           }
         }
       }
@@ -2352,6 +2988,12 @@
             "state": "translated",
             "value": "最大 %1$@ 個です。使っていないプリセットを先に削除してください"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At most %1$@ allowed; delete unused presets first"
+          }
         }
       }
     },
@@ -2373,6 +3015,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@が大きすぎます。%2$@ KB 以内にしてください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ is too large: keep it within %2$@ KB."
           }
         }
       }
@@ -2396,6 +3044,12 @@
             "state": "translated",
             "value": "%1$@を読み取れません：%2$@。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ could not be read: %2$@."
+          }
         }
       }
     },
@@ -2417,6 +3071,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ヒントファイルに未対応の項目「%1$@」があります。ファイルを確認してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The hint file has an unsupported field \"%1$@\". Check the file."
           }
         }
       }
@@ -2440,6 +3100,12 @@
             "state": "translated",
             "value": "ヒントファイルに「%1$@」（%2$@）がありません。入力してから読み込んでください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The hint file is missing \"%1$@\" (%2$@). Add it and import again."
+          }
         }
       }
     },
@@ -2461,6 +3127,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ヒントファイルの「%1$@」は文字で指定してください（%2$@）。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%1$@\" in the hint file must be text (%2$@)."
           }
         }
       }
@@ -2484,6 +3156,12 @@
             "state": "translated",
             "value": "ヒントファイルの「%1$@」は整数で指定してください（%2$@）。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%1$@\" in the hint file must be an integer (%2$@)."
+          }
         }
       }
     },
@@ -2505,6 +3183,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ヒントファイルの「%1$@」には true か false を指定してください（%2$@）。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%1$@\" in the hint file must be true or false (%2$@)."
           }
         }
       }
@@ -2528,6 +3212,12 @@
             "state": "translated",
             "value": "ヒントファイルの「%1$@」を使用できません：%2$@。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hint file \"%1$@\" cannot be used: %2$@."
+          }
         }
       }
     },
@@ -2549,6 +3239,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ヒントファイルの「ヒント内容」を使用できません。「文字：ヒント」の表が必要です。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hint file \"hints\" cannot be used: expected a \"letter: hint\" map."
           }
         }
       }
@@ -2572,6 +3268,12 @@
             "state": "translated",
             "value": "ヒントファイルの「ヒント内容」を使用できません。最大 %1$@ 件です。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hint file \"hints\" cannot be used: at most %1$@ entries."
+          }
         }
       }
     },
@@ -2593,6 +3295,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ヒントファイルの「%1$@」を使用できません。キー名には a〜z の英字 1 文字を指定してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hint file \"%1$@\" cannot be used: key name must be a single letter a–z."
           }
         }
       }
@@ -2616,6 +3324,12 @@
             "state": "translated",
             "value": "ヒントファイルの「%1$@」を使用できません。同じ文字は 1 回だけ書いてください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hint file \"%1$@\" cannot be used: each letter may appear only once."
+          }
         }
       }
     },
@@ -2637,6 +3351,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ヒントファイルの「%1$@」を使用できません。ヒントの内容は文字で指定してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hint file \"%1$@\" cannot be used: hint text must be a string."
           }
         }
       }
@@ -2660,6 +3380,12 @@
             "state": "translated",
             "value": "ヒント設定の「%1$@」を使用できません：%2$@。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hint settings \"%1$@\" cannot be used: %2$@."
+          }
         }
       }
     },
@@ -2681,6 +3407,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ヒント設定を読み取れません：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hint settings could not be read: %1$@"
           }
         }
       }
@@ -2704,6 +3436,12 @@
             "state": "translated",
             "value": "ヒント設定に重複したプリセット ID があります：%1$@。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hint settings contain a duplicate preset ID: %1$@."
+          }
         }
       }
     },
@@ -2725,6 +3463,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ヒント設定に ID %1$@ のプリセットが見つかりません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hint settings reference unknown preset ID: %1$@."
           }
         }
       }
@@ -2748,6 +3492,12 @@
             "state": "translated",
             "value": "ヒントファイルを開けません。通常のファイルか確認してからもう一度お試しください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to open the hint file. Make sure it is a regular file and try again."
+          }
         }
       }
     },
@@ -2769,6 +3519,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ヒントファイルに使えるプリセットがありません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No usable presets found in the hint file."
           }
         }
       }
@@ -2792,6 +3548,12 @@
             "state": "translated",
             "value": "分類名を入力してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a category name."
+          }
         }
       }
     },
@@ -2813,6 +3575,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "分類の列数は 1 から %1$@ の間にしてください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Category columns must be between 1 and %1$@."
           }
         }
       }
@@ -2836,6 +3604,12 @@
             "state": "translated",
             "value": "分類にはキーを 1 つ以上残してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep at least one key in the category."
+          }
         }
       }
     },
@@ -2857,6 +3631,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ヒント項目 %1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hint entry %1$@"
           }
         }
       }
@@ -2880,6 +3660,12 @@
             "state": "translated",
             "value": "兩個字母合用一個鍵，點一下輸入。輸入方案支援時，向左或向右滑動可只輸入左邊或右邊的字母。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Two letters share each key—tap to type. When supported by the input scheme, swipe left or right to type only the left or right letter."
+          }
         }
       }
     },
@@ -2901,6 +3687,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "部分鍵由兩個字母合用，點一下輸入。輸入方案支援時，向左或向右滑動可只輸入左邊或右邊的字母。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some keys share two letters—tap to type. When supported by the input scheme, swipe left or right to type only the left or right letter."
           }
         }
       }
@@ -2924,6 +3716,12 @@
             "state": "translated",
             "value": "2–9 鍵按所選的輸入方案輸入。輸入中點一下首鍵可分詞；未輸入時，左欄前三個符號可直接輸入，連續輕觸首鍵可輪換其餘符號。長按首鍵輸入 1，長按 2–9 輸入對應數字。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keys 2–9 type using the selected input scheme. Tap the first key while composing to segment; when idle, tap the top three symbols on the left bar or tap the first key repeatedly to cycle symbols. Hold the first key for 1, or hold 2–9 for digits."
+          }
         }
       }
     },
@@ -2945,6 +3743,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "空白"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space"
           }
         }
       }
@@ -2968,6 +3772,12 @@
             "state": "translated",
             "value": "変換"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space"
+          }
         }
       }
     },
@@ -2989,6 +3799,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "確定"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm"
           }
         }
       }
@@ -3012,6 +3828,12 @@
             "state": "translated",
             "value": "改行"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return"
+          }
         }
       }
     },
@@ -3033,6 +3855,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "検索"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search"
           }
         }
       }
@@ -3056,6 +3884,12 @@
             "state": "translated",
             "value": "送信"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send"
+          }
         }
       }
     },
@@ -3077,6 +3911,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "開く"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go"
           }
         }
       }
@@ -3100,6 +3940,12 @@
             "state": "translated",
             "value": "完了"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
         }
       }
     },
@@ -3121,6 +3967,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "次へ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next"
           }
         }
       }
@@ -3144,6 +3996,12 @@
             "state": "translated",
             "value": "参加"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join"
+          }
         }
       }
     },
@@ -3165,6 +4023,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "経路"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Route"
           }
         }
       }
@@ -3188,6 +4052,12 @@
             "state": "translated",
             "value": "緊急通報"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emergency"
+          }
         }
       }
     },
@@ -3209,6 +4079,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "続行"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
           }
         }
       }
@@ -3232,6 +4108,12 @@
             "state": "translated",
             "value": "文字キーボードに戻る"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return to letters"
+          }
         }
       }
     },
@@ -3253,6 +4135,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "中国語入力に切り替え"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to Chinese"
           }
         }
       }
@@ -3276,6 +4164,12 @@
             "state": "translated",
             "value": "英語入力に切り替え"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to English"
+          }
         }
       }
     },
@@ -3297,6 +4191,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "日本語（タップで英語に切り替え）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Japanese, tap to switch to English"
           }
         }
       }
@@ -3320,6 +4220,12 @@
             "state": "translated",
             "value": "英語（タップで日本語に切り替え）"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English, tap to switch to Japanese"
+          }
         }
       }
     },
@@ -3341,6 +4247,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "中国語記号に切り替え"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to Chinese symbols"
           }
         }
       }
@@ -3364,6 +4276,12 @@
             "state": "translated",
             "value": "英語記号に切り替え"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to English symbols"
+          }
         }
       }
     },
@@ -3385,6 +4303,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "日本語の記号（タップで英語の記号に切り替え）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Japanese symbols, tap to switch to English symbols"
           }
         }
       }
@@ -3408,6 +4332,12 @@
             "state": "translated",
             "value": "英語の記号（タップで日本語の記号に切り替え）"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English symbols, tap to switch to Japanese symbols"
+          }
         }
       }
     },
@@ -3429,6 +4359,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入方式的語言，點一下切換為英文"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input method language, tap to switch to English"
           }
         }
       }
@@ -3452,6 +4388,12 @@
             "state": "translated",
             "value": "英文，點一下切換回輸入方式的語言"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English, tap to switch back to input method language"
+          }
         }
       }
     },
@@ -3473,6 +4415,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入方式的標點，點一下切換為英文標點"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input method punctuation, tap to switch to English punctuation"
           }
         }
       }
@@ -3496,6 +4444,12 @@
             "state": "translated",
             "value": "英文標點，點一下切換回輸入方式的標點"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English punctuation, tap to switch back to input method punctuation"
+          }
         }
       }
     },
@@ -3517,6 +4471,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "数字・記号ページを開く"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open numbers page"
           }
         }
       }
@@ -3540,6 +4500,12 @@
             "state": "translated",
             "value": "記号ライブラリを開く"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open symbol library"
+          }
         }
       }
     },
@@ -3562,6 +4528,12 @@
             "state": "translated",
             "value": "記号ページを開く"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open symbols page"
+          }
         }
       }
     },
@@ -3583,6 +4555,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "その他の記号ページを開く"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open more symbols page"
           }
         }
       }

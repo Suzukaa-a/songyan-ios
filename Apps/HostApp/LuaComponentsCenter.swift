@@ -146,7 +146,7 @@ extension SchemeImportCenter {
             plan: { context in
                 guard !LuaComponents.userOwnsSetting(customYAML: context.snapshot.files[schemaID + ".custom.yaml"])
                 else {
-                    throw RecipeInstallError.invalidResource(String(localized: "此输入方式的Lua 功能由方案配置决定"))
+                    throw RecipeInstallError.invalidResource(String(localized: "此输入方式的 Lua 功能由方案配置决定"))
                 }
                 let recipe = try LuaComponents.make(schemaID: schemaID, baseline: baseline, disabled: disabled)
                 return ManagedPatchPlan(recipe: recipe, change: ())
@@ -179,7 +179,7 @@ struct LuaComponentsView: View {
     var body: some View {
         List {
             if center.sources.isEmpty {
-                Text(center.loading ? String(localized: "正在读取…") : String(localized: "已安装的输入方案未包含Lua 功能。"))
+                Text(center.loading ? String(localized: "正在读取…") : String(localized: "已安装的输入方案未包含 Lua 功能。"))
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if center.working {

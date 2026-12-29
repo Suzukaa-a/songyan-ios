@@ -20,6 +20,12 @@
             "state": "translated",
             "value": "入力パック"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input Schemes"
+          }
         }
       }
     },
@@ -41,6 +47,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "入力方式"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input method"
           }
         }
       }
@@ -64,6 +76,12 @@
             "state": "translated",
             "value": "キー配列"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyboard layout"
+          }
         }
       }
     },
@@ -85,6 +103,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "キーボードの外観"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyboard Appearance"
           }
         }
       }
@@ -108,6 +132,12 @@
             "state": "translated",
             "value": "辞書"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictionary"
+          }
         }
       }
     },
@@ -129,6 +159,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "文法モデル"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grammar model"
           }
         }
       }
@@ -152,6 +188,12 @@
             "state": "translated",
             "value": "マイキーボード"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My Keyboards"
+          }
         }
       }
     },
@@ -173,6 +215,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ページの組み合わせ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page pairing"
           }
         }
       }
@@ -196,6 +244,12 @@
             "state": "translated",
             "value": "メイン配列"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Main layout"
+          }
         }
       }
     },
@@ -217,6 +271,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ページライブラリ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page library"
           }
         }
       }
@@ -240,6 +300,12 @@
             "state": "translated",
             "value": "数字キーパッド"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number pad"
+          }
         }
       }
     },
@@ -261,6 +327,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "言語切り替えキー"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Language switch key"
           }
         }
       }
@@ -284,6 +356,12 @@
             "state": "translated",
             "value": "地球キー"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Globe key"
+          }
         }
       }
     },
@@ -305,6 +383,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lua スクリプト"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lua script"
           }
         }
       }
@@ -328,6 +412,12 @@
             "state": "translated",
             "value": "スクリプト"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scripts"
+          }
         }
       }
     },
@@ -349,6 +439,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "書体"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Character form"
           }
         }
       }
@@ -372,6 +468,12 @@
             "state": "translated",
             "value": "「%1$@」で使用中"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used by \"%1$@\""
+          }
         }
       }
     },
@@ -393,6 +495,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "「%1$@」など %2$@ 個のキーボードで使用中"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used by %2$@ keyboards, including \"%1$@\""
           }
         }
       }
@@ -416,6 +524,12 @@
             "state": "translated",
             "value": "使用中"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In use"
+          }
         }
       }
     },
@@ -437,6 +551,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "未使用"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not in use"
           }
         }
       }
@@ -460,6 +580,12 @@
             "state": "translated",
             "value": "使う"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use"
+          }
         }
       }
     },
@@ -481,6 +607,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "新しいバージョンを使う"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use new version"
           }
         }
       }
@@ -504,6 +636,12 @@
             "state": "translated",
             "value": "入力パックを追加"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add input scheme"
+          }
         }
       }
     },
@@ -525,6 +663,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "現在の選択を読み取れませんでした。もう一度お試しください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to read current selection. Please try again."
           }
         }
       }
@@ -548,6 +692,12 @@
             "state": "translated",
             "value": "操作を完了できませんでした。もう一度お試しください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The operation did not finish. Please try again."
+          }
         }
       }
     },
@@ -569,6 +719,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "使用中"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In use"
           }
         }
       }
@@ -592,6 +748,12 @@
             "state": "translated",
             "value": "入力パックを %1$@ 個インストール済み"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ input schemes installed"
+          }
         }
       }
     },
@@ -613,6 +775,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "この入力方式は「%1$@」に対応していません。別の%2$@を選んでください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This input method does not support \"%1$@\" yet. Choose another %2$@."
           }
         }
       }
@@ -636,6 +804,12 @@
             "state": "translated",
             "value": "キーボードを追加"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add keyboard"
+          }
         }
       }
     },
@@ -657,6 +831,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "現在のキーボード"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current keyboard"
           }
         }
       }
@@ -680,6 +860,12 @@
             "state": "translated",
             "value": "この入力パックで使えるキーボードがありません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This input scheme has no available keyboards."
+          }
         }
       }
     },
@@ -701,6 +887,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "キーボードがまだありません。松煙 App の「マイキーボード」で追加してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No keyboards added yet · Add one in My Keyboards in the Songyan app"
           }
         }
       }
@@ -724,6 +916,12 @@
             "state": "translated",
             "value": "ここでは変更できません。入力パックを変えるには「入力パック」を開いてください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot be changed here. To switch input schemes, go to Input Schemes."
+          }
         }
       }
     },
@@ -745,6 +943,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "キーボードはまだ入力パックを使用していません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The keyboard is not using any input scheme yet."
           }
         }
       }
@@ -768,6 +972,12 @@
             "state": "translated",
             "value": "「%1$@」で使う入力パックを開き、「%2$@」をタップしてください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the scheme you want in \"%1$@\" and tap \"%2$@\"."
+          }
         }
       }
     },
@@ -789,6 +999,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "チェックして「保存」をタップするとキーボードに追加されます。%1$@を長押しすると切り替えられ、「%2$@」をタップするとすぐに使えます。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select keyboards and tap \"Save\" to add them. Hold %1$@ to switch; tap \"%2$@\" to use immediately."
           }
         }
       }
@@ -812,6 +1028,12 @@
             "state": "translated",
             "value": "キーボードを保存しています…"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving keyboards…"
+          }
         }
       }
     },
@@ -833,6 +1055,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "キーボードを 1 つ以上オンにしてから保存してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on at least one keyboard to save."
           }
         }
       }
@@ -856,6 +1084,12 @@
             "state": "translated",
             "value": "追加済み"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added"
+          }
         }
       }
     },
@@ -877,6 +1111,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "未追加"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not added"
           }
         }
       }
@@ -900,6 +1140,12 @@
             "state": "translated",
             "value": "選択済み"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected"
+          }
         }
       }
     },
@@ -921,6 +1167,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "未選択"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not selected"
           }
         }
       }
@@ -944,6 +1196,12 @@
             "state": "translated",
             "value": "保存後に反映"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applies after saving"
+          }
         }
       }
     },
@@ -965,6 +1223,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "「%1$@」に切り替えました。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switched to \"%1$@\"."
           }
         }
       }
@@ -988,6 +1252,12 @@
             "state": "translated",
             "value": "保存しました。キーボードは %1$@ 個です。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved (%1$@ keyboards)."
+          }
         }
       }
     },
@@ -1009,6 +1279,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "キーボードの一覧は変わっていません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The keyboard list did not change."
           }
         }
       }
@@ -1032,6 +1308,12 @@
             "state": "translated",
             "value": "言語切り替えキーを長押しするとキーボードを切り替えられます。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold the language switch key to switch keyboards."
+          }
         }
       }
     },
@@ -1053,6 +1335,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "キーボードは%1$@を使用中です。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The keyboard is using %1$@."
           }
         }
       }
@@ -1076,6 +1364,12 @@
             "state": "translated",
             "value": "キーボードは%1$@を使用していません。%1$@を試し打ちするには、%2$@。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The keyboard is not using %1$@. To try %1$@, %2$@."
+          }
         }
       }
     },
@@ -1097,6 +1391,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "前の画面に戻って「%1$@」をタップしてください"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "go back to the previous page and tap \"%1$@\""
           }
         }
       }
@@ -1120,6 +1420,12 @@
             "state": "translated",
             "value": "キーボード設定を開く"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open keyboard settings"
+          }
         }
       }
     },
@@ -1141,6 +1447,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "キーボード設定…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyboard Settings…"
           }
         }
       }
@@ -1164,6 +1476,12 @@
             "state": "translated",
             "value": "「松煙」App を開く"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Songyan"
+          }
         }
       }
     },
@@ -1185,6 +1503,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "この%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "this %1$@"
           }
         }
       }
@@ -1208,6 +1532,12 @@
             "state": "translated",
             "value": "この入力パックは使用中です。他の入力パックに切り替えてから削除してください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This input scheme is currently in use. Switch to another input scheme before deleting it."
+          }
         }
       }
     },
@@ -1229,6 +1559,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "別のキーボード操作を実行中です。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another keyboard operation is in progress. Try again in a moment."
           }
         }
       }
@@ -1252,6 +1588,12 @@
             "state": "translated",
             "value": "この入力パックはまだインストールされていません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This input scheme is not installed yet."
+          }
         }
       }
     },
@@ -1273,6 +1615,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "このキーボードは現在の一覧にありません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This keyboard is not in the current list."
           }
         }
       }
@@ -1296,6 +1644,12 @@
             "state": "translated",
             "value": "この入力パックに追加できるキーボードがありません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This input scheme has no keyboards that can be added."
+          }
         }
       }
     },
@@ -1317,6 +1671,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "インストール内容も現在のキーボードも変わっていません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neither installed content nor the current keyboard changed."
           }
         }
       }
@@ -1340,6 +1700,12 @@
             "state": "translated",
             "value": "インストール内容は保存されましたが、現在のキーボードは変わっていません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed content was saved; the current keyboard did not change."
+          }
         }
       }
     },
@@ -1361,6 +1727,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "現在の状態を確認できません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to determine the current status."
           }
         }
       }
@@ -1384,6 +1756,12 @@
             "state": "translated",
             "value": "もう一度試すか、別のファイルを選んでください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try again, or choose another file."
+          }
         }
       }
     },
@@ -1405,6 +1783,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "もう一度試すか、「%1$@」をタップしてください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try again, or tap \"%1$@\"."
           }
         }
       }
@@ -1428,6 +1812,12 @@
             "state": "translated",
             "value": "現在の状態を読み込み直してから、もう一度お試しください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload the current status and try again."
+          }
         }
       }
     },
@@ -1449,6 +1839,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "入力パックがまだありません"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No input schemes added"
           }
         }
       }
@@ -1472,6 +1868,12 @@
             "state": "translated",
             "value": "キーボードは内蔵全拼を使用中です。タップして入力パックを追加"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Using built-in Full Pinyin · Tap to add an input scheme"
+          }
         }
       }
     },
@@ -1493,6 +1895,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@を使用中"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Using %1$@"
           }
         }
       }
@@ -1516,6 +1924,12 @@
             "state": "translated",
             "value": "%1$@を使用中です。「松煙」App で入力パックを追加できます。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Using %1$@; add more input schemes in the Songyan app."
+          }
         }
       }
     },
@@ -1537,6 +1951,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "共有データを読み書きできます。「%1$@」を選択中です%2$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared data available; \"%1$@\" selected%2$@"
           }
         }
       }
@@ -1560,6 +1980,12 @@
             "state": "translated",
             "value": "共有データを読み書きできます。%1$@%2$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared data available; %1$@%2$@"
+          }
         }
       }
     },
@@ -1581,6 +2007,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "（次にキーボードを開いたときに反映されます。「フルアクセスを許可」が必要です）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (applies next time you open the keyboard; requires Allow Full Access)"
           }
         }
       }
@@ -1604,6 +2036,12 @@
             "state": "translated",
             "value": "入力パック %1$@ は有効になっていません（有効: %2$@）。使用するには「松煙」App でこの入力パックを有効にしてください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input scheme %1$@ is not enabled (enabled: %2$@). Enable it in the Songyan app first."
+          }
         }
       }
     },
@@ -1625,6 +2063,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 個の辞書、全 %2$@ 件を「%3$@」に統合します。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ dictionaries (%2$@ entries total) will be merged into \"%3$@\":"
           }
         }
       }
@@ -1648,6 +2092,12 @@
             "state": "translated",
             "value": "・%1$@：%2$@ 件"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· %1$@: %2$@ entries"
+          }
         }
       }
     },
@@ -1669,6 +2119,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ほか %1$@ 種の辞書"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· %1$@ dictionaries in total"
           }
         }
       }
@@ -1692,6 +2148,12 @@
             "state": "translated",
             "value": "使わない辞書はスキップします。統合の前に現在の学習データを自動で保存します。統合後は元に戻せません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unused dictionaries will be skipped. Current learning data is backed up automatically before merging; merging cannot be undone."
+          }
         }
       }
     },
@@ -1713,6 +2175,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "次のファイルは統合しません:"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These files won't be merged:"
           }
         }
       }
@@ -1736,6 +2204,12 @@
             "state": "translated",
             "value": "・%1$@：%2$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· %1$@: %2$@"
+          }
         }
       }
     },
@@ -1757,6 +2231,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ほかに %1$@ 個のファイル"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· %1$@ more files"
           }
         }
       }
@@ -1780,6 +2260,12 @@
             "state": "translated",
             "value": "選んだ場所に Rime の辞書ファイルがありません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There are no Rime dictionary files there."
+          }
         }
       }
     },
@@ -1801,6 +2287,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "選んだファイルに統合できる辞書がないため、何も変更していません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None of the selected files can be merged. Nothing was changed."
           }
         }
       }
@@ -1824,6 +2316,12 @@
             "state": "translated",
             "value": "選んだファイルが多すぎるか大きすぎます。数回に分けてインポートしてください。何も変更していません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected files are too many or too large. Import them a few at a time. Nothing was changed."
+          }
         }
       }
     },
@@ -1845,6 +2343,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rime の辞書ファイルではないか、壊れています"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not a Rime dictionary file, or corrupted"
           }
         }
       }
@@ -1868,6 +2372,12 @@
             "state": "translated",
             "value": "ファイルが大きすぎます"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File too large"
+          }
         }
       }
     },
@@ -1889,6 +2399,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "単語が入っていません"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contains no entries"
           }
         }
       }
@@ -1912,6 +2428,12 @@
             "state": "translated",
             "value": "入力パックの識別子"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "input scheme ID"
+          }
         }
       }
     },
@@ -1933,6 +2455,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "パックのバージョン"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "scheme version"
           }
         }
       }
@@ -1956,6 +2484,12 @@
             "state": "translated",
             "value": "入力パックの名前"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "input scheme name"
+          }
         }
       }
     },
@@ -1977,6 +2511,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "エンジンのバージョン"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "engine version"
           }
         }
       }
@@ -2000,6 +2540,12 @@
             "state": "translated",
             "value": "このデバイスではバックアップの整合性を確認できません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device cannot verify the integrity of the backup."
+          }
         }
       }
     },
@@ -2021,6 +2567,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "バックアップの形式バージョン（%1$@）には対応していません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup format version (%1$@) is not supported."
           }
         }
       }
@@ -2044,6 +2596,12 @@
             "state": "translated",
             "value": "キーボード拡張機能で作成したバックアップではないため、読み込めません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This backup was not created by the keyboard extension and cannot be imported."
+          }
         }
       }
     },
@@ -2065,6 +2623,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "バックアップに必須項目（%1$@）がありません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The backup is missing a required field (%1$@)."
           }
         }
       }
@@ -2088,6 +2652,12 @@
             "state": "translated",
             "value": "バックアップの内容が壊れているか、形式が正しくありません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The backup is corrupted or has an invalid format."
+          }
         }
       }
     },
@@ -2109,6 +2679,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "バックアップの辞書ダイジェストの形式が正しくありません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The dictionary digest in the backup has an invalid format."
           }
         }
       }
@@ -2132,6 +2708,12 @@
             "state": "translated",
             "value": "バックアップの辞書の内容がダイジェストと一致しません。壊れている可能性があります。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The dictionary contents in the backup do not match the digest and may be corrupted."
+          }
         }
       }
     },
@@ -2153,6 +2735,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "バックアップに辞書が入っていません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The backup does not contain any dictionaries."
           }
         }
       }
@@ -2176,6 +2764,12 @@
             "state": "translated",
             "value": "バックアップの辞書数が上限を超えています。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The backup contains more dictionaries than allowed."
+          }
         }
       }
     },
@@ -2197,6 +2791,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "バックアップに同じ辞書名が複数あります。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The backup contains duplicate dictionary names."
           }
         }
       }
@@ -2220,6 +2820,12 @@
             "state": "translated",
             "value": "バックアップに使用できない辞書名があります。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The backup contains an invalid dictionary name."
+          }
         }
       }
     },
@@ -2241,6 +2847,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "バックアップ内の辞書がサイズ上限を超えています。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A dictionary in the backup exceeds the size limit."
           }
         }
       }
@@ -2264,6 +2876,12 @@
             "state": "translated",
             "value": "バックアップの辞書の合計サイズが上限を超えています。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The total size of dictionaries in the backup exceeds the limit."
+          }
         }
       }
     },
@@ -2285,6 +2903,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "バックアップファイルがサイズ上限を超えています。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The backup file exceeds the size limit."
           }
         }
       }
@@ -2308,6 +2932,12 @@
             "state": "translated",
             "value": "バックアップに%1$@がありません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The backup is missing %1$@."
+          }
         }
       }
     },
@@ -2329,6 +2959,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@が長さの上限を超えています。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The %1$@ exceeds the maximum length."
           }
         }
       }
@@ -2352,6 +2988,12 @@
             "state": "translated",
             "value": "%1$@に使用できない制御文字が含まれています。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The %1$@ contains disallowed control characters."
+          }
         }
       }
     },
@@ -2373,6 +3015,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "バックアップの作成日時が正しくありません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The backup creation time is invalid."
           }
         }
       }
@@ -2396,6 +3044,12 @@
             "state": "translated",
             "value": "バックアップの%1$@が現在の内容と一致しないため、読み込めません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The backup does not match the current %1$@ and cannot be imported."
+          }
         }
       }
     },
@@ -2417,6 +3071,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存先のフォルダがありません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Storage directory does not exist."
           }
         }
       }
@@ -2440,6 +3100,12 @@
             "state": "translated",
             "value": "%1$@ がサイズ上限を超えています。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ exceeds the size limit."
+          }
         }
       }
     },
@@ -2461,6 +3127,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存先のリクエスト状態が壊れているか、形式が正しくありません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The stored request state is corrupted or invalid."
           }
         }
       }
@@ -2484,6 +3156,12 @@
             "state": "translated",
             "value": "%1$@ が壊れているか、形式が正しくありません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ is corrupted or invalid."
+          }
         }
       }
     },
@@ -2505,6 +3183,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "リクエスト状態の項目 %1$@ が正しくありません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request state field %1$@ is invalid."
           }
         }
       }
@@ -2528,6 +3212,12 @@
             "state": "translated",
             "value": "処理待ちのリクエストがあります。しばらくしてからもう一度お試しください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A request is already pending. Try again later."
+          }
         }
       }
     },
@@ -2549,6 +3239,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "実行中のリクエストがあります。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A request is already running. Try again later."
           }
         }
       }
@@ -2572,6 +3268,12 @@
             "state": "translated",
             "value": "進行中のリクエストがあります。しばらくしてからもう一度お試しください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another request is already in progress. Try again later."
+          }
         }
       }
     },
@@ -2593,6 +3295,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "対象のリクエストが見つからないか、新しいリクエストに置き換えられています。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The request no longer exists or was superseded by a newer request."
           }
         }
       }
@@ -2616,6 +3324,12 @@
             "state": "translated",
             "value": "このリクエストは開始済みか終了済みのため、キャンセルできません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This request has already started or finished and cannot be canceled."
+          }
         }
       }
     },
@@ -2637,6 +3351,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "バックアップが現在の入力パックまたはバージョンと一致しないため、処理できません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The backup does not match the current input scheme or version and cannot be processed."
           }
         }
       }
@@ -2660,6 +3380,12 @@
             "state": "translated",
             "value": "期限切れのリクエストによる書き込みのため、拒否しました。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This write belongs to an expired request and was rejected."
+          }
         }
       }
     },
@@ -2681,6 +3407,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "現在のリクエストの実行元ではない書き込みのため、拒否しました。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This write did not come from the active request runner and was rejected."
           }
         }
       }
@@ -2704,6 +3436,12 @@
             "state": "translated",
             "value": "実行リースが無効か解放済みのため、拒否しました。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The execution lease is invalid or released and was rejected."
+          }
         }
       }
     },
@@ -2725,6 +3463,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "復元を適用する前に、安全なバックアップを保存してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A safety backup must be saved before restoring."
           }
         }
       }
@@ -2748,6 +3492,12 @@
             "state": "translated",
             "value": "読み取り可能な %1$@ がまだありません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No readable %1$@ is available yet."
+          }
         }
       }
     },
@@ -2769,6 +3519,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ は別のリクエストのもののため、拒否しました。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ belongs to a different request and was rejected."
           }
         }
       }
@@ -2792,6 +3548,12 @@
             "state": "translated",
             "value": "現在の状態では %1$@ を読み取れません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ cannot be read in the current state."
+          }
         }
       }
     },
@@ -2813,6 +3575,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "操作内容の説明文が正しくありません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid operation description text."
           }
         }
       }
@@ -2836,6 +3604,12 @@
             "state": "translated",
             "value": "実行リースのファイルを開けません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to open the execution lease file."
+          }
         }
       }
     },
@@ -2857,6 +3631,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "実行リースを取得できません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to acquire the execution lease."
           }
         }
       }
@@ -2880,6 +3660,12 @@
             "state": "translated",
             "value": "保存先のロックファイルを開けません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to open the storage lock file."
+          }
         }
       }
     },
@@ -2901,6 +3687,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存先の排他ロックを取得できません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to acquire an exclusive storage lock."
           }
         }
       }
@@ -2924,6 +3716,12 @@
             "state": "translated",
             "value": "保存先のフォルダを作成できません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to create the storage directory."
+          }
         }
       }
     },
@@ -2945,6 +3743,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ を読み取れません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to read %1$@."
           }
         }
       }
@@ -2968,6 +3772,12 @@
             "state": "translated",
             "value": "%1$@ に書き込めません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to write %1$@."
+          }
         }
       }
     },
@@ -2989,6 +3799,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "現在の入力パックにこのキー配列は対応していません"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The current input scheme is not adapted for this keyboard layout"
           }
         }
       }
@@ -3012,6 +3828,12 @@
             "state": "translated",
             "value": "キー配列 %1$@ はこの入力パックでは使えません"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyboard layout %1$@ is not available for this input scheme"
+          }
         }
       }
     },
@@ -3033,6 +3855,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "現在の入力パックに使えるキー配列がありません"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The current input scheme has no available keyboard layouts"
           }
         }
       }
@@ -3056,6 +3884,12 @@
             "state": "translated",
             "value": "ピンインの組み合わせが完了していません"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Composition is incomplete"
+          }
         }
       }
     },
@@ -3077,6 +3911,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "現在の入力を確定できませんでした。ピンインの組み合わせは残しています。もう一度候補を選んでください。%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to confirm input. Composition was kept; try selecting again. %1$@"
           }
         }
       }
@@ -3100,6 +3940,12 @@
             "state": "translated",
             "value": "現在の入力を取り消せませんでした。ピンインの組み合わせは残っています。もう一度お試しください。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to cancel input. Composition was kept; please try again."
+          }
         }
       }
     },
@@ -3121,6 +3967,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "入力を取り消せませんでした。ピンインの組み合わせは残っています：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to cancel input. Composition was kept: %1$@"
           }
         }
       }
@@ -3144,6 +3996,12 @@
             "state": "translated",
             "value": "現在のエンジンはページをまたぐ候選の直接選択に対応していません"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The current engine does not support selecting candidates across pages"
+          }
         }
       }
     },
@@ -3165,6 +4023,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "現在の入力パックはオプション %1$@ に対応していません"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The current input scheme does not support option %1$@"
           }
         }
       }
@@ -3188,6 +4052,12 @@
             "state": "translated",
             "value": "日付"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date"
+          }
         }
       }
     },
@@ -3209,6 +4079,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "中国語の日付"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chinese date"
           }
         }
       }
@@ -3232,6 +4108,12 @@
             "state": "translated",
             "value": "時刻"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time"
+          }
         }
       }
     },
@@ -3253,6 +4135,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "日付と時刻"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date and time"
           }
         }
       }
@@ -3276,6 +4164,12 @@
             "state": "translated",
             "value": "中国語の日付と時刻"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chinese date and time"
+          }
         }
       }
     },
@@ -3297,6 +4191,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "26キー"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "26-key"
           }
         }
       }
@@ -3320,6 +4220,12 @@
             "state": "translated",
             "value": "預設符號頁"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default symbols"
+          }
         }
       }
     },
@@ -3341,6 +4247,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "分類符號"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbols by category"
           }
         }
       }
@@ -3364,6 +4276,12 @@
             "state": "translated",
             "value": "自動 123"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic 123"
+          }
         }
       }
     },
@@ -3385,6 +4303,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "數字九宮格"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number pad"
           }
         }
       }
@@ -3408,6 +4332,12 @@
             "state": "translated",
             "value": "英文 QWERTY"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English QWERTY"
+          }
         }
       }
     },
@@ -3429,6 +4359,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "14キー"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "14-key"
           }
         }
       }
@@ -3452,6 +4388,12 @@
             "state": "translated",
             "value": "18キー"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "18-key"
+          }
         }
       }
     },
@@ -3473,6 +4415,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "9キー"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "9-key"
           }
         }
       }
@@ -3496,6 +4444,12 @@
             "state": "translated",
             "value": "1 文字に 1 キーです。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One key for each letter."
+          }
         }
       }
     },
@@ -3517,6 +4471,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "2 文字で 1 キーです。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Two letters share each key."
           }
         }
       }
@@ -3540,6 +4500,12 @@
             "state": "translated",
             "value": "一部の文字は 1 文字で 1 キー、残りは 2 文字で 1 キーです。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some letters have their own key; the rest share two letters per key."
+          }
         }
       }
     },
@@ -3561,6 +4527,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "数字キー 2–9 にそれぞれ複数の文字が割り当てられています。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number keys 2–9 each map to several letters."
           }
         }
       }
@@ -3584,6 +4556,12 @@
             "state": "translated",
             "value": "引擎：RimeBridge（真實 librime 1.17.0）"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine: RimeBridge (native librime 1.17.0)"
+          }
         }
       }
     },
@@ -3605,6 +4583,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "引擎：本地演示（未接入 RimeBridge；候選為演示資料）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine: Local demo (RimeBridge not connected; sample candidates)"
           }
         }
       }
@@ -3628,6 +4612,12 @@
             "state": "translated",
             "value": "內建輸入方案"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in input scheme"
+          }
         }
       }
     },
@@ -3649,6 +4639,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ · %2$@配套"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ companion"
           }
         }
       }
@@ -3672,6 +4668,12 @@
             "state": "translated",
             "value": "内蔵全拼"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in Full Pinyin"
+          }
         }
       }
     },
@@ -3693,6 +4695,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "内蔵小鶴双拼"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in Xiaohe Shuangpin"
           }
         }
       }
@@ -3716,6 +4724,12 @@
             "state": "translated",
             "value": "この入力パックを使う"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use this input scheme"
+          }
         }
       }
     },
@@ -3737,6 +4751,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "26キー（%@ キー付き）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "26-key (with %@ key)"
           }
         }
       }
@@ -3760,6 +4780,12 @@
             "state": "translated",
             "value": "筆画"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stroke pad"
+          }
         }
       }
     },
@@ -3781,6 +4807,208 @@
           "stringUnit": {
             "state": "translated",
             "value": "依賴包"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dependency package"
+          }
+        }
+      }
+    },
+    "core.punctuation.listSeparator": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "、"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "、"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "、"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", "
+          }
+        }
+      }
+    },
+    "core.punctuation.clauseSeparator": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "，"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "，"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "、"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", "
+          }
+        }
+      }
+    },
+    "core.punctuation.fullStop": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "."
+          }
+        }
+      }
+    },
+    "core.punctuation.labeled": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：%2$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：%2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：%2$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$@"
+          }
+        }
+      }
+    },
+    "core.punctuation.note": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@（%2$@）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@（%2$@）"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@（%2$@）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (%2$@)"
+          }
+        }
+      }
+    },
+    "core.punctuation.quoted": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%1$@\""
+          }
+        }
+      }
+    },
+    "core.punctuation.adjoined": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@%2$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@%2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@%2$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ %2$@"
           }
         }
       }

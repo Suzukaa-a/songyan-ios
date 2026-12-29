@@ -30,6 +30,18 @@ struct IdleToolbarSettingsView: View {
                 } footer: {
                     Text("关掉的按钮不会出现在工具栏上。")
                 }
+                if !voiceEnabled {
+                    Section {
+                        NavigationLink {
+                            VoiceInputSettingsView()
+                        } label: {
+                            Text("语音输入")
+                        }
+                        .accessibilityIdentifier("idleToolbar.voiceSettings")
+                    } footer: {
+                        Text("打开「语音输入」后才能显示麦克风。")
+                    }
+                }
                 Section {
                     Button(String(localized: "恢复默认")) { update(.default) }
                         .disabled(layout.isDefault)

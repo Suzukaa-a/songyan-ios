@@ -289,7 +289,7 @@ struct ShiftKey: UIViewRepresentable {
             ? String(localized: "小写")
             : (state == .once ? String(localized: "下一字母大写") : String(localized: "大写锁定"))
         button.accessibilityValue =
-            subtitle?.isEmpty == false ? "\(shiftValue)，\(subtitle ?? "")" : shiftValue
+            InterfacePunctuation.clauses([shiftValue, subtitle ?? ""].filter { !$0.isEmpty })
         button.accessibilityHint = String(localized: "轻点切换一次大写，连续点按两次锁定大写")
         button.accessibilityCustomActions = [
             UIAccessibilityCustomAction(name: String(localized: "切换大写锁定")) { _ in

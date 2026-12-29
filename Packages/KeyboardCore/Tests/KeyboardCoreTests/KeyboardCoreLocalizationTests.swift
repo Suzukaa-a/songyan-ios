@@ -62,8 +62,32 @@ final class KeyboardCoreLocalizationTests: XCTestCase {
             XCTAssertFalse(hans.isEmpty, key)
             XCTAssertFalse(hant.isEmpty, key)
             XCTAssertFalse(ja.isEmpty, key)
+            // Chinese and Japanese share most punctuation.
+            if key.hasPrefix("core.punctuation.") { continue }
             if !Self.jaMayEqualHans.contains(key) { XCTAssertNotEqual(hans, ja, key) }
         }
+    }
+
+    func testPunctuationJoinsPiecesFromTheCatalog() throws {
+        let pairs: [(key: String, actual: String)] = [
+            ("labeled", InterfacePunctuation.labeled("A", "B")),
+            ("note", InterfacePunctuation.noted("A", "B")),
+            ("adjoined", InterfacePunctuation.adjoined("A", "B")),
+        ]
+        for (key, actual) in pairs {
+            XCTAssertTrue(try Self.renderings("core.punctuation." + key, "A", "B").contains(actual), key)
+        }
+        XCTAssertTrue(
+            try Self.renderings("core.punctuation.listSeparator").map { "A" + $0 + "B" }
+                .contains(InterfacePunctuation.list(["A", "B"])))
+        XCTAssertTrue(
+            try Self.renderings("core.punctuation.clauseSeparator").map { "A" + $0 + "B" }
+                .contains(InterfacePunctuation.clauses(["A", "B"])))
+        XCTAssertEqual(InterfacePunctuation.list(["A"]), "A")
+        XCTAssertEqual(InterfacePunctuation.sentence("完成！"), "完成！")
+        XCTAssertTrue(
+            try Self.renderings("core.punctuation.fullStop").map { "A" + $0 }
+                .contains(InterfacePunctuation.sentence("A")))
     }
 
     /// The Traditional value must preserve every ASCII character of the source (digits, spaces,

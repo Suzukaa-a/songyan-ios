@@ -53,8 +53,8 @@ struct CustomPinyinDetailView: View {
     private var statusSection: some View {
         Section(String(localized: "状态")) {
             if applied && !usingInstalledRevision {
-                let inUse = selectedDictionaryName.map { "「\($0)」" } ?? String(localized: "旧版本")
-                Text("\(UserTerminology.statusInUse)\(inUse) · ") + Text("有新版本")
+                let inUse = selectedDictionaryName.map(InterfacePunctuation.quoted) ?? String(localized: "旧版本")
+                Text(verbatim: InterfacePunctuation.adjoined(UserTerminology.statusInUse, inUse) + " · ") + Text("有新版本")
             } else {
                 Text(applied ? UserTerminology.statusInUse : UserTerminology.statusNotApplied)
             }
@@ -115,7 +115,7 @@ struct CustomPinyinDetailView: View {
                         Text(
                             UserTerminology.keyboardLayoutLine(
                                 method.availableLayouts.map { UserTerminology.layoutName($0) })
-                                ?? "\(UserTerminology.keyboardLayout)：—"
+                                ?? InterfacePunctuation.labeled(UserTerminology.keyboardLayout, "—")
                         )
                         .font(.caption).foregroundStyle(.secondary)
                     }

@@ -132,7 +132,7 @@ public enum UserTerminology: Sendable {
         var parts = [scheme]
         if let inputMethod, !inputMethod.isEmpty, inputMethod != scheme { parts.append(inputMethod) }
         if let layout, !layout.isEmpty { parts.append(layout) }
-        return "\(inUsePrefix)：\(parts.joined(separator: " · "))"
+        return InterfacePunctuation.labeled(inUsePrefix, parts.joined(separator: " · "))
     }
 
     /// Home 我的键盘 row: the keyboard in use, "In use: <input method> · <keyboard layout>".
@@ -140,7 +140,7 @@ public enum UserTerminology: Sendable {
     public static func currentKeyboardSummary(inputMethod: String?, layout: KeyboardLayoutKind?) -> String? {
         let parts = [inputMethod, layout.map(layoutName)].compactMap { $0 }.filter { !$0.isEmpty }
         guard !parts.isEmpty else { return nil }
-        return "\(inUsePrefix)：\(parts.joined(separator: " · "))"
+        return InterfacePunctuation.labeled(inUsePrefix, parts.joined(separator: " · "))
     }
 
     /// Installed source count. The installed source count is never called a "scheme count".
@@ -238,14 +238,14 @@ public enum UserTerminology: Sendable {
     public static func inputMethodLine(_ names: [String]) -> String? {
         let cleaned = names.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard !cleaned.isEmpty else { return nil }
-        return "\(inputMethod)：\(cleaned.joined(separator: "、"))"
+        return InterfacePunctuation.labeled(inputMethod, InterfacePunctuation.list(cleaned))
     }
 
     /// The "Keyboard layouts: 26-key, 9-key" line; nil when no layout is available.
     public static func keyboardLayoutLine(_ names: [String]) -> String? {
         let cleaned = names.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard !cleaned.isEmpty else { return nil }
-        return "\(keyboardLayout)：\(cleaned.joined(separator: "、"))"
+        return InterfacePunctuation.labeled(keyboardLayout, InterfacePunctuation.list(cleaned))
     }
 
     /// Plain-language reason when the input method does not support a layout (avoids the banned terms).
@@ -330,7 +330,7 @@ public enum UserTerminology: Sendable {
     /// Accessibility label of the toggle: reads both input method and layout (group titles are not read per item).
     public static func userKeyboardToggleLabel(inputMethod: String, layout: KeyboardLayoutKind) -> String {
         let name = inputMethod.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? layoutName(layout) : "\(name)，\(layoutName(layout))"
+        return name.isEmpty ? layoutName(layout) : InterfacePunctuation.clauses([name, layoutName(layout)])
     }
 
     /// Message after "Use" switched the keyboard.
@@ -361,8 +361,7 @@ public enum UserTerminology: Sendable {
             let raw = publication.errorDescription?.trimmingCharacters(in: .whitespacesAndNewlines),
             !raw.isEmpty, leaksInternalTerminology(raw) == nil
         else { return fallback }
-        let ended = raw.last.map { "。！？.!?".contains($0) } ?? false
-        return (ended ? raw : raw + "。") + userKeyboardListUnchanged
+        return InterfacePunctuation.adjoined(InterfacePunctuation.sentence(raw), userKeyboardListUnchanged)
     }
 
     // MARK: - Trial typing (main app)
@@ -379,7 +378,7 @@ public enum UserTerminology: Sendable {
         let label =
             trimmed.isEmpty
             ? String(format: String(localized: "core.term.thisInputScheme", bundle: .module), inputScheme)
-            : "「\(trimmed)」"
+            : InterfacePunctuation.quoted(trimmed)
         return inUse
             ? String(
                 format: String(localized: "core.term.trySourceInUse", bundle: .module), label)
