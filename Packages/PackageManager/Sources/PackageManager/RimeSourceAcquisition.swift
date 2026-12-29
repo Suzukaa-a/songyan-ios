@@ -2,6 +2,78 @@ import CryptoKit
 import Darwin
 import Foundation
 
+/// Owns one ephemeral `HTTPSResourceTransport` for a complete source-acquisition batch
+/// (order expansion, explicit source fetches, and dependency resolution).
+/// Never a global singleton; callers invalidate the batch when acquisition finishes or cancels.
+public final class RimeSourceAcquisitionBatch: Sendable {
+    public static let defaultMaxConcurrentTransfers = 6
+
+    let transport: HTTPSResourceTransport
+
+    public init(maxConcurrentTransfers: Int = defaultMaxConcurrentTransfers) {
+        transport = HTTPSResourceTransport(maxConcurrentTransfers: maxConcurrentTransfers)
+    }
+
+    init(
+        configuration: URLSessionConfiguration,
+        maxConcurrentTransfers: Int = defaultMaxConcurrentTransfers
+    ) {
+        transport = HTTPSResourceTransport(
+            configuration: configuration, maxConcurrentTransfers: maxConcurrentTransfers)
+    }
+
+    deinit {
+        transport.invalidate()
+    }
+
+    public func invalidate() {
+        transport.invalidate()
+    }
+
+    public func expand(_ target: String) async throws -> [RimeSourceOrder] {
+        try await RimeSourceOrder.expand(target, transport: transport)
+    }
+
+    public func fetch(
+        _ order: RimeSourceOrder,
+        sourceBudget: Int = RecipeResourceBudget.sourceTotal,
+        modelBudget: Int = RecipeResourceBudget.modelTotal,
+        progress: @escaping @Sendable (String) -> Void = { _ in }
+    ) async throws -> AcquiredRimeSource {
+        try await AcquiredRimeSource.fetch(
+            order, sourceBudget: sourceBudget, modelBudget: modelBudget,
+            progress: progress, transport: transport)
+    }
+
+    /// Fetches all explicit source orders with bounded concurrency while preserving
+    /// the caller's original order and enforcing combined source and model budgets.
+    public func fetch(
+        _ orders: [RimeSourceOrder],
+        sourceBudget: Int = RecipeResourceBudget.sourceTotal,
+        modelBudget: Int = RecipeResourceBudget.modelTotal,
+        progress: @escaping @Sendable (String) -> Void = { _ in }
+    ) async throws -> [AcquiredRimeSource] {
+        let budget = BatchResourceBudget(sourceBudget: sourceBudget, modelBudget: modelBudget)
+        let transport = self.transport
+        return try await mapConcurrently(orders, maxConcurrency: transport.maxConcurrentTransfers) { order in
+            try await AcquiredRimeSource.fetch(
+                order, budget: budget, progress: progress, transport: transport)
+        }
+    }
+
+    public func acquireDependencies(
+        for explicit: [AcquiredRimeSource],
+        existingFiles: [String: Data] = [:],
+        sharedOpenCCDirectory: URL? = nil,
+        progress: @escaping @Sendable (String) -> Void = { _ in }
+    ) async throws -> [AcquiredRimeSource] {
+        try await RimeSourceDependencies.acquire(
+            for: explicit, existingFiles: existingFiles,
+            sharedOpenCCDirectory: sharedOpenCCDirectory,
+            progress: progress, transport: transport)
+    }
+}
+
 public struct AcquiredRimeSource: Sendable {
     public let order: RimeSourceOrder
     public let revision: String
@@ -32,6 +104,16 @@ public struct AcquiredRimeSource: Sendable {
         _ order: RimeSourceOrder,
         sourceBudget: Int,
         modelBudget: Int,
+        progress: @escaping @Sendable (String) -> Void,
+        transport: HTTPSResourceTransport
+    ) async throws -> Self {
+        let budget = BatchResourceBudget(sourceBudget: sourceBudget, modelBudget: modelBudget)
+        return try await fetch(order, budget: budget, progress: progress, transport: transport)
+    }
+
+    static func fetch(
+        _ order: RimeSourceOrder,
+        budget: BatchResourceBudget,
         progress: @escaping @Sendable (String) -> Void,
         transport: HTTPSResourceTransport
     ) async throws -> Self {
@@ -101,45 +183,71 @@ public struct AcquiredRimeSource: Sendable {
             }
         }
         try RecipeResourceBudget.validate(sizes)
-        guard sizes.filter({ !RecipeResourceBudget.isModel($0.key) }).values.reduce(0, +) <= sourceBudget,
-            sizes.filter({ RecipeResourceBudget.isModel($0.key) }).values.reduce(0, +) <= modelBudget
-        else {
-            throw RecipeInstallError.invalidResource(PackageText.string("source.error.totalTooLarge"))
+        let requiredSourceBytes = sizes.filter { !RecipeResourceBudget.isModel($0.key) }.values.reduce(0, +)
+        let requiredModelBytes = sizes.filter { RecipeResourceBudget.isModel($0.key) }.values.reduce(0, +)
+        try budget.reserve(sourceBytes: requiredSourceBytes, modelBytes: requiredModelBytes)
+
+        struct DownloadSpec: Sendable {
+            let path: String
+            let size: Int
         }
-        for path in sizes.keys.sorted() {
-            try Task.checkCancellation()
-            if files[path] != nil { continue }
+        enum DownloadedEntry: Sendable {
+            case file(String, Data)
+            case model(String, RecipeFileResource)
+        }
+        let downloadSpecs = sizes.keys.sorted().compactMap { path -> DownloadSpec? in
+            guard files[path] == nil else { return nil }
             if RecipeResourceBudget.isModel(path), let selected,
                 !selected.installPatterns.contains(where: { fnmatch($0, path, FNM_PATHNAME) == 0 })
             {
-                continue
+                return nil
             }
+            return DownloadSpec(path: path, size: sizes[path]!)
+        }
+        let repository = order.repository
+        let revision = commit.sha
+        let downloaded = try await mapConcurrently(
+            downloadSpecs, maxConcurrency: transport.maxConcurrentTransfers
+        ) { spec -> DownloadedEntry in
+            let path = spec.path
+            let expectedSize = spec.size
             let escapedPath = path.split(separator: "/").map {
                 String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)!
             }.joined(separator: "/")
-            let url = URL(string: "https://raw.githubusercontent.com/\(order.repository)/\(commit.sha)/\(escapedPath)")!
-            progress(PackageText.format("source.progress.downloading", order.repository, path))
+            let url = URL(
+                string: "https://raw.githubusercontent.com/\(repository)/\(revision)/\(escapedPath)")!
+            progress(PackageText.format("source.progress.downloading", repository, path))
             if RecipeResourceBudget.isModel(path) {
-                models[path] = try await RecipeFileResource.download(
+                let resource = try await RecipeFileResource.download(
                     from: url, directory: FileManager.default.temporaryDirectory,
-                    maximumBytes: sizes[path]!, transport: transport)
-                guard models[path]!.size == sizes[path] else {
-                    throw RecipeInstallError.invalidResource(PackageText.format("source.error.modelSizeMismatch", path))
+                    maximumBytes: expectedSize, transport: transport)
+                guard resource.size == expectedSize else {
+                    throw RecipeInstallError.invalidResource(
+                        PackageText.format("source.error.modelSizeMismatch", path))
                 }
-                let handle = try FileHandle(forReadingFrom: models[path]!.url)
+                let handle = try FileHandle(forReadingFrom: resource.url)
+                defer { try? handle.close() }
                 let head = try handle.read(upToCount: 128) ?? Data()
-                try handle.close()
                 guard !head.starts(with: Data("version https://git-lfs.github.com/spec/".utf8)) else {
                     throw RecipeInstallError.invalidResource(PackageText.format("source.error.gitLFS", path))
                 }
+                return .model(path, resource)
             } else {
-                let data = try await transport.read(url, maximumBytes: sizes[path]!)
-                guard data.count == sizes[path],
+                let data = try await transport.read(url, maximumBytes: expectedSize)
+                guard data.count == expectedSize,
                     !data.starts(with: Data("version https://git-lfs.github.com/spec/".utf8))
                 else {
                     throw RecipeInstallError.invalidResource(PackageText.format("source.error.sizeOrGitLFS", path))
                 }
+                return .file(path, data)
+            }
+        }
+        for entry in downloaded {
+            switch entry {
+            case .file(let path, let data):
                 files[path] = data
+            case .model(let path, let resource):
+                models[path] = resource
             }
         }
         let recipePath = order.recipe.isEmpty ? "recipe.yaml" : order.recipe + ".recipe.yaml"

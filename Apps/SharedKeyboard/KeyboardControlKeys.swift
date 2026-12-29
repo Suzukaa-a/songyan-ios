@@ -232,32 +232,6 @@ struct ReturnKey: View {
     }
 }
 
-struct ControlKeyFace: View {
-    @Environment(\.keyboardAppearance) private var appearance
-    var text: String? = nil
-    var symbol: String? = nil
-    /// Space and other main input keys use a white fill, like character keys; other control keys use gray.
-    var prominent = false
-
-    var body: some View {
-        Group {
-            if let symbol {
-                Image(systemName: symbol)
-                    .font(appearance.font(appearance.controlIconSize))
-            } else if let text {
-                Text(text)
-                    .font(appearance.font(appearance.controlTextSize))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .foregroundStyle(Color(uiColor: appearance.text(on: prominent ? "key" : "control")))
-        .background(SkinKeyBackground(role: prominent ? "key" : "control"))
-        .contentShape(Rectangle())
-    }
-}
-
 struct KeyboardPressStyle: ButtonStyle {
     @Environment(\.keyboardAppearance) private var appearance
     func makeBody(configuration: Configuration) -> some View {

@@ -920,36 +920,4 @@ struct HostApp: App {
         }
     }
 
-    /// Kept out of the fixture on purpose: iOS shows the system keyboard for secure and password
-    /// content-type fields, so no custom keyboard runs there and a skip log cannot be observed.
-    private struct S0FixturePasswordContentTypeFieldUnused: UIViewRepresentable {
-        @Binding var text: String
-        @Binding var focused: Bool
-
-        func makeUIView(context: Context) -> UITextField {
-            let view = UITextField()
-            view.isSecureTextEntry = false
-            view.textContentType = .password
-            view.placeholder = "Password content type"
-            view.font = UIFont.systemFont(ofSize: 20)
-            view.autocorrectionType = .no
-            view.autocapitalizationType = .none
-            view.delegate = context.coordinator
-            return view
-        }
-
-        func updateUIView(_ view: UITextField, context: Context) {
-            if view.text != text {
-                view.text = text
-            }
-            if focused, !view.isFirstResponder {
-                DispatchQueue.main.async { view.becomeFirstResponder() }
-            }
-        }
-
-        func makeCoordinator() -> Coordinator { Coordinator() }
-
-        final class Coordinator: NSObject, UITextFieldDelegate {}
-    }
-
 #endif

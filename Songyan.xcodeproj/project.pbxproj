@@ -96,7 +96,6 @@
 		A0000000000000000000000068 /* LayoutKit in Frameworks */ = {isa = PBXBuildFile; productRef = A0000000000000000000000066 /* LayoutKit */; };
 		A0000000000000000000000071 /* CompactAdapterDeployment.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000070 /* CompactAdapterDeployment.swift */; };
 		A00000000000000000000LC1 /* LuaComponentsCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000LC2 /* LuaComponentsCenter.swift */; };
-		A00000000000000000000PC1 /* PredictionCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000PC2 /* PredictionCenter.swift */; };
 		A00000000000000000000TC1 /* TypoCorrectionCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000TC2 /* TypoCorrectionCenter.swift */; };
 		A0DCAEA0DC9706E19CF7DDCA /* KeyboardAuthoredPageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAC31C39A89A7272F4308B91 /* KeyboardAuthoredPageView.swift */; };
 		A2DFBCF815264C48B6452FBE /* KeyboardPanelView+DefinitionKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9BEB1AF49D74136BD6E5EDD /* KeyboardPanelView+DefinitionKeys.swift */; };
@@ -184,8 +183,6 @@
 		FB0000000000000000000003 /* FeedbackInputView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000002 /* FeedbackInputView.swift */; };
 		FDCFC633D6C048C98B23C2F8 /* KeyboardController+DirectInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 118FDDA8AEC7480CB960E21E /* KeyboardController+DirectInput.swift */; };
 		FF2F2F1EF91DB4F01ED7EC9C /* KeyboardAuthoredPageChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5114CB229011A3DDF49037D /* KeyboardAuthoredPageChrome.swift */; };
-		FZ2610160000000000000003 /* FuzzyPinyinCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = FZ2610160000000000000001 /* FuzzyPinyinCenter.swift */; };
-		FZ2610160000000000000004 /* FuzzyPinyinSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FZ2610160000000000000002 /* FuzzyPinyinSettingsView.swift */; };
 		G20000000000000000000001 /* InputOptionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = G20000000000000000000000002 /* InputOptionsView.swift */; };
 		G20100000000000000000001 /* QuickInsertState.swift in Sources */ = {isa = PBXBuildFile; fileRef = G20100000000000000000003 /* QuickInsertState.swift */; };
 		G20100000000000000000002 /* QuickInsertState.swift in Sources */ = {isa = PBXBuildFile; fileRef = G20100000000000000000003 /* QuickInsertState.swift */; };
@@ -268,7 +265,6 @@
 		LT2600000000000000000005 /* LearningBackupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = LT2600000000000000000002 /* LearningBackupView.swift */; };
 		PRIVE0XTBF00000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = PRIVE0XT0000000000000001 /* PrivacyInfo.xcprivacy */; };
 		PRIVH0STBF00000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = PRIVH0ST0000000000000001 /* PrivacyInfo.xcprivacy */; };
-		QS2600000000000000000002 /* T9QuickSymbolManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = QS2600000000000000000001 /* T9QuickSymbolManagementView.swift */; };
 		S0P2611030000000000000043 /* S0Probe.swift in Sources */ = {isa = PBXBuildFile; fileRef = S0P2611030000000000000042 /* S0Probe.swift */; };
 		S0P2611030000000000000044 /* S0Probe.swift in Sources */ = {isa = PBXBuildFile; fileRef = S0P2611030000000000000042 /* S0Probe.swift */; };
 		SA2611180000000000000011 /* ScriptAddonCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = SA2611180000000000000001 /* ScriptAddonCatalog.swift */; };
@@ -304,6 +300,9 @@
 		ST2611180000000000000029 /* ScriptFetchHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = ST2611180000000000000028 /* ScriptFetchHost.swift */; };
 		ST2611180000000000000030 /* ScriptFetchHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = ST2611180000000000000028 /* ScriptFetchHost.swift */; };
 		ST2611180000000000000032 /* ScriptFetchHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = ST2611180000000000000028 /* ScriptFetchHost.swift */; };
+		ST2611180000000000000034 /* ScriptBridgeMarshalling.swift in Sources */ = {isa = PBXBuildFile; fileRef = ST2611180000000000000033 /* ScriptBridgeMarshalling.swift */; };
+		ST2611180000000000000035 /* ScriptBridgeMarshalling.swift in Sources */ = {isa = PBXBuildFile; fileRef = ST2611180000000000000033 /* ScriptBridgeMarshalling.swift */; };
+		ST2611180000000000000036 /* ScriptBridgeMarshalling.swift in Sources */ = {isa = PBXBuildFile; fileRef = ST2611180000000000000033 /* ScriptBridgeMarshalling.swift */; };
 		SY2612030000000000000003 /* SongyanPinyinSettingsCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = SY2612030000000000000001 /* SongyanPinyinSettingsCenter.swift */; };
 		SY2612030000000000000004 /* SongyanPinyinSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SY2612030000000000000002 /* SongyanPinyinSettingsView.swift */; };
 		SY2612080000000000000002 /* HotwordsSyncCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = SY2612080000000000000001 /* HotwordsSyncCenter.swift */; };
@@ -412,7 +411,6 @@
 		A0000000000000000000000070 /* CompactAdapterDeployment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompactAdapterDeployment.swift; sourceTree = "<group>"; };
 		A0000000000000000000000072 /* Config/Identity.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Identity.xcconfig; sourceTree = "<group>"; };
 		A00000000000000000000LC2 /* LuaComponentsCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LuaComponentsCenter.swift; sourceTree = "<group>"; };
-		A00000000000000000000PC2 /* PredictionCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PredictionCenter.swift; sourceTree = "<group>"; };
 		A00000000000000000000TC2 /* TypoCorrectionCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypoCorrectionCenter.swift; sourceTree = "<group>"; };
 		A5D0358994F742F9A970331C /* KeyboardViewController+HostDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KeyboardViewController+HostDocument.swift"; sourceTree = "<group>"; };
 		AACB3269297C495BBAF24E7F /* KeyboardViewController+LearningTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KeyboardViewController+LearningTransfer.swift"; sourceTree = "<group>"; };
@@ -467,8 +465,6 @@
 		FB0000000000000000000002 /* FeedbackInputView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackInputView.swift; sourceTree = "<group>"; };
 		FB8B2049ED794BD29AAC22E6 /* WeightedKeyRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeightedKeyRow.swift; sourceTree = "<group>"; };
 		FE51B9F5F6904570AB0E415D /* AlternateCharacterKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlternateCharacterKey.swift; sourceTree = "<group>"; };
-		FZ2610160000000000000001 /* FuzzyPinyinCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FuzzyPinyinCenter.swift; sourceTree = "<group>"; };
-		FZ2610160000000000000002 /* FuzzyPinyinSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FuzzyPinyinSettingsView.swift; sourceTree = "<group>"; };
 		G20000000000000000000000002 /* InputOptionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputOptionsView.swift; sourceTree = "<group>"; };
 		G20100000000000000000003 /* QuickInsertState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickInsertState.swift; sourceTree = "<group>"; };
 		G20100000000000000000006 /* QuickInsertView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickInsertView.swift; sourceTree = "<group>"; };
@@ -525,7 +521,6 @@
 		LT2600000000000000000002 /* LearningBackupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningBackupView.swift; sourceTree = "<group>"; };
 		PRIVE0XT0000000000000001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		PRIVH0ST0000000000000001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
-		QS2600000000000000000001 /* T9QuickSymbolManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = T9QuickSymbolManagementView.swift; sourceTree = "<group>"; };
 		S0P2611030000000000000042 /* S0Probe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = S0Probe.swift; sourceTree = "<group>"; };
 		SA2611180000000000000001 /* ScriptAddonCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptAddonCatalog.swift; sourceTree = "<group>"; };
 		SA2611180000000000000002 /* ScriptAddonDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptAddonDirectory.swift; sourceTree = "<group>"; };
@@ -548,6 +543,7 @@
 		ST2611180000000000000024 /* Tests/ScriptTool/ToolPanelDriverStub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/ScriptTool/ToolPanelDriverStub.swift; sourceTree = SOURCE_ROOT; };
 		ST2611180000000000000026 /* Tests/ScriptTool/ScriptNetworkingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/ScriptTool/ScriptNetworkingTests.swift; sourceTree = SOURCE_ROOT; };
 		ST2611180000000000000028 /* ScriptFetchHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptFetchHost.swift; sourceTree = "<group>"; };
+		ST2611180000000000000033 /* ScriptBridgeMarshalling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptBridgeMarshalling.swift; sourceTree = "<group>"; };
 		SY2612030000000000000001 /* SongyanPinyinSettingsCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongyanPinyinSettingsCenter.swift; sourceTree = "<group>"; };
 		SY2612030000000000000002 /* SongyanPinyinSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongyanPinyinSettingsView.swift; sourceTree = "<group>"; };
 		SY2612080000000000000001 /* HotwordsSyncCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotwordsSyncCenter.swift; sourceTree = "<group>"; };
@@ -699,18 +695,14 @@
 				A0000000000000000000000052 /* EngineDeployVerification.swift */,
 				A0000000000000000000000070 /* CompactAdapterDeployment.swift */,
 				A00000000000000000000TC2 /* TypoCorrectionCenter.swift */,
-				A00000000000000000000PC2 /* PredictionCenter.swift */,
 				A00000000000000000000LC2 /* LuaComponentsCenter.swift */,
 				A0000000000000000000000054 /* InputSchemeListView.swift */,
 				A0000000000000000000000060 /* LayoutManager.swift */,
 				A0000000000000000000000061 /* LayoutManagementView.swift */,
 				G20000000000000000000000002 /* InputOptionsView.swift */,
-				QS2600000000000000000001 /* T9QuickSymbolManagementView.swift */,
 				TB2700000000000000000001 /* IdleToolbarSettingsView.swift */,
 				G20300000000000000000002 /* SymbolCatalogManagementView.swift */,
 				SH2610160000000000000001 /* ShuangpinHintManager.swift */,
-				FZ2610160000000000000001 /* FuzzyPinyinCenter.swift */,
-				FZ2610160000000000000002 /* FuzzyPinyinSettingsView.swift */,
 				SY2612030000000000000001 /* SongyanPinyinSettingsCenter.swift */,
 				SY2612080000000000000001 /* HotwordsSyncCenter.swift */,
 				SY2612030000000000000002 /* SongyanPinyinSettingsView.swift */,
@@ -775,6 +767,7 @@
 			isa = PBXGroup;
 			children = (
 				ST2611180000000000000028 /* ScriptFetchHost.swift */,
+				ST2611180000000000000033 /* ScriptBridgeMarshalling.swift */,
 				A0000000000000000000000034 /* KeyboardController.swift */,
 				A0000000000000000000000037 /* KeyboardPanelView.swift */,
 				CA6B3B07DA234E47A79863C6 /* EngineOwnershipCoordinator.swift */,
@@ -1184,6 +1177,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				ST2611180000000000000032 /* ScriptFetchHost.swift in Sources */,
+				ST2611180000000000000036 /* ScriptBridgeMarshalling.swift in Sources */,
 				HE2611180000000000000011 /* ScriptAddonBridge.swift in Sources */,
 				HE2611180000000000000012 /* ScriptAddonCenter.swift in Sources */,
 				HE2611180000000000000013 /* ScriptAddonCenterView.swift in Sources */,
@@ -1267,7 +1261,6 @@
 				FB0000000000000000000001 /* FeedbackInputView.swift in Sources */,
 				G20100000000000000000001 /* QuickInsertState.swift in Sources */,
 				G20100000000000000000004 /* QuickInsertView.swift in Sources */,
-				QS2600000000000000000002 /* T9QuickSymbolManagementView.swift in Sources */,
 				TB2700000000000000000002 /* IdleToolbarSettingsView.swift in Sources */,
 				G20200000000000000000001 /* SymbolLibraryView.swift in Sources */,
 				G20200000000000000000011 /* HostAppLink.swift in Sources */,
@@ -1313,7 +1306,6 @@
 				A0000000000000000000000053 /* EngineDeployVerification.swift in Sources */,
 				A0000000000000000000000071 /* CompactAdapterDeployment.swift in Sources */,
 				A00000000000000000000TC1 /* TypoCorrectionCenter.swift in Sources */,
-				A00000000000000000000PC1 /* PredictionCenter.swift in Sources */,
 				A00000000000000000000LC1 /* LuaComponentsCenter.swift in Sources */,
 				A0000000000000000000000055 /* InputSchemeListView.swift in Sources */,
 				A0000000000000000000000062 /* LayoutManager.swift in Sources */,
@@ -1321,8 +1313,6 @@
 				G20000000000000000000001 /* InputOptionsView.swift in Sources */,
 				G20300000000000000000001 /* SymbolCatalogManagementView.swift in Sources */,
 				SH2610160000000000000003 /* ShuangpinHintManager.swift in Sources */,
-				FZ2610160000000000000003 /* FuzzyPinyinCenter.swift in Sources */,
-				FZ2610160000000000000004 /* FuzzyPinyinSettingsView.swift in Sources */,
 				SY2612030000000000000003 /* SongyanPinyinSettingsCenter.swift in Sources */,
 				SY2612080000000000000002 /* HotwordsSyncCenter.swift in Sources */,
 				SY2612030000000000000004 /* SongyanPinyinSettingsView.swift in Sources */,
@@ -1434,6 +1424,7 @@
 				ST2611180000000000000013 /* Tools/Script/src/fetch.c in Sources */,
 				ST2611180000000000000014 /* ScriptTextTool.swift in Sources */,
 				ST2611180000000000000029 /* ScriptFetchHost.swift in Sources */,
+				ST2611180000000000000034 /* ScriptBridgeMarshalling.swift in Sources */,
 				SA2611180000000000000011 /* ScriptAddonCatalog.swift in Sources */,
 				SA2611180000000000000012 /* ScriptAddonDirectory.swift in Sources */,
 				ST2611180000000000000015 /* ScriptToolRuntimeExtension.swift in Sources */,
@@ -1461,6 +1452,7 @@
 				SC2611180000000000000016 /* Tests/ScriptContract/ScriptContractTests.swift in Sources */,
 				ST2611180000000000000017 /* ScriptTextTool.swift in Sources */,
 				ST2611180000000000000030 /* ScriptFetchHost.swift in Sources */,
+				ST2611180000000000000035 /* ScriptBridgeMarshalling.swift in Sources */,
 				SA2611180000000000000013 /* ScriptAddonCatalog.swift in Sources */,
 				SA2611180000000000000014 /* Tests/ScriptTool/ScriptAddonCatalogTests.swift in Sources */,
 				ST2611180000000000000018 /* ToolDocumentGateway.swift in Sources */,

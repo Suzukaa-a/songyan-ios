@@ -183,12 +183,15 @@ public struct RecipeFileResource: Sendable {
             let delegate = ResourceDownloadDelegate(maximumBytes: maximumBytes, progress: progress)
             do {
                 try Task.checkCancellation()
-                let (temporary, response) = try await withTaskCancellationHandler(
-                    operation: {
-                        try await delegate.transfer(
-                            from: url,
-                            makeTask: { transport.makeDownloadTask(url: $0, resuming: resumeData) })
-                    }, onCancel: { delegate.cancel() })
+                let (temporary, response) = try await transport.withTransferPermit {
+                    try Task.checkCancellation()
+                    return try await withTaskCancellationHandler(
+                        operation: {
+                            try await delegate.transfer(
+                                from: url,
+                                makeTask: { transport.makeDownloadTask(url: $0, resuming: resumeData) })
+                        }, onCancel: { delegate.cancel() })
+                }
                 defer { try? FileManager.default.removeItem(at: temporary) }
                 try Task.checkCancellation()
                 if let failure = delegate.failure { throw RecipeInstallError.invalidResource(failure) }
