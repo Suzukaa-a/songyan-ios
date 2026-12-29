@@ -10,9 +10,8 @@ import SwiftUI
 struct SongyanPinyinSettingsView: View {
     let packageID: String
     @StateObject private var center: SongyanPinyinSettingsCenter
-    @Environment(\.dismiss) private var dismiss
-    @State private var showingUnsavedAlert = false
     @State private var showingClearModelsConfirm = false
+    @State private var showingResetConfirm = false
 
     init(packageID: String) {
         self.packageID = packageID
@@ -27,9 +26,18 @@ struct SongyanPinyinSettingsView: View {
                 }
             } else if let failure = center.failure {
                 Section {
-                    Label(failure, systemImage: "exclamationmark.triangle")
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                    HStack {
+                        Label(failure, systemImage: "exclamationmark.triangle")
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                        if center.canRetrySave {
+                            Spacer()
+                            Button(String(localized: "重试")) {
+                                Task { await center.retryLastSave() }
+                            }
+                            .font(.footnote)
+                        }
+                    }
                 }
             } else if let notice = center.notice {
                 Section {
@@ -67,41 +75,6 @@ struct SongyanPinyinSettingsView: View {
         }
         .navigationTitle(String(localized: "松烟拼音设置"))
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(center.hasUnsavedChanges)
-        .toolbar {
-            if center.hasUnsavedChanges {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showingUnsavedAlert = true
-                    } label: {
-                        Image(systemName: "chevron.backward")
-                    }
-                    .accessibilityLabel(String(localized: "返回"))
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(String(localized: "保存")) {
-                    Task { await center.save() }
-                }
-                .disabled(center.saving || center.tierBusy || !center.hasUnsavedChanges)
-            }
-        }
-        .confirmationDialog(
-            String(localized: "有未保存的更改"),
-            isPresented: $showingUnsavedAlert,
-            titleVisibility: .visible
-        ) {
-            Button(String(localized: "保存并离开")) {
-                Task {
-                    await center.save()
-                    if !center.hasUnsavedChanges { dismiss() }
-                }
-            }
-            Button(String(localized: "放弃更改"), role: .destructive) {
-                dismiss()
-            }
-            Button(String(localized: "继续编辑"), role: .cancel) {}
-        }
         .task {
             await center.load()
         }
@@ -111,6 +84,16 @@ struct SongyanPinyinSettingsView: View {
             }
         }
         .onDisappear { center.stopOngoingTasks() }
+        .confirmationDialog(
+            String(localized: "恢复默认设置"),
+            isPresented: $showingResetConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "恢复默认"), role: .destructive) {
+                Task { await center.resetToDefaults() }
+            }
+            Button(String(localized: "取消"), role: .cancel) {}
+        }
         .confirmationDialog(
             String(localized: "清除已下载模型"),
             isPresented: $showingClearModelsConfirm,
@@ -251,7 +234,7 @@ struct SongyanPinyinSettingsView: View {
                     String(localized: "简繁输出"),
                     selection: Binding(
                         get: { center.draft.scriptMode },
-                        set: { center.draft.scriptMode = $0 }
+                        set: { center.setScriptMode($0) }
                     )
                 ) {
                     Text(String(localized: "简体")).tag(SongyanPinyinSettings.ScriptMode.simplified)
@@ -266,7 +249,7 @@ struct SongyanPinyinSettingsView: View {
                         String(localized: "转换台湾常用词"),
                         isOn: Binding(
                             get: { center.draft.taiwanPhrases },
-                            set: { center.draft.taiwanPhrases = $0 }
+                            set: { center.setTaiwanPhrases($0) }
                         )
                     )
                     .disabled(center.saving || center.tierBusy)
@@ -288,7 +271,7 @@ struct SongyanPinyinSettingsView: View {
                     String(localized: "中英混输"),
                     isOn: Binding(
                         get: { center.draft.englishMixed },
-                        set: { center.draft.englishMixed = $0 }
+                        set: { center.setEnglishMixed($0) }
                     )
                 )
                 .disabled(center.saving || center.tierBusy)
@@ -302,7 +285,7 @@ struct SongyanPinyinSettingsView: View {
                     String(localized: "表情与颜文字"),
                     isOn: Binding(
                         get: { center.draft.emojiEnabled },
-                        set: { center.draft.emojiEnabled = $0 }
+                        set: { center.setEmojiEnabled($0) }
                     )
                 )
                 .disabled(center.saving || center.tierBusy)
@@ -316,7 +299,7 @@ struct SongyanPinyinSettingsView: View {
                     String(localized: "粤语词库"),
                     isOn: Binding(
                         get: { center.cantoneseLexiconSupported && center.draft.cantoneseLexicon },
-                        set: { center.draft.cantoneseLexicon = $0 }
+                        set: { center.setCantoneseLexicon($0) }
                     )
                 )
                 .disabled(!center.cantoneseLexiconSupported || center.saving || center.tierBusy)
@@ -342,7 +325,7 @@ struct SongyanPinyinSettingsView: View {
                     String(localized: "标点样式"),
                     selection: Binding(
                         get: { center.draft.punctuationMode },
-                        set: { center.draft.punctuationMode = $0 }
+                        set: { center.setPunctuationMode($0) }
                     )
                 ) {
                     Text(String(localized: "中文标点")).tag(SongyanPinyinSettings.PunctuationMode.chineseFull)
@@ -354,7 +337,7 @@ struct SongyanPinyinSettingsView: View {
                     String(localized: "引号与括号样式"),
                     selection: Binding(
                         get: { center.draft.pairedPunctuationStyle },
-                        set: { center.draft.pairedPunctuationStyle = $0 }
+                        set: { center.setPairedPunctuationStyle($0) }
                     )
                 ) {
                     Text(String(localized: "弯引号 “”")).tag(SongyanPinyinSettings.PairedPunctuationStyle.paired)
@@ -367,7 +350,7 @@ struct SongyanPinyinSettingsView: View {
                     String(localized: "默认全角"),
                     isOn: Binding(
                         get: { center.draft.fullShape },
-                        set: { center.draft.fullShape = $0 }
+                        set: { center.setFullShape($0) }
                     )
                 )
                 .disabled(center.saving || center.tierBusy)
@@ -381,7 +364,7 @@ struct SongyanPinyinSettingsView: View {
                     String(localized: "日期、时间与星期快输"),
                     isOn: Binding(
                         get: { center.draft.quickDateTime },
-                        set: { center.draft.quickDateTime = $0 }
+                        set: { center.setQuickDateTime($0) }
                     )
                 )
                 .disabled(center.saving || center.tierBusy)
@@ -393,13 +376,8 @@ struct SongyanPinyinSettingsView: View {
 
     private var actionsSection: some View {
         Section {
-            Button(String(localized: "保存")) {
-                Task { await center.save() }
-            }
-            .disabled(center.saving || center.tierBusy || !center.hasUnsavedChanges)
-
             Button(String(localized: "恢复默认"), role: .destructive) {
-                center.resetDraftToDefaults()
+                showingResetConfirm = true
             }
             .disabled(center.saving || center.tierBusy || !center.canReset)
         } footer: {

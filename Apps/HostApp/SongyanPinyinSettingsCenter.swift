@@ -22,6 +22,8 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         }
     }
 
+    static let defaultDebounceNanoseconds: UInt64 = 600_000_000
+
     @Published private(set) var loading = true
     @Published private(set) var available = false
     @Published private(set) var saving = false
@@ -41,12 +43,18 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
     @Published private(set) var cantoneseLexiconSupported = false
     @Published private(set) var notice: String?
     @Published private(set) var failure: String?
+    @Published private(set) var canRetrySave = false
 
     let packageID: String
+    private let debounceNanoseconds: UInt64
     private var tierTask: Task<Void, Never>?
+    private var debounceTask: Task<Void, Never>?
+    private var pendingOperation: Task<Void, Never>?
+    private var lastFailedSettings: SongyanPinyinSettings?
 
-    init(packageID: String) {
+    init(packageID: String, debounceNanoseconds: UInt64 = defaultDebounceNanoseconds) {
         self.packageID = packageID
+        self.debounceNanoseconds = debounceNanoseconds
     }
 
     var tierBusy: Bool {
@@ -77,6 +85,8 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         guard !saving, !tierBusy else { return }
         loading = true
         failure = nil
+        canRetrySave = false
+        lastFailedSettings = nil
         let center = SchemeImportCenter.shared
         await center.refresh()
         guard let item = center.installedPackages.first(where: { $0.id == packageID }),
@@ -130,6 +140,8 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         let targetTier = saved.performanceTier
         failure = nil
         notice = nil
+        canRetrySave = false
+        lastFailedSettings = nil
         checkingTierFiles = true
         tierTask?.cancel()
         let currentPackageID = packageID
@@ -156,14 +168,26 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
     /// Removes all automatically downloaded managed models (neural models, language packs, and
     /// managed grammar files) without touching unrelated user-imported custom models.
     func clearManagedModels() async {
-        guard available, !saving, !tierBusy else { return }
+        guard available, !tierBusy else { return }
+        debounceTask?.cancel()
+        debounceTask = nil
         clearingModels = true
         failure = nil
         notice = nil
+        canRetrySave = false
+        lastFailedSettings = nil
         defer { clearingModels = false }
 
+        await enqueueOperation { [weak self] in
+            guard let self else { return }
+            await self.performFlushIfNeeded()
+            await self.performClearManagedModels()
+        }
+    }
+
+    private func performClearManagedModels() async {
         if saved.performanceTier != .off {
-            await applyPerformanceTier(.off, stagedGrammarResource: nil)
+            await performApplyPerformanceTier(.off, stagedGrammarResource: nil)
             if failure == nil {
                 notice = String(localized: "已清除已下载模型。")
             }
@@ -238,74 +262,77 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         UserDefaults.standard.set(true, forKey: retiredFuzzyMigratedKey(packageID))
     }
 
-    func resetDraftToDefaults() {
-        guard !saving, available else { return }
-        var reset = SongyanPinyinSettings.default
-        reset.performanceTier = saved.performanceTier
-        reset.neuralPrediction = saved.neuralPrediction
-        draft = reset
-        notice = nil
-    }
-
     /// Toggles language-model next-word prediction immediately when a model tier is active.
     /// When `songyan_lm_predictor` is already wired in the compiled schema (the default for all
     /// active tiers), toggling only updates `SongyanLMRuntime.Settings.predictionEnabled` without
     /// triggering a full Rime redeploy.
     func setNeuralPrediction(_ enabled: Bool) {
-        guard available, !saving, !tierBusy, enabled != saved.neuralPrediction else { return }
+        guard available, !tierBusy, enabled != saved.neuralPrediction else { return }
+        debounceTask?.cancel()
+        debounceTask = nil
         failure = nil
         notice = nil
+        canRetrySave = false
+        lastFailedSettings = nil
         tierTask?.cancel()
         tierTask = Task { [weak self] in
             guard let self else { return }
-            self.saving = true
-            defer { self.saving = false }
-            let neuralDir = RimePaths.neuralModelsDirectory()
-            let previousLMSettings = await Task.detached(priority: .userInitiated) {
-                SongyanLMRuntime.loadSettings(in: neuralDir)
+            await self.enqueueOperation { [weak self] in
+                guard let self else { return }
+                await self.performFlushIfNeeded()
+                await self.performSetNeuralPrediction(enabled)
+            }
+        }
+    }
+
+    private func performSetNeuralPrediction(_ enabled: Bool) async {
+        saving = true
+        defer { saving = false }
+        let neuralDir = RimePaths.neuralModelsDirectory()
+        let previousLMSettings = await Task.detached(priority: .userInitiated) {
+            SongyanLMRuntime.loadSettings(in: neuralDir)
+        }.value
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                var updated = previousLMSettings
+                updated.predictionEnabled = enabled
+                try SongyanLMRuntime.saveSettings(updated, in: neuralDir)
             }.value
-            do {
-                try await Task.detached(priority: .userInitiated) {
-                    var updated = previousLMSettings
-                    updated.predictionEnabled = enabled
-                    try SongyanLMRuntime.saveSettings(updated, in: neuralDir)
-                }.value
-                var targetSettings = self.saved.normalized()
-                targetSettings.neuralPrediction = enabled
-                let needsWiring = await !Self.hasCompiledNeuralPredictor(packageID: self.packageID)
-                if needsWiring {
-                    let imports = SchemeImportCenter.shared
-                    let outcome = try await imports.applySongyanPinyinSettings(
-                        packageID: self.packageID,
-                        settings: targetSettings,
-                        syncNeuralWiring: true,
-                        predictionEnabled: true)
-                    if outcome.installed != nil {
-                        await imports.refresh()
-                        if let viewed = try? await SourcePublishedKeyboardProvider(source: .package(self.packageID))
-                            .snapshot(),
-                            viewed.activation?.packageID == self.packageID,
-                            !viewed.roster.isEmpty
-                        {
-                            _ = try await imports.performReplaceKeyboards(
-                                packageID: self.packageID,
-                                requested: viewed.roster,
-                                viewedActivation: viewed.activation,
-                                viewedRoster: viewed.roster,
-                                viewedSourceKey: viewed.sourceKey)
-                        }
+            var targetSettings = saved.normalized()
+            targetSettings.neuralPrediction = enabled
+            let needsWiring = await !Self.hasCompiledNeuralPredictor(packageID: packageID)
+            if needsWiring {
+                let imports = SchemeImportCenter.shared
+                let outcome = try await imports.applySongyanPinyinSettings(
+                    packageID: packageID,
+                    settings: targetSettings,
+                    syncNeuralWiring: true,
+                    predictionEnabled: true)
+                if outcome.installed != nil {
+                    await imports.refresh()
+                    if let viewed = try? await SourcePublishedKeyboardProvider(source: .package(packageID))
+                        .snapshot(),
+                        viewed.activation?.packageID == packageID,
+                        !viewed.roster.isEmpty
+                    {
+                        _ = try await imports.performReplaceKeyboards(
+                            packageID: packageID,
+                            requested: viewed.roster,
+                            viewedActivation: viewed.activation,
+                            viewedRoster: viewed.roster,
+                            viewedSourceKey: viewed.sourceKey)
                     }
                 }
-                self.saved = targetSettings
-                self.draft.neuralPrediction = enabled
-                self.notice = String(localized: "设置已保存并生效。")
-            } catch {
-                await Task.detached(priority: .utility) {
-                    try? SongyanLMRuntime.saveSettings(previousLMSettings, in: neuralDir)
-                }.value
-                HostLog.append("songyan pinyin prediction toggle failed: \(error.localizedDescription)")
-                self.failure = String(localized: "未能保存，请重试。")
             }
+            saved = targetSettings
+            draft.neuralPrediction = enabled
+            notice = String(localized: "设置已保存并生效。")
+        } catch {
+            await Task.detached(priority: .utility) {
+                try? SongyanLMRuntime.saveSettings(previousLMSettings, in: neuralDir)
+            }.value
+            HostLog.append("songyan pinyin prediction toggle failed: \(error.localizedDescription)")
+            failure = String(localized: "未能保存，请重试。")
         }
     }
 
@@ -314,7 +341,7 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
     /// Checks local disk first; applies immediately when all required models exist locally,
     /// otherwise asks the user before starting any network download.
     func requestPerformanceTier(_ tier: SongyanPinyinSettings.PerformanceTier) {
-        guard available, !saving, !tierBusy else {
+        guard available, !tierBusy else {
             displayedPerformanceTier = saved.performanceTier
             return
         }
@@ -325,6 +352,8 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         displayedPerformanceTier = tier
         failure = nil
         notice = nil
+        canRetrySave = false
+        lastFailedSettings = nil
 
         if tier == .off {
             tierTask?.cancel()
@@ -372,6 +401,8 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         downloadStatusText = String(localized: "正在准备下载…")
         failure = nil
         notice = nil
+        canRetrySave = false
+        lastFailedSettings = nil
 
         tierTask?.cancel()
         tierTask = Task { [weak self] in
@@ -390,11 +421,6 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         if !applyingTier {
             displayedPerformanceTier = saved.performanceTier
         }
-    }
-
-    func stopOngoingTasks() {
-        tierTask?.cancel()
-        tierTask = nil
     }
 
     private func downloadAndApply(_ pending: PendingTierDownload) async {
@@ -478,6 +504,19 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
     }
 
     private func applyPerformanceTier(
+        _ tier: SongyanPinyinSettings.PerformanceTier,
+        stagedGrammarResource: RecipeFileResource?
+    ) async {
+        debounceTask?.cancel()
+        debounceTask = nil
+        await enqueueOperation { [weak self] in
+            guard let self else { return }
+            await self.performFlushIfNeeded()
+            await self.performApplyPerformanceTier(tier, stagedGrammarResource: stagedGrammarResource)
+        }
+    }
+
+    private func performApplyPerformanceTier(
         _ tier: SongyanPinyinSettings.PerformanceTier,
         stagedGrammarResource: RecipeFileResource?
     ) async {
@@ -565,17 +604,175 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         }
     }
 
-    // MARK: - Save non-tier preferences
+    // MARK: - Immediate non-tier setters & debounced auto-save
+
+    func setScriptMode(_ mode: SongyanPinyinSettings.ScriptMode) {
+        updateDraft { $0.scriptMode = mode }
+    }
+
+    func setTaiwanPhrases(_ enabled: Bool) {
+        updateDraft { $0.taiwanPhrases = enabled }
+    }
+
+    func setFullShape(_ enabled: Bool) {
+        updateDraft { $0.fullShape = enabled }
+    }
+
+    func setEnglishMixed(_ enabled: Bool) {
+        updateDraft { $0.englishMixed = enabled }
+    }
+
+    func setEmojiEnabled(_ enabled: Bool) {
+        updateDraft { $0.emojiEnabled = enabled }
+    }
+
+    func setCantoneseLexicon(_ enabled: Bool) {
+        updateDraft { $0.cantoneseLexicon = enabled }
+    }
+
+    func setPunctuationMode(_ mode: SongyanPinyinSettings.PunctuationMode) {
+        updateDraft { $0.punctuationMode = mode }
+    }
+
+    func setPairedPunctuationStyle(_ style: SongyanPinyinSettings.PairedPunctuationStyle) {
+        updateDraft { $0.pairedPunctuationStyle = style }
+    }
+
+    func setQuickDateTime(_ enabled: Bool) {
+        updateDraft { $0.quickDateTime = enabled }
+    }
+
+    func resetToDefaults() async {
+        guard available, !tierBusy else { return }
+        debounceTask?.cancel()
+        debounceTask = nil
+        var reset = SongyanPinyinSettings.default
+        reset.performanceTier = saved.performanceTier
+        reset.neuralPrediction = saved.neuralPrediction
+        draft = reset
+        failure = nil
+        notice = nil
+        canRetrySave = false
+        lastFailedSettings = nil
+        await enqueueOperation { [weak self] in
+            guard let self else { return }
+            await self.performSave(force: true, silent: false, targetOverride: reset)
+        }
+    }
+
+    func retryLastSave() async {
+        guard available, !tierBusy, let target = lastFailedSettings else { return }
+        debounceTask?.cancel()
+        debounceTask = nil
+        draft = target
+        await enqueueOperation { [weak self] in
+            guard let self else { return }
+            await self.performSave(force: true, silent: false, targetOverride: target)
+        }
+    }
 
     func save(force: Bool = false, silent: Bool = false) async {
-        guard !saving, !tierBusy, available, force || hasUnsavedChanges else { return }
-        saving = true
-        failure = nil
-        if !silent { notice = nil }
-        defer { saving = false }
+        guard available, !tierBusy, force || hasUnsavedChanges else { return }
+        debounceTask?.cancel()
+        debounceTask = nil
+        await enqueueOperation { [weak self] in
+            guard let self else { return }
+            await self.performSave(force: force, silent: silent)
+        }
+    }
+
+    func stopOngoingTasks() {
+        debounceTask?.cancel()
+        debounceTask = nil
+        tierTask?.cancel()
+        tierTask = nil
+
+        guard available, hasUnsavedChanges else { return }
         var targetSettings = draft.normalized()
         targetSettings.performanceTier = saved.performanceTier
         targetSettings.neuralPrediction = saved.neuralPrediction
+        saved = targetSettings
+        draft = targetSettings
+        let currentPackageID = packageID
+        let previous = pendingOperation
+        let flushTask = Task.detached(priority: .userInitiated) {
+            await previous?.value
+            await Self.persistDetachedSettings(packageID: currentPackageID, settings: targetSettings)
+        }
+        pendingOperation = flushTask
+    }
+
+    private func updateDraft(_ mutate: (inout SongyanPinyinSettings) -> Void) {
+        guard available, !tierBusy else { return }
+        var updated = draft
+        mutate(&updated)
+        draft = updated.normalized()
+        failure = nil
+        notice = nil
+        canRetrySave = false
+        lastFailedSettings = nil
+        scheduleDebouncedSave()
+    }
+
+    private func scheduleDebouncedSave() {
+        debounceTask?.cancel()
+        debounceTask = nil
+        guard hasUnsavedChanges else { return }
+        let delay = debounceNanoseconds
+        debounceTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: delay)
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.debounceTask = nil
+            await self.enqueueOperation { [weak self] in
+                guard let self else { return }
+                await self.performSave(force: false, silent: false)
+            }
+        }
+    }
+
+    private func enqueueOperation(_ operation: @escaping @MainActor () async -> Void) async {
+        let previous = pendingOperation
+        let next = Task { @MainActor in
+            await previous?.value
+            await operation()
+        }
+        pendingOperation = next
+        await next.value
+    }
+
+    private func performFlushIfNeeded() async {
+        guard available, hasUnsavedChanges else { return }
+        await performSave(force: false, silent: true)
+    }
+
+    private func performSave(
+        force: Bool = false,
+        silent: Bool = false,
+        targetOverride: SongyanPinyinSettings? = nil
+    ) async {
+        guard available else { return }
+        let targetSettings: SongyanPinyinSettings
+        if let override = targetOverride {
+            var normalized = override.normalized()
+            normalized.performanceTier = saved.performanceTier
+            normalized.neuralPrediction = saved.neuralPrediction
+            targetSettings = normalized
+        } else {
+            guard force || hasUnsavedChanges else { return }
+            var normalized = draft.normalized()
+            normalized.performanceTier = saved.performanceTier
+            normalized.neuralPrediction = saved.neuralPrediction
+            targetSettings = normalized
+        }
+        saving = true
+        failure = nil
+        canRetrySave = false
+        if !silent { notice = nil }
+        defer { saving = false }
         let imports = SchemeImportCenter.shared
         do {
             let outcome = try await imports.applySongyanPinyinSettings(
@@ -602,7 +799,13 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                 }
             }
             saved = targetSettings
-            draft = targetSettings
+            lastFailedSettings = nil
+            if !hasUnsavedChanges || targetOverride != nil {
+                draft = targetSettings
+            } else {
+                draft.performanceTier = targetSettings.performanceTier
+                draft.neuralPrediction = targetSettings.neuralPrediction
+            }
             displayedPerformanceTier = targetSettings.performanceTier
             if let item = imports.installedPackages.first(where: { $0.id == packageID }) {
                 let refreshed = await Self.readSnapshot(
@@ -611,9 +814,40 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
             }
         } catch {
             HostLog.append("songyan pinyin settings save failed: \(error.localizedDescription)")
+            lastFailedSettings = targetSettings
+            draft = saved
+            canRetrySave = true
             failure =
                 (error as? UserKeyboardPublicationError)?.localizedDescription
                 ?? String(localized: "未能保存，请重试。")
+        }
+    }
+
+    private static func persistDetachedSettings(
+        packageID: String,
+        settings: SongyanPinyinSettings
+    ) async {
+        let imports = SchemeImportCenter.shared
+        do {
+            let outcome = try await imports.applySongyanPinyinSettings(
+                packageID: packageID,
+                settings: settings)
+            if outcome.installed != nil {
+                await imports.refresh()
+                if let viewed = try? await SourcePublishedKeyboardProvider(source: .package(packageID)).snapshot(),
+                    viewed.activation?.packageID == packageID,
+                    !viewed.roster.isEmpty
+                {
+                    _ = try await imports.performReplaceKeyboards(
+                        packageID: packageID,
+                        requested: viewed.roster,
+                        viewedActivation: viewed.activation,
+                        viewedRoster: viewed.roster,
+                        viewedSourceKey: viewed.sourceKey)
+                }
+            }
+        } catch {
+            HostLog.append("songyan pinyin settings exit flush failed: \(error.localizedDescription)")
         }
     }
 
