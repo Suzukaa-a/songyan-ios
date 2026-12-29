@@ -540,9 +540,6 @@ void Audio::cross(uint32_t i, float* hidden) {
 }  // namespace
 
 int open_acoustic(const Header& keyboard, const char* path, std::unique_ptr<Acoustic>& out) {
-#if !defined(SONGYAN_QUANT_KERNELS_ONLY)
-  if (keyboard.enc_layers == 70) return open_ctc(keyboard, path, out);
-#endif
   auto audio = std::make_unique<Audio>();
   int status = audio->load(keyboard, path);
   if (!status) out = std::move(audio);

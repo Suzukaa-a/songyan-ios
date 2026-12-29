@@ -278,9 +278,6 @@ struct Acoustic {
   virtual void cross(uint32_t layer, float* x) = 0;
   virtual const float* projected(uint32_t& count) const noexcept = 0;
 };
-#if !defined(SONGYAN_QUANT_KERNELS_ONLY)
-int open_ctc(const Header& keyboard, const char* path, std::unique_ptr<Acoustic>& out);
-#endif
 int open_acoustic(const Header& keyboard, const char* path, std::unique_ptr<Acoustic>& out);
 
 }  // namespace songyan::mobile
