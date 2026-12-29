@@ -259,7 +259,7 @@ extension KeyboardController {
             // Coalesce fast typing: only the word the user pauses on is queried, so
             // the serial engine queue is not filled ahead of the next key.
             do { try await Task.sleep(nanoseconds: 30_000_000) } catch { return }
-            func isCurrent() -> Bool {
+            @MainActor func isCurrent() -> Bool {
                 !Task.isCancelled && !retired && session.engine === engine
                     && englishWord == word && liveEnglishQueryID.matches(queryID)
             }

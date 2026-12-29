@@ -205,7 +205,7 @@ public enum EnglishTypoProbeBatch {
         for word: String,
         hopSize: Int = defaultHopSize,
         repairLimit: Int = repairLimit,
-        isCurrent: () -> Bool,
+        isCurrent: @MainActor () -> Bool,
         probeChunk: ([String], Int) async throws -> [String],
         fetchBucket: (String, Int) async throws -> [String]
     ) async throws -> [String] {
