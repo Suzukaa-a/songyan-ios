@@ -1,4 +1,5 @@
 """Exercise the production preparation gate with real on-disk capability fixtures."""
+
 import sys
 import unittest
 
@@ -13,7 +14,7 @@ class KeyboardPreparationReuseTests(unittest.TestCase):
         reuse = section(adapter, "    static func canReuseBuild(", "    /// Deploy-callback")
         routing = section(adapter, "    /// One route per source", "    /// Whether a requested combination")
         available = section(adapter, "    static func combinationAvailable(", "\n}\n") + "\n"
-        source = r'''
+        source = r"""
 import Foundation
 import KeyboardCore
 
@@ -120,15 +121,19 @@ enum CompactAdapterDeployment {
         print("preparation reuse behavior passed")
     }
 }
-'''
+"""
         # Swift precondition uses a nonthrowing autoclosure.
         source = source.replace("precondition(try ", "precondition(try! ")
         source = source.replace("// METHODS", registry + reuse + routing + available)
         with scratch_directory("keyboard-preparation-reuse") as directory:
             generated = directory / "PreparationProbe.swift"
             generated.write_text(source)
-            binary = compile_swift(directory, [generated, ROOT / "Packages/PackageManager/Sources/PackageManager/InstalledPackageLayout.swift"],
-                                  library=True, dependencies=("KeyboardCore",))
+            binary = compile_swift(
+                directory,
+                [generated, ROOT / "Packages/PackageManager/Sources/PackageManager/InstalledPackageLayout.swift"],
+                library=True,
+                dependencies=("KeyboardCore",),
+            )
             print(run([str(binary), str(directory)]), end="")
 
 

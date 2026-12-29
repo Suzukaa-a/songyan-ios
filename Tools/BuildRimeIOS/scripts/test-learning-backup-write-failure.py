@@ -4,6 +4,7 @@
 Never changes the source checkout, delivered XCFramework, or artifact identity.
 Only native components are compiled; this does not produce an App engine slice.
 """
+
 import hashlib
 import json
 import os
@@ -22,9 +23,15 @@ HARNESS = TOOLS / "harness-mac/learning-backup-write-failure.cc"
 
 
 def invoke(command, environment, *, cwd=None):
-    result = subprocess.run(list(map(str, command)), cwd=cwd, env=environment,
-                            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            timeout=180)
+    result = subprocess.run(
+        list(map(str, command)),
+        cwd=cwd,
+        env=environment,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        timeout=180,
+    )
     if result.returncode:
         raise RuntimeError(f"Command failed ({result.returncode}): {command}\n{result.stdout}")
     return result.stdout
@@ -82,13 +89,45 @@ def main():
     guard = run / "component-profile.h"
     guard.write_text("#include <rime/build_config.h>\n#undef RIME_ENABLE_LOGGING\n", encoding="utf-8")
     sdk = invoke(["xcrun", "--sdk", "macosx", "--show-sdk-path"], environment).strip()
-    common = ["xcrun", "--sdk", "macosx", "clang++", "-std=c++17", "-O1", "-Wall", "-Wextra",
-              "-ffunction-sections", "-fdata-sections", "-mmacosx-version-min=13.0",
-              "-isysroot", sdk, "-DBOOST_DLL_USE_STD_FS", '-DRIME_VERSION="1.17.0"',
-              "-include", guard, "-I", config.parent.parent, "-I", boost]
+    common = [
+        "xcrun",
+        "--sdk",
+        "macosx",
+        "clang++",
+        "-std=c++17",
+        "-O1",
+        "-Wall",
+        "-Wextra",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-mmacosx-version-min=13.0",
+        "-isysroot",
+        sdk,
+        "-DBOOST_DLL_USE_STD_FS",
+        '-DRIME_VERSION="1.17.0"',
+        "-include",
+        guard,
+        "-I",
+        config.parent.parent,
+        "-I",
+        boost,
+    ]
     interposer = run / "libwriter-faults.dylib"
-    invoke([*common, "-I", baseline / "src", "-I", baseline / "include",
-            "-DLEARNING_IO_INTERPOSER=1", "-dynamiclib", HARNESS, "-o", interposer], environment)
+    invoke(
+        [
+            *common,
+            "-I",
+            baseline / "src",
+            "-I",
+            baseline / "include",
+            "-DLEARNING_IO_INTERPOSER=1",
+            "-dynamiclib",
+            HARNESS,
+            "-o",
+            interposer,
+        ],
+        environment,
+    )
     runtime_environment = dict(environment, DYLD_INSERT_LIBRARIES=str(interposer))
     components = ["db.cc", "db_utils.cc", "tsv.cc", "user_db.cc", "text_db.cc", "table_db.cc"]
     results = {}
@@ -97,9 +136,18 @@ def main():
         options = [*common, "-I", tree / "src", "-I", tree / "include"]
         if mode == "candidate":
             options.append("-DLEARNING_IO_CANDIDATE=1")
-        compile_output = invoke([*options, HARNESS,
-                                 *[tree / "src/rime/dict" / name for name in components],
-                                 "-Wl,-dead_strip", interposer, "-o", executable], environment)
+        compile_output = invoke(
+            [
+                *options,
+                HARNESS,
+                *[tree / "src/rime/dict" / name for name in components],
+                "-Wl,-dead_strip",
+                interposer,
+                "-o",
+                executable,
+            ],
+            environment,
+        )
         (run / (mode + "-compile.log")).write_text(compile_output)
         output = invoke([executable, mode, run / (mode + "-output")], runtime_environment)
         (run / (mode + "-run.log")).write_text(output)
@@ -110,15 +158,35 @@ def main():
     # Compile the actual new LevelDbAccessor/iterator status path against pinned
     # LevelDB headers. The injected EOF tests above exercise its Source contract;
     # a full candidate engine build and real DB-I/O tests remain a release gate.
-    output = invoke([*common, "-I", candidate / "src", "-I", candidate / "include",
-                     "-I", SOURCE / "deps/leveldb/include", "-c",
-                     candidate / "src/rime/dict/level_db.cc", "-o", run / "level_db-candidate.o"], environment)
+    output = invoke(
+        [
+            *common,
+            "-I",
+            candidate / "src",
+            "-I",
+            candidate / "include",
+            "-I",
+            SOURCE / "deps/leveldb/include",
+            "-c",
+            candidate / "src/rime/dict/level_db.cc",
+            "-o",
+            run / "level_db-candidate.o",
+        ],
+        environment,
+    )
     (run / "level-db-compile.log").write_text(output)
-    (run / "evidence.json").write_text(json.dumps({
-        "librimeCommit": pinned, "patchSha256": digest(PATCH),
-        "results": results,
-        "scope": "native component candidate only; no delivered engine changes",
-    }, indent=2) + "\n")
+    (run / "evidence.json").write_text(
+        json.dumps(
+            {
+                "librimeCommit": pinned,
+                "patchSha256": digest(PATCH),
+                "results": results,
+                "scope": "native component candidate only; no delivered engine changes",
+            },
+            indent=2,
+        )
+        + "\n"
+    )
     print(f"PASS review-only writer candidate: {run}")
 
 

@@ -61,8 +61,9 @@ class ThirdPartyNoticesContractTests(unittest.TestCase):
         root_license = (ROOT / "LICENSE").read_bytes()
         self.assertEqual(root_license, gpl)
         self.assertIn(b"GNU GENERAL PUBLIC LICENSE", gpl)
-        self.assertIn("GNU LESSER GENERAL PUBLIC LICENSE",
-                      (LEGAL / "licenses/LGPL-3.0.txt").read_text(encoding="utf-8"))
+        self.assertIn(
+            "GNU LESSER GENERAL PUBLIC LICENSE", (LEGAL / "licenses/LGPL-3.0.txt").read_text(encoding="utf-8")
+        )
         package = ROOT / "Resources/BuiltinPackages/Basic"
         source = (package / "songyan_flypy.schema.yaml").read_text(encoding="utf-8")
         self.assertIn("rime-clover-flypy", source)

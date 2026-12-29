@@ -34,14 +34,9 @@ class EntitlementsExpansionTests(unittest.TestCase):
         settings["AppIdentifierPrefix"] = "ABCDE12345."
         for target in ("HostApp", "KeyboardExtension"):
             with self.subTest(target=target):
-                expanded = module.expanded_entitlements(
-                    ROOT / f"Apps/{target}/{target}.entitlements", settings, target)
-                self.assertEqual(
-                    expanded["keychain-access-groups"],
-                    ["ABCDE12345.group.app.songyan.shared"])
-                self.assertEqual(
-                    expanded["com.apple.security.application-groups"],
-                    ["group.app.songyan.shared"])
+                expanded = module.expanded_entitlements(ROOT / f"Apps/{target}/{target}.entitlements", settings, target)
+                self.assertEqual(expanded["keychain-access-groups"], ["ABCDE12345.group.app.songyan.shared"])
+                self.assertEqual(expanded["com.apple.security.application-groups"], ["group.app.songyan.shared"])
                 module.require_expanded(expanded, target)
 
     def test_an_absent_team_is_none_and_an_invalid_one_is_refused(self):
@@ -56,8 +51,7 @@ class EntitlementsExpansionTests(unittest.TestCase):
 
     def test_unknown_build_setting_is_refused(self):
         module = load_module()
-        expanded = module.expand_value(
-            {"com.apple.security.application-groups": ["$(UNKNOWN_SETTING)"]}, {})
+        expanded = module.expand_value({"com.apple.security.application-groups": ["$(UNKNOWN_SETTING)"]}, {})
         with self.assertRaises(ValueError):
             module.require_expanded(expanded, "fixture")
 
@@ -71,14 +65,18 @@ class EntitlementsExpansionTests(unittest.TestCase):
                     environment["TEAMID"] = team
                 result = subprocess.run(
                     [sys.executable, str(SCRIPT), "--root", str(ROOT), "--output-dir", temporary],
-                    capture_output=True, text=True, env=environment)
+                    capture_output=True,
+                    text=True,
+                    env=environment,
+                )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 for target in ("HostApp", "KeyboardExtension"):
                     with (Path(temporary) / f"{target}.entitlements").open("rb") as handle:
                         entitlements = plistlib.load(handle)
                     self.assertEqual(entitlements.get("keychain-access-groups"), groups)
                     self.assertEqual(
-                        entitlements["com.apple.security.application-groups"], ["group.app.songyan.shared"])
+                        entitlements["com.apple.security.application-groups"], ["group.app.songyan.shared"]
+                    )
                     self.assertNotIn("$(", plistlib.dumps(entitlements).decode("utf-8"))
 
     def test_cli_refuses_a_malformed_team(self):
@@ -86,9 +84,13 @@ class EntitlementsExpansionTests(unittest.TestCase):
             environment = dict(os.environ, TEAMID="not-a-team")
             refused = subprocess.run(
                 [sys.executable, str(SCRIPT), "--root", str(ROOT), "--output-dir", temporary],
-                capture_output=True, text=True, env=environment)
+                capture_output=True,
+                text=True,
+                env=environment,
+            )
             self.assertNotEqual(refused.returncode, 0)
             self.assertIn("TEAMID", refused.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

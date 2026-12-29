@@ -18,6 +18,7 @@ Exit code 0 on success, 1 on any failure. No Xcode or simulator is required. The
 needs an OpenCC 1.1.9 command: the pinned macOS engine build under .local/engine/prefix, an
 opencc on PATH, or OPENCC_BIN (see the generator's header).
 """
+
 from __future__ import annotations
 
 import importlib.util
@@ -49,9 +50,7 @@ CATALOG_ALLOWLIST = LOCALIZATION / "catalog-gate-allowlist.json"
 GENERATOR = LOCALIZATION / "gen_zh_hant_strings.py"
 SOURCE_LOCALE = "zh-Hans"
 TARGET_LOCALES = ("zh-Hant", "ja")
-PRINTF = re.compile(
-    r"%(?:\d+\$)?[-+ #0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|q|L|z|t|j)?[@dDiuUxXoOfeEgGcCsSp]"
-)
+PRINTF = re.compile(r"%(?:\d+\$)?[-+ #0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|q|L|z|t|j)?[@dDiuUxXoOfeEgGcCsSp]")
 SKIPPED_DIRECTORIES = frozenset({"build", "DerivedData", "Vendored", "node_modules"})
 # The shared Taiwan-wording table. It is the same table the Android repository applies, so the
 # two platforms keep one list; a wording change has to happen in both places.
@@ -115,9 +114,7 @@ scanner = _load_module("scan_hardcoded_chinese", LOCALIZATION / "scan_hardcoded_
 def _catalog_paths() -> list[Path]:
     paths = []
     for directory, names, files in os.walk(ROOT):
-        names[:] = sorted(
-            name for name in names if name not in SKIPPED_DIRECTORIES and not name.startswith(".")
-        )
+        names[:] = sorted(name for name in names if name not in SKIPPED_DIRECTORIES and not name.startswith("."))
         for name in sorted(files):
             if name.endswith(".xcstrings"):
                 paths.append(Path(directory) / name)
@@ -176,7 +173,6 @@ class StringCatalogCoverageTests(unittest.TestCase):
                         self.assertIsInstance(value, str)
                         self.assertTrue(value.strip(), "the translation is empty")
 
-
     def test_any_other_language_covers_every_key(self):
         # A bundle that lists a language serves only that table to a device in that language:
         # one stray English entry made every other key of the package show as its raw key.
@@ -193,6 +189,7 @@ class StringCatalogCoverageTests(unittest.TestCase):
                 with self.subTest(catalog=relative, locale=locale):
                     missing = [key for key, entry in entries.items() if _localized_value(entry, locale)[0] is None]
                     self.assertEqual(missing, [], f"{locale} covers only part of the catalog")
+
 
 class StringCatalogPlaceholderTests(unittest.TestCase):
     def test_placeholders_match_the_simplified_source(self):
@@ -213,10 +210,7 @@ class StringCatalogPlaceholderTests(unittest.TestCase):
 class JapaneseWordingTests(unittest.TestCase):
     def _allowlist(self) -> dict[tuple[str, str], str]:
         payload = json.loads(CATALOG_ALLOWLIST.read_text(encoding="utf-8"))
-        return {
-            (entry["catalog"], entry["key"]): entry["value"]
-            for entry in payload["japaneseMatchesSource"]
-        }
+        return {(entry["catalog"], entry["key"]): entry["value"] for entry in payload["japaneseMatchesSource"]}
 
     def test_japanese_differs_from_simplified_chinese(self):
         allowed = self._allowlist()
@@ -272,12 +266,12 @@ class ScriptAddonCopyTests(unittest.TestCase):
     STRING_LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"')
 
     def setUp(self):
-        self.catalog = json.loads(
-            (ROOT / "Resources/Localizable.xcstrings").read_text(encoding="utf-8"))["strings"]
+        self.catalog = json.loads((ROOT / "Resources/Localizable.xcstrings").read_text(encoding="utf-8"))["strings"]
 
     def _decoded(self, path: Path) -> str:
         return self.SWIFT_UNICODE_ESCAPE.sub(
-            lambda match: chr(int(match.group(1), 16)), path.read_text(encoding="utf-8"))
+            lambda match: chr(int(match.group(1), 16)), path.read_text(encoding="utf-8")
+        )
 
     def test_every_localized_script_string_exists_in_the_catalog(self):
         for path in self.FILES:
@@ -326,9 +320,7 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(
             completed.returncode,
             0,
-            "Tools/Localization/gen_zh_hant_strings.py --check failed:\n"
-            + completed.stdout
-            + completed.stderr,
+            "Tools/Localization/gen_zh_hant_strings.py --check failed:\n" + completed.stdout + completed.stderr,
         )
 
     def test_shared_override_table_is_pinned(self):
@@ -537,11 +529,20 @@ class ScannerUnitTests(unittest.TestCase):
 
     def test_exact_data_exemption_is_scoped_to_path_and_value(self):
         config = dict(self.config)
-        config["dataLiterals"] = [{"path": "Packages/Example/Sources/Folder.swift", "value": "Rime 配置", "reason": "Persistent directory identifier"}]
+        config["dataLiterals"] = [
+            {
+                "path": "Packages/Example/Sources/Folder.swift",
+                "value": "Rime 配置",
+                "reason": "Persistent directory identifier",
+            }
+        ]
         source = 'let name = "Rime 配置"'
         self.assertEqual(scanner.find_violations(source, config, path="Packages/Example/Sources/Folder.swift"), [])
         self.assertEqual(len(scanner.find_violations(source, config, path="Apps/Other.swift")), 1)
-        self.assertEqual(len(scanner.find_violations('let name = "新增配置"', config, path="Packages/Example/Sources/Folder.swift")), 1)
+        self.assertEqual(
+            len(scanner.find_violations('let name = "新增配置"', config, path="Packages/Example/Sources/Folder.swift")),
+            1,
+        )
 
     def test_ui_choice_arrays_are_not_implicitly_data(self):
         self.assertEqual(self._values('let choices = ["显示", "隐藏"]'), ["显示", "隐藏"])
@@ -551,7 +552,7 @@ class ScannerUnitTests(unittest.TestCase):
         self.assertEqual(self._findings('DemoWord(text: "你好", syllables: ["ni"])'), [])
 
     def test_comments_are_ignored(self):
-        self.assertEqual(self._findings('// Text 中文注释\nlet value = 1'), [])
+        self.assertEqual(self._findings("// Text 中文注释\nlet value = 1"), [])
 
     def test_multiline_and_raw_literals_are_reported(self):
         multiline = 'let message = """\n中文\n"""'
@@ -606,12 +607,8 @@ class HardcodedChineseTests(unittest.TestCase):
         self.assertGreater(scanned, 200, "the scan must cover the production Swift sources")
         if not findings:
             return
-        report = "\n".join(
-            f"{finding.path}:{finding.line}: {finding.value}" for finding in findings[:40]
-        )
-        self.fail(
-            f"{len(findings)} raw Chinese user-visible literals in {scanned} Swift files:\n{report}"
-        )
+        report = "\n".join(f"{finding.path}:{finding.line}: {finding.value}" for finding in findings[:40])
+        self.fail(f"{len(findings)} raw Chinese user-visible literals in {scanned} Swift files:\n{report}")
 
 
 if __name__ == "__main__":

@@ -34,6 +34,7 @@ Usage:
 
 Exit code: 0 converted; 3 fixture/preprocess error (nothing is written).
 """
+
 import argparse
 import json
 import re
@@ -88,8 +89,8 @@ def option_column(case: dict, index: int, group: set[str]) -> str:
         extra = sorted(names - group)
         if missing or extra:
             raise FixtureError(
-                f"case {index}: options must list the whole switch group; "
-                f"missing {missing}, unexpected {extra}")
+                f"case {index}: options must list the whole switch group; missing {missing}, unexpected {extra}"
+            )
     values = []
     for name in sorted(options):
         value = options[name]
@@ -115,8 +116,7 @@ def first_candidate_text(case: dict, index: int) -> str | None:
     return value
 
 
-def build_rows(fixtures: Path, shared: Path, require_first: bool,
-               group: set[str]) -> list[list[str]]:
+def build_rows(fixtures: Path, shared: Path, require_first: bool, group: set[str]) -> list[list[str]]:
     if not fixtures.is_file():
         raise FixtureError(f"fixture file is missing: {fixtures}")
     try:
@@ -139,8 +139,7 @@ def build_rows(fixtures: Path, shared: Path, require_first: bool,
             expect = case["expect_text"]
         except KeyError as error:
             raise FixtureError(f"case {position}: missing field {error}") from error
-        for field, value in (("schema", source), ("layout", layout),
-                             ("keys", keys), ("expect_text", expect)):
+        for field, value in (("schema", source), ("layout", layout), ("keys", keys), ("expect_text", expect)):
             if not isinstance(value, str) or not value:
                 raise FixtureError(f"case {position}: {field} must be a non-empty string")
             if "\t" in value or "\n" in value or "\r" in value:
@@ -156,8 +155,8 @@ def build_rows(fixtures: Path, shared: Path, require_first: bool,
             if deployed is None:
                 known = ", ".join(sorted(f"{s}/{t}" for s, t in mapping)) or "none"
                 raise FixtureError(
-                    f"case {position}: no deployed schema for {source}/{layout} "
-                    f"(known adapters: {known})")
+                    f"case {position}: no deployed schema for {source}/{layout} (known adapters: {known})"
+                )
         columns = option_column(case, position, group)
         first = first_candidate_text(case, position)
         if columns != "-":
@@ -165,15 +164,15 @@ def build_rows(fixtures: Path, shared: Path, require_first: bool,
             if require_first and first is None:
                 raise FixtureError(
                     f"case {position} ({source}/{layout} {keys!r}): options cases must also "
-                    f"carry expect_first (the four-state acceptance requires first choice)")
+                    f"carry expect_first (the four-state acceptance requires first choice)"
+                )
         if first is not None:
             with_first += 1
-        rows.append([source, layout, deployed, columns, keys, expect,
-                     first if first is not None else "-"])
+        rows.append([source, layout, deployed, columns, keys, expect, first if first is not None else "-"])
     print(
-        f"converted {len(rows)} playback cases "
-        f"({with_options} with options, {with_first} with expect_first)",
-        file=sys.stderr)
+        f"converted {len(rows)} playback cases ({with_options} with options, {with_first} with expect_first)",
+        file=sys.stderr,
+    )
     return rows
 
 
@@ -183,20 +182,20 @@ def main() -> int:
     parser.add_argument("--shared", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--require-first-for-options", action="store_true")
-    parser.add_argument("--option-group", default="simplification,zht,zh_tw,zh_hk",
-                        help="comma separated switch group every options object must list "
-                             "(empty disables the check)")
+    parser.add_argument(
+        "--option-group",
+        default="simplification,zht,zh_tw,zh_hk",
+        help="comma separated switch group every options object must list (empty disables the check)",
+    )
     arguments = parser.parse_args()
     group = {name for name in arguments.option_group.split(",") if name}
     try:
-        rows = build_rows(arguments.fixtures, arguments.shared,
-                          arguments.require_first_for_options, group)
+        rows = build_rows(arguments.fixtures, arguments.shared, arguments.require_first_for_options, group)
     except FixtureError as error:
         print(f"[cases] error: {error}", file=sys.stderr)
         return 3
     arguments.output.parent.mkdir(parents=True, exist_ok=True)
-    arguments.output.write_text(
-        "".join("\t".join(row) + "\n" for row in rows), encoding="utf-8")
+    arguments.output.write_text("".join("\t".join(row) + "\n" for row in rows), encoding="utf-8")
     print(f"wrote {arguments.output}", file=sys.stderr)
     return 0
 

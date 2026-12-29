@@ -5,6 +5,7 @@ LayoutManager probe: they splice the production cleanup out of SchemePackageDele
 compile it with the real LayoutManager and the real inventory sources, and drive a catalog on
 disk (damaged baseline, damaged-catalog writes, end-to-end prune with a failing save).
 """
+
 import sys
 import unittest
 
@@ -22,7 +23,7 @@ REQUIREMENTS_STUB = ROOT / "Tests/IOS/Fixtures/KeyboardSystemRequirementsProbe.s
 def member(text, opener):
     """One type member from its declaration opener through its closing brace at member indent."""
     begin = text.index(opener)
-    return text[begin:text.index("\n    }\n", begin) + len("\n    }\n")]
+    return text[begin : text.index("\n    }\n", begin) + len("\n    }\n")]
 
 
 def reconcile_block():
@@ -40,14 +41,18 @@ class SchemeDeletionCompositionCleanupTests(unittest.TestCase):
         manager = manager.replace("import LayoutKit\n", "").replace("import KeyboardCore\n", "")
         appearance = (ROOT / "Apps/HostApp/AppearanceManager.swift").read_text()
         queue = section(appearance, "enum HostConfigIOQueue {", "\n/// Unified")
-        harness = (SOURCE.replace("// QUEUE", queue).replace("// MANAGER", manager)
-                   .replace("// RECONCILE", reconcile_block()))
+        harness = (
+            SOURCE.replace("// QUEUE", queue).replace("// MANAGER", manager).replace("// RECONCILE", reconcile_block())
+        )
         with scratch_directory("scheme-deletion-cleanup") as directory:
             generated = directory / "SchemeDeletionCleanupProbe.swift"
             generated.write_text("import SwiftUI\n" + harness)
             binary = compile_swift(
-                directory, [generated, REQUIREMENTS_STUB, *INVENTORY_SOURCES], library=True,
-                dependencies=("KeyboardCore", "LayoutKit"))
+                directory,
+                [generated, REQUIREMENTS_STUB, *INVENTORY_SOURCES],
+                library=True,
+                dependencies=("KeyboardCore", "LayoutKit"),
+            )
             print(run([str(binary), *arguments]), end="")
 
     def test_prune_follows_installs_and_a_failed_save_is_repaired_by_the_next_call(self):
@@ -60,7 +65,7 @@ class SchemeDeletionCompositionCleanupTests(unittest.TestCase):
         self.probe("--damaged-catalog-write")
 
 
-SOURCE = r'''
+SOURCE = r"""
 import Foundation
 import KeyboardCore
 import LayoutKit
@@ -348,7 +353,7 @@ extension SchemeImportCenter {
         finish()
     }
 }
-'''
+"""
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 """External literal delivery must not retain its payload in repeat memory."""
+
 import sys
 import unittest
 

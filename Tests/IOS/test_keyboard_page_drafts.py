@@ -1,4 +1,5 @@
 """Real draft factory copies preserve author data. Key-face edits are LayoutKit XCTests."""
+
 import sys
 import unittest
 
@@ -20,7 +21,7 @@ def swift_declaration(source, opener):
         elif source[index] == "}":
             depth -= 1
             if depth == 0:
-                return source[start:index + 1]
+                return source[start : index + 1]
     raise AssertionError("unterminated declaration: " + opener[:60])
 
 
@@ -46,14 +47,30 @@ class KeyboardPageDraftTests(unittest.TestCase):
             fixture = directory / "KeyboardPageDraftProbe.swift"
             fixture.write_text(generated_fixture(FACTORY.read_text(encoding="utf-8")), encoding="utf-8")
             binary = directory / "probe"
-            run([
-                "xcrun", "swiftc", "-swift-version", "5", "-parse-as-library",
-                "-I", str(modules), "-L", str(modules),
-                "-module-cache-path", str(directory / "module-cache"),
-                "-lKeyboardCore", "-lLayoutKit",
-                "-Xlinker", "-rpath", "-Xlinker", str(modules),
-                str(fixture), "-o", str(binary),
-            ])
+            run(
+                [
+                    "xcrun",
+                    "swiftc",
+                    "-swift-version",
+                    "5",
+                    "-parse-as-library",
+                    "-I",
+                    str(modules),
+                    "-L",
+                    str(modules),
+                    "-module-cache-path",
+                    str(directory / "module-cache"),
+                    "-lKeyboardCore",
+                    "-lLayoutKit",
+                    "-Xlinker",
+                    "-rpath",
+                    "-Xlinker",
+                    str(modules),
+                    str(fixture),
+                    "-o",
+                    str(binary),
+                ]
+            )
             print(run([str(binary)]), end="")
 
 

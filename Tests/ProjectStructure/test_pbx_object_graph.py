@@ -62,16 +62,20 @@ class PBXObjectGraphTests(unittest.TestCase):
 
     def test_every_object_reference_resolves(self):
         keys = (
-            "fileRef", "productRef", "productReference", "package", "target",
-            "targetProxy", "buildConfigurationList", "baseConfigurationReference",
-            "remoteGlobalIDString", "containerPortal", "rootObject",
+            "fileRef",
+            "productRef",
+            "productReference",
+            "package",
+            "target",
+            "targetProxy",
+            "buildConfigurationList",
+            "baseConfigurationReference",
+            "remoteGlobalIDString",
+            "containerPortal",
+            "rootObject",
         )
-        keyed = re.findall(
-            rf"\b(?:{'|'.join(keys)}) = ({OBJECT_ID})\b", self.source
-        )
-        listed = re.findall(
-            rf"^\s*({OBJECT_ID})(?: /\*.*?\*/)?,$", self.source, re.MULTILINE
-        )
+        keyed = re.findall(rf"\b(?:{'|'.join(keys)}) = ({OBJECT_ID})\b", self.source)
+        listed = re.findall(rf"^\s*({OBJECT_ID})(?: /\*.*?\*/)?,$", self.source, re.MULTILINE)
         missing = sorted((set(keyed) | set(listed)) - self.objects.keys())
         self.assertEqual(missing, [], f"dangling PBX object references: {missing}")
 
@@ -98,14 +102,12 @@ class PBXObjectGraphTests(unittest.TestCase):
             if "isa = PBXBuildFile;" in body and value(body, "fileRef") is not None
         }
         shared_groups = [
-            body for body in self.objects.values()
+            body
+            for body in self.objects.values()
             if "isa = PBXGroup;" in body and value(body, "path") == "SharedKeyboard"
         ]
         self.assertEqual(len(shared_groups), 1)
-        shared_names = {
-            file_references[identifier]
-            for identifier in list_references(shared_groups[0], "children")
-        }
+        shared_names = {file_references[identifier] for identifier in list_references(shared_groups[0], "children")}
         disk_names = {path.name for path in (ROOT / "Apps/SharedKeyboard").glob("*.swift")}
         self.assertEqual(shared_names, disk_names)
 
@@ -127,9 +129,9 @@ class PBXObjectGraphTests(unittest.TestCase):
                     names.append(file_references[file_reference])
             target_sources[target_name] = collections.Counter(names)
 
-        self.assertEqual(set(target_sources),
-                         {"HostApp", "KeyboardExtension", "KeyboardPerformanceTests",
-                          "ScriptContractTests"})
+        self.assertEqual(
+            set(target_sources), {"HostApp", "KeyboardExtension", "KeyboardPerformanceTests", "ScriptContractTests"}
+        )
         for target_name in ("HostApp", "KeyboardExtension"):
             sources = target_sources[target_name]
             for shared_name in shared_names:
@@ -138,9 +140,7 @@ class PBXObjectGraphTests(unittest.TestCase):
         self.assertIn("KeyboardViewController.swift", extension_names)
         # Swift membership is what this gate has always checked; the extension also compiles the
         # shared C script bridge, which is asserted separately below.
-        extension_swift_sources = {
-            name for name in target_sources["KeyboardExtension"] if name.endswith(".swift")
-        }
+        extension_swift_sources = {name for name in target_sources["KeyboardExtension"] if name.endswith(".swift")}
         self.assertEqual(
             extension_swift_sources,
             shared_names | extension_names,
@@ -149,9 +149,9 @@ class PBXObjectGraphTests(unittest.TestCase):
             count = sum(
                 occurrences
                 for name, occurrences in target_sources["KeyboardExtension"].items()
-                if name.rsplit("/", 1)[-1] == shared_bridge_name)
-            self.assertEqual(
-                count, 1, f"KeyboardExtension: {shared_bridge_name}")
+                if name.rsplit("/", 1)[-1] == shared_bridge_name
+            )
+            self.assertEqual(count, 1, f"KeyboardExtension: {shared_bridge_name}")
         for extension_name in extension_names:
             self.assertEqual(target_sources["KeyboardExtension"][extension_name], 1, extension_name)
             self.assertEqual(target_sources["HostApp"][extension_name], 0, extension_name)

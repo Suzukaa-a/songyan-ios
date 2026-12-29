@@ -10,6 +10,7 @@ test does not read view source.
 
 Run: python3 Tests/IOS/test_tool_panel.py
 """
+
 import json
 import sys
 import unittest
@@ -20,7 +21,7 @@ TOOLKIT = ROOT / "Packages/ToolKit/Sources/ToolKit"
 PANEL = ROOT / "Apps/KeyboardExtension/ToolPanelPresentation.swift"
 CATALOG = ROOT / "Resources/Localizable.xcstrings"
 
-PROBE = r'''
+PROBE = r"""
 import Foundation
 
 struct FixedTool: TextTool {
@@ -234,7 +235,7 @@ if failures.isEmpty {
 print("FAILURES: \(failures.count)")
 exit(1)
 
-'''
+"""
 
 
 @unittest.skipUnless(sys.platform == "darwin", "requires macOS Swift")
@@ -251,17 +252,24 @@ class ToolPanelTests(unittest.TestCase):
             main = directory / "main.swift"
             main.write_text(PROBE, encoding="utf-8")
             binary = directory / "probe"
-            run([
-                "xcrun", "swiftc", "-swift-version", "5",
-                str(production), str(main), "-o", str(binary),
-            ])
+            run(
+                [
+                    "xcrun",
+                    "swiftc",
+                    "-swift-version",
+                    "5",
+                    str(production),
+                    str(main),
+                    "-o",
+                    str(binary),
+                ]
+            )
             output = run([str(binary)])
 
         self.assertNotIn("FAIL ", output, output)
         self.assertIn("PASS all", output, output)
 
-        keys = sorted(
-            {line.split("KEY:", 1)[1] for line in output.splitlines() if line.startswith("KEY:")})
+        keys = sorted({line.split("KEY:", 1)[1] for line in output.splitlines() if line.startswith("KEY:")})
         self.assertTrue(keys, "probe reported no user-facing strings")
         catalog = json.loads(CATALOG.read_text(encoding="utf-8"))["strings"]
         for key in keys:

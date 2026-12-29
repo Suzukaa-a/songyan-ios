@@ -1,4 +1,5 @@
 """Production shared store: compile once, run each scenario in a fresh process/root."""
+
 import sys
 import unittest
 
@@ -15,7 +16,8 @@ class KeyboardRecipeStoreTests(unittest.TestCase):
         source = cls.directory / "Production.swift"
         source.write_text(recipe_store_source(), encoding="utf-8")
         main = cls.directory / "main.swift"
-        main.write_text('''import Foundation
+        main.write_text(
+            """import Foundation
 let base = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 switch CommandLine.arguments[2] {
 case "selection": try selectionChecks(base)
@@ -29,7 +31,9 @@ case "layoutKeyboards": try layoutKeyboardsChecks(base)
 case "keyProfiles": try keyProfileChecks(base)
 default: fatalError("unknown store scenario")
 }
-''', encoding="utf-8")
+""",
+            encoding="utf-8",
+        )
         fixtures = sorted((ROOT / "Tests/IOS/Fixtures").glob("*-checks.swift"))
         cls.binary = compile_swift(cls.directory, [source, *fixtures, main])
 

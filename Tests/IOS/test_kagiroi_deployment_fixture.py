@@ -54,7 +54,9 @@ class KagiroiDeploymentFixtureTests(unittest.TestCase):
             output = root / "prepared"
             result = subprocess.run(
                 [sys.executable, str(SCRIPT), "--source", str(source), "--source-only", "--output", str(output)],
-                capture_output=True, text=True, check=False,
+                capture_output=True,
+                text=True,
+                check=False,
             )
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertEqual({"source"}, set(json.loads(result.stdout)))

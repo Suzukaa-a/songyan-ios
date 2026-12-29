@@ -11,6 +11,7 @@ listed in bridge-contracts-main.swift to that executable. All outputs are scratc
 Xcode selection uses DEVELOPER_DIR, then XCODE_DEV_DIR, then the system xcode-select
 setting.
 """
+
 import hashlib
 import json
 import os
@@ -37,31 +38,76 @@ stage = output / "swift"
 environment = os.environ.copy()
 if not environment.get("DEVELOPER_DIR") and environment.get("XCODE_DEV_DIR"):
     environment["DEVELOPER_DIR"] = environment["XCODE_DEV_DIR"]
-subprocess.run([
-    sys.executable, str(ROOT / "Tools/BuildRimeIOS/scripts/build-harness-resources.py"), str(stage), "--backend",
-], env=environment, check=True)
-sdk = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], env=environment, text=True).strip()
+subprocess.run(
+    [
+        sys.executable,
+        str(ROOT / "Tools/BuildRimeIOS/scripts/build-harness-resources.py"),
+        str(stage),
+        "--backend",
+    ],
+    env=environment,
+    check=True,
+)
+sdk = subprocess.check_output(
+    ["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], env=environment, text=True
+).strip()
 # The learning bridge C target (RimeLeversSupport) is a real SPM dependency of
 # RimeBridge; compile it for the simulator slice like the package would.
 support = output / "learning-support"
-subprocess.run([
-    "python3", str(ROOT / "Tools/BuildRimeIOS/scripts/build-learning-support.py"),
-    "--sdk", sdk, "--target", "arm64-apple-ios17.0-simulator",
-    "--kit-include-dir", str(frameworks / "Headers/RimeKit"),
-    "--output-dir", str(support),
-    "--cc", "xcrun --sdk iphonesimulator clang",
-], env=environment, check=True)
+subprocess.run(
+    [
+        "python3",
+        str(ROOT / "Tools/BuildRimeIOS/scripts/build-learning-support.py"),
+        "--sdk",
+        sdk,
+        "--target",
+        "arm64-apple-ios17.0-simulator",
+        "--kit-include-dir",
+        str(frameworks / "Headers/RimeKit"),
+        "--output-dir",
+        str(support),
+        "--cc",
+        "xcrun --sdk iphonesimulator clang",
+    ],
+    env=environment,
+    check=True,
+)
 executable = output / PROBE
-subprocess.run([
-    "xcrun", "--sdk", "iphonesimulator", "swiftc", "-swift-version", "5",
-    "-D", "SONGYAN_TEST_FAILPOINTS", "-sdk", sdk, "-target", "arm64-apple-ios17.0-simulator",
-    "-I", str(frameworks / "Headers"), "-module-cache-path", str(output / "module-cache"),
-    "-Xcc", f"-fmodule-map-file={support}/module/module.modulemap",
-    "-I", str(support / "module"),
-    str(archive), "-lc++", "-lz", "-liconv", "-lsqlite3",
-    str(ROOT / f"Tools/BuildRimeIOS/harness-mac/{PROBE}-main.swift"),
-    *map(str, sorted(stage.glob("*.swift"))),
-    str(support / "RimeLeversSupport.o"), "-o", str(executable),
-], env=environment, check=True)
+subprocess.run(
+    [
+        "xcrun",
+        "--sdk",
+        "iphonesimulator",
+        "swiftc",
+        "-swift-version",
+        "5",
+        "-D",
+        "SONGYAN_TEST_FAILPOINTS",
+        "-sdk",
+        sdk,
+        "-target",
+        "arm64-apple-ios17.0-simulator",
+        "-I",
+        str(frameworks / "Headers"),
+        "-module-cache-path",
+        str(output / "module-cache"),
+        "-Xcc",
+        f"-fmodule-map-file={support}/module/module.modulemap",
+        "-I",
+        str(support / "module"),
+        str(archive),
+        "-lc++",
+        "-lz",
+        "-liconv",
+        "-lsqlite3",
+        str(ROOT / f"Tools/BuildRimeIOS/harness-mac/{PROBE}-main.swift"),
+        *map(str, sorted(stage.glob("*.swift"))),
+        str(support / "RimeLeversSupport.o"),
+        "-o",
+        str(executable),
+    ],
+    env=environment,
+    check=True,
+)
 subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(executable)], check=True)
 print(executable)

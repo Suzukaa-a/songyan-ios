@@ -29,14 +29,26 @@ import sys
 EXPECTED = {
     "empty": {"hasText": 0, "selectedNil": 1, "beforeNil": 1, "afterNil": 1},
     "ascii-end": {
-        "hasText": 1, "beforeChars": 6, "beforeUTF16": 6, "selectedNil": 1, "afterNil": 1,
+        "hasText": 1,
+        "beforeChars": 6,
+        "beforeUTF16": 6,
+        "selectedNil": 1,
+        "afterNil": 1,
     },
     "ascii-middle": {
-        "beforeChars": 3, "beforeUTF16": 3, "afterChars": 3, "afterNil": 0,
+        "beforeChars": 3,
+        "beforeUTF16": 3,
+        "afterChars": 3,
+        "afterNil": 0,
     },
     "ascii-selection": {
-        "selectedNil": 0, "selectedChars": 3, "selectedUTF16": 3,
-        "beforeChars": 2, "beforeUTF16": 2, "afterChars": 1, "afterNil": 0,
+        "selectedNil": 0,
+        "selectedChars": 3,
+        "selectedUTF16": 3,
+        "beforeChars": 2,
+        "beforeUTF16": 2,
+        "afterChars": 1,
+        "afterNil": 0,
     },
     "cjk-end": {"beforeChars": 5, "beforeUTF16": 5, "afterNil": 1},
 }
@@ -44,9 +56,16 @@ EXPECTED = {
 # content-type fields, so the extension never runs there and a skip log cannot be observed. The
 # fixture therefore covers only the states a custom keyboard actually receives.
 FIELDS = (
-    "selectedNil", "selectedChars", "selectedUTF16",
-    "beforeNil", "beforeChars", "beforeUTF16",
-    "afterNil", "afterChars", "afterUTF16", "hasText",
+    "selectedNil",
+    "selectedChars",
+    "selectedUTF16",
+    "beforeNil",
+    "beforeChars",
+    "beforeUTF16",
+    "afterNil",
+    "afterChars",
+    "afterUTF16",
+    "hasText",
 )
 MARKER = re.compile(r"s0Probe inputFixture step=(\S+)")
 SAMPLE = re.compile(r"s0Probe context role=keyboardExtension event=(\S+)")
@@ -99,7 +118,7 @@ def main():
     step_results = []
     for position, (start, name) in enumerate(markers):
         end = markers[position + 1][0] if position + 1 < len(markers) else len(lines)
-        window = lines[start + 1:end]
+        window = lines[start + 1 : end]
         if name not in EXPECTED:
             fail(4, f"unknown fixture step {name!r}")
         samples = [line for line in window if SAMPLE.search(line) and sample_fields(line)]
@@ -107,8 +126,7 @@ def main():
             fail(5, f"step {name!r} has no complete context sample before the next step")
         actual = sample_fields(samples[0])
         mismatches = [
-            (key, value, actual.get(key)) for key, value in EXPECTED[name].items()
-            if actual.get(key) != value
+            (key, value, actual.get(key)) for key, value in EXPECTED[name].items() if actual.get(key) != value
         ]
         step_results.append((name, "matched" if not mismatches else "mismatch", mismatches))
 

@@ -32,10 +32,7 @@ def escape(chunk: bytes) -> str:
 
 
 def literals(data: bytes) -> str:
-    return "\n".join(
-        '"' + escape(data[index:index + CHUNK]) + '"'
-        for index in range(0, len(data), CHUNK)
-    )
+    return "\n".join('"' + escape(data[index : index + CHUNK]) + '"' for index in range(0, len(data), CHUNK))
 
 
 def main() -> int:

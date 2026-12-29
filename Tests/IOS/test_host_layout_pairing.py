@@ -1,6 +1,7 @@
 """The Host's pairing default for a newly added keyboard: the input language's own board (note the
 saved pairing is kept), resolved through the one shared policy rather than a second family table.
 The same resolved board also names the row, so a 41-key keyboard is never read as the 26-key shape."""
+
 import shutil
 import sys
 import unittest
@@ -16,7 +17,9 @@ LANGUAGES = ("zh-Hans", "zh-Hant", "ja")
 
 def production_source():
     text = COMPOSITION.read_text(encoding="utf-8")
-    return "import Foundation\nimport KeyboardCore\nimport LayoutKit\nimport CandidateKit\n\n" + section(text, START, END)
+    return "import Foundation\nimport KeyboardCore\nimport LayoutKit\nimport CandidateKit\n\n" + section(
+        text, START, END
+    )
 
 
 @unittest.skipUnless(sys.platform == "darwin", "requires the macOS Swift toolchain")
@@ -27,10 +30,17 @@ class HostLayoutPairingTests(unittest.TestCase):
         with scratch_directory("host-pairing") as directory:
             compiled = directory / "catalog"
             compiled.mkdir()
-            run([
-                "xcrun", "xcstringstool", "compile", str(CATALOG), "-o", str(compiled),
-                *[item for language in LANGUAGES for item in ("-l", language)],
-            ])
+            run(
+                [
+                    "xcrun",
+                    "xcstringstool",
+                    "compile",
+                    str(CATALOG),
+                    "-o",
+                    str(compiled),
+                    *[item for language in LANGUAGES for item in ("-l", language)],
+                ]
+            )
             source = directory / "Production.swift"
             source.write_text(production_source(), encoding="utf-8")
             probe = directory / "main.swift"
@@ -39,7 +49,8 @@ class HostLayoutPairingTests(unittest.TestCase):
             # from beside itself.
             shutil.copytree(ROOT / "Tests/IOS/Fixtures/pre-layout-keyboards", directory / "pre-layout-keyboards")
             binary = compile_swift(
-                directory, [source, probe], dependencies=("KeyboardCore", "LayoutKit", "CandidateKit"))
+                directory, [source, probe], dependencies=("KeyboardCore", "LayoutKit", "CandidateKit")
+            )
             output = run([str(binary), str(compiled)])
             print(output, end="")
 

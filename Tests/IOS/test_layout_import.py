@@ -1,4 +1,5 @@
 """Compile production LayoutManager and LayoutKit to exercise real asynchronous imports."""
+
 import sys
 import unittest
 
@@ -7,7 +8,7 @@ from swift_probe import CORE, ROOT, compile_swift, run, scratch_directory, secti
 # LayoutManager now reads the machine's keyboard-switch requirement through this shared helper.
 REQUIREMENTS_STUB = ROOT / "Tests/IOS/Fixtures/KeyboardSystemRequirementsProbe.swift"
 
-CHECKS = r'''
+CHECKS = r"""
 @MainActor enum SecurityScopeProbe {
     static var active = 0
     static var starts = 0
@@ -110,7 +111,7 @@ enum RimePaths {
         print("PASS: production background I/O, duplicate guard, budgets, error recovery and draft isolation")
     }
 }
-'''
+"""
 
 
 @unittest.skipUnless(sys.platform == "darwin", "requires the macOS Swift toolchain")
@@ -125,15 +126,22 @@ class LayoutImportTests(unittest.TestCase):
         appearance = (ROOT / "Apps/HostApp/AppearanceManager.swift").read_text()
         queue = section(appearance, "enum HostConfigIOQueue {", "\n/// Unified")
         gates = (CORE / "Support/RefreshCoordination.swift").read_text()
-        outcome = gates[gates.index("public enum StructuredRefreshOutcome {"):]
+        outcome = gates[gates.index("public enum StructuredRefreshOutcome {") :]
         sources = sorted((ROOT / "Packages/LayoutKit/Sources/LayoutKit").glob("*.swift"))
         with scratch_directory("layout-import") as directory:
             generated = directory / "LayoutImportProbe.swift"
             generated.write_text("import SwiftUI\n" + manager + "\n" + queue + "\n" + outcome + "\n" + CHECKS)
             binary = compile_swift(
                 directory,
-                [generated, REQUIREMENTS_STUB, CORE / "Support/LatestWinsReadGate.swift", CORE / "Support/SerialIOQueue.swift", *sources],
-                library=True)
+                [
+                    generated,
+                    REQUIREMENTS_STUB,
+                    CORE / "Support/LatestWinsReadGate.swift",
+                    CORE / "Support/SerialIOQueue.swift",
+                    *sources,
+                ],
+                library=True,
+            )
             runtime = directory / "runtime"
             runtime.mkdir()
             print(run([str(binary), str(runtime)]), end="")

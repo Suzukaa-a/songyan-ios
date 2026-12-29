@@ -8,6 +8,7 @@ Exit code: 0 all passed; 1 some failed.
 Without pyyaml, the deep YAML parse falls back to structural checks and is explicitly marked SKIP;
 run once under an interpreter with pyyaml for full YAML parse coverage.
 """
+
 import json
 import re
 import subprocess
@@ -79,8 +80,11 @@ COMPANIONS = {
 }
 ENGINE_SCHEMAS = {(QUANPIN, "qwerty26"): QUANPIN, (FLYPY, "qwerty26"): FLYPY, **COMPANIONS}
 EXPECTED = {sid + ".schema.yaml": (sid,) for sid in ENGINE_SCHEMAS.values()}
-check("package holds exactly the two schemes and their companions",
-      sorted(schema_text) == sorted(EXPECTED), str(sorted(schema_text)))
+check(
+    "package holds exactly the two schemes and their companions",
+    sorted(schema_text) == sorted(EXPECTED),
+    str(sorted(schema_text)),
+)
 # Every key a fixture code may contain, per encodings.tsv column.
 COLUMN_ALPHABETS = {
     "pinyin_26": set("abcdefghijklmnopqrstuvwxyz"),
@@ -111,21 +115,38 @@ for fname, text in schema_text.items():
         sp = schemas[fname].get("speller", {})
         sc = schemas[fname].get("schema", {})
         check(f"schema_id {fname}", sc.get("schema_id", "").endswith(fname[: -len(".schema.yaml")]), "")
-        check(f"translator.dictionary songyan_basic {fname}", tr.get("dictionary") == "songyan_basic", str(tr.get("dictionary")))
+        check(
+            f"translator.dictionary songyan_basic {fname}",
+            tr.get("dictionary") == "songyan_basic",
+            str(tr.get("dictionary")),
+        )
         check(f"translator.prism {fname}", tr.get("prism") == exp_prism, str(tr.get("prism")))
-        check(f"translator.user_dict songyan_shared {fname}", tr.get("user_dict") == "songyan_shared", str(tr.get("user_dict")))
+        check(
+            f"translator.user_dict songyan_shared {fname}",
+            tr.get("user_dict") == "songyan_shared",
+            str(tr.get("user_dict")),
+        )
         check(f"translator.db_class userdb {fname}", tr.get("db_class") == "userdb", str(tr.get("db_class")))
         eng = str(schemas[fname].get("engine", {}))
         check(f"no t9_processor/lua/opencc {fname}", not re.search(r"t9_processor|lua|opencc", eng, re.I), "")
     else:
         # structural fallback
-        check(f"translator.dictionary songyan_basic {fname} (struct)",
-              structural_get(text, "dictionary") == "songyan_basic", "")
+        check(
+            f"translator.dictionary songyan_basic {fname} (struct)",
+            structural_get(text, "dictionary") == "songyan_basic",
+            "",
+        )
         check(f"translator.prism {fname} (struct)", structural_get(text, "prism") == exp_prism, "")
-        check(f"translator.user_dict songyan_shared {fname} (struct)",
-              structural_get(text, "user_dict") == "songyan_shared", "")
-        check(f"no t9_processor/lua/opencc {fname}",
-              not re.search(r"t9_processor|lua|opencc", structural_engine(text), re.I), "")
+        check(
+            f"translator.user_dict songyan_shared {fname} (struct)",
+            structural_get(text, "user_dict") == "songyan_shared",
+            "",
+        )
+        check(
+            f"no t9_processor/lua/opencc {fname}",
+            not re.search(r"t9_processor|lua|opencc", structural_engine(text), re.I),
+            "",
+        )
 
 prisms_ok = True
 for fname in EXPECTED:
@@ -158,7 +179,11 @@ if default_path.exists():
         cv = structural_get(default_text, "config_version")
         check("default config_version present (struct)", bool(cv), str(cv))
         mpage = structural_get(default_text, "page_size")
-        check("default menu.page_size >= 1 (struct)", mpage is not None and mpage.isdigit() and int(mpage) >= 1, str(mpage))
+        check(
+            "default menu.page_size >= 1 (struct)",
+            mpage is not None and mpage.isdigit() and int(mpage) >= 1,
+            str(mpage),
+        )
     manifest_text = (BASIC / "manifest.yaml").read_text(encoding="utf-8")
     mdata, merr = load_yaml(BASIC / "manifest.yaml")
     if mdata is not None:
@@ -170,8 +195,11 @@ if default_path.exists():
 # script_translator does not read enable_sentence (1.17.0: only table_translator reads it);
 # the schema should not carry that key, which would mislead nine-key sentence composition.
 for fname, text in schema_text.items():
-    check(f"no enable_sentence key {fname}", not re.search(r"(?m)^\s*enable_sentence\s*:", text),
-          "script_translator ignores this key; only table_translator reads it")
+    check(
+        f"no enable_sentence key {fname}",
+        not re.search(r"(?m)^\s*enable_sentence\s*:", text),
+        "script_translator ignores this key; only table_translator reads it",
+    )
 
 # ---------------- four script states ----------------
 # One radio group per source scheme: the first member is the default (no conversion) and keeps the
@@ -194,22 +222,40 @@ def flow_list(text, key):
 
 for source in (QUANPIN, FLYPY):
     text = schema_text[source + ".schema.yaml"]
-    check(f"script states: one four-member group {source}",
-          flow_list(text, "options") == SCRIPT_STATES, str(flow_list(text, "options")))
-    check(f"script states: labels in order {source}",
-          flow_list(text, "states") == SCRIPT_STATE_LABELS, str(flow_list(text, "states")))
+    check(
+        f"script states: one four-member group {source}",
+        flow_list(text, "options") == SCRIPT_STATES,
+        str(flow_list(text, "options")),
+    )
+    check(
+        f"script states: labels in order {source}",
+        flow_list(text, "states") == SCRIPT_STATE_LABELS,
+        str(flow_list(text, "states")),
+    )
     reset = re.search(r"(?m)^[ \t]+reset:\s*(\d+)\s*$", text)
-    check(f"script states: default is the simplified first member {source}",
-          reset is not None and reset.group(1) == "0", reset.group(1) if reset else "missing")
+    check(
+        f"script states: default is the simplified first member {source}",
+        reset is not None and reset.group(1) == "0",
+        reset.group(1) if reset else "missing",
+    )
     filters = re.findall(r"(?m)^[ \t]*-\s*(simplifier@\w+)\s*$", structural_engine(text))
-    check(f"script states: one namespaced simplifier per converting member {source}",
-          filters == ["simplifier@" + name for name in STATE_CONVERSIONS], str(filters))
-    check(f"script states: no bare simplifier would convert the default {source}",
-          "    - simplifier\n" not in structural_engine(text), "")
+    check(
+        f"script states: one namespaced simplifier per converting member {source}",
+        filters == ["simplifier@" + name for name in STATE_CONVERSIONS],
+        str(filters),
+    )
+    check(
+        f"script states: no bare simplifier would convert the default {source}",
+        "    - simplifier\n" not in structural_engine(text),
+        "",
+    )
     for name, config in STATE_CONVERSIONS.items():
         section = yaml_section(text, name)
-        check(f"script states: {name} declares its own opencc config {source}",
-              f"option_name: {name}" in section and f"opencc_config: {config}" in section, section.strip()[:60])
+        check(
+            f"script states: {name} declares its own opencc config {source}",
+            f"option_name: {name}" in section and f"opencc_config: {config}" in section,
+            section.strip()[:60],
+        )
 
 # ---------------- dictionary ----------------
 raw_dict = (BASIC / "songyan_basic.dict.yaml").read_text(encoding="utf-8")
@@ -229,7 +275,11 @@ for line in raw_dict.splitlines():
         check("dict row cols==3", False, repr(line))
         continue
     dict_rows.append((cur, parts[0], parts[1]))
-check("dict char+word sections", any(c == "char" for c, _, _ in dict_rows) and any(c == "word" for c, _, _ in dict_rows), "")
+check(
+    "dict char+word sections",
+    any(c == "char" for c, _, _ in dict_rows) and any(c == "word" for c, _, _ in dict_rows),
+    "",
+)
 sylpat = re.compile(r"^[a-z]+( [a-z]+)*$")
 bad = [(t, p) for c, t, p in dict_rows if not sylpat.match(p)]
 check("dict codes all valid pinyin", not bad, str(bad[:3]))
@@ -308,24 +358,34 @@ for case in learning:
     exp14 = " ".join(to14(x) for x in exp26.split())
     exp_t9 = "".join(py2t9(s) for s in syls)
     lc = case["layouts"]
-    check(f"learning {case['word']} codes recompute",
-          lc.get("flypy26") == exp26 and lc.get("flypy14") == exp14
-          and lc.get("pinyin_26") == py and lc.get("t9") == exp_t9,
-          f"{lc} vs {exp26!r} {exp14!r} {exp_t9!r}")
+    check(
+        f"learning {case['word']} codes recompute",
+        lc.get("flypy26") == exp26
+        and lc.get("flypy14") == exp14
+        and lc.get("pinyin_26") == py
+        and lc.get("t9") == exp_t9,
+        f"{lc} vs {exp26!r} {exp14!r} {exp_t9!r}",
+    )
     missch = [ch for ch in case["word"] if ch not in char_texts_l]
     check(f"learning {case['word']} chars in dict", not missch, str(missch))
 play = json.loads((FIX / "playback_cases.json").read_text(encoding="utf-8"))
 STATEFUL_CASES = 5
-check("playback == 4 layouts x rows + declared script states",
-      len(play) == 4 * len(rows) + STATEFUL_CASES, f"{len(play)}")
-check("playback stats: 825 cases (788 simplified regression + 32 new dictionary entries + 5 states)",
-      len(play) == 825, str(len(play)))
+check(
+    "playback == 4 layouts x rows + declared script states", len(play) == 4 * len(rows) + STATEFUL_CASES, f"{len(play)}"
+)
+check(
+    "playback stats: 825 cases (788 simplified regression + 32 new dictionary entries + 5 states)",
+    len(play) == 825,
+    str(len(play)),
+)
 plain_cases = [case for case in play if "options" not in case]
 stateful_cases = [case for case in play if "options" in case]
-check("default playback cases keep the old shape",
-      not any("expect_first" in case for case in plain_cases), "")
-check("declared-state playback cases are exactly the expected count",
-      len(stateful_cases) == STATEFUL_CASES, str(len(stateful_cases)))
+check("default playback cases keep the old shape", not any("expect_first" in case for case in plain_cases), "")
+check(
+    "declared-state playback cases are exactly the expected count",
+    len(stateful_cases) == STATEFUL_CASES,
+    str(len(stateful_cases)),
+)
 play_bad = []
 for case in play:
     code = case["keys"]
@@ -348,26 +408,32 @@ for case in stateful_cases:
     options = case["options"]
     selected = [name for name, on in options.items() if on] if isinstance(options, dict) else []
     codes = {(case["keys"], case["keys_with_delim"])}
-    expected_codes = {
-        (py.replace(" ", ""), py.replace(" ", "'")) for py in enc_by_text.get(case["text"], [])
-    }
-    if (not isinstance(options, dict)
-            or sorted(options) != sorted(SCRIPT_STATES)
-            or not all(isinstance(on, bool) for on in options.values())
-            or len(selected) != 1
-            or selected[0] not in STATE_CONVERSIONS
-            or not isinstance(case.get("expect_first"), str) or not case["expect_first"]
-            or not isinstance(case.get("expect_text"), str) or not case["expect_text"]
-            or case["expect_first"] == case["text"]
-            or case["expect_text"] == case["text"]
-            or codes != expected_codes):
+    expected_codes = {(py.replace(" ", ""), py.replace(" ", "'")) for py in enc_by_text.get(case["text"], [])}
+    if (
+        not isinstance(options, dict)
+        or sorted(options) != sorted(SCRIPT_STATES)
+        or not all(isinstance(on, bool) for on in options.values())
+        or len(selected) != 1
+        or selected[0] not in STATE_CONVERSIONS
+        or not isinstance(case.get("expect_first"), str)
+        or not case["expect_first"]
+        or not isinstance(case.get("expect_text"), str)
+        or not case["expect_text"]
+        or case["expect_first"] == case["text"]
+        or case["expect_text"] == case["text"]
+        or codes != expected_codes
+    ):
         state_bad.append((case.get("keys"), case.get("options"), case.get("expect_first")))
         continue
     states_seen.add(selected[0])
-check("declared-state cases carry a complete state, expect_first and dictionary keys",
-      not state_bad, str(state_bad[:3]))
-check("declared-state cases cover every converting member",
-      states_seen == set(STATE_CONVERSIONS), str(sorted(states_seen)))
+check(
+    "declared-state cases carry a complete state, expect_first and dictionary keys", not state_bad, str(state_bad[:3])
+)
+check(
+    "declared-state cases cover every converting member",
+    states_seen == set(STATE_CONVERSIONS),
+    str(sorted(states_seen)),
+)
 
 # ---------------- generators deterministic ----------------
 before = (FIX / "encodings.tsv").read_text(encoding="utf-8")

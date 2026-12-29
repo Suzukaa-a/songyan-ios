@@ -1,4 +1,5 @@
 """Key feedback levels: preference bounds and defaults, and the per-level click assets."""
+
 import sys
 import unittest
 
@@ -10,19 +11,23 @@ SERVICE = ROOT / "Apps/SharedKeyboard/KeyboardFeedbackService.swift"
 def levels_and_preferences_source():
     """The level enum and preferences store; the UIKit/CoreHaptics service stays out."""
     text = SERVICE.read_text()
-    levels = text[text.index("public enum KeyboardFeedbackLevel"):
-                  text.index("// MARK: - Key feedback preferences")]
-    prefs = text[text.index("public enum KeyboardFeedbackPreferences"):
-                 text.index("// MARK: - Key click audio")]
+    levels = text[text.index("public enum KeyboardFeedbackLevel") : text.index("// MARK: - Key feedback preferences")]
+    prefs = text[text.index("public enum KeyboardFeedbackPreferences") : text.index("// MARK: - Key click audio")]
     # The shipped store reads the App Group suite, which a standalone probe lacks.
     store_line = "public static var defaults: UserDefaults { KeyboardRecipeStore.sharedDefaults() ?? .standard }"
     assert store_line in prefs, "preferences store anchor drifted"
-    prefs = prefs.replace(store_line, "static var defaultsOverride: UserDefaults?\n"
-                                     "    public static var defaults: UserDefaults { defaultsOverride ?? .standard }")
+    prefs = prefs.replace(
+        store_line,
+        "static var defaultsOverride: UserDefaults?\n"
+        "    public static var defaults: UserDefaults { defaultsOverride ?? .standard }",
+    )
     paths = (ROOT / "Apps/SharedKeyboard/RimePaths.swift").read_text()
-    overlay = "public enum SharedPreferences {" + paths.split("public enum SharedPreferences {", 1)[1].split("\n}\n", 1)[0]
-    store = ("import os\nenum KeyboardRecipeStore {\n"
-             "    nonisolated(unsafe) static var canWriteSharedContainer = true\n}\n")
+    overlay = (
+        "public enum SharedPreferences {" + paths.split("public enum SharedPreferences {", 1)[1].split("\n}\n", 1)[0]
+    )
+    store = (
+        "import os\nenum KeyboardRecipeStore {\n    nonisolated(unsafe) static var canWriteSharedContainer = true\n}\n"
+    )
     return levels + prefs + store + overlay + "\n}\n"
 
 

@@ -13,7 +13,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BUILDS = ROOT / ".local/ci/app-builds"
 # The keyboard extension links these packages; PackageManager is host-app only.
-EXTENSION_PACKAGES = ["AppearanceKit", "CandidateKit", "KeyboardCore", "LayoutKit", "QuickContentKit", "RimeBridge", "SkinKit"]
+EXTENSION_PACKAGES = [
+    "AppearanceKit",
+    "CandidateKit",
+    "KeyboardCore",
+    "LayoutKit",
+    "QuickContentKit",
+    "RimeBridge",
+    "SkinKit",
+]
 HOST_PACKAGES = [*EXTENSION_PACKAGES, "PackageManager"]
 
 

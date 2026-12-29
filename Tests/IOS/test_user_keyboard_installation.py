@@ -1,4 +1,5 @@
 """Actual host model and installation-status evaluator; storage is a fixture seam."""
+
 import sys
 import unittest
 
@@ -17,8 +18,12 @@ class UserKeyboardInstallationTests(unittest.TestCase):
         fixture = (ROOT / "Tests/IOS/Fixtures/UserKeyboardInstallation.swift").read_text()
         source = fixture.replace("// PRODUCTION_EVALUATOR", evaluator)
         source = source.replace("// PRODUCTION_CENTER", center)
-        source = source.replace("// PRODUCTION_DRAFT_CHANGES", draft_changes.replace("private var hasChanges", "var hasChanges"))
-        source = source.replace("// PRODUCTION_SAVE_ELIGIBILITY", can_save.replace("private var canSave", "var canSave"))
+        source = source.replace(
+            "// PRODUCTION_DRAFT_CHANGES", draft_changes.replace("private var hasChanges", "var hasChanges")
+        )
+        source = source.replace(
+            "// PRODUCTION_SAVE_ELIGIBILITY", can_save.replace("private var canSave", "var canSave")
+        )
         with scratch_directory("user-keyboard-installation") as directory:
             generated = directory / "InstallationProbe.swift"
             generated.write_text(source)

@@ -21,6 +21,7 @@ The view only ever COPIES public headers already present in --kit-include-dir;
 nothing under a prefix, the Vendored framework or this package is modified.
 A missing header or adapter source fails loudly instead of fabricating a stage.
 """
+
 import shlex
 import shutil
 import subprocess
@@ -44,13 +45,18 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--sdk", required=True, help="SDK path passed as -isysroot")
     parser.add_argument("--target", required=True, help="Clang target triple")
-    parser.add_argument("--kit-include-dir", required=True, type=Path,
-                        help="directory holding the original public librime headers (flat)")
-    parser.add_argument("--output-dir", required=True, type=Path,
-                        help="fresh stage directory for module map + object")
-    parser.add_argument("--cc", default="clang",
-                        help="C compiler command, whitespace-split (default: clang); "
-                             "e.g. --cc \"xcrun --sdk iphonesimulator clang\"")
+    parser.add_argument(
+        "--kit-include-dir",
+        required=True,
+        type=Path,
+        help="directory holding the original public librime headers (flat)",
+    )
+    parser.add_argument("--output-dir", required=True, type=Path, help="fresh stage directory for module map + object")
+    parser.add_argument(
+        "--cc",
+        default="clang",
+        help='C compiler command, whitespace-split (default: clang); e.g. --cc "xcrun --sdk iphonesimulator clang"',
+    )
     args = parser.parse_args()
     cc = shlex.split(args.cc)
 
@@ -73,21 +79,33 @@ def main():
         shutil.copyfile(kit_dir / name, view / name)
     shutil.copyfile(adapter_header, module_dir / "RimeLeversSupport.h")
     (module_dir / "module.modulemap").write_text(
-        "module RimeLeversSupport {\n"
-        "    header \"RimeLeversSupport.h\"\n"
-        "    export *\n"
-        "}\n")
+        'module RimeLeversSupport {\n    header "RimeLeversSupport.h"\n    export *\n}\n'
+    )
 
     output_object = out / "RimeLeversSupport.o"
-    subprocess.run([
-        *cc, "-std=c11", "-O2", "-fno-modules",
-        "-target", args.target, "-isysroot", args.sdk,
-        # The adapter's own header (quoted include) plus the scratch view that
-        # maps <RimeKit/rime_api.h> etc. onto the flat public headers.
-        "-I", str(SOURCE_DIR / "include"),
-        "-I", str(out / "rimekit-view"),
-        "-c", str(c_file), "-o", str(output_object),
-    ], check=True)
+    subprocess.run(
+        [
+            *cc,
+            "-std=c11",
+            "-O2",
+            "-fno-modules",
+            "-target",
+            args.target,
+            "-isysroot",
+            args.sdk,
+            # The adapter's own header (quoted include) plus the scratch view that
+            # maps <RimeKit/rime_api.h> etc. onto the flat public headers.
+            "-I",
+            str(SOURCE_DIR / "include"),
+            "-I",
+            str(out / "rimekit-view"),
+            "-c",
+            str(c_file),
+            "-o",
+            str(output_object),
+        ],
+        check=True,
+    )
     print(f"RimeLeversSupport ready: {output_object}")
     print(f"Swift import flags: -Xcc -fmodule-map-file={module_dir / 'module.modulemap'} -I {module_dir}")
 

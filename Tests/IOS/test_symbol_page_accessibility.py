@@ -1,4 +1,5 @@
 """Execute the production symbol tables, including phone-rail reachability."""
+
 import json
 import sys
 import unittest
@@ -13,17 +14,29 @@ class SymbolPageAccessibilityTests(unittest.TestCase):
         # Extract the real SymbolPageTable. It derives the order of "three left-rail items +
         # first-key rotation" from LayoutKit's BuiltinLayouts, so the probe below must compile the REAL
         # LayoutKit/KeyboardCore modules; a stand-in would not test the production ordering rules.
-        table = tables[tables.index("enum SymbolPageTable {"):]
-        catalog = json.loads((ROOT / "Packages/QuickContentKit/Sources/QuickContentKit/Resources/default-symbols.json")
-                             .read_text(encoding="utf-8"))
+        table = tables[tables.index("enum SymbolPageTable {") :]
+        catalog = json.loads(
+            (ROOT / "Packages/QuickContentKit/Sources/QuickContentKit/Resources/default-symbols.json").read_text(
+                encoding="utf-8"
+            )
+        )
         order = sorted(catalog["categories"], key=lambda c: (c["order"], c["id"]))
         library = ",\n".join(
-            "SymbolPageTable.LibraryCategory(id: %s, title: %s, symbols: [%s])" % (
-                json.dumps(c["id"]), json.dumps(c["name"], ensure_ascii=False),
-                ", ".join(json.dumps(i["text"], ensure_ascii=False) for i in catalog["items"]
-                          if i["category"] == c["id"]))
-            for c in order)
-        checks = "let defaultLibrary = [\n" + library + "\n]\n" + r'''
+            "SymbolPageTable.LibraryCategory(id: %s, title: %s, symbols: [%s])"
+            % (
+                json.dumps(c["id"]),
+                json.dumps(c["name"], ensure_ascii=False),
+                ", ".join(
+                    json.dumps(i["text"], ensure_ascii=False) for i in catalog["items"] if i["category"] == c["id"]
+                ),
+            )
+            for c in order
+        )
+        checks = (
+            "let defaultLibrary = [\n"
+            + library
+            + "\n]\n"
+            + r"""
 func literalValues(_ caps: [KeyCap]) -> [String] {
     caps.map { cap in
         guard case .literal(let text) = cap.action else {
@@ -203,7 +216,8 @@ for ascii in [false, true] {
                  "quick rail identities are stable")
 }
 print("symbol page and fixed phone rail behavior checks passed")
-'''
+"""
+        )
         with scratch_directory("symbol-page-accessibility") as directory:
             modules = production_modules()
             production = directory / "Production.swift"
@@ -211,12 +225,30 @@ print("symbol page and fixed phone rail behavior checks passed")
             main = directory / "main.swift"
             main.write_text("import KeyboardCore\nimport LayoutKit\n" + checks)
             binary = directory / "probe"
-            run(["xcrun", "swiftc", "-swift-version", "5",
-                 "-I", str(modules), "-L", str(modules),
-                 "-module-cache-path", str(directory / "module-cache"),
-                 "-lKeyboardCore", "-lLayoutKit",
-                 "-Xlinker", "-rpath", "-Xlinker", str(modules),
-                 str(production), str(main), "-o", str(binary)])
+            run(
+                [
+                    "xcrun",
+                    "swiftc",
+                    "-swift-version",
+                    "5",
+                    "-I",
+                    str(modules),
+                    "-L",
+                    str(modules),
+                    "-module-cache-path",
+                    str(directory / "module-cache"),
+                    "-lKeyboardCore",
+                    "-lLayoutKit",
+                    "-Xlinker",
+                    "-rpath",
+                    "-Xlinker",
+                    str(modules),
+                    str(production),
+                    str(main),
+                    "-o",
+                    str(binary),
+                ]
+            )
             print(run([str(binary)]), end="")
 
 

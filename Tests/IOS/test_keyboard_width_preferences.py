@@ -1,4 +1,5 @@
 """Exercise the production split-width and side-margin preferences without installing either iOS app."""
+
 import sys
 import unittest
 
@@ -13,7 +14,11 @@ class KeyboardWidthPreferencesTests(unittest.TestCase):
         policy = (ROOT / "Packages/CandidateKit/Sources/CandidateKit/KeyboardWideContentPolicy.swift").read_text()
         settings = "\n".join(line for line in policy.splitlines() if not line.startswith("import "))
         paths = (ROOT / "Apps/SharedKeyboard/RimePaths.swift").read_text()
-        overlay = "public enum SharedPreferences {" + paths.split("public enum SharedPreferences {", 1)[1].split("\n}\n", 1)[0] + "\n}"
+        overlay = (
+            "public enum SharedPreferences {"
+            + paths.split("public enum SharedPreferences {", 1)[1].split("\n}\n", 1)[0]
+            + "\n}"
+        )
         # The preferences store LayoutKit's split mode (its case list, not how it applies to a
         # layout) and middle gap, so the probe carries both.
         split_mode = (ROOT / "Packages/LayoutKit/Sources/LayoutKit/KeyboardSplitMode.swift").read_text()
@@ -23,7 +28,8 @@ class KeyboardWidthPreferencesTests(unittest.TestCase):
             + "}\n"
             + "\n".join(line for line in middle_gap.splitlines() if not line.startswith("import "))
         )
-        program = r'''
+        program = (
+            r"""
 import Foundation
 import os
 enum KeyboardSurfaceWidth { static let phoneMaximum = 600.0 }
@@ -33,7 +39,15 @@ enum KeyboardRecipeStore {
     nonisolated(unsafe) static var canWriteSharedContainer = true
 }
 extension Notification.Name { static let keyboardWidthChanged = Notification.Name("test.width") }
-''' + layout + "\n" + overlay + "\n" + settings + "\n" + preference + r'''
+"""
+            + layout
+            + "\n"
+            + overlay
+            + "\n"
+            + settings
+            + "\n"
+            + preference
+            + r"""
 let domain = KeyboardRecipeStore.groupID
 let store = UserDefaults(suiteName: domain)!
 defer { store.removePersistentDomain(forName: domain) }
@@ -69,7 +83,8 @@ store.removeObject(forKey: KeyboardWidthPreferences.sideMarginPercentKey)
 store.set(48, forKey: "keyboard.sideMargin.v1")
 precondition(KeyboardWidthPreferences.read(from: store).sideMarginPercent == 5)
 print("width preference checks passed")
-'''
+"""
+        )
         print(run_swift("", program, prefix="width-preferences"), end="")
 
 

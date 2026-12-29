@@ -36,9 +36,9 @@ class ScriptAddonUXContractTests(unittest.TestCase):
         view = self.read("Apps/HostApp/ScriptAddonCenterView.swift")
         self.assertIn("NavigationLink {", view)
         self.assertIn("ScriptAddonDetailView(center: center, addon: addon)", view)
-        self.assertIn("String(format: String(localized: \"启用 %@\")", view)
+        self.assertIn('String(format: String(localized: "启用 %@")', view)
         self.assertIn(".disabled(center.availabilityNote(addon) != nil)", view)
-        self.assertIn("String(localized: \"重新确认\")", view)
+        self.assertIn('String(localized: "重新确认")', view)
         self.assertIn(".accessibilityValue(", view)
 
     def test_large_type_actions_are_in_the_scrolling_content(self):
@@ -51,25 +51,25 @@ class ScriptAddonUXContractTests(unittest.TestCase):
         views = self.read("Apps/HostApp/ScriptAddonViews.swift")
         self.assertIn("struct ScriptAddonDetailView", views)
         self.assertIn("NavigationLink {\n                    ScriptAddonSettingsView", views)
-        self.assertIn("String(localized: \"重新确认\")", views)
+        self.assertIn('String(localized: "重新确认")', views)
         self.assertIn("脚本的设置和密钥也会一起删除，且无法撤销。", views)
 
     def test_try_run_result_has_no_fixed_clipping_height(self):
         views = self.read("Apps/HostApp/ScriptAddonViews.swift")
         self.assertNotIn("frame(maxHeight: 140)", views)
-        self.assertIn("String(localized: \"复制结果\")", views)
-        self.assertIn("String(localized: \"日志\")", views)
-        self.assertIn("String(localized: \"结果\")", views)
+        self.assertIn('String(localized: "复制结果")', views)
+        self.assertIn('String(localized: "日志")', views)
+        self.assertIn('String(localized: "结果")', views)
 
     def test_empty_editor_and_link_sheet_disable_or_explain(self):
         views = self.read("Apps/HostApp/ScriptAddonViews.swift")
         view = self.read("Apps/HostApp/ScriptAddonCenterView.swift")
-        self.assertIn("String(localized: \"插入最小示例\")", views)
-        self.assertIn("String(localized: \"在这里粘贴或编写脚本\")", views)
+        self.assertIn('String(localized: "插入最小示例")', views)
+        self.assertIn('String(localized: "在这里粘贴或编写脚本")', views)
         self.assertIn("只支持 HTTPS 链接；脚本只在这里下载一次，之后可在详情页检查更新。", view)
-        self.assertIn("String(localized: \"下载中…\")", view)
-        self.assertIn("String(localized: \"复制给 AI 的说明\")", view)
-        self.assertIn("String(localized: \"例子（不联网）\")", view)
+        self.assertIn('String(localized: "下载中…")', view)
+        self.assertIn('String(localized: "复制给 AI 的说明")', view)
+        self.assertIn('String(localized: "例子（不联网）")', view)
 
     def test_try_run_returns_the_failure_with_the_console_lines(self):
         bridge = self.read("Apps/HostApp/ScriptAddonBridge.swift")

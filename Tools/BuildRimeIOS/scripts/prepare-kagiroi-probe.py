@@ -27,7 +27,8 @@ def prepare(source: Path, binary: Path | None, output: Path) -> None:
                 else:
                     shutil.copytree(path, destination / path.name)
             elif path.is_file() and (
-                path.name.startswith("kagiroi") and path.suffix in (".yaml", ".txt")
+                path.name.startswith("kagiroi")
+                and path.suffix in (".yaml", ".txt")
                 or path.name in ("default.yaml", "punctuation.yaml", "key_bindings.yaml")
             ):
                 if path.name == "kagiroi.nico.dict.yaml":
@@ -60,10 +61,14 @@ def main() -> None:
     if args.prebuilt is not None and not (args.prebuilt / "build/kagiroi.table.bin").is_file():
         parser.error("prebuilt archive is missing build/kagiroi.table.bin")
     prepare(args.source, args.prebuilt, args.output)
-    print(json.dumps({
-        mode: sum(path.stat().st_size for path in (args.output / mode).rglob("*") if path.is_file())
-        for mode in (("source",) if args.source_only else ("source", "prebuilt"))
-    }))
+    print(
+        json.dumps(
+            {
+                mode: sum(path.stat().st_size for path in (args.output / mode).rglob("*") if path.is_file())
+                for mode in (("source",) if args.source_only else ("source", "prebuilt"))
+            }
+        )
+    )
 
 
 if __name__ == "__main__":

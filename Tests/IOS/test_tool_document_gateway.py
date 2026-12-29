@@ -7,6 +7,7 @@ deleteBackward) and counts the calls. This is a call-contract test, not an
 end-to-end run inside the keyboard extension; the live simulator text field still
 needs its own verification.
 """
+
 import sys
 import unittest
 
@@ -20,7 +21,7 @@ GATEWAY_SOURCES = (
     ROOT / "Apps/SharedKeyboard/KeyboardLog.swift",
 )
 
-PROBE = r'''
+PROBE = r"""
 import Foundation
 
 // The real panel protocol lives in the SwiftUI panel file, which cannot be compiled
@@ -440,7 +441,7 @@ if failures.isEmpty {
 }
 print("FAILURES: \(failures.count)")
 exit(1)
-'''
+"""
 
 
 @unittest.skipUnless(sys.platform == "darwin", "requires macOS Swift")
@@ -449,10 +450,7 @@ class ToolDocumentGatewayTests(unittest.TestCase):
         sources = sorted(TOOLKIT.glob("*.swift"))
         self.assertTrue(sources, "ToolKit sources missing")
         texts = [path.read_text(encoding="utf-8") for path in sources]
-        texts += [
-            path.read_text(encoding="utf-8").replace("import ToolKit\n", "")
-            for path in GATEWAY_SOURCES
-        ]
+        texts += [path.read_text(encoding="utf-8").replace("import ToolKit\n", "") for path in GATEWAY_SOURCES]
         # The gateway source now also holds ToolPanelDriver, which needs the panel's
         # presentation types (ToolPanelEntry) and the ToolPanelDriving contract above.
         presentation = (EXTENSION / "ToolPanelPresentation.swift").read_text(encoding="utf-8")
@@ -463,10 +461,18 @@ class ToolDocumentGatewayTests(unittest.TestCase):
             main = directory / "main.swift"
             main.write_text(PROBE, encoding="utf-8")
             binary = directory / "probe"
-            run([
-                "xcrun", "swiftc", "-swift-version", "5",
-                str(production), str(main), "-o", str(binary),
-            ])
+            run(
+                [
+                    "xcrun",
+                    "swiftc",
+                    "-swift-version",
+                    "5",
+                    str(production),
+                    str(main),
+                    "-o",
+                    str(binary),
+                ]
+            )
             output = run([str(binary)])
         self.assertIn("PASS all", output, output)
         self.assertNotIn("FAIL ", output, output)
