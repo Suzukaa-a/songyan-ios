@@ -1568,6 +1568,22 @@ void Test21_RepeatedHomophoneChoice() {
   std::printf("[PASS] Test21_RepeatedHomophoneChoice\n");
 }
 
+void Test22_RepairedRowKeepsTheTypedSyllables() {
+  auto lex = std::make_shared<InMemoryImeLexicon>();
+  const auto mode = InputMode::kPinyin26;
+  lex->AddWord(mode, {"ni", "hao"}, "你好", -1.f);
+  lex->AddWord(mode, {"ming", "tian"}, "明天", -1.f);
+  lex->AddWord(mode, {"ni"}, "你", -1.f);
+  lex->AddWord(mode, {"hao"}, "好", -1.f);
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", false));
+  assert(eng.InputString("nihoamingtian"));
+  auto s = eng.GetSnapshot(0, 8);
+  assert(FindCand(s, "你好明天") == 0 && s.candidates[0].is_typo_repaired);
+  assert(s.preedit == "ni hoa ming tian");
+  std::printf("[PASS] Test22_RepairedRowKeepsTheTypedSyllables\n");
+}
+
 }  // namespace
 
 int main() {
@@ -1597,6 +1613,7 @@ int main() {
   Test19_T9LongSentenceZeroKeystrokeCollapse();
   Test20_ExactPinyinWordEnding();
   Test21_RepeatedHomophoneChoice();
+  Test22_RepairedRowKeepsTheTypedSyllables();
   std::printf("ALL SONGYAN_IME TESTS PASSED.\n");
   return 0;
 }

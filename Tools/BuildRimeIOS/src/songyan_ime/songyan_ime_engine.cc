@@ -240,6 +240,25 @@ std::string FormatDisplayTokensWithSeparators(
   return out;
 }
 
+// Moves syllable spans of a corrected key string onto the keys as typed.
+// Keys outside the edit match from the front or from the back.
+void MapSpansToTypedKeys(std::string_view fixed, std::string_view typed,
+                         std::vector<std::pair<uint16_t, uint16_t>>& spans) {
+  const size_t same = size_t(
+      std::mismatch(fixed.begin(), fixed.end(), typed.begin(), typed.end()).first - fixed.begin());
+  uint16_t from = 0;
+  size_t kept = 0;
+  for (const auto& span : spans) {
+    const size_t back = fixed.size() - span.second;
+    const size_t end = back && span.second <= same ? span.second
+                       : back < typed.size() ? typed.size() - back : from;
+    if (end <= from) continue;
+    spans[kept++] = {from, static_cast<uint16_t>(end)};
+    from = static_cast<uint16_t>(end);
+  }
+  spans.resize(kept);
+}
+
 bool IsAmountKey(char key) {
   return (key >= '0' && key <= '9') || key == '.';
 }
@@ -2127,11 +2146,12 @@ void ImeEngine::DecodeViterbiAndCsw() {
                 size_t pos;
                 uint8_t depth;
                 std::array<uint16_t, 5> ids;
+                std::array<uint16_t, 5> ends;
                 float penalty;
               };
               std::vector<RFrame> rq;
               rq.reserve(64);
-              rq.push_back({rp, 0, {}, 0.0f});
+              rq.push_back({rp, 0, {}, {}, 0.0f});
               for (size_t qh = 0; qh < rq.size() && qh < 128; ++qh) {
                 const RFrame cur = rq[qh];
                 if (cur.pos >= m) continue;
@@ -2140,6 +2160,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
                   if (!rlat.strict_can_reach_end[e.end]) continue;
                   RFrame nxt = cur;
                   nxt.ids[cur.depth] = e.syllable_id;
+                  nxt.ends[cur.depth] = static_cast<uint16_t>(e.end);
                   nxt.depth = static_cast<uint8_t>(cur.depth + 1);
                   nxt.pos = e.end;
                   nxt.penalty += e.penalty;
@@ -2165,6 +2186,9 @@ void ImeEngine::DecodeViterbiAndCsw() {
                       bn.display_text.append(lexicon_->ConvertScript(entry.text));
                       bn.syllable_ids.insert(bn.syllable_ids.end(), nxt.ids.begin(),
                                              nxt.ids.begin() + nxt.depth);
+                      for (size_t si = 0; si < nxt.depth; ++si)
+                        bn.token_spans.emplace_back(
+                            si ? nxt.ends[si - 1] : static_cast<uint16_t>(rp), nxt.ends[si]);
                       bn.last_word = entry.text;
                       bn.score = score;
                       bn.has_cjk = true;
@@ -2186,9 +2210,11 @@ void ImeEngine::DecodeViterbiAndCsw() {
               const size_t take = std::min<size_t>(rdp[m].size(), 10);
               for (size_t ti = 0; ti < take; ++ti) {
                 BeamNode merged = std::move(rdp[m][ti]);
-                // Strictly display actual typed raw_input_ (preserving P0-1 invariant).
-                merged.display_tokens = {raw_input_};
-                merged.token_spans.clear();
+                // Show the typed keys, never the corrected ones.
+                MapSpansToTypedKeys(rc.keys, raw_input_, merged.token_spans);
+                merged.display_tokens.clear();
+                for (const auto& [from, to] : merged.token_spans)
+                  merged.display_tokens.push_back(raw_input_.substr(from, to - from));
                 merged.syl_pos_ids.clear();
                 push_beam(dp[n], std::move(merged));
               }
@@ -3594,6 +3620,8 @@ void ImeEngine::OfferT9Names() {
 }
 
 void ImeEngine::RefreshPreeditAndRail() {
+  // Ranking reorders the rows of the same keys.
+  const std::string shown = lm_rescored_ ? preedit_ : std::string();
   preedit_.clear();
   for (const auto& sp : confirmed_) preedit_.append(sp.text);
 
@@ -3638,7 +3666,12 @@ void ImeEngine::RefreshPreeditAndRail() {
       const auto& top = primary_candidates_[0];
       top1_frontier_syl = top.frontier_syllable_id;
       const bool covers_full_raw = (top.span_start == 0 && top.span_end == raw_input_.size());
-      if (covers_full_raw && !top.display_syllables.empty() && !top.is_english) {
+      // A repaired or completed row from the spelling index does not split the
+      // typed keys. Keep the syllables shown before ranking.
+      if (!shown.empty() && covers_full_raw && top.is_typo_repaired &&
+          top.display_syllables.empty() && config_.mode == InputMode::kPinyin26) {
+        preedit_ = shown;
+      } else if (covers_full_raw && !top.display_syllables.empty() && !top.is_english) {
         if (!preedit_.empty()) preedit_.push_back(' ');
         preedit_.append(top.display_syllables);
       } else if (covers_full_raw && !top.syllable_ids.empty() && !top.is_csw && !top.is_english &&

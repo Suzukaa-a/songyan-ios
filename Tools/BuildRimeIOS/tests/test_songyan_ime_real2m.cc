@@ -218,6 +218,28 @@ void CheckLongPersonalPhrase(SyImeEngine* eng, RimeSessionId sid, bool numeric) 
 
 // An adjacent number can form a different valid syllable. Keep the exact
 // readings first and allow a deliberate correction from the expanded menu.
+// Ranking may put a completed or repaired row first while a syllable is still
+// being typed. The spaces shown for the keys typed so far must not vanish.
+void CheckSpacesWhileTyping(SyImeEngine* eng) {
+  for (std::string_view words : {"zhe ge ye tai bo li zhen hao kan", "luo xia yu gu wu qi fei",
+                                 "hou liang zi mi ma he duo mo tai zhi neng ti"}) {
+    std::string keys;
+    for (char c : words) {
+      if (c == ' ') continue;
+      keys += c;
+      auto fast = TypeAndFastSnap(eng, keys);
+      SyImeSnapshot ranked{};
+      assert(syime_rescore_if_current(eng, fast.generation, 0, 24, &ranked) == 1);
+      assert(keys.size() < 7 || std::strchr(ranked.preedit, ' '));
+      syime_snapshot_free(&ranked);
+      syime_snapshot_free(&fast);
+    }
+    auto done = TypeAndFastSnap(eng, keys);
+    assert(done.preedit == words);
+    syime_snapshot_free(&done);
+  }
+}
+
 void CheckKeypadRepairsWithoutModel(SyImeEngine* eng, RimeSessionId sid) {
   assert(syime_bind_rime_session(eng, sid, 1));
   auto choices = TypeAndFastSnap(eng, "68394");
@@ -1054,6 +1076,7 @@ int main() {
     assert(session && syime_attach_sylm_session(eng, session) == 1);
 
     assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/0) == 1);
+    if (fs::exists(res_dir + "/dicts/songyan_spelling.syki")) CheckSpacesWhileTyping(eng);
     if (fs::exists(prebuilt_dir + "/songyan_pinyin.reverse.bin")) {
       auto suggestions = [&](const char* text, int start, int end) {
         char* raw = syime_copy_voice_choices_json(eng, sid, text, start, end, 8);
