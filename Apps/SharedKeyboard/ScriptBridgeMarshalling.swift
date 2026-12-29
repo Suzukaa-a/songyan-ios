@@ -8,13 +8,13 @@ import ScriptAddonKit
 enum ScriptBridgeMarshalling {
     /// Mirrors the shared C parser's header into `ScriptAddonKit`'s value type.
     static func declarations(from header: songyan_script_header) -> ScriptDeclarations {
-        let hosts =
+        let hosts: [String] =
             header.connects.map { connects in
                 (0..<header.connect_count).compactMap { index in
                     connects[index].map { String(cString: $0) }
                 }
             } ?? []
-        let settings =
+        let settings: [ScriptDeclarations.Setting] =
             header.settings.map { settingsPointer in
                 (0..<header.setting_count).map { index -> ScriptDeclarations.Setting in
                     let setting = settingsPointer[index]
@@ -24,7 +24,7 @@ enum ScriptBridgeMarshalling {
                         case SONGYAN_SCRIPT_SETTING_CHOICE: .choice
                         default: .text
                         }
-                    let options =
+                    let options: [String] =
                         setting.options.map { optionsPointer in
                             (0..<setting.option_count).compactMap { optionIndex in
                                 optionsPointer[optionIndex].map { String(cString: $0) }
@@ -37,7 +37,7 @@ enum ScriptBridgeMarshalling {
                         options: options)
                 }
             } ?? []
-        let secrets =
+        let secrets: [ScriptDeclarations.Secret] =
             header.secrets.map { secretsPointer in
                 (0..<header.secret_count).map { index in
                     let secret = secretsPointer[index]
