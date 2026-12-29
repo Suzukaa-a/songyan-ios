@@ -35,11 +35,11 @@ struct IdleToolbarSettingsView: View {
                         NavigationLink {
                             VoiceInputSettingsView()
                         } label: {
-                            Text("前往语音输入设置")
+                            Text("语音输入")
                         }
                         .accessibilityIdentifier("idleToolbar.voiceSettings")
                     } footer: {
-                        Text("语音输入当前已关闭，开启后才能在工具栏显示语音输入按钮。")
+                        Text("打开「语音输入」后才能显示麦克风。")
                     }
                 }
                 Section {

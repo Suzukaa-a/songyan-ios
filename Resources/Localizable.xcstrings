@@ -8154,29 +8154,6 @@
         }
       }
     },
-    "前往语音输入设置": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "音声入力設定を開く"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "前往语音输入设置"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "前往語音輸入設定"
-          }
-        }
-      }
-    },
     "前移": {
       "localizations": {
         "ja": {
@@ -18528,6 +18505,29 @@
         }
       }
     },
+    "打开「语音输入」后才能显示麦克风。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「音声入力」をオンにするとマイクを表示できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开「语音输入」后才能显示麦克风。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟「語音輸入」後才能顯示麥克風。"
+          }
+        }
+      }
+    },
     "打开后轻点「键盘」；也可以在「通用」→「键盘」→「键盘」中添加。": {
       "localizations": {
         "ja": {
@@ -27174,29 +27174,6 @@
         }
       }
     },
-    "模糊音 纠错 拼写 前后鼻音 平翘舌 拼音": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "あいまい音 補正 綴り ピンイン"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模糊音 纠错 拼写 前后鼻音 平翘舌 拼音"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模糊音 糾錯 拼寫 前後鼻音 平翹舌 拼音"
-          }
-        }
-      }
-    },
     "模糊音已保存，但键盘还没用上新设置，请再保存一次。": {
       "localizations": {
         "ja": {
@@ -33815,25 +33792,25 @@
         }
       }
     },
-    "脚本 扩展 插件 自动化 Lua": {
+    "脚本 扩展 插件 自动化": {
       "extractionState": "manual",
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "スクリプト 拡張 プラグイン 自動化 Lua"
+            "value": "スクリプト 拡張 プラグイン 自動化"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "脚本 扩展 插件 自动化 Lua"
+            "value": "脚本 扩展 插件 自动化"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "指令碼 擴充功能 外掛 自動化 Lua"
+            "value": "指令碼 擴充功能 外掛 自動化"
           }
         }
       }
@@ -35908,29 +35885,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "語音輸入 語音 麥克風 聽寫 辨識 語音模型 後處理"
-          }
-        }
-      }
-    },
-    "语音输入当前已关闭，开启后才能在工具栏显示语音输入按钮。": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "音声入力は現在オフです。ツールバーに音声入力ボタンを表示するには、先にオンにしてください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "语音输入当前已关闭，开启后才能在工具栏显示语音输入按钮。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "語音輸入當前已關閉，開啟後才能在工具欄顯示語音輸入按鈕。"
           }
         }
       }

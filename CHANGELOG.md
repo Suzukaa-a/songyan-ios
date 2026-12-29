@@ -33,6 +33,7 @@
 - 自定义布局只要有完整的 26 个字母，就能显示双拼提示。
 - 9 键左侧的常用标点增加到四个。
 - 输入网址时，空格旁边有「.」和「/」。
+- 设置搜索可以直接找到「语音输入」「输入方案」和「脚本」；未打开「语音输入」时，「工具栏」页会直接提供入口。
 - 移除「在网页上编辑外观」。
 
 ### 修复
@@ -84,6 +85,7 @@
 - Any custom layout with all 26 letters can show double pinyin hints.
 - The 9-key side column now shows four common punctuation marks.
 - Web address fields have "." and "/" beside the space bar.
+- Settings search now finds Voice Input, Input Schemes, and Scripts; Toolbar settings link to Voice Input while it is turned off.
 - Removed the web appearance editor.
 
 ### Fixed
