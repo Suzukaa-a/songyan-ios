@@ -1,0 +1,56 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: >-
+          (?x)^(
+            Packages/[^/]+/Vendored/|
+            Resources/EngineResources/opencc/|
+            Resources/Legal/licenses/|
+            Tools/BuildRimeIOS/patches/.*\.patch$
+          )
+      - id: end-of-file-fixer
+        exclude: >-
+          (?x)^(
+            Packages/[^/]+/Vendored/|
+            Resources/EngineResources/opencc/|
+            Resources/Legal/licenses/|
+            Tools/BuildRimeIOS/patches/.*\.patch$|
+            Tools/Script/tests/execution/cases/|
+            Tools/Localization/zh-Hant-overrides\.json$|
+            Songyan\.xcodeproj/|
+            Tests/IOS/Fixtures/|
+            Packages/.*/Tests/.*/Fixtures/|
+            .*\.xcstrings$
+          )
+      - id: check-merge-conflict
+      - id: check-yaml
+        exclude: >-
+          (?x)(
+            \.dict\.yaml$|
+            ^Packages/[^/]+/Vendored/
+          )
+      - id: check-json
+        exclude: ^Packages/[^/]+/Vendored/
+
+  - repo: local
+    hooks:
+      - id: swift-format-lint
+        name: swift-format lint (--strict)
+        entry: xcrun swift-format lint --strict --configuration .swift-format
+        language: system
+        files: ^(Apps|Packages|Tools|Tests)/.*\.swift$
+        exclude: ^Packages/[^/]+/Vendored/
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck
+        language: system
+        files: \.sh$
+        exclude: ^Packages/[^/]+/Vendored/
+      - id: ruff-check
+        name: ruff check
+        entry: ruff check
+        language: system
+        types: [python]
+        exclude: ^Packages/[^/]+/Vendored/

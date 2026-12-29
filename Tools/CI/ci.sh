@@ -109,14 +109,16 @@ run_ruff() {
   elif command -v pipx >/dev/null 2>&1; then
     pipx run ruff "$@"
   else
-    missing_tool ruff
+    missing_tool ruff "Install ruff (e.g. 'brew install ruff', 'uv tool install ruff', or 'pipx install ruff')."
   fi
 }
 
-# A missing optional linter is skipped locally but fails on CI.
+# Fail closed when a required linter is missing so local lint matches CI.
 missing_tool() {
-  printf 'warning: %s is not installed; skipping it.\n' "$1" >&2
-  [[ -z "${CI:-}" ]]
+  local tool="$1"
+  local hint="$2"
+  printf 'error: %s is not installed. %s\n' "$tool" "$hint" >&2
+  return 1
 }
 
 lint() {
@@ -125,7 +127,7 @@ lint() {
   if command -v shellcheck >/dev/null 2>&1; then
     tracked '*.sh' | xargs -0 shellcheck
   else
-    missing_tool shellcheck
+    missing_tool shellcheck "Install shellcheck (e.g. 'brew install shellcheck')."
   fi
   run_ruff check .
 }
