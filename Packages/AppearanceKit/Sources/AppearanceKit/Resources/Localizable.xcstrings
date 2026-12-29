@@ -20,6 +20,12 @@
             "state": "translated",
             "value": "系統預設"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System default"
+          }
         }
       }
     },
@@ -41,6 +47,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 副本"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ copy"
           }
         }
       }
@@ -64,6 +76,12 @@
             "state": "translated",
             "value": "松煙墨韻"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pine Ink"
+          }
         }
       }
     },
@@ -85,6 +103,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "墨夜"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ink Night"
           }
         }
       }
@@ -108,6 +132,12 @@
             "state": "translated",
             "value": "青竹"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bamboo"
+          }
         }
       }
     },
@@ -129,6 +159,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "暖紙"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warm Paper"
           }
         }
       }
@@ -152,6 +188,12 @@
             "state": "translated",
             "value": "星河"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Galaxy"
+          }
         }
       }
     },
@@ -173,6 +215,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "薄暮"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dusk"
           }
         }
       }
@@ -196,6 +244,12 @@
             "state": "translated",
             "value": "外觀檔案超過 256KB，請刪掉一些內容後再試。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The appearance file is larger than 256 KB. Remove some content and try again."
+          }
         }
       }
     },
@@ -217,6 +271,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "外觀檔案的內容無法讀取，請檢查檔案後再試。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The appearance file could not be read. Check the file and try again."
           }
         }
       }
@@ -240,6 +300,12 @@
             "state": "translated",
             "value": "只支援版本 %1$@ 的外觀檔案，請檢查檔案。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only version %1$@ appearance files are supported. Check the file."
+          }
         }
       }
     },
@@ -261,6 +327,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "外觀檔案裡有不支援的欄位「%1$@」，請檢查檔案。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The appearance file contains an unsupported field \"%1$@\". Check the file."
           }
         }
       }
@@ -284,6 +356,12 @@
             "state": "translated",
             "value": "外觀檔案缺少標識，請檢查檔案。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The appearance file is missing an ID. Check the file."
+          }
         }
       }
     },
@@ -305,6 +383,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "外觀檔案缺少名稱，請檢查檔案。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The appearance file is missing a name. Check the file."
           }
         }
       }
@@ -328,6 +412,12 @@
             "state": "translated",
             "value": "外觀檔案必須同時包含皮膚和候選列，請檢查檔案。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The appearance file must include both a skin and a candidate bar. Check the file."
+          }
         }
       }
     },
@@ -349,6 +439,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "外觀檔案裡有一項值無效（%1$@），請檢查檔案。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The appearance file contains an invalid value (%1$@). Check the file."
           }
         }
       }
@@ -372,6 +468,12 @@
             "state": "translated",
             "value": "外觀專案與皮膚不是同一個標識（%1$@），請檢查檔案。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The appearance item and skin do not share the same ID (%1$@). Check the file."
+          }
         }
       }
     },
@@ -393,6 +495,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "外觀專案與候選列不是同一個標識（%1$@），請檢查檔案。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The appearance item and candidate bar do not share the same ID (%1$@). Check the file."
           }
         }
       }
@@ -416,6 +524,12 @@
             "state": "translated",
             "value": "皮膚不屬於這個外觀專案（%1$@），請檢查檔案。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The skin does not belong to this appearance item (%1$@). Check the file."
+          }
         }
       }
     },
@@ -437,6 +551,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "候選列不屬於這個外觀專案（%1$@），請檢查檔案。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The candidate bar does not belong to this appearance item (%1$@). Check the file."
           }
         }
       }
@@ -460,6 +580,12 @@
             "state": "translated",
             "value": "外觀檔案裡的作者需要是文字，請檢查檔案。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The author field in the appearance file must be text. Check the file."
+          }
         }
       }
     },
@@ -481,6 +607,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "外觀檔案的深淺色設定無效，請填寫 system、light 或 dark。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid light/dark appearance setting. Use system, light, or dark."
           }
         }
       }
@@ -504,6 +636,12 @@
             "state": "translated",
             "value": "只能匯入本機的普通檔案，請重新選擇檔案。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only local regular files can be imported. Choose a file again."
+          }
         }
       }
     },
@@ -525,6 +663,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "這個檔案無法讀取，請選擇普通檔案。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file cannot be read. Choose a regular file."
           }
         }
       }
@@ -548,6 +692,12 @@
             "state": "translated",
             "value": "這是快照檔案（選擇與內容），請分別匯入皮膚、候選列或外觀專案檔案。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is a snapshot file (selection and content). Import a skin, candidate bar, or appearance item file instead."
+          }
         }
       }
     },
@@ -569,6 +719,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法辨識這個檔案，請選擇皮膚、候選列或外觀專案檔案。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unrecognized file. Choose a skin, candidate bar, or appearance item file."
           }
         }
       }
@@ -592,6 +748,12 @@
             "state": "translated",
             "value": "檔名與外觀專案標識不一致（%1$@），請重新匯出後再匯入。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file name does not match the appearance ID (%1$@). Export and import again."
+          }
         }
       }
     },
@@ -613,6 +775,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "外觀檔名無效，請重新選擇檔案。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid appearance file name. Choose a file again."
           }
         }
       }
@@ -636,6 +804,12 @@
             "state": "translated",
             "value": "無法讀取外觀檔案，請選擇普通檔案。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to read the appearance file. Choose a regular file."
+          }
         }
       }
     },
@@ -657,6 +831,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "「系統預設」是內建外觀，請先複製再編輯。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"System default\" is built in. Duplicate it before editing."
           }
         }
       }
@@ -680,6 +860,12 @@
             "state": "translated",
             "value": "已存在相同標識的外觀專案，請取代或另存為副本。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An appearance item with the same ID already exists. Replace it or save as a copy."
+          }
         }
       }
     },
@@ -701,6 +887,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "外觀專案標識無效，請檢查檔案。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid appearance item ID. Check the file."
           }
         }
       }
@@ -724,6 +916,12 @@
             "state": "translated",
             "value": "「系統預設」無法刪除。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"System default\" cannot be deleted."
+          }
         }
       }
     },
@@ -745,6 +943,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "未找到外觀專案（%1$@），請重新整理後再試。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appearance item not found (%1$@). Refresh and try again."
           }
         }
       }
@@ -768,6 +972,12 @@
             "state": "translated",
             "value": "外觀快照過大，請重新應用一次外觀。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The appearance snapshot is too large. Reapply the appearance."
+          }
         }
       }
     },
@@ -789,6 +999,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "外觀快照格式無效，請重新應用一次外觀。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The appearance snapshot format is invalid. Reapply the appearance."
           }
         }
       }
@@ -812,6 +1028,12 @@
             "state": "translated",
             "value": "外觀快照內容不一致，請重新應用一次外觀。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The appearance snapshot content does not match. Reapply the appearance."
+          }
         }
       }
     },
@@ -834,6 +1056,12 @@
             "state": "translated",
             "value": "外觀快照不一致：當前所選與內容不是同一個外觀專案，請重新應用一次外觀。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appearance snapshot mismatch: the selected item does not match the content. Reapply the appearance."
+          }
         }
       }
     },
@@ -855,6 +1083,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "外觀快照不一致：皮膚與候選列不匹配（%1$@），請重新應用一次外觀。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appearance snapshot mismatch: skin and candidate bar do not match (%1$@). Reapply the appearance."
           }
         }
       }

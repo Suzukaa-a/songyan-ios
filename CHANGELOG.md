@@ -19,6 +19,7 @@
 - 「键盘布局」可以设置 14 键、18 键和 9 键哪些编码合用一个键。
 - 「页面库」可以编辑内置页面，也可以恢复默认。
 - 英文模式会记住你打过的单词，拼错时给出建议。
+- 完整的英文界面本地化，覆盖主 App、键盘扩展与全部内置组件。
 
 ### 改进
 
@@ -58,6 +59,7 @@
 - Offline dictation in Voice Input. Turn on Offline recognition to download the model (about 694 MB), then hold the toolbar microphone to speak. Release to finish, slide up to keep recording, or slide down to cancel.
 - Insert dictation immediately or review it first. Uncertain words are highlighted; tap one to pick another.
 - Space around English (off by default): put a space on each side of English words in Chinese dictation.
+- Complete English localization across the host app, keyboard extension, and all built-in packages.
 - Type Chinese and English together on 9-key, 14-key and 18-key layouts.
 - Glide typing (off by default): with Songyan Pinyin, slide across the letters to type full pinyin, double pinyin or English.
 - Post-commit undo (off by default): take back the word you just inserted and choose again.

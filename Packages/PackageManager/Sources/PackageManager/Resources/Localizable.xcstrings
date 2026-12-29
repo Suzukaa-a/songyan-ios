@@ -20,6 +20,12 @@
             "state": "translated",
             "value": "輸入方案的字母表無法適配緊湊鍵盤配置"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input scheme's alphabet cannot be adapted to a compact keyboard layout"
+          }
         }
       }
     },
@@ -41,6 +47,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法檢查辨識規則：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to check recognizer rules: %1$@"
           }
         }
       }
@@ -64,6 +76,12 @@
             "state": "translated",
             "value": "方案編譯檔案格式不正確：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid compiled scheme file format: %1$@"
+          }
         }
       }
     },
@@ -85,6 +103,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "方案編譯檔案的方案標識不符：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compiled scheme file ID mismatch: %1$@"
           }
         }
       }
@@ -108,6 +132,12 @@
             "state": "translated",
             "value": "方案編譯檔案缺少主轉換器配置或詞典：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compiled scheme file is missing main translator configuration or dictionary: %1$@"
+          }
         }
       }
     },
@@ -129,6 +159,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "方案編譯檔案不是 UTF-8 編碼：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compiled scheme file is not UTF-8 encoded: %1$@"
           }
         }
       }
@@ -152,6 +188,12 @@
             "state": "translated",
             "value": "方案編譯檔案超過大小限制：%1$@（%2$ld 位元組）"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compiled scheme file exceeds size limit: %1$@ (%2$ld bytes)"
+          }
         }
       }
     },
@@ -173,6 +215,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "方案編譯檔案解析失敗：%1$@：%2$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to parse compiled scheme file: %1$@: %2$@"
           }
         }
       }
@@ -196,6 +244,12 @@
             "state": "translated",
             "value": "輸入方案缺少預設主轉換器，無法自動適配"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input scheme is missing a default main translator and cannot be adapted automatically"
+          }
         }
       }
     },
@@ -217,6 +271,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入方案不是可自動適配的拼音或雙拼配置"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input scheme is not an auto-adaptable pinyin or shuangpin configuration"
           }
         }
       }
@@ -240,6 +300,12 @@
             "state": "translated",
             "value": "輸入方案不是可自動適配的碼錶配置"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input scheme is not an auto-adaptable table configuration"
+          }
         }
       }
     },
@@ -261,6 +327,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法重新讀取輸入方案以新增展示能力"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to reread the input scheme to add display capabilities"
           }
         }
       }
@@ -284,6 +356,12 @@
             "state": "translated",
             "value": "碼錶適配方案缺少必要資料"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The table-adapted scheme is missing required data"
+          }
         }
       }
     },
@@ -305,6 +383,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ · %2$@鍵適配"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@-key"
           }
         }
       }
@@ -328,6 +412,12 @@
             "state": "translated",
             "value": "輸入方案包標識無效"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid input scheme package ID"
+          }
         }
       }
     },
@@ -349,6 +439,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入方案路徑無效：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid input scheme path: %1$@"
           }
         }
       }
@@ -372,6 +468,12 @@
             "state": "translated",
             "value": "無法確認要刪除的輸入方案，未作任何更改。請返回列表後重試。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to verify the input scheme to delete. Nothing was changed. Return to the list and try again."
+          }
         }
       }
     },
@@ -393,6 +495,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "刪除未完成。請返回列表核對後再操作。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletion did not complete. Return to the list, verify, and try again."
           }
         }
       }
@@ -416,6 +524,12 @@
             "state": "translated",
             "value": "安裝目錄不存在"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation directory does not exist"
+          }
         }
       }
     },
@@ -437,6 +551,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "目標不是安裝目錄"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target is not an installation directory"
           }
         }
       }
@@ -460,6 +580,12 @@
             "state": "translated",
             "value": "目標不在安裝目錄內"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target is not inside the installation directory"
+          }
         }
       }
     },
@@ -481,6 +607,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "目標指向安裝目錄之外"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target points outside the installation directory"
           }
         }
       }
@@ -504,6 +636,12 @@
             "state": "translated",
             "value": "刪除暫存區不可用：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletion staging area is unavailable: %1$@"
+          }
         }
       }
     },
@@ -525,6 +663,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "暫時無法刪除這個輸入方案，未作任何更改。請稍後重試。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to delete this input scheme right now. Nothing was changed. Try again later."
           }
         }
       }
@@ -548,6 +692,12 @@
             "state": "translated",
             "value": "官方原始檔索引被截斷：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Official source file index was truncated: %1$@"
+          }
         }
       }
     },
@@ -569,6 +719,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "依賴項 %1$@ 沒有唯一可用的官方來源；請在來源列表中明確新增提供該檔案的倉庫。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dependency %1$@ has no unique official provider; explicitly add the repository that provides this file to the source list."
           }
         }
       }
@@ -592,6 +748,12 @@
             "state": "translated",
             "value": "輸入方案依賴層級過多（超過 16 層）；請檢查是否存在迴圈依賴"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input scheme dependency chain is too deep (more than 16 levels); check for circular dependencies"
+          }
         }
       }
     },
@@ -613,6 +775,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在下載官方依賴：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading official dependency: %1$@"
           }
         }
       }
@@ -636,6 +804,12 @@
             "state": "translated",
             "value": "正在查詢官方依賴列表…"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Querying official dependency list…"
+          }
         }
       }
     },
@@ -657,6 +831,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "內建輸入方案的檔案不相容：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in input scheme file is incompatible: %1$@"
           }
         }
       }
@@ -680,6 +860,12 @@
             "state": "translated",
             "value": "%1$@:%2$@ 列數不符合規範或缺少顯式拼音"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@:%2$@ has invalid column count or is missing explicit pinyin"
+          }
         }
       }
     },
@@ -701,6 +887,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "不支援複雜的 YAML 格式或別名：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Complex YAML syntax or aliases are not supported: %1$@"
           }
         }
       }
@@ -724,6 +916,12 @@
             "state": "translated",
             "value": "空詞條"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty entry"
+          }
         }
       }
     },
@@ -745,6 +943,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "詞庫為空或超過 200 萬條"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictionary is empty or exceeds 2,000,000 entries"
           }
         }
       }
@@ -768,6 +972,12 @@
             "state": "translated",
             "value": "%1$@:%2$@ 字數與注音不一致"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@:%2$@ character count does not match syllable count"
+          }
         }
       }
     },
@@ -789,6 +999,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "詞庫檔案超過大小限制"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictionary file exceeds the size limit"
           }
         }
       }
@@ -812,6 +1028,12 @@
             "state": "translated",
             "value": "詞庫引用存在迴圈依賴（import_tables）：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Circular dictionary reference (import_tables): %1$@"
+          }
         }
       }
     },
@@ -833,6 +1055,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "詞庫檢查未透過：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictionary validation failed: %1$@"
           }
         }
       }
@@ -856,6 +1084,12 @@
             "state": "translated",
             "value": "%1$@ 必須是字串列表"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ must be a list of strings"
+          }
         }
       }
     },
@@ -877,6 +1111,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "還需要新增這些詞庫檔案：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These additional dictionary files are required: %1$@"
           }
         }
       }
@@ -900,6 +1140,12 @@
             "state": "translated",
             "value": "缺少 Rime 詞典頭結束標記「...」：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Missing Rime dictionary header end marker \"...\": %1$@"
+          }
         }
       }
     },
@@ -921,6 +1167,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "詞典缺少名稱宣告（name）：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictionary is missing a name declaration (name): %1$@"
           }
         }
       }
@@ -944,6 +1196,12 @@
             "state": "translated",
             "value": "%1$@:%2$@ 只支援漢字詞條（不支援：%3$@）"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@:%2$@ only supports Chinese character entries (unsupported: %3$@)"
+          }
         }
       }
     },
@@ -965,6 +1223,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "已安裝的內容不是詞庫"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed item is not a dictionary"
           }
         }
       }
@@ -988,6 +1252,12 @@
             "state": "translated",
             "value": "檔案不是 UTF-8 文字：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File is not UTF-8 text: %1$@"
+          }
         }
       }
     },
@@ -1009,6 +1279,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "這裡只能匯入 .dict.yaml 詞庫檔案；輸入方案請在「新增輸入方案」中匯入"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only .dict.yaml dictionary files can be imported here; import input schemes in \"Add input scheme\""
           }
         }
       }
@@ -1032,6 +1308,12 @@
             "state": "translated",
             "value": "暫不支援按原始順序排序的詞庫（sort: original），請使用按詞頻排序的詞庫"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictionaries sorted by original order (sort: original) are not supported yet; use a frequency-sorted dictionary"
+          }
         }
       }
     },
@@ -1053,6 +1335,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "此詞庫依賴預設詞表（use_preset_vocabulary），暫不支援；請使用包含完整拼音和詞頻的詞庫"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictionaries using a preset vocabulary (use_preset_vocabulary) are not supported yet; use a dictionary with full pinyin and frequencies"
           }
         }
       }
@@ -1076,6 +1364,12 @@
             "state": "translated",
             "value": "單個詞庫超過 200 萬條"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A single dictionary exceeds 2,000,000 entries"
+          }
         }
       }
     },
@@ -1097,6 +1391,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "一次最多選擇 128 個檔案，且檔名不能重複"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select at most 128 files at once, with unique file names"
           }
         }
       }
@@ -1120,6 +1420,12 @@
             "state": "translated",
             "value": "詞庫檔案合計超過 64 MiB"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total size of dictionary files exceeds 64 MiB"
+          }
         }
       }
     },
@@ -1141,6 +1447,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "拼音「%1$@」無法辨識（%2$@）；僅支援全拼詞庫，形碼、雙拼、輔碼詞庫無法直接匯入。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unrecognized pinyin \"%1$@\" (%2$@); only full pinyin dictionaries are supported—shape-code, shuangpin, and auxiliary-code dictionaries cannot be imported directly."
           }
         }
       }
@@ -1164,6 +1476,12 @@
             "state": "translated",
             "value": "不安全的相對路徑：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsafe relative path: %1$@"
+          }
         }
       }
     },
@@ -1185,6 +1503,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "暫不支援這個詞庫：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This dictionary is not supported yet: %1$@"
           }
         }
       }
@@ -1208,6 +1532,12 @@
             "state": "translated",
             "value": "詞庫只能包含「詞語、拼音、詞頻」三列，暫不支援自動注音與輔助碼"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictionaries may only contain three columns (word, pinyin, frequency); automatic readings and auxiliary codes are not supported yet"
+          }
         }
       }
     },
@@ -1229,6 +1559,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "不支援的詞典頭欄位 %1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported dictionary header field %1$@"
           }
         }
       }
@@ -1252,6 +1588,12 @@
             "state": "translated",
             "value": "不支援的 YAML 語法：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported YAML syntax: %1$@"
+          }
         }
       }
     },
@@ -1273,6 +1615,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "有檔案沒有被主詞庫引用；請只選擇主詞庫及它引用的檔案"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some files are not referenced by the main dictionary; select only the main dictionary and the files it imports"
           }
         }
       }
@@ -1296,6 +1644,12 @@
             "state": "translated",
             "value": "%1$@ 詞頻格式無效"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ has an invalid frequency format"
+          }
         }
       }
     },
@@ -1317,6 +1671,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "模型下載未返回完整檔案，請重試。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model download did not return a complete file. Try again."
           }
         }
       }
@@ -1340,6 +1700,12 @@
             "state": "translated",
             "value": "下載的檔案不完整，請重新下載。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The downloaded file is incomplete. Download it again."
+          }
         }
       }
     },
@@ -1361,6 +1727,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "儲存模型下載檔案失敗：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to save downloaded model file: %1$@"
           }
         }
       }
@@ -1384,6 +1756,12 @@
             "state": "translated",
             "value": "外部下載檔案超過大小限制"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External download exceeds the size limit"
+          }
         }
       }
     },
@@ -1405,6 +1783,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "連結跳轉到了不安全的地址，已停止下載"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The link redirected to an unsafe address; download stopped"
           }
         }
       }
@@ -1428,6 +1812,12 @@
             "state": "translated",
             "value": "檔案總大小超過限制，請重新選擇或下載。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total file size exceeds the limit. Choose or download again."
+          }
         }
       }
     },
@@ -1449,6 +1839,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "檔案在準備期間已被修改：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File was modified while preparing: %1$@"
           }
         }
       }
@@ -1472,6 +1868,12 @@
             "state": "translated",
             "value": "檔案校驗不符：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File checksum mismatch: %1$@"
+          }
         }
       }
     },
@@ -1493,6 +1895,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "編譯配置檔案超過大小限制"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compiled configuration file exceeds the size limit"
           }
         }
       }
@@ -1516,6 +1924,12 @@
             "state": "translated",
             "value": "目標檔案已存在：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destination file already exists: %1$@"
+          }
         }
       }
     },
@@ -1537,6 +1951,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "本地檔案路徑或大小限制無效"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid local file path or size limit"
           }
         }
       }
@@ -1560,6 +1980,12 @@
             "state": "translated",
             "value": "檔案大小引數超出限制"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File size argument exceeds the limit"
+          }
         }
       }
     },
@@ -1581,6 +2007,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "單個檔案超過大小限制：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Single file exceeds the size limit: %1$@"
           }
         }
       }
@@ -1604,6 +2036,12 @@
             "state": "translated",
             "value": "檔案超過大小限制"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File exceeds the size limit"
+          }
         }
       }
     },
@@ -1625,6 +2063,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "檔案數量超過 2000 個"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File count exceeds 2,000"
           }
         }
       }
@@ -1648,6 +2092,12 @@
             "state": "translated",
             "value": "檔案型別不支援或檔案過大：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported file type or file too large: %1$@"
+          }
         }
       }
     },
@@ -1669,6 +2119,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "這個輸入方式專供 9 鍵或 14 鍵鍵盤使用，暫不支援模糊音。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This input method is built for 9-key or 14-key keyboards and does not support fuzzy pinyin yet."
           }
         }
       }
@@ -1692,6 +2148,12 @@
             "state": "translated",
             "value": "這個輸入方式由其他輸入方式自動生成，請在原來的輸入方式裡設定模糊音。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This input method is auto-generated from another input method. Configure fuzzy pinyin in the original input method."
+          }
         }
       }
     },
@@ -1713,6 +2175,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "模糊音設定與輸入方式不一致，請重新開啟設定"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fuzzy pinyin settings do not match the input method. Reopen Settings."
           }
         }
       }
@@ -1736,6 +2204,12 @@
             "state": "translated",
             "value": "輸入方式沒有可用的詞典"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input method has no usable dictionary"
+          }
         }
       }
     },
@@ -1757,6 +2231,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "沒有需要調整模糊音的輸入方式"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No input methods available for fuzzy pinyin adjustment"
           }
         }
       }
@@ -1780,6 +2260,12 @@
             "state": "translated",
             "value": "這個輸入方式還沒有啟用，請在「我的鍵盤」中重新選擇後再試。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This input method is not enabled yet. Select it in \"My Keyboards\" and try again."
+          }
         }
       }
     },
@@ -1801,6 +2287,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "這個輸入方式不是拼音輸入，暫不支援模糊音。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This input method is not pinyin-based and does not support fuzzy pinyin."
           }
         }
       }
@@ -1824,6 +2316,12 @@
             "state": "translated",
             "value": "輸入方案配置無法讀取"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to read input scheme configuration"
+          }
         }
       }
     },
@@ -1845,6 +2343,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "這個輸入方式的設定檔案不完整，請重新匯入輸入方案。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings files for this input method are incomplete. Reimport the input scheme."
           }
         }
       }
@@ -1868,6 +2372,12 @@
             "state": "translated",
             "value": "當前輸入方式的拼寫設定暫不支援模糊音"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The speller configuration of the current input method does not support fuzzy pinyin yet"
+          }
         }
       }
     },
@@ -1889,6 +2399,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法辨識的模糊音設定"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unrecognized fuzzy pinyin settings"
           }
         }
       }
@@ -1912,6 +2428,12 @@
             "state": "translated",
             "value": "這個輸入方式暫不支援模糊音，請選擇其他輸入方式。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This input method does not support fuzzy pinyin yet. Choose another input method."
+          }
         }
       }
     },
@@ -1933,6 +2455,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "模糊音已由你的自訂設定決定，請在自訂設定裡修改。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fuzzy pinyin is controlled by your custom configuration. Edit it in your custom configuration."
           }
         }
       }
@@ -1956,6 +2484,12 @@
             "state": "translated",
             "value": "模型設定已被修改或無法核實；未恢復輸入方案的預設設定"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model settings were modified or could not be verified; default input scheme settings were not restored"
+          }
         }
       }
     },
@@ -1977,6 +2511,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "啟用哪些輸入方式要到安裝時才能確定。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enabled input methods cannot be determined until installation."
           }
         }
       }
@@ -2000,6 +2540,12 @@
             "state": "translated",
             "value": "要關閉語法模型的輸入方式無效"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid input method target for disabling the grammar model"
+          }
         }
       }
     },
@@ -2021,6 +2567,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "要恢復預設設定的輸入方式無效"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid input method target for restoring default settings"
           }
         }
       }
@@ -2044,6 +2596,12 @@
             "state": "translated",
             "value": "%1$@ 需要哪些模型要到安裝時才能確定。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Required models for %1$@ cannot be determined until installation."
+          }
         }
       }
     },
@@ -2065,6 +2623,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "所選輸入方式沒有手動設定的模型，無需恢復"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected input method has no manually configured model to restore"
           }
         }
       }
@@ -2088,6 +2652,12 @@
             "state": "translated",
             "value": "此模型路徑格式不受支援，無法直接配置；請保留方案原配置並補充模型檔案"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This model path format cannot be configured directly; keep the scheme's original configuration and add the model file"
+          }
         }
       }
     },
@@ -2109,6 +2679,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "有無法辨識的舊模型設定，未恢復預設設定"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unrecognized legacy model settings found; defaults were not restored"
           }
         }
       }
@@ -2132,6 +2708,12 @@
             "state": "translated",
             "value": "已為當前輸入方式設定 %1$@，下次開啟鍵盤時生效。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ is set for the current input method and will take effect next time you open the keyboard."
+          }
         }
       }
     },
@@ -2153,6 +2735,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "當前輸入方式未開啟語法模型。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grammar model is off for the current input method."
           }
         }
       }
@@ -2176,6 +2764,12 @@
             "state": "translated",
             "value": "鍵盤還沒有使用這個輸入方案。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The keyboard is not using this input scheme yet."
+          }
         }
       }
     },
@@ -2197,6 +2791,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "上次使用鍵盤時已載入 %1$@。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ was loaded when the keyboard was last used."
           }
         }
       }
@@ -2220,6 +2820,12 @@
             "state": "translated",
             "value": "還沒有選擇輸入方式，請在「我的鍵盤」中選擇。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No input method selected yet. Choose one in \"My Keyboards\"."
+          }
         }
       }
     },
@@ -2241,6 +2847,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "鍵盤仍在使用舊版本，請在方案詳情中點一下「使用新版本」。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The keyboard is still using an older version. Tap \"Use new version\" in scheme details."
           }
         }
       }
@@ -2264,6 +2876,12 @@
             "state": "translated",
             "value": "暫時無法確認鍵盤使用的版本，請在「我的鍵盤」中重新選擇。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to verify the version used by the keyboard. Select it again in \"My Keyboards\"."
+          }
         }
       }
     },
@@ -2285,6 +2903,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "安裝期間配置狀態已改變，請重試。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration state changed during installation. Try again."
           }
         }
       }
@@ -2308,6 +2932,12 @@
             "state": "translated",
             "value": "不是屬於此輸入方式的 Lua 元件"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Lua component does not belong to this input method"
+          }
         }
       }
     },
@@ -2329,6 +2959,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "原包宣告"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original package license"
           }
         }
       }
@@ -2352,6 +2988,12 @@
             "state": "translated",
             "value": "使用者提供的方案檔案"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "User-provided scheme files"
+          }
         }
       }
     },
@@ -2373,6 +3015,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "部分功能用不了：缺少 %1$@。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some features are unavailable: missing %1$@."
           }
         }
       }
@@ -2396,6 +3044,12 @@
             "state": "translated",
             "value": "預設詞彙用不了：缺少 %1$@。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preset vocabulary is unavailable: missing %1$@."
+          }
         }
       }
     },
@@ -2417,6 +3071,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "新增提供它的輸入方案後，再新增一次這個輸入方案即可補上。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add the input scheme that provides it, then add this input scheme again."
           }
         }
       }
@@ -2440,6 +3100,12 @@
             "state": "translated",
             "value": "反查用不了：缺少 %1$@。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reverse lookup is unavailable: missing %1$@."
+          }
         }
       }
     },
@@ -2461,6 +3127,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "當前鍵盤正在使用此版本"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Currently used by the keyboard"
           }
         }
       }
@@ -2484,6 +3156,12 @@
             "state": "translated",
             "value": "此輸入方案尚未在鍵盤中啟用"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This input scheme is not enabled on the keyboard yet"
+          }
         }
       }
     },
@@ -2505,6 +3183,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "當前鍵盤使用的是舊版本；點一下「使用新版本」即可更新"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The keyboard is using an older version; tap \"Use new version\" to update"
           }
         }
       }
@@ -2528,6 +3212,12 @@
             "state": "translated",
             "value": "當前鍵盤使用的是其他輸入方案；在「我的鍵盤」中點一下「使用」即可換用此方案"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The keyboard is using another input scheme; tap \"Use\" in \"My Keyboards\" to switch to this one"
+          }
         }
       }
     },
@@ -2549,6 +3239,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "已啟用相同版本的輸入方案，但無法核實是否為此安裝版本"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The same version is enabled, but this installation could not be verified"
           }
         }
       }
@@ -2572,6 +3268,12 @@
             "state": "translated",
             "value": "聯想詞庫結構不完整或已損壞"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next-word suggestion database is incomplete or corrupted"
+          }
         }
       }
     },
@@ -2593,6 +3295,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "沒有需要調整上屏聯想的輸入方式"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No input methods available for next-word suggestion adjustment"
           }
         }
       }
@@ -2616,6 +3324,12 @@
             "state": "translated",
             "value": "不是有效的聯想詞庫檔案（需為 Rime::Predict 格式）"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not a valid next-word suggestion database (Rime::Predict format required)"
+          }
         }
       }
     },
@@ -2637,6 +3351,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 不是有效的聯想詞庫檔案"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ is not a valid next-word suggestion database"
           }
         }
       }
@@ -2660,6 +3380,12 @@
             "state": "translated",
             "value": "共享 OpenCC 目錄無效"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid shared OpenCC directory"
+          }
         }
       }
     },
@@ -2681,6 +3407,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "缺少內建 rime-prelude 基礎配置"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Missing built-in rime-prelude base configuration"
           }
         }
       }
@@ -2704,6 +3436,12 @@
             "state": "translated",
             "value": "模糊音"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fuzzy pinyin"
+          }
         }
       }
     },
@@ -2725,6 +3463,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "語法模型繫結"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grammar model binding"
           }
         }
       }
@@ -2748,6 +3492,12 @@
             "state": "translated",
             "value": "關閉所選輸入方式的語法模型"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disable grammar model for selected input methods"
+          }
         }
       }
     },
@@ -2769,6 +3519,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "恢復輸入方案預設語法模型"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore default grammar model for input scheme"
           }
         }
       }
@@ -2792,6 +3548,12 @@
             "state": "translated",
             "value": "Lua 元件開關"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lua component toggles"
+          }
         }
       }
     },
@@ -2813,6 +3575,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "上屏聯想"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next-word suggestions"
           }
         }
       }
@@ -2836,6 +3604,12 @@
             "state": "translated",
             "value": "原始碼檔案及實際依賴閉包"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source files and resolved dependency closure"
+          }
         }
       }
     },
@@ -2857,6 +3631,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "錯字修正"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Typo correction"
           }
         }
       }
@@ -2880,6 +3660,12 @@
             "state": "translated",
             "value": "引數僅支援 name=value 格式"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arguments must use name=value format"
+          }
         }
       }
     },
@@ -2901,6 +3687,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在安裝，請稍後再試。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation in progress. Try again later."
           }
         }
       }
@@ -2924,6 +3716,12 @@
             "state": "translated",
             "value": "外部檔案校驗不符：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External file checksum mismatch: %1$@"
+          }
         }
       }
     },
@@ -2945,6 +3743,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "缺少所需功能元件：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Missing required components: %1$@"
           }
         }
       }
@@ -2968,6 +3772,12 @@
             "state": "translated",
             "value": "安裝準備期間自訂配置發生改變，請重新嘗試安裝。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom configuration changed while preparing installation. Try installing again."
+          }
         }
       }
     },
@@ -2989,6 +3799,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "所宣告的輸入方式未實際啟用：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Declared input method was not actually enabled: %1$@"
           }
         }
       }
@@ -3012,6 +3828,12 @@
             "state": "translated",
             "value": "無法完成安裝，請重試。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to complete installation. Try again."
+          }
         }
       }
     },
@@ -3033,6 +3855,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "暫不支援匹配目錄的展開規則：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expansion rules matching directories are not supported yet: %1$@"
           }
         }
       }
@@ -3056,6 +3884,12 @@
             "state": "translated",
             "value": "目錄層級過深（超過 32 層）"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Directory nesting is too deep (more than 32 levels)"
+          }
         }
       }
     },
@@ -3077,6 +3911,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "不支援此 $ 變數格式"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported $ variable format"
           }
         }
       }
@@ -3100,6 +3940,12 @@
             "state": "translated",
             "value": "下載失敗，請檢查網路後重試。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The download failed. Check the network and try again."
+          }
         }
       }
     },
@@ -3121,6 +3967,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "暫不支援重複的下載目標：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicate download target is not supported yet: %1$@"
           }
         }
       }
@@ -3144,6 +3996,12 @@
             "state": "translated",
             "value": "存在重複的模型配置記錄"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicate model configuration record found"
+          }
         }
       }
     },
@@ -3165,6 +4023,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "不支援此變數展開格式"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported variable expansion format"
           }
         }
       }
@@ -3188,6 +4052,12 @@
             "state": "translated",
             "value": "當前外部檔案僅支援 .gram 語法模型與聯想詞庫：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External files currently support only .gram grammar models and prediction databases: %1$@"
+          }
         }
       }
     },
@@ -3209,6 +4079,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "方案檔案檢查失敗：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scheme file check failed: %1$@"
           }
         }
       }
@@ -3232,6 +4108,12 @@
             "state": "translated",
             "value": "檔案不完整或格式不正確。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files are incomplete or have an invalid format."
+          }
         }
       }
     },
@@ -3253,6 +4135,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "build 目錄只允許包含空的 .gitkeep 佔位檔案"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The build directory may only contain an empty .gitkeep placeholder file"
           }
         }
       }
@@ -3276,6 +4164,12 @@
             "state": "translated",
             "value": "關閉語法模型的配置來源無法核實"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to verify the configuration source for disabling the grammar model"
+          }
         }
       }
     },
@@ -3297,6 +4191,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "語法模型配置格式無法核實"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to verify grammar model configuration format"
           }
         }
       }
@@ -3320,6 +4220,12 @@
             "state": "translated",
             "value": "缺少語法模型：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Missing grammar model: %1$@"
+          }
         }
       }
     },
@@ -3341,6 +4247,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "語法模型配置來源無法核實"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to verify the grammar model configuration source"
           }
         }
       }
@@ -3364,6 +4276,12 @@
             "state": "translated",
             "value": "語法模型配置不是已知有效操作"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grammar model configuration is not a recognized operation"
+          }
         }
       }
     },
@@ -3385,6 +4303,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "不支援 heredoc 求值或反斜線轉義"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Heredoc evaluation and backslash escapes are not supported"
           }
         }
       }
@@ -3408,6 +4332,12 @@
             "state": "translated",
             "value": "下載失敗（HTTP %1$ld）"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download failed (HTTP %1$ld)"
+          }
         }
       }
     },
@@ -3429,6 +4359,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "外部下載僅支援 HTTPS 連結：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External downloads only support HTTPS links: %1$@"
           }
         }
       }
@@ -3452,6 +4388,12 @@
             "state": "translated",
             "value": "安裝資訊無效：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid installation info: %1$@"
+          }
         }
       }
     },
@@ -3473,6 +4415,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "安裝配置失敗：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to install configuration: %1$@"
           }
         }
       }
@@ -3496,6 +4444,12 @@
             "state": "translated",
             "value": "安裝源歸檔字首無效"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid installation source archive prefix"
+          }
         }
       }
     },
@@ -3517,6 +4471,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "配置檔案格式必須為 UTF-8 編碼，且使用換行符與空格縮排"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration files must be UTF-8 encoded with LF line endings and space indentation"
           }
         }
       }
@@ -3540,6 +4500,12 @@
             "state": "translated",
             "value": "%1$@ YAML 格式無效：%2$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ has invalid YAML format: %2$@"
+          }
         }
       }
     },
@@ -3561,6 +4527,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "現有自訂配置"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Existing custom configuration"
           }
         }
       }
@@ -3584,6 +4556,12 @@
             "state": "translated",
             "value": "合併後的自訂配置"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merged custom configuration"
+          }
         }
       }
     },
@@ -3605,6 +4583,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "補丁內容"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Patch body"
           }
         }
       }
@@ -3628,6 +4612,12 @@
             "state": "translated",
             "value": "恢復預設配置"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore default configuration"
+          }
         }
       }
     },
@@ -3649,6 +4639,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "暫不支援包含正則元字元的舊版更新規則"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legacy update rules containing regex metacharacters are not supported yet"
           }
         }
       }
@@ -3672,6 +4668,12 @@
             "state": "translated",
             "value": "%1$@ 僅支援列表或每行一項的文字"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ only supports a list or one item per line"
+          }
         }
       }
     },
@@ -3693,6 +4695,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "此輸入方案需要「松煙」暫不支援的功能。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This input scheme requires features that Songyan does not support yet."
           }
         }
       }
@@ -3716,6 +4724,12 @@
             "state": "translated",
             "value": "缺少配置所需的外部檔案：%1$@（%2$@）"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Missing external file required by configuration: %1$@ (%2$@)"
+          }
         }
       }
     },
@@ -3737,6 +4751,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入方案缺少這些檔案：%1$@。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input scheme is missing these files: %1$@."
           }
         }
       }
@@ -3760,6 +4780,12 @@
             "state": "translated",
             "value": "這個方案還需要語法模型檔案。請在「語法模型」裡新增後重試。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This scheme also requires a grammar model file. Add it in \"Grammar model\" and try again."
+          }
         }
       }
     },
@@ -3781,6 +4807,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "配置檔案缺少元資訊宣告"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration file is missing metadata declaration"
           }
         }
       }
@@ -3804,6 +4836,12 @@
             "state": "translated",
             "value": "要修改的模型目標檔案不存在"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The target model configuration file to modify does not exist"
+          }
         }
       }
     },
@@ -3825,6 +4863,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "配置檔案缺少頂層宣告"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration file is missing top-level declaration"
           }
         }
       }
@@ -3848,6 +4892,12 @@
             "state": "translated",
             "value": "同一路徑同時提供了記憶體資料和外部檔案引用"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Both in-memory data and an external file reference were provided for the same path"
+          }
         }
       }
     },
@@ -3869,6 +4919,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "模型配置檔案缺少檔案引用"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model configuration file is missing a file reference"
           }
         }
       }
@@ -3892,6 +4948,12 @@
             "state": "translated",
             "value": "大型模型檔案超出記憶體限制，請使用外部檔案引用：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large model file exceeds memory limit; use an external file reference: %1$@"
+          }
         }
       }
     },
@@ -3913,6 +4975,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "不支援包含多個 __patch 頂層鍵"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multiple top-level __patch keys are not supported"
           }
         }
       }
@@ -3936,6 +5004,12 @@
             "state": "translated",
             "value": "未找到符合安裝規則的檔案：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No files matched the installation rules: %1$@"
+          }
         }
       }
     },
@@ -3957,6 +5031,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 不支援引號或變數插值：%2$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ does not support quotes or variable interpolation: %2$@"
           }
         }
       }
@@ -3980,6 +5060,12 @@
             "state": "translated",
             "value": "patch_files 縮排格式不正確：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid patch_files indentation: %1$@"
+          }
         }
       }
     },
@@ -4001,6 +5087,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "patch_files 目標必須包含補丁列表：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "patch_files target must contain a patch list: %1$@"
           }
         }
       }
@@ -4024,6 +5116,12 @@
             "state": "translated",
             "value": "已有 __patch 格式不是列表結構"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Existing __patch value is not a list"
+          }
         }
       }
     },
@@ -4045,6 +5143,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "補丁目標檔案必須使用換行符（LF）結尾"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Patch target file must end with a newline (LF)"
           }
         }
       }
@@ -4068,6 +5172,12 @@
             "state": "translated",
             "value": "補丁目標檔案不是 UTF-8 編碼：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Patch target file is not UTF-8 encoded: %1$@"
+          }
         }
       }
     },
@@ -4089,6 +5199,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "補丁目標僅支援 YAML 檔案"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Patch targets only support YAML files"
           }
         }
       }
@@ -4112,6 +5228,12 @@
             "state": "translated",
             "value": "配置檔案路徑不受支援：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported configuration file path: %1$@"
+          }
         }
       }
     },
@@ -4133,6 +5255,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "安裝規則與所選配置檔案路徑不一致"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation rule does not match the selected configuration file path"
           }
         }
       }
@@ -4156,6 +5284,12 @@
             "state": "translated",
             "value": "所選配置檔案與同路徑原始檔案衝突：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected configuration file conflicts with an original file at the same path: %1$@"
+          }
         }
       }
     },
@@ -4177,6 +5311,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "缺少啟用或依賴的輸入方案檔案：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Missing enabled or required input scheme files: %1$@"
           }
         }
       }
@@ -4200,6 +5340,12 @@
             "state": "translated",
             "value": "不支援符號連結：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbolic links are not supported: %1$@"
+          }
         }
       }
     },
@@ -4221,6 +5367,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "工作區檔案數量超過限制：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace file count exceeds the limit: %1$@"
           }
         }
       }
@@ -4244,6 +5396,12 @@
             "state": "translated",
             "value": "變量表達式未閉合（缺少 }）"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unclosed variable expression (missing })"
+          }
         }
       }
     },
@@ -4265,6 +5423,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "已有配置管理塊未閉合"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unclosed managed configuration block"
           }
         }
       }
@@ -4288,6 +5452,12 @@
             "state": "translated",
             "value": "不支援的配置元資訊語句：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported configuration metadata statement: %1$@"
+          }
         }
       }
     },
@@ -4309,6 +5479,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "不支援的配置頂層語句：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported top-level configuration statement: %1$@"
           }
         }
       }
@@ -4332,6 +5508,12 @@
             "state": "translated",
             "value": "變數格式僅支援 $name、${name} 與 ${name:-literal}"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Variables only support $name, ${name}, and ${name:-literal}"
+          }
         }
       }
     },
@@ -4353,6 +5535,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "不是有效的模型檔案引用：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid model file reference: %1$@"
           }
         }
       }
@@ -4376,6 +5564,12 @@
             "state": "translated",
             "value": "%1$@的名字不能用，改動沒有應用，鍵盤仍用原來的設定。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The name %1$@ cannot be used. Nothing was applied; the keyboard keeps its previous settings."
+          }
         }
       }
     },
@@ -4397,6 +5591,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "檔案"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File"
           }
         }
       }
@@ -4420,6 +5620,12 @@
             "state": "translated",
             "value": "「%1$@」"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%1$@\""
+          }
         }
       }
     },
@@ -4441,6 +5647,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@%2$@格式有誤，改動沒有應用，鍵盤仍用原來的設定。改好或刪掉這個檔案後再試。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@%2$@ has a format error. Nothing was applied; the keyboard keeps its previous settings. Fix or remove this file and try again."
           }
         }
       }
@@ -4464,6 +5676,12 @@
             "state": "translated",
             "value": "第 %1$@ 行"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " line %1$@"
+          }
         }
       }
     },
@@ -4485,6 +5703,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@裡有以「# Rx: 」開頭的行或單獨的「# }」行，這是松煙自己用的標記，改動沒有應用。刪掉這些行後再試。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ contains a line starting with \"# Rx: \" or a standalone \"# }\" line, which Songyan reserves for its own markers. Nothing was applied. Remove those lines and try again."
           }
         }
       }
@@ -4508,6 +5732,12 @@
             "state": "translated",
             "value": "%1$@不是 UTF-8 文字，改動沒有應用，鍵盤仍用原來的設定。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ is not UTF-8 text. Nothing was applied; the keyboard keeps its previous settings."
+          }
         }
       }
     },
@@ -4529,6 +5759,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "沒能儲存這個檔案。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to save this file."
           }
         }
       }
@@ -4552,6 +5788,12 @@
             "state": "translated",
             "value": "現在沒法儲存，請稍後再試。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot save right now. Try again later."
+          }
         }
       }
     },
@@ -4573,6 +5815,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入方案裡已經有叫「%1$@」的指令碼，換個名字。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input scheme already has a script called “%1$@”. Pick another name."
           }
         }
       }
@@ -4596,6 +5844,12 @@
             "state": "translated",
             "value": "%1$@太大，改動沒有應用。每個檔案不超過 4 MB，全部加起來不超過 8 MB。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ is too large, so nothing was applied. Each file must be at most 4 MB, and 8 MB in total."
+          }
         }
       }
     },
@@ -4617,6 +5871,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "檔案太多，改動沒有應用。最多放 100 個檔案。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There are too many files, so nothing was applied. The folder can hold up to 100."
           }
         }
       }
@@ -4640,6 +5900,12 @@
             "state": "translated",
             "value": "Lua 指令碼在你確認之後又有改動，改動沒有應用。再點一次「應用更改」。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lua scripts changed after your confirmation, so nothing was applied. Tap \"Apply changes\" again."
+          }
         }
       }
     },
@@ -4661,6 +5927,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@使用了尚未允許的Lua 指令碼，請檢查配置檔案。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ uses Lua scripts that have not been allowed yet. Check the configuration file."
           }
         }
       }
@@ -4684,6 +5956,12 @@
             "state": "translated",
             "value": "%1$@裡有指向別處檔案的寫法，改動沒有應用，鍵盤仍用原來的設定。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ references files outside the scheme folder. Nothing was applied; the keyboard keeps its previous settings."
+          }
         }
       }
     },
@@ -4705,6 +5983,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入方式標識無效"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid input method ID"
           }
         }
       }
@@ -4728,6 +6012,12 @@
             "state": "translated",
             "value": "輸入方式標識無效：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid input method ID: %1$@"
+          }
         }
       }
     },
@@ -4749,6 +6039,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "所選輸入方式不在最終安裝檔案中"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected input method is not in the final installed files"
           }
         }
       }
@@ -4772,6 +6068,12 @@
             "state": "translated",
             "value": "「%1$@」在「%2$@」與「%3$@」中內容不同，請只保留其中一個壓縮包。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%1$@\" has different contents in \"%2$@\" and \"%3$@\". Keep only one archive."
+          }
         }
       }
     },
@@ -4793,6 +6095,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "內建輸入方案的說明檔案無效"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid built-in input scheme manifest"
           }
         }
       }
@@ -4816,6 +6124,12 @@
             "state": "translated",
             "value": "內建輸入方案缺少 default.yaml"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in input scheme is missing default.yaml"
+          }
         }
       }
     },
@@ -4837,6 +6151,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "下載的檔案校驗失敗，請重新下載。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloaded file checksum verification failed. Download it again."
           }
         }
       }
@@ -4860,6 +6180,12 @@
             "state": "translated",
             "value": "%1$@的驗證碼只能用這個佈局按鍵實際傳送的字母：%2$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verification codes for %1$@ may only use letters actually sent by this layout: %2$@"
+          }
         }
       }
     },
@@ -4881,6 +6207,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "default.custom.yaml 不是 UTF-8 文字，請改成 UTF-8 編碼後重試。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "default.custom.yaml is not UTF-8 text. Convert it to UTF-8 and try again."
           }
         }
       }
@@ -4904,6 +6236,12 @@
             "state": "translated",
             "value": "default.custom.yaml 的寫法無法自動加入輸入方案選擇，請檢查這個檔案後重試。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "default.custom.yaml cannot be updated automatically to add the input scheme. Check the file and try again."
+          }
         }
       }
     },
@@ -4925,6 +6263,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "匯入的輸入方案為空或檔案數量超過 2000 個"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The imported input scheme is empty or contains more than 2,000 files"
           }
         }
       }
@@ -4948,6 +6292,12 @@
             "state": "translated",
             "value": "讀取「%1$@」時被拒絕：%2$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rejected while reading \"%1$@\": %2$@"
+          }
         }
       }
     },
@@ -4969,6 +6319,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "build/.gitkeep 必須為空檔案"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "build/.gitkeep must be an empty file"
           }
         }
       }
@@ -4992,6 +6348,12 @@
             "state": "translated",
             "value": "依賴項路徑非法：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Illegal dependency path: %1$@"
+          }
         }
       }
     },
@@ -5013,6 +6375,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "每個鍵盤配置的輸入方式對映必須有效且唯一：%1$@/%2$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each keyboard layout's input method mapping must be valid and unique: %1$@/%2$@"
           }
         }
       }
@@ -5036,6 +6404,12 @@
             "state": "translated",
             "value": "輸入方案宣告為空或標識無效"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input scheme declaration is empty or has an invalid ID"
+          }
         }
       }
     },
@@ -5057,6 +6431,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "下載的方案缺少輸入方式，請重新下載。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The downloaded scheme is missing an input method. Download it again."
           }
         }
       }
@@ -5080,6 +6460,12 @@
             "state": "translated",
             "value": "沒有可啟用的輸入方案"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No input schemes available to enable"
+          }
         }
       }
     },
@@ -5101,6 +6487,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "沒有可安裝的輸入方案"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No installable input schemes found"
           }
         }
       }
@@ -5124,6 +6516,12 @@
             "state": "translated",
             "value": "檔案不是 UTF-8 編碼：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File is not UTF-8 encoded: %1$@"
+          }
         }
       }
     },
@@ -5145,6 +6543,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "所選檔案屬於另一個輸入方案，請在「新增輸入方案」中匯入。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected file belongs to another input scheme. Import it in \"Add input scheme\"."
           }
         }
       }
@@ -5168,6 +6572,12 @@
             "state": "translated",
             "value": "請選擇解壓後的完整輸入方案目錄；ZIP 檔案請先在「檔案」App 中解壓"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the extracted input scheme folder; unzip ZIP files in the Files app first"
+          }
         }
       }
     },
@@ -5189,6 +6599,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "這個輸入方案會改動輸入方式列表，和推薦目錄不一致，請重新下載。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This input scheme modifies the input method list in a way that differs from the recommended catalog. Download it again."
           }
         }
       }
@@ -5212,6 +6628,12 @@
             "state": "translated",
             "value": "無法核對這個輸入方案的輸入方式列表，請重新下載。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to verify this input scheme's input method list. Download it again."
+          }
         }
       }
     },
@@ -5233,6 +6655,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "不支援符號連結：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbolic links are not supported: %1$@"
           }
         }
       }
@@ -5256,6 +6684,12 @@
             "state": "translated",
             "value": "輸入方案目錄超過 2000 個檔案或目錄層級超過 32 層"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input scheme folder exceeds 2,000 files or 32 directory levels"
+          }
         }
       }
     },
@@ -5277,6 +6711,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入方案檔案超過 2000 個"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input scheme exceeds 2,000 files"
           }
         }
       }
@@ -5300,6 +6740,12 @@
             "state": "translated",
             "value": "%1$@：YAML 節點數量過多"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: too many YAML nodes"
+          }
         }
       }
     },
@@ -5321,6 +6767,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "方案檔案或模型檔案總大小超過限制"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total size of scheme or model files exceeds the limit"
           }
         }
       }
@@ -5344,6 +6796,12 @@
             "state": "translated",
             "value": "路徑不安全、重複或包含不支援的使用者資料檔案：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Path is unsafe, duplicate, or contains unsupported user data files: %1$@"
+          }
         }
       }
     },
@@ -5365,6 +6823,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "YAML 格式無效：%1$@：%2$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid YAML format: %1$@: %2$@"
           }
         }
       }
@@ -5388,6 +6852,12 @@
             "state": "translated",
             "value": "ZIP 檔案校驗失敗：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ZIP file checksum failed: %1$@"
+          }
         }
       }
     },
@@ -5409,6 +6879,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ZIP 實際解壓大小超出檔案宣告：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actual uncompressed size of ZIP entry exceeds declared size: %1$@"
           }
         }
       }
@@ -5432,6 +6908,12 @@
             "state": "translated",
             "value": "ZIP 檔案路徑無效或包含符號連結：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid ZIP entry path or symbolic link: %1$@"
+          }
         }
       }
     },
@@ -5453,6 +6935,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ZIP 解壓後大小超過限制"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uncompressed ZIP size exceeds the limit"
           }
         }
       }
@@ -5476,6 +6964,12 @@
             "state": "translated",
             "value": "未找到預設安裝配置檔案：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default installation configuration file not found: %1$@"
+          }
         }
       }
     },
@@ -5497,6 +6991,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "暫不支援透過 Git LFS 儲存的檔案：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files stored with Git LFS are not supported yet: %1$@"
           }
         }
       }
@@ -5520,6 +7020,12 @@
             "state": "translated",
             "value": "檔案路徑或大小無效：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid file path or size: %1$@"
+          }
         }
       }
     },
@@ -5541,6 +7047,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "模型檔案大小不符：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model file size mismatch: %1$@"
           }
         }
       }
@@ -5564,6 +7076,12 @@
             "state": "translated",
             "value": "安裝規則與所選方案配置不一致：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation rule does not match the selected scheme configuration: %1$@"
+          }
         }
       }
     },
@@ -5585,6 +7103,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "未找到安裝配置檔案：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation configuration file not found: %1$@"
           }
         }
       }
@@ -5608,6 +7132,12 @@
             "state": "translated",
             "value": "檔案大小不符或暫不支援 Git LFS 檔案：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File size mismatch or unsupported Git LFS file: %1$@"
+          }
         }
       }
     },
@@ -5629,6 +7159,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "暫不支援子模組或符號連結：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Submodules and symbolic links are not supported yet: %1$@"
           }
         }
       }
@@ -5652,6 +7188,12 @@
             "state": "translated",
             "value": "方案檔案或模型檔案累計大小超過限制"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Combined size of scheme and model files exceeds the limit"
+          }
         }
       }
     },
@@ -5673,6 +7215,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "檔案列表被截斷或超過限制"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File list was truncated or exceeds the limit"
           }
         }
       }
@@ -5696,6 +7244,12 @@
             "state": "translated",
             "value": "版本資訊獲取失敗"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to fetch version info"
+          }
         }
       }
     },
@@ -5717,6 +7271,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在下載 %1$@/%2$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading %1$@/%2$@"
           }
         }
       }
@@ -5740,6 +7300,12 @@
             "state": "translated",
             "value": "不支援的來源格式：%1$@。正確格式為 owner/repo@ref:recipe:key=value。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported source format: %1$@. Expected owner/repo@ref:recipe:key=value."
+          }
         }
       }
     },
@@ -5761,6 +7327,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "本地 .conf 配置檔案請直接從檔案匯入"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import local .conf files directly from Files"
           }
         }
       }
@@ -5784,6 +7356,12 @@
             "state": "translated",
             "value": "配置檔案不是 UTF-8 編碼"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration file is not UTF-8 encoded"
+          }
         }
       }
     },
@@ -5805,6 +7383,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "配置檔案超過 256 KiB"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration file exceeds 256 KiB"
           }
         }
       }
@@ -5828,6 +7412,12 @@
             "state": "translated",
             "value": "來源列表超過 64 項"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source list exceeds 64 entries"
+          }
         }
       }
     },
@@ -5849,6 +7439,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "配置列表為空或未正確閉合"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration list is empty or unclosed"
           }
         }
       }
@@ -5872,6 +7468,12 @@
             "state": "translated",
             "value": "不支援的配置語句：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported configuration statement: %1$@"
+          }
         }
       }
     },
@@ -5893,6 +7495,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "例：每頁顯示 7 個候選"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Example: show 7 candidates per page"
           }
         }
       }
@@ -5916,6 +7524,12 @@
             "state": "translated",
             "value": "在 patch 下寫要改的項，改完回到松煙點一下「應用更改」。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add the items to change under patch, then return to Songyan and tap \"Apply changes\"."
+          }
         }
       }
     },
@@ -5937,6 +7551,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "語法模型引數示例（先把上面的 patch: {} 改成 patch:，再去掉行首的 # 後生效）："
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grammar model parameters, as an example (change the patch: {} above to patch:, then remove the leading #):"
           }
         }
       }
@@ -5960,6 +7580,12 @@
             "state": "translated",
             "value": "語法模型引數示例（去掉行首的 # 後生效）："
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grammar model parameters, as an example (remove the leading # to use them):"
+          }
         }
       }
     },
@@ -5981,6 +7607,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "語法模型引數示例（去掉行首的 # 後生效，這些行要放在上面的 patch: 下面）："
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grammar model parameters, as an example (remove the leading # and keep these lines under the patch: above):"
           }
         }
       }
@@ -6004,6 +7636,12 @@
             "state": "translated",
             "value": "在配置檔案裡寫上 lua_filter@*%1$@ 就會用到它（也可以是 lua_translator、lua_processor、lua_segmentor）。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use it by adding lua_filter@*%1$@ (or lua_translator, lua_processor, lua_segmentor) to a configuration file."
+          }
         }
       }
     },
@@ -6025,6 +7663,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "沒有需要調整錯字修正的輸入方式"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No input methods available for typo correction adjustment"
           }
         }
       }
@@ -6048,6 +7692,12 @@
             "state": "translated",
             "value": "YAML 別名展開規模過大（%1$@），已拒絕以保護裝置"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YAML alias expansion scale too large (%1$@); rejected to protect the device"
+          }
         }
       }
     },
@@ -6069,6 +7719,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "別名安全預檢超過 %1$ld 位元組"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alias safety pre-check exceeded %1$ld bytes"
           }
         }
       }
@@ -6092,6 +7748,12 @@
             "state": "translated",
             "value": "別名超過 %1$ld 個"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More than %1$ld aliases"
+          }
         }
       }
     },
@@ -6113,6 +7775,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "重複的鍵超過 %1$ld 個"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More than %1$ld duplicate keys"
           }
         }
       }
@@ -6136,6 +7804,12 @@
             "state": "translated",
             "value": "展開後超過 %1$ld 個節點"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More than %1$ld nodes after expansion"
+          }
         }
       }
     },
@@ -6157,6 +7831,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "要讀取的節點超過 %1$ld 個"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More than %1$ld nodes to read"
           }
         }
       }
@@ -6180,6 +7860,12 @@
             "state": "translated",
             "value": "不支援以別名或複雜結構作為鍵"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aliases or complex structures are not supported as keys"
+          }
         }
       }
     },
@@ -6201,6 +7887,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "このバックアップを読み込めないため、何も復元していません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This backup could not be read. Nothing was restored."
           }
         }
       }
@@ -6224,6 +7916,12 @@
             "state": "translated",
             "value": "バックアップが大きすぎるため完了できません。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The backup is too large to complete."
+          }
         }
       }
     },
@@ -6245,6 +7943,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "バックアップ中に内容が変わりました。しばらくすると自動でバックアップし直します。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Content changed during backup; it will back up again automatically later."
           }
         }
       }
@@ -6268,6 +7972,12 @@
             "state": "translated",
             "value": "バックアップできないファイルがあります。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some files could not be included in the backup."
+          }
         }
       }
     },
@@ -6290,6 +8000,12 @@
             "state": "translated",
             "value": "這個檔案裡沒有輸入方案，也沒有 Rime 資料檔案。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file has no input scheme and no Rime data files."
+          }
         }
       }
     },
@@ -6311,6 +8027,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rime 資料"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rime data"
           }
         }
       }

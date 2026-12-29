@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""String Catalog gates: coverage, placeholders, Japanese wording, generation and source scan.
+"""String Catalog gates: coverage, placeholders, Japanese and English wording, generation and source scan.
 
 The interface strings live in String Catalogs whose source language is Simplified Chinese. This
 test is the static gate for that contract:
 
-  * every catalog, every key: zh-Hant and ja exist and are marked translated;
+  * every catalog, every key: zh-Hant, ja and en exist and are marked translated;
   * every catalog, every key: printf placeholders match the Simplified source in every locale;
-  * Japanese is never the Simplified string by accident (explicit, value-pinned allowlist);
+  * Japanese and English are never the Simplified string by accident (explicit, value-pinned
+    allowlists);
   * the zh-Hant values are exactly what Tools/Localization/gen_zh_hant_strings.py generates from
     the Simplified values with the pinned OpenCC 1.1.9 s2twp configuration and the shared override
     table;
@@ -48,7 +49,7 @@ SCAN_CONFIG = LOCALIZATION / "hardcoded-chinese-allowlist.json"
 CATALOG_ALLOWLIST = LOCALIZATION / "catalog-gate-allowlist.json"
 GENERATOR = LOCALIZATION / "gen_zh_hant_strings.py"
 SOURCE_LOCALE = "zh-Hans"
-TARGET_LOCALES = ("zh-Hant", "ja")
+TARGET_LOCALES = ("zh-Hant", "ja", "en")
 PRINTF = re.compile(
     r"%(?:\d+\$)?[-+ #0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|q|L|z|t|j)?[@dDiuUxXoOfeEgGcCsSp]"
 )
@@ -165,7 +166,7 @@ class StringCatalogCoverageTests(unittest.TestCase):
                 self.assertEqual(catalog.get("sourceLanguage"), SOURCE_LOCALE)
                 self.assertIsInstance(catalog.get("strings"), dict)
 
-    def test_every_key_is_translated_in_traditional_and_japanese(self):
+    def test_every_key_is_translated_in_target_locales(self):
         for path, catalog in _catalog_pairs():
             relative = str(path.relative_to(ROOT))
             for key, entry in catalog["strings"].items():
@@ -255,6 +256,53 @@ class JapaneseWordingTests(unittest.TestCase):
             if value != _source_text(matches[0], key):
                 unused.append(f"{catalog}: {key} is translated now")
         self.assertEqual(unused, [], "stale Japanese exemptions")
+
+
+class EnglishWordingTests(unittest.TestCase):
+    def _allowlist(self) -> dict[tuple[str, str], str]:
+        payload = json.loads(CATALOG_ALLOWLIST.read_text(encoding="utf-8"))
+        return {
+            (entry["catalog"], entry["key"]): entry["value"]
+            for entry in payload["englishMatchesSource"]
+        }
+
+    def test_english_differs_from_simplified_chinese(self):
+        allowed = self._allowlist()
+        used: set[tuple[str, str]] = set()
+        matches = []
+        for path, catalog in _catalog_pairs():
+            relative = str(path.relative_to(ROOT))
+            for key, entry in catalog["strings"].items():
+                source = _source_text(entry, key)
+                value, _ = _localized_value(entry, "en")
+                if value != source:
+                    continue
+                pinned = allowed.get((relative, key))
+                if pinned is not None:
+                    used.add((relative, key))
+                    self.assertEqual(pinned, value, "the pinned exemption no longer matches")
+                    continue
+                matches.append(f"{relative}: {key} = {source!r}")
+        self.assertEqual(matches, [], "English repeats the Simplified string")
+
+    def test_allowlist_entries_are_still_needed(self):
+        allowed = self._allowlist()
+        unused = []
+        for catalog, key in sorted(allowed):
+            matches = [
+                entry
+                for path, catalog_data in _catalog_pairs()
+                if str(path.relative_to(ROOT)) == catalog
+                for entry_key, entry in catalog_data["strings"].items()
+                if entry_key == key
+            ]
+            if not matches:
+                unused.append(f"{catalog}: {key} does not exist")
+                continue
+            value, _ = _localized_value(matches[0], "en")
+            if value != _source_text(matches[0], key):
+                unused.append(f"{catalog}: {key} is translated now")
+        self.assertEqual(unused, [], "stale English exemptions")
 
 
 class ScriptAddonCopyTests(unittest.TestCase):
