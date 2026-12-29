@@ -1,7 +1,6 @@
 """One-action scheme update: compiles the production update chain out of the center and drives
 it with a scripted downloader, installer and source steps (success, failure, cancel, changed state).
 """
-
 import sys
 import unittest
 
@@ -14,31 +13,17 @@ CENTER = "Apps/HostApp/SchemeImportCenter+Update.swift"
 class SchemeUpdateDirectTests(unittest.TestCase):
     def test_update_flow_decides_from_real_install_state(self):
         text = (ROOT / CENTER).read_text()
-        outcome = section(
-            text,
-            "    enum SchemeUpdateOutcome",
-            "\n    /// Update an installed scheme from its recorded download address",
-        )
-        update = section(
-            text,
-            "    /// Update an installed scheme from its recorded download address",
-            "\n    /// The publication the keyboard used when an update started",
-        )
-        capture = section(
-            text,
-            "    /// The publication the keyboard used when an update started",
-            "\n    /// Update an installed scheme that came from a Rime source expression",
-        )
-        source_update = section(
-            text, "    /// Update an installed scheme that came from a Rime source expression", "\n}\n"
-        )
+        outcome = section(text, "    enum SchemeUpdateOutcome",
+                          "\n    /// Update an installed scheme from its recorded download address")
+        update = section(text, "    /// Update an installed scheme from its recorded download address",
+                         "\n    /// The publication the keyboard used when an update started")
+        capture = section(text, "    /// The publication the keyboard used when an update started",
+                          "\n    /// Update an installed scheme that came from a Rime source expression")
+        source_update = section(text, "    /// Update an installed scheme that came from a Rime source expression",
+                                "\n}\n")
         harness = SOURCE
-        for marker, block in (
-            ("// OUTCOME", outcome),
-            ("// UPDATE", update),
-            ("// CAPTURE", capture),
-            ("// SOURCE_UPDATE", source_update),
-        ):
+        for marker, block in (("// OUTCOME", outcome), ("// UPDATE", update), ("// CAPTURE", capture),
+                              ("// SOURCE_UPDATE", source_update)):
             if "func " not in block and "enum " not in block and "struct " not in block:
                 raise AssertionError("production block not found: " + marker)
             harness = harness.replace(marker, block)
@@ -46,14 +31,11 @@ class SchemeUpdateDirectTests(unittest.TestCase):
             generated = directory / "SchemeUpdateProbe.swift"
             generated.write_text(harness)
             binary = compile_swift(
-                directory,
-                [generated, ROOT / "Packages/PackageManager/Sources/PackageManager/RecommendedSchemes.swift"],
-                library=True,
-            )
+                directory, [generated, ROOT / "Packages/PackageManager/Sources/PackageManager/RecommendedSchemes.swift"],
+                library=True)
             print(run([str(binary)]), end="")
 
-
-SOURCE = r"""
+SOURCE = r'''
 import Foundation
 
 // MARK: - Types the production block talks to
@@ -675,7 +657,7 @@ final class UpdateProbeCenter {
         }
     }
 }
-"""
+'''
 
 if __name__ == "__main__":
     unittest.main()

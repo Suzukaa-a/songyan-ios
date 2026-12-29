@@ -45,7 +45,10 @@ def write_click(name, amplitude):
     samples = one_pole_lowpass(samples, LOWPASS_COEF)
     peak = max(abs(s) for s in samples)
     gain = amplitude / peak
-    frames = b"".join(struct.pack("<h", max(-32767, min(32767, int(s * gain * 32767)))) for s in samples)
+    frames = b"".join(
+        struct.pack("<h", max(-32767, min(32767, int(s * gain * 32767))))
+        for s in samples
+    )
     path = OUT / f"key-click-{name}.wav"
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1)

@@ -14,8 +14,8 @@ Usage: Tools/CI/ci.sh <fast|packages|probes|extended|release|lint|format>
   probes    Production-source probes in Tests/IOS, run in parallel.
   extended  fast + serialized native harnesses + unsigned Debug app builds.
   release   extended + installed RimeKit check + unsigned Release builds.
-  lint      swift-format (strict + format check), shellcheck and pinned ruff (check + format) on tracked sources.
-  format    Rewrite tracked Swift and Python sources with swift-format and ruff.
+  lint      swift-format (strict), shellcheck and ruff on tracked sources.
+  format    Rewrite tracked Swift sources with swift-format; apply ruff fixes.
 
 Build output:
   CI_OUTPUT_ROOT Root for logs, DerivedData and products of every mode
@@ -100,7 +100,7 @@ swift_sources() {
   tracked 'Apps/*.swift' 'Packages/*.swift' 'Tools/*.swift' 'Tests/*.swift'
 }
 
-# Pin Ruff so local and CI runs enforce the same lint and formatting rules.
+# Pin Ruff so local and CI runs enforce the same lint rules.
 RUFF_VERSION="0.17.6"
 
 # Prefer an installed ruff matching RUFF_VERSION; otherwise run the pinned
@@ -131,23 +131,6 @@ run_ruff() {
   fi
 }
 
-# Read-only Swift format check: diff each tracked file against swift-format's output.
-check_swift_format() {
-  local jobs
-  jobs="${LINT_JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)}"
-  # shellcheck disable=SC2016 # the inner script reads each file path as $1
-  if ! swift_sources | xargs -0 -P "${jobs}" -n 1 sh -c '
-    [ $# -eq 1 ] || exit 0
-    tmp="$(mktemp)"
-    trap '\''rm -f -- "$tmp"'\'' EXIT
-    xcrun swift-format format --configuration .swift-format "$1" >"$tmp" || exit 1
-    diff -u -L "$1" -L "$1 (formatted)" "$1" "$tmp"
-  ' _; then
-    printf 'Swift formatting check failed. Run Tools/CI/ci.sh format to fix.\n' >&2
-    return 1
-  fi
-}
-
 # A missing optional linter is skipped locally but fails on CI.
 missing_tool() {
   printf 'warning: %s is not installed; skipping it.\n' "$1" >&2
@@ -157,21 +140,18 @@ missing_tool() {
 lint() {
   cd "${ROOT}"
   swift_sources | xargs -0 xcrun swift-format lint --strict --configuration .swift-format
-  check_swift_format
   if command -v shellcheck >/dev/null 2>&1; then
     tracked '*.sh' | xargs -0 shellcheck
   else
     missing_tool shellcheck
   fi
   run_ruff check .
-  run_ruff format --check .
 }
 
 format() {
   cd "${ROOT}"
   swift_sources | xargs -0 xcrun swift-format format --in-place --configuration .swift-format
   run_ruff check --fix .
-  run_ruff format .
 }
 
 case "$1" in

@@ -15,7 +15,6 @@ are left out (the App Group stays); with one they are expanded. Any other unexpa
 Usage:
   expand-device-entitlements.py --output-dir DIR [--team-id TEAM] [--root REPO]
 """
-
 from __future__ import annotations
 
 import argparse
@@ -91,7 +90,9 @@ def require_expanded(value, where: str) -> None:
             require_expanded(item, where)
 
 
-def expanded_entitlements(source: Path, settings: dict[str, str], where: str) -> dict:
+def expanded_entitlements(
+    source: Path, settings: dict[str, str], where: str
+) -> dict:
     with source.open("rb") as handle:
         data = plistlib.load(handle)
     if "AppIdentifierPrefix" not in settings:

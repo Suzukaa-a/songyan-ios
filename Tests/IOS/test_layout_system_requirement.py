@@ -5,7 +5,6 @@ checks that a rejected write keeps both the catalog bytes and the in-memory regi
 while a legal write really reaches the file. The production sources are spliced unchanged; only
 the machine requirement and the app-group paths are test seams.
 """
-
 import sys
 import unittest
 
@@ -13,7 +12,7 @@ from swift_probe import CORE, ROOT, compile_swift, run, scratch_directory, secti
 
 REQUIREMENTS_STUB = ROOT / "Tests/IOS/Fixtures/KeyboardSystemRequirementsProbe.swift"
 
-CHECKS = r"""
+CHECKS = r'''
 @MainActor enum SecurityScopeProbe {
     static var active = 0
     static var starts = 0
@@ -300,7 +299,7 @@ enum RimePaths {
         }
     }
 }
-"""
+'''
 
 
 @unittest.skipUnless(sys.platform == "darwin", "requires the macOS Swift toolchain")
@@ -315,19 +314,18 @@ class LayoutSystemRequirementTests(unittest.TestCase):
         appearance = (ROOT / "Apps/HostApp/AppearanceManager.swift").read_text()
         queue = section(appearance, "enum HostConfigIOQueue {", "\n/// Unified")
         gates = (CORE / "Support/RefreshCoordination.swift").read_text()
-        outcome = gates[gates.index("public enum StructuredRefreshOutcome {") :]
+        outcome = gates[gates.index("public enum StructuredRefreshOutcome {"):]
         sources = sorted((ROOT / "Packages/LayoutKit/Sources/LayoutKit").glob("*.swift"))
         fixture = REQUIREMENTS_STUB.read_text()
         with scratch_directory("layout-system-requirement") as directory:
             generated = directory / "LayoutSystemRequirementProbe.swift"
             generated.write_text(
-                "import SwiftUI\n" + manager + "\n" + queue + "\n" + outcome + "\n" + fixture + "\n" + CHECKS
-            )
+                "import SwiftUI\n" + manager + "\n" + queue + "\n" + outcome + "\n"
+                + fixture + "\n" + CHECKS)
             binary = compile_swift(
                 directory,
                 [generated, CORE / "Support/LatestWinsReadGate.swift", CORE / "Support/SerialIOQueue.swift", *sources],
-                library=True,
-            )
+                library=True)
             runtime = directory / "runtime"
             runtime.mkdir()
             print(run([str(binary), str(runtime)]), end="")

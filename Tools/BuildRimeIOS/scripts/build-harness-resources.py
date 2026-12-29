@@ -3,7 +3,6 @@
 
 Usage: build-harness-resources.py OUTPUT_DIRECTORY [--backend]
 """
-
 import json
 import pathlib
 import plistlib
@@ -25,8 +24,8 @@ catalog = out / "HarnessResources.xcstrings"
 catalog.write_text(json.dumps({"sourceLanguage": "zh-Hans", "strings": strings, "version": "1.0"}))
 subprocess.run(["xcrun", "xcstringstool", "compile", str(catalog), "--output-directory", str(bundle)], check=True)
 (out / "HarnessResources.swift").write_text(
-    "import Foundation\nextension Bundle { static let module = Bundle(path: " + json.dumps(str(bundle)) + ")! }\n"
-)
+    "import Foundation\nextension Bundle { static let module = Bundle(path: "
+    + json.dumps(str(bundle)) + ")! }\n")
 
 if "--backend" in sys.argv[2:]:
     # The standalone probes link one module and have no App Group. Use the

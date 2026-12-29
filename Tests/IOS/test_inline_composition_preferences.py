@@ -1,5 +1,4 @@
 """Exercise the production Foundation preference API without installing either iOS app."""
-
 import sys
 import unittest
 
@@ -15,8 +14,7 @@ class InlineCompositionPreferencesTests(unittest.TestCase):
         paths = (ROOT / "Apps/SharedKeyboard/RimePaths.swift").read_text()
         overlay = paths.split("public enum SharedPreferences {", 1)[1]
         overlay = "public enum SharedPreferences {" + overlay.split("\n}\n", 1)[0] + "\n}"
-        program = (
-            r"""
+        program = r'''
 import Foundation
 import os
 enum KeyboardRecipeStore {
@@ -24,11 +22,7 @@ enum KeyboardRecipeStore {
     static func sharedDefaults() -> UserDefaults? { UserDefaults(suiteName: groupID) }
     nonisolated(unsafe) static var canWriteSharedContainer = true
 }
-"""
-            + overlay
-            + "\n"
-            + preference
-            + r"""
+''' + overlay + "\n" + preference + r'''
 let key = KeyboardCompositionPreferences.enabledKey
 let domain = KeyboardRecipeStore.groupID
 let store = UserDefaults(suiteName: domain)!
@@ -54,8 +48,7 @@ KeyboardCompositionPreferences.inlineEnabled = false
 precondition(!KeyboardCompositionPreferences.inlineEnabled)
 precondition(UserDefaults(suiteName: domain)!.object(forKey: key) as? Bool == true)
 print("default/registered-false/explicit-false/shared-reader checks passed")
-"""
-        )
+'''
         print(run_swift("", program, prefix="composition-preferences"), end="")
 
 

@@ -1,6 +1,5 @@
 """The bundled scheme's four script states: recognized only for its own declaration, worded by
 the real compiled string catalog, and persisted through the production option store."""
-
 import json
 import sys
 import unittest
@@ -36,29 +35,22 @@ class ScriptStateLabelTests(unittest.TestCase):
         self.assertTrue(CATALOG.exists(), "the shared string catalog must exist")
         catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
         self.assertTrue(
-            set(KEYS.values()).issubset(catalog["strings"]), "the shared catalog contains all four script state labels"
-        )
+            set(KEYS.values()).issubset(catalog["strings"]),
+            "the shared catalog contains all four script state labels")
         for key in KEYS.values():
-            self.assertEqual(sorted(catalog["strings"][key]["localizations"]), sorted(LANGUAGES), key)
+            self.assertEqual(
+                sorted(catalog["strings"][key]["localizations"]), sorted(LANGUAGES), key)
         with scratch_directory("script-state-labels") as directory:
             # Beside the binary, so the process itself has these languages: without any, Foundation
             # reads every bundle in English.
             compiled = directory
-            run(
-                [
-                    "xcrun",
-                    "xcstringstool",
-                    "compile",
-                    str(CATALOG),
-                    "-o",
-                    str(compiled),
-                    *[item for language in LANGUAGES for item in ("-l", language)],
-                ]
-            )
+            run(["xcrun", "xcstringstool", "compile", str(CATALOG), "-o", str(compiled),
+                 *[item for language in LANGUAGES for item in ("-l", language)]])
             source = directory / "Production.swift"
             source.write_text(production_source(), encoding="utf-8")
             probe = directory / "Probe.swift"
-            probe.write_text((ROOT / "Tests/IOS/Fixtures/script-state-labels-main.swift").read_text(), encoding="utf-8")
+            probe.write_text(
+                (ROOT / "Tests/IOS/Fixtures/script-state-labels-main.swift").read_text(), encoding="utf-8")
             binary = compile_swift(directory, [source, probe], library=True, dependencies=("KeyboardCore",))
             for language in LANGUAGES:
                 output = run([str(binary), str(compiled), "-AppleLanguages", f"({language})"])

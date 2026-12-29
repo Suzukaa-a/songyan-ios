@@ -32,10 +32,8 @@ class SimulatorDeliveryContractTests(unittest.TestCase):
         devices = json.dumps({"devices": {"iOS": [device]}}).encode()
         with tempfile.TemporaryDirectory() as temporary:
             evidence = Path(temporary)
-            with (
-                patch.object(module, "verify", return_value=({"HostApp": {"bundleID": "test.host"}}, {})),
-                patch.object(module, "run", return_value=devices) as simctl,
-            ):
+            with patch.object(module, "verify", return_value=({"HostApp": {"bundleID": "test.host"}}, {})), \
+                 patch.object(module, "run", return_value=devices) as simctl:
                 with self.assertRaisesRegex(RuntimeError, "-Isolated"):
                     module.install_on_device(evidence / "app", evidence, "primary")
                 simctl.assert_called_once_with("xcrun", "simctl", "list", "devices", "--json")
@@ -47,20 +45,19 @@ class SimulatorDeliveryContractTests(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         appinfo = ["xcrun", "simctl", "appinfo", "isolated", "test.host"]
-        with patch.object(
-            module.subprocess, "run", return_value=subprocess.CompletedProcess(appinfo, 0, "installed", "")
-        ) as probe:
+        with patch.object(module.subprocess, "run",
+                          return_value=subprocess.CompletedProcess(appinfo, 0, "installed", "")) as probe:
             with self.assertRaisesRegex(RuntimeError, "Refusing to replace an installed HostApp"):
                 module.refuse_existing_install("isolated", "test.host")
             probe.assert_called_once_with(appinfo, check=False, capture_output=True, text=True)
-        absent = subprocess.CompletedProcess(appinfo, 3, "", "No application record found for that bundle identifier")
+        absent = subprocess.CompletedProcess(appinfo, 3, "",
+                                             "No application record found for that bundle identifier")
         with patch.object(module.subprocess, "run", return_value=absent):
             module.refuse_existing_install("isolated", "test.host")
         ambiguous = subprocess.CompletedProcess(appinfo, 3, "", "Simulator service unavailable")
         with patch.object(module.subprocess, "run", return_value=ambiguous):
             with self.assertRaisesRegex(RuntimeError, "Cannot prove the target HostApp is absent"):
                 module.refuse_existing_install("isolated", "test.host")
-
     def test_simulated_entitlements_require_exact_team_bundle_and_group(self):
         spec = importlib.util.spec_from_file_location("simulator_delivery_signing", SCRIPT)
         module = importlib.util.module_from_spec(spec)
@@ -91,28 +88,25 @@ class SimulatorDeliveryContractTests(unittest.TestCase):
         for name in ("HostApp", "KeyboardExtension"):
             source = module.entitlement_sources()[name]
             full = module.simulated_entitlements(
-                source, f"app.songyan.ime{'' if name == 'HostApp' else '.keyboard'}", team
-            )
-            self.assertEqual(full["keychain-access-groups"], [f"{team}.group.app.songyan.shared"])
+                source, f"app.songyan.ime{'' if name == 'HostApp' else '.keyboard'}", team)
+            self.assertEqual(
+                full["keychain-access-groups"], [f"{team}.group.app.songyan.shared"])
             module.require_expanded(full, name)
         with self.assertRaisesRegex(RuntimeError, "Unexpanded build setting"):
             module.require_expanded(
-                {"keychain-access-groups": ["$(AppIdentifierPrefix)group.app.songyan.shared"]}, "literal placeholder"
-            )
+                {"keychain-access-groups": ["$(AppIdentifierPrefix)group.app.songyan.shared"]},
+                "literal placeholder")
 
     def test_signing_requires_explicit_team_before_creating_delivery(self):
         spec = importlib.util.spec_from_file_location("simulator_delivery_cli", SCRIPT)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        with (
-            patch("sys.argv", ["deliver-simulator.py", "--from-build", "/nonexistent"]),
-            patch.dict(module.os.environ, {"SONGYAN_SIMULATOR_UDID": ""}),
-            patch.object(module, "entitlement_sources", side_effect=AssertionError("too late")),
-        ):
+        with patch("sys.argv", ["deliver-simulator.py", "--from-build", "/nonexistent"]), \
+             patch.dict(module.os.environ, {"SONGYAN_SIMULATOR_UDID": ""}), \
+             patch.object(module, "entitlement_sources", side_effect=AssertionError("too late")):
             with self.assertRaises(SystemExit) as failure:
                 module.main()
             self.assertEqual(failure.exception.code, 2)
-
     def test_registered_group_requires_exact_install_mapping(self):
         spec = importlib.util.spec_from_file_location("simulator_delivery_mapping", SCRIPT)
         module = importlib.util.module_from_spec(spec)
@@ -121,9 +115,8 @@ class SimulatorDeliveryContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             valid = {"GroupContainers": {group: Path(directory).as_uri()}}
             with patch.object(module, "run", return_value=plistlib.dumps(valid)):
-                self.assertEqual(
-                    module.registered_group_path("isolated", "test.host", group), Path(directory).resolve()
-                )
+                self.assertEqual(module.registered_group_path("isolated", "test.host", group),
+                                 Path(directory).resolve())
             for invalid in (
                 {"GroupContainers": {}},
                 {"GroupContainers": {group: directory}},
@@ -132,7 +125,6 @@ class SimulatorDeliveryContractTests(unittest.TestCase):
                 with patch.object(module, "run", return_value=plistlib.dumps(invalid)):
                     with self.assertRaises(RuntimeError):
                         module.registered_group_path("isolated", "test.host", group)
-
     def test_certificate_team_must_match_entitlement_team(self):
         spec = importlib.util.spec_from_file_location("simulator_delivery_certificate", SCRIPT)
         module = importlib.util.module_from_spec(spec)
@@ -142,7 +134,8 @@ class SimulatorDeliveryContractTests(unittest.TestCase):
         for signature, team in (
             (valid, "FGHIJ67890"),
             ("Signature=adhoc\nTeamIdentifier=not set\n", "ABCDE12345"),
-            ("Authority=Apple Development: Local Identity\nTeamIdentifier=not set\n", "ABCDE12345"),
+            ("Authority=Apple Development: Local Identity\nTeamIdentifier=not set\n",
+             "ABCDE12345"),
         ):
             with self.assertRaisesRegex(RuntimeError, "signature Team does not match App ID"):
                 module.require_matching_signing_team(signature, team)
@@ -151,7 +144,8 @@ class SimulatorDeliveryContractTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("simulator_delivery_identity", SCRIPT)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        argv = ["deliver-simulator.py", "--from-build", "/nonexistent", "--simulator-team-id", "ABCDE12345"]
+        argv = ["deliver-simulator.py", "--from-build", "/nonexistent",
+                "--simulator-team-id", "ABCDE12345"]
         with patch("sys.argv", argv), patch.dict(module.os.environ, {"SONGYAN_SIMULATOR_UDID": ""}):
             with self.assertRaises(SystemExit) as failure:
                 module.main()

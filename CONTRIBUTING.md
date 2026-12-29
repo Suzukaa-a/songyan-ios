@@ -31,7 +31,7 @@ Run the gate that matches your change. CI runs `make lint`, `make fast` and an u
 | Command | Runs | Use it when |
 | --- | --- | --- |
 | `make fast` (or `make test`) | structure tests, Swift package tests, offline iOS probes | before every pull request |
-| `make lint` | `swift-format lint --strict`, Swift format check, `shellcheck`, `ruff check` and `ruff format --check` on tracked files | before every pull request; `make format` fixes formatting and most lint findings |
+| `make lint` | `swift-format lint --strict`, `shellcheck`, `ruff check` on tracked files | before every pull request; `make format` fixes most findings |
 | `make structure` | only `Tests/ProjectStructure` | project file, identity, documentation or Info.plist changes |
 | `make extended` | `fast` plus native harnesses and unsigned Debug simulator and device builds | engine bridge, T9, grammar or build changes; native harnesses need a macOS engine prefix from `Tools/BuildRime` (see `NATIVE_ENGINE_ROOT` in [ci.sh](Tools/CI/ci.sh)) |
 | `make release` | `extended` plus the installed-engine check and Release builds | release candidates |

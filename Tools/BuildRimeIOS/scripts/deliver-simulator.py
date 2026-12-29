@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Verify arm64 Simulator signing; install only to a named disposable device without replacing HostApp."""
-
 import argparse
 import hashlib
 import json
@@ -22,16 +21,20 @@ def resolve_developer_dir() -> str:
     current = os.environ.get("DEVELOPER_DIR")
     if current and (Path(current) / "usr" / "bin" / "xcodebuild").exists():
         return current
-    selected = subprocess.run(["xcode-select", "-p"], check=False, capture_output=True, text=True).stdout.strip()
+    selected = subprocess.run(
+        ["xcode-select", "-p"], check=False, capture_output=True, text=True
+    ).stdout.strip()
     if selected and (Path(selected) / "usr" / "bin" / "xcodebuild").exists():
         os.environ["DEVELOPER_DIR"] = selected
         return selected
-    for candidate in ("/Applications/Xcode.app/Contents/Developer", "/Applications/Xcode-beta.app/Contents/Developer"):
+    for candidate in ("/Applications/Xcode.app/Contents/Developer",
+                      "/Applications/Xcode-beta.app/Contents/Developer"):
         if (Path(candidate) / "usr" / "bin" / "xcodebuild").exists():
             os.environ["DEVELOPER_DIR"] = candidate
             return candidate
     if current:
-        raise RuntimeError(f"DEVELOPER_DIR={current} has no xcodebuild; point it at a real Xcode Developer directory")
+        raise RuntimeError(f"DEVELOPER_DIR={current} has no xcodebuild; "
+                           "point it at a real Xcode Developer directory")
     raise RuntimeError("No full Xcode found; set DEVELOPER_DIR explicitly")
 
 
@@ -64,7 +67,9 @@ def expand(value, settings):
         # Xcode build-setting names are mixed case: $(AppIdentifierPrefix) is the one
         # this script must fill for Keychain sharing, and an uppercase-only character
         # class left it as literal text in the Simulator entitlements.
-        return re.sub(r"\$\(([A-Za-z_][A-Za-z0-9_]*)\)", lambda m: settings.get(m.group(1), m.group(0)), value)
+        return re.sub(
+            r"\$\(([A-Za-z_][A-Za-z0-9_]*)\)",
+            lambda m: settings.get(m.group(1), m.group(0)), value)
     if isinstance(value, list):
         return [expand(item, settings) for item in value]
     if isinstance(value, dict):
@@ -105,12 +110,11 @@ def entitlements_plist(path, team_id=None):
 
 
 def entitlement_sources():
-    sources = {name: ROOT / f"Apps/{name}/{name}.entitlements" for name in ("HostApp", "KeyboardExtension")}
+    sources = {name: ROOT / f"Apps/{name}/{name}.entitlements"
+               for name in ("HostApp", "KeyboardExtension")}
     groups = [entitlements_plist(p).get(GROUPS) for p in sources.values()]
-    if (
-        not groups[0]
-        or groups[0] != groups[1]
-        or not all(isinstance(g, str) and g.startswith("group.") for g in groups[0])
+    if not groups[0] or groups[0] != groups[1] or not all(
+        isinstance(g, str) and g.startswith("group.") for g in groups[0]
     ):
         raise RuntimeError("Host/Extension source App Groups must be nonempty and identical")
     return sources
@@ -132,7 +136,7 @@ def entitlement_team(actual, source, bundle_id):
     suffix = "." + bundle_id
     if not isinstance(app_id, str) or not app_id.endswith(suffix):
         raise RuntimeError(f"Missing exact Simulator application-identifier for {bundle_id}")
-    team_id = app_id[: -len(suffix)]
+    team_id = app_id[:-len(suffix)]
     expected = simulated_entitlements(source, bundle_id, team_id)
     normalized = dict(actual)
     declared_team = normalized.pop("com.apple.developer.team-identifier", team_id)
@@ -143,12 +147,8 @@ def entitlement_team(actual, source, bundle_id):
 
 def require_matching_signing_team(signature, team_id):
     signed_team = re.search(r"^TeamIdentifier=([A-Z0-9]{10})$", signature, re.MULTILINE)
-    if (
-        "Authority=Apple Development:" not in signature
-        or signed_team is None
-        or signed_team.group(1) != team_id
-        or "linker-signed" in signature
-    ):
+    if "Authority=Apple Development:" not in signature or signed_team is None \
+            or signed_team.group(1) != team_id or "linker-signed" in signature:
         raise RuntimeError(f"Apple Development signature Team does not match App ID: {team_id}")
 
 
@@ -185,8 +185,7 @@ def verify(app, evidence, expected_team=None):
         (evidence / f"{name}.codesign.txt").write_text(signature)
         # codesign diagnostics on stderr are not plist data.
         actual = subprocess.check_output(
-            ["codesign", "-d", "--entitlements", ":-", str(bundle)], stderr=subprocess.PIPE
-        )
+            ["codesign", "-d", "--entitlements", ":-", str(bundle)], stderr=subprocess.PIPE)
         entitlements = plistlib.loads(actual)
         team_id = entitlement_team(entitlements, sources[name], info["CFBundleIdentifier"])
         require_matching_signing_team(signature, team_id)
@@ -195,21 +194,14 @@ def verify(app, evidence, expected_team=None):
         (evidence / f"{name}.entitlements.plist").write_bytes(actual)
         validity = run("codesign", "--verify", "--deep", "--strict", "--verbose=4", bundle)
         (evidence / f"{name}.verify.txt").write_bytes(validity)
-        summary[name] = {
-            "bundleID": info["CFBundleIdentifier"],
-            "arch": arch,
-            "teamID": team_id,
-            "appGroups": entitlements[GROUPS],
-        }
+        summary[name] = {"bundleID": info["CFBundleIdentifier"], "arch": arch,
+                         "teamID": team_id, "appGroups": entitlements[GROUPS]}
     if summary["KeyboardExtension"]["teamID"] != summary["HostApp"]["teamID"]:
         raise RuntimeError("Host and Extension Simulator Team IDs differ")
     if not summary["KeyboardExtension"]["bundleID"].startswith(summary["HostApp"]["bundleID"] + "."):
         raise RuntimeError("Extension bundle ID must be prefixed by Host bundle ID")
-    hashes = {
-        str(p.relative_to(app)): hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in sorted(app.rglob("*"))
-        if p.is_file()
-    }
+    hashes = {str(p.relative_to(app)): hashlib.sha256(p.read_bytes()).hexdigest()
+              for p in sorted(app.rglob("*")) if p.is_file()}
     (evidence / "sha256.json").write_text(json.dumps(hashes, indent=2) + "\n")
     (evidence / "verified.json").write_text(json.dumps(summary, indent=2) + "\n")
     return summary, hashes
@@ -220,63 +212,45 @@ def sign(app, sources, evidence, identity, team_id):
     nested = list(app.rglob("*.dylib")) + list(app.rglob("*.framework"))
     log = bytearray()
     for path in sorted(nested, key=lambda p: (-len(p.parts), str(p))):
-        log.extend(
-            run("codesign", "--force", "--sign", identity, "--timestamp=none", "--generate-entitlement-der", path)
-        )
+        log.extend(run("codesign", "--force", "--sign", identity, "--timestamp=none",
+                       "--generate-entitlement-der", path))
     for name, bundle in bundles(app):
         source = evidence / f"{name}.source.entitlements.plist"
         shutil.copy2(sources[name], source)
         info = plist(bundle / "Info.plist")
         simulated = evidence / f"{name}.simulated.entitlements.plist"
-        simulated.write_bytes(plistlib.dumps(simulated_entitlements(source, info["CFBundleIdentifier"], team_id)))
-        log.extend(
-            run(
-                "codesign",
-                "--force",
-                "--sign",
-                identity,
-                "--timestamp=none",
-                "--generate-entitlement-der",
-                "--entitlements",
-                simulated,
-                bundle,
-            )
-        )
+        simulated.write_bytes(plistlib.dumps(
+            simulated_entitlements(source, info["CFBundleIdentifier"], team_id)))
+        log.extend(run("codesign", "--force", "--sign", identity, "--timestamp=none",
+                       "--generate-entitlement-der", "--entitlements", simulated, bundle))
     (evidence / "sign.log").write_bytes(log)
 
 
 def require_isolated_device(device):
     name = device.get("name")
     if not isinstance(name, str) or not name.endswith("-Isolated"):
-        raise RuntimeError(
-            "Refusing installation outside an explicitly named -Isolated "
-            "Simulator; use a disposable device and preserve existing data"
-        )
+        raise RuntimeError("Refusing installation outside an explicitly named -Isolated "
+                           "Simulator; use a disposable device and preserve existing data")
 
 
 def refuse_existing_install(udid, bundle_id):
-    probe = subprocess.run(["xcrun", "simctl", "appinfo", udid, bundle_id], check=False, capture_output=True, text=True)
+    probe = subprocess.run(["xcrun", "simctl", "appinfo", udid, bundle_id],
+                           check=False, capture_output=True, text=True)
     if probe.returncode == 0:
-        raise RuntimeError(
-            "Refusing to replace an installed HostApp: an App Group grant "
-            "may disappear during installation and delete the existing "
-            "publication. Use a fresh isolated Simulator; plan and verify "
-            "a full data backup before any manual update."
-        )
-    if (
-        probe.returncode != 3
-        or "No application record found for that bundle identifier" not in probe.stdout + probe.stderr
-    ):
-        raise RuntimeError(
-            "Cannot prove the target HostApp is absent; refusing install: " + (probe.stdout + probe.stderr).strip()
-        )
+        raise RuntimeError("Refusing to replace an installed HostApp: an App Group grant "
+                           "may disappear during installation and delete the existing "
+                           "publication. Use a fresh isolated Simulator; plan and verify "
+                           "a full data backup before any manual update.")
+    if probe.returncode != 3 or "No application record found for that bundle identifier" \
+            not in probe.stdout + probe.stderr:
+        raise RuntimeError("Cannot prove the target HostApp is absent; refusing install: "
+                           + (probe.stdout + probe.stderr).strip())
 
 
 def registered_group_path(udid, bundle_id, group_id):
     raw = run("xcrun", "simctl", "appinfo", udid, bundle_id)
-    converted = subprocess.run(
-        ["plutil", "-convert", "json", "-o", "-", "-"], input=raw, capture_output=True, check=True
-    ).stdout
+    converted = subprocess.run(["plutil", "-convert", "json", "-o", "-", "-"], input=raw,
+                               capture_output=True, check=True).stdout
     appinfo = json.loads(converted)
     groups = appinfo.get("GroupContainers")
     mapped = groups.get(group_id) if isinstance(groups, dict) else None
@@ -311,20 +285,16 @@ def install_on_device(app, evidence, udid):
         run("xcrun", "simctl", "bootstatus", udid, "-b")
         refuse_existing_install(udid, summary["HostApp"]["bundleID"])
         run("xcrun", "simctl", "install", udid, app)
-        installed = Path(
-            run("xcrun", "simctl", "get_app_container", udid, summary["HostApp"]["bundleID"], "app").decode().strip()
-        )
+        installed = Path(run("xcrun", "simctl", "get_app_container", udid,
+                              summary["HostApp"]["bundleID"], "app").decode().strip())
         _, installed_hashes = verify(installed, evidence / "installed")
         if hashes != installed_hashes:
             raise RuntimeError("Installed app differs from verified delivery")
         group_id = summary["HostApp"]["appGroups"][0]
         mapped_group = registered_group_path(udid, summary["HostApp"]["bundleID"], group_id)
         try:
-            group = Path(
-                run("xcrun", "simctl", "get_app_container", udid, summary["HostApp"]["bundleID"], group_id)
-                .decode()
-                .strip()
-            )
+            group = Path(run("xcrun", "simctl", "get_app_container", udid,
+                             summary["HostApp"]["bundleID"], group_id).decode().strip())
         except subprocess.CalledProcessError as error:
             raise RuntimeError(f"Installed app has no runtime App Group grant for {group_id}") from error
         if not group.is_dir() or group.resolve() != mapped_group:
@@ -342,22 +312,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify", type=Path, metavar="APP", help="verify existing package without resigning")
     parser.add_argument("--from-build", type=Path, metavar="APP", help="sign an already-built unsigned HostApp.app")
-    parser.add_argument(
-        "--signing-identity",
-        metavar="IDENTITY",
-        help="Apple Development identity whose actual TeamIdentifier matches --simulator-team-id; required when signing",
-    )
-    parser.add_argument(
-        "--simulator-team-id",
-        metavar="TEAM_ID",
-        help="ten-character Team prefix for complete simulated application identifiers; required when signing",
-    )
+    parser.add_argument("--signing-identity", metavar="IDENTITY",
+                        help="Apple Development identity whose actual TeamIdentifier matches --simulator-team-id; required when signing")
+    parser.add_argument("--simulator-team-id", metavar="TEAM_ID",
+                        help="ten-character Team prefix for complete simulated application identifiers; required when signing")
     parser.add_argument("--install", action="store_true", help="install only on a named -Isolated simulator")
-    parser.add_argument(
-        "--device-udid",
-        default=os.environ.get("SONGYAN_SIMULATOR_UDID"),
-        help="simulator UDID (or SONGYAN_SIMULATOR_UDID); never auto-selects a booted device",
-    )
+    parser.add_argument("--device-udid", default=os.environ.get("SONGYAN_SIMULATOR_UDID"),
+                        help="simulator UDID (or SONGYAN_SIMULATOR_UDID); never auto-selects a booted device")
     parser.add_argument("--output-parent", type=Path, default=ROOT / ".local/simulator-deliveries")
     args = parser.parse_args()
     if args.verify and args.from_build:
@@ -384,27 +345,11 @@ def main():
             if not product.is_dir() or product.name != "HostApp.app":
                 parser.error("--from-build must name an existing HostApp.app directory")
         else:
-            command = [
-                "xcodebuild",
-                "-project",
-                str(ROOT / "Songyan.xcodeproj"),
-                "-scheme",
-                "HostApp",
-                "-configuration",
-                "Debug",
-                "-sdk",
-                "iphonesimulator",
-                "-destination",
-                "generic/platform=iOS Simulator",
-                "-jobs",
-                "4",
-                "-derivedDataPath",
-                str(output / "DerivedData"),
-                "ARCHS=arm64",
-                "ONLY_ACTIVE_ARCH=YES",
-                "CODE_SIGNING_ALLOWED=NO",
-                "build",
-            ]
+            command = ["xcodebuild", "-project", str(ROOT / "Songyan.xcodeproj"),
+                       "-scheme", "HostApp", "-configuration", "Debug", "-sdk", "iphonesimulator",
+                       "-destination", "generic/platform=iOS Simulator", "-jobs", "4",
+                       "-derivedDataPath", str(output / "DerivedData"), "ARCHS=arm64",
+                       "ONLY_ACTIVE_ARCH=YES", "CODE_SIGNING_ALLOWED=NO", "build"]
             (evidence / "build-command.json").write_text(json.dumps(command, indent=2) + "\n")
             with (evidence / "build.log").open("wb") as log:
                 subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)

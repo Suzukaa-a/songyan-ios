@@ -1,5 +1,4 @@
 """Compile the shipping proxy ownership/marked/commit exits against a delayed host."""
-
 import re
 import sys
 import unittest
@@ -26,51 +25,26 @@ class MarkedContextProductionTests(unittest.TestCase):
         panel = (ROOT / "Apps/SharedKeyboard/KeyboardPanelView.swift").read_text()
         voice = (ROOT / "Apps/SharedKeyboard/KeyboardDictation.swift").read_text()
         review = (ROOT / "Packages/VoiceKit/Sources/VoiceKit/VoiceReview.swift").read_text()
-        lifetime = (
-            ROOT / "Packages/KeyboardCore/Sources/KeyboardCore/Support/KeyboardPanelHostLifetime.swift"
-        ).read_text()
+        lifetime = (ROOT / "Packages/KeyboardCore/Sources/KeyboardCore/Support/KeyboardPanelHostLifetime.swift").read_text()
         document = section(voice, "struct VoiceDocument:", "extension EnvironmentValues")
         target = section(voice, "@MainActor\nenum VoiceTarget", "struct VoiceToolbarButton:")
         host_document = section(source, "voiceDocument: VoiceDocument(", "\n        let hosting = UIHostingController")
         host_document = host_document.removeprefix("voiceDocument: ").removesuffix(")")
         review_actions = "\n".join(method(panel, name) for name in ("dismissReview", "submitReview", "reviewHostLeft"))
-        fields = section(
-            source, "    var markedDocument:", "    /// The document this controller currently serves"
-        ).replace("private ", "")
-        methods = "\n".join(
-            method(source, name)
-            for name in (
-                "observeMarkedEcho",
-                "observeCancelledMarkedEcho",
-                "writeProxy",
-                "updateMarked",
-                "commitOverOwnedMarked",
-                "cancelOwnedMarked",
-                "checkDocumentOwnership",
-                "writableDocument",
-                "adoptDocument",
-                "adoptChangedDocument",
-                "stillOwns",
-                "abandonDocumentOwnership",
-                "forgetLocalDocumentState",
-                "dispatchCommit",
-                "noteHostTextFinalized",
-                "textDidChange",
-                "selectionDidChange",
-                "syncNeuralContext",
-            )
-        )
+        fields = section(source, "    var markedDocument:", "    /// The document this controller currently serves").replace("private ", "")
+        methods = "\n".join(method(source, name) for name in (
+            "observeMarkedEcho", "observeCancelledMarkedEcho", "writeProxy", "updateMarked",
+            "commitOverOwnedMarked", "cancelOwnedMarked", "checkDocumentOwnership",
+            "writableDocument", "adoptDocument", "adoptChangedDocument", "stillOwns", "abandonDocumentOwnership",
+            "forgetLocalDocumentState", "dispatchCommit", "noteHostTextFinalized",
+            "textDidChange", "selectionDidChange", "syncNeuralContext"))
         mark = section(core, "    /// A display-only replacement", "    /// Conservative visibility")
-        program = (
-            r"""
+        program = r'''
 import Foundation
 struct MarkedComposition: Equatable {
     let text: String
     let selection: NSRange
-"""
-            + mark
-            + method(core, "isEchoed")
-            + r"""
+''' + mark + method(core, "isEchoed") + r'''
 }
 enum Evidence { case documentContextEcho }
 enum Presentation { case idle, inline(evidence: Evidence), awaitingHost, keyboard(reason: String) }
@@ -200,9 +174,7 @@ final class Subject: InputController {
     let hostInBackground = false
     let hasFullAccess = true
     let voiceStandby = VoiceCapture.Standby()
-    var voiceDocument: VoiceDocument { """
-            + host_document
-            + r""" }
+    var voiceDocument: VoiceDocument { ''' + host_document + r''' }
     var lastSyncedNeuralDocID: UUID?
     func RimeDocumentIdentifier(_ proxy: ScriptedProxy) -> UUID? { identity }
     let textDocumentProxy = ScriptedProxy()
@@ -214,9 +186,7 @@ final class Subject: InputController {
     var activeDocumentID: UUID?
     var inlineCompositionEnabled = true
     var clears = 0
-"""
-            + fields
-            + r"""
+''' + fields + r'''
     override init() {
         super.init()
         Self.boundHost = self
@@ -234,22 +204,13 @@ final class Subject: InputController {
     }
     func attachToHostDocument() {}
     func scheduleHostTraitsRefresh() {}
-"""
-            + methods
-            + r"""
+''' + methods + r'''
 }
-"""
-            + lifetime
-            + document
-            + target
-            + review
-            + r"""
+''' + lifetime + document + target + review + r'''
 final class ReviewPanel {
     let panelHostLifetime: KeyboardPanelHostLifetime? = KeyboardPanelHostLifetime { true }
     var voiceReview: PendingVoiceReview?
-"""
-            + review_actions
-            + r"""
+''' + review_actions + r'''
 }
 let panel = ReviewPanel()
 let host = Subject()
@@ -567,8 +528,7 @@ hidden.updateMarked(MarkedComposition(text: "ma"))
 precondition(hidden.dispatchCommit("吗"))
 precondition(hiddenProxy.document == "左你好吗右" && hiddenProxy.documentContextBeforeInput == "左你好吗")
 print("PASS a host that hides marked text gets the whole mark replaced with the caret after it")
-"""
-        )
+'''
         print(run_swift(context, program, prefix="marked-context"), end="")
 
 

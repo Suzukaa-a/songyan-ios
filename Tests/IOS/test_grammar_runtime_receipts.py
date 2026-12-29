@@ -1,5 +1,4 @@
 """Exercise production grammar receipt storage with an isolated root on macOS."""
-
 import sys
 import unittest
 
@@ -12,13 +11,10 @@ class GrammarRuntimeReceiptTests(unittest.TestCase):
         shared = ROOT / "Apps/SharedKeyboard"
         receipts = (shared / "GrammarRuntimeReceiptStore.swift").read_text()
         store = (shared / "KeyboardRecipeStore.swift").read_text()
-        production = (
-            section(receipts, "public enum GrammarRuntimeReceiptStore {", "\n}\n")
-            + "\n}\n"
-            + store[store.index("/// Sorted keys keep") :]
-        )
+        production = (section(receipts, "public enum GrammarRuntimeReceiptStore {", "\n}\n") + "\n}\n"
+                      + store[store.index("/// Sorted keys keep"):])
         model_path = (CORE / "Support/GrammarModelPath.swift").read_text()
-        shim = """
+        shim = '''
 import Foundation
 public enum KeyboardRecipeStore {
     public struct Activation {
@@ -30,9 +26,10 @@ public enum KeyboardRecipeStore {
     public static func root() throws -> URL { fatalError("test must inject root") }
     public static func readRoot() throws -> URL { fatalError("test must inject root") }
 }
-"""
+'''
         probe = (ROOT / "Tests/IOS/Fixtures/grammar-receipts-main.swift").read_text()
-        print(run_swift(shim + model_path + production, probe, prefix="grammar-receipts", library=True), end="")
+        print(run_swift(shim + model_path + production, probe,
+                        prefix="grammar-receipts", library=True), end="")
 
 
 if __name__ == "__main__":

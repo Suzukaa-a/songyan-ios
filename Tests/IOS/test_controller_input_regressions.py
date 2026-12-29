@@ -1,5 +1,4 @@
 """Run the complete production controller on macOS with platform/backend seams only."""
-
 import sys
 import unittest
 
@@ -21,59 +20,28 @@ class ControllerInputRegressions(unittest.TestCase):
             candidate_actions = directory / "KeyboardCandidateActions.swift"
             candidate_actions.write_text(
                 (ROOT / "Apps/SharedKeyboard/KeyboardCandidateActions.swift").read_text(encoding="utf-8"),
-                encoding="utf-8",
-            )
+                encoding="utf-8")
             # Compile the production rollover coordinator verbatim, without the
             # UIKit CharacterButton that follows it in the same source file.
             key_source = (ROOT / "Apps/SharedKeyboard/AlternateCharacterKey.swift").read_text()
             rollover = directory / "KeyRollover.swift"
-            rollover.write_text(
-                key_source[
-                    key_source.index("/// A key that acts on release.") : key_source.index(
-                        "/// Ordered alternate KeyCaps"
-                    )
-                ]
-            )
+            rollover.write_text(key_source[key_source.index("/// A key that acts on release."):
+                                           key_source.index("/// Ordered alternate KeyCaps")])
             # The scriptable proxy can move before UIKit delivers selectionDidChange.
             host = (ROOT / "Apps/KeyboardExtension/KeyboardViewController+HostDocument.swift").read_text()
             undo = directory / "UndoHost.swift"
-            undo.write_text(
-                "import Foundation\nimport KeyboardCore\nextension UndoHost {\n"
-                + section(host, "    func readDocumentContext()", "    func deleteBackward()")
-                + "}\n"
-            )
+            undo.write_text("import Foundation\nimport KeyboardCore\nextension UndoHost {\n"
+                            + section(host, "    func readDocumentContext()", "    func deleteBackward()")
+                            + "}\n")
             fixture = ROOT / "Tests/IOS/Fixtures/ControllerInputRegressions.swift"
             binary = directory / "probe"
-            run(
-                [
-                    "xcrun",
-                    "swiftc",
-                    "-swift-version",
-                    "5",
-                    "-parse-as-library",
-                    "-I",
-                    str(modules),
-                    "-L",
-                    str(modules),
-                    "-module-cache-path",
-                    str(directory / "module-cache"),
-                    "-lKeyboardCore",
-                    "-lLayoutKit",
-                    "-lCandidateKit",
-                    "-Xlinker",
-                    "-rpath",
-                    "-Xlinker",
-                    str(modules),
-                    *map(str, production),
-                    str(queue),
-                    str(candidate_actions),
-                    str(rollover),
-                    str(undo),
-                    str(fixture),
-                    "-o",
-                    str(binary),
-                ]
-            )
+            run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library",
+                 "-I", str(modules), "-L", str(modules),
+                 "-module-cache-path", str(directory / "module-cache"),
+                 "-lKeyboardCore", "-lLayoutKit", "-lCandidateKit",
+                 "-Xlinker", "-rpath", "-Xlinker", str(modules),
+                 *map(str, production), str(queue), str(candidate_actions), str(rollover), str(undo), str(fixture),
+                 "-o", str(binary)])
             print(run([str(binary)]), end="")
 
 

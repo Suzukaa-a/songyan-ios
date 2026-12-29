@@ -18,7 +18,6 @@ Environment:
 Exit codes: 0 finished or every value matches, 1 differences or unconvertible content,
 2 missing tool or data.
 """
-
 from __future__ import annotations
 
 import argparse
@@ -94,7 +93,11 @@ def _read_rules(pairs: object, path: Path, where: str) -> list[tuple[str, str]]:
         raise ToolEnvironmentError(f"{path}: {where} must be a list of [left, right] pairs")
     rules = []
     for pair in pairs:
-        if not isinstance(pair, list) or len(pair) != 2 or not all(isinstance(item, str) and item for item in pair):
+        if (
+            not isinstance(pair, list)
+            or len(pair) != 2
+            or not all(isinstance(item, str) and item for item in pair)
+        ):
             raise ToolEnvironmentError(f"{path}: {where} entries must be two non-empty strings")
         rules.append((pair[0], pair[1]))
     return rules
@@ -127,7 +130,9 @@ def finish_value(source_text: str, key: str, converted: str, overrides: dict) ->
     value = apply_rules(converted, overrides["replacements"])
     value = apply_rules(value, overrides["byKey"].get(key, ()))
     if ascii_only(source_text) != ascii_only(value):
-        raise GenerationError(f"{key}: placeholders or ASCII text changed: {source_text!r} -> {value!r}")
+        raise GenerationError(
+            f"{key}: placeholders or ASCII text changed: {source_text!r} -> {value!r}"
+        )
     for term in overrides["banned"]:
         if term in value:
             raise GenerationError(f"{key}: wording {term!r} is still untranslated in {value!r}")
@@ -156,7 +161,10 @@ def expected_hant(catalog: dict, overrides: dict, convert) -> dict[str, str]:
     keys = list(strings)
     sources = [source_value(strings[key], key) for key in keys]
     converted = convert_values(convert, sources)
-    return {key: finish_value(source, key, text, overrides) for key, source, text in zip(keys, sources, converted)}
+    return {
+        key: finish_value(source, key, text, overrides)
+        for key, source, text in zip(keys, sources, converted)
+    }
 
 
 def require_source_language(catalog: dict, path: str | Path) -> None:
@@ -236,7 +244,11 @@ def load_catalog(path: str | Path) -> dict:
 def find_catalogs(root: str | Path) -> list[Path]:
     found = []
     for directory, names, files in os.walk(Path(root)):
-        names[:] = sorted(name for name in names if name not in SKIPPED_DIRECTORIES and not name.startswith("."))
+        names[:] = sorted(
+            name
+            for name in names
+            if name not in SKIPPED_DIRECTORIES and not name.startswith(".")
+        )
         for name in sorted(files):
             if name.endswith(".xcstrings"):
                 found.append(Path(directory) / name)

@@ -1,5 +1,4 @@
 """Exercise WebKit permissions and the keyboard's PCM stream without a microphone."""
-
 import sys
 import unittest
 
@@ -16,18 +15,13 @@ class VoiceCaptureTests(unittest.TestCase):
         settings = section(view, "@MainActor", "struct VoiceInputSettingsView:")
         appear = section(view, ".onAppear {", ".onChange(of: enabled)").removeprefix(".onAppear ")
         read = section(store, "public struct VoiceModel:", "    /// The host is the only writer.")
-        remove = store[store.index("    public func remove()") :]
-        run_swift(
-            """
+        remove = store[store.index("    public func remove()"):]
+        run_swift("""
 import Foundation
 import Combine
-"""
-            + read
-            + """
+""" + read + """
     func install(unpack: @Sendable (URL) async throws -> Void) async throws -> VoiceModel { fatalError() }
-"""
-            + remove
-            + """
+""" + remove + """
 enum VoicePackageArchive {
     static func unpack(_ url: URL, into: URL) throws { fatalError() }
 }
@@ -48,16 +42,12 @@ enum VoicePreferences {
     static var isEnabled: Bool { defaults.bool(forKey: enabled) }
     static let store: VoiceStore? = VoiceStore(container: URL(fileURLWithPath: CommandLine.arguments[1]))
 }
-"""
-            + settings
-            + """
+""" + settings + """
 @MainActor private struct Screen {
     let settings = VoiceSettings()
     func checkMicrophone(asking: Bool) { precondition(!asking, "Opening the page must not ask for the microphone") }
     var enabled: Bool { VoicePreferences.isEnabled }
-    func appear() """
-            + appear
-            + """
+    func appear() """ + appear + """
     func settle() async {
         while settings.busy { await Task.yield() }
         precondition(!settings.picking && !settings.offering && settings.error == nil && !enabled)
@@ -89,40 +79,29 @@ enum VoicePreferences {
     while empty.settings.busy { await Task.yield() }
     precondition(empty.settings.offering && !empty.settings.picking && !empty.enabled)
 }
-""",
-            """
+""", """
 @main struct Check {
     static func main() async throws { try await check() }
 }
-""",
-            prefix="voice-settings",
-            library=True,
-        )
+""", prefix="voice-settings", library=True)
 
     def test_voiceover_names_the_replacement_button_before_the_first_press(self):
         source = (ROOT / "Apps/SharedKeyboard/KeyboardDictation.swift").read_text(encoding="utf-8")
-        button = source[source.index("final class VoiceButtonView:") :]
+        button = source[source.index("final class VoiceButtonView:"):]
         phase = section(button, "    private enum Phase", "    private var slide")
         role = section(button, "    var replacingWord", "    var onReview:")
-        labels = run_swift(
-            """import Foundation
+        labels = run_swift("""import Foundation
 final class Button {
     var accessibilityLabel: String? = String(localized: "语音输入")
-"""
-            + phase
-            + role
-            + """
+""" + phase + role + """
 }
-""",
-            """
+""", """
 let button = Button()
 button.replacingWord = true
 print(button.accessibilityLabel ?? "")
 button.replacingWord = false
 print(button.accessibilityLabel ?? "")
-""",
-            prefix="voice-role",
-        )
+""", prefix="voice-role")
         self.assertEqual(labels.splitlines(), ["按住重说", "语音输入"])
 
     def test_a_cancel_gesture_wins_over_startup_and_the_recording_limit(self):
@@ -133,11 +112,8 @@ print(button.accessibilityLabel ?? "")
         tracking = section(source, "    override func beginTracking", "    override func didMoveToWindow")
         handling = section(source, "    private func handle(_ event: VoiceCapture.Event)", "    private func finish()")
         state = section(source, "    private enum Phase", "    private var paused")
-        slide = toolbar[toolbar.index("public enum DictationSlide:") :]
-        signals = run_swift(
-            "import Foundation\nimport CoreGraphics\n"
-            + slide
-            + """
+        slide = toolbar[toolbar.index("public enum DictationSlide:"):]
+        signals = run_swift("import Foundation\nimport CoreGraphics\n" + slide + """
 struct UITouch {
     var y: CGFloat
     func location(in window: Int) -> CGPoint { CGPoint(x: 0, y: y) }
@@ -167,11 +143,7 @@ final class Sink {
     func finish() { forwarded = true }
 }
 final class Button: UIControl {
-"""
-            + state
-            + tracking
-            + handling
-            + """
+""" + state + tracking + handling + """
     private var change: Task<Void, Never>?
     private let elapsed = Sink()
     private let preview: Sink? = nil
@@ -198,8 +170,7 @@ final class Button: UIControl {
     func interrupted() { handle(.unavailable) }
     var listening: Bool { phase.live }
 }
-""",
-            """
+""", """
 let quick = Button()
 quick.down()
 quick.up(-52)
@@ -248,9 +219,7 @@ silent.down()
 silent.open()
 silent.interrupted()
 print(silent.output.forwarded)
-""",
-            prefix="voice-gesture",
-        )
+""", prefix="voice-gesture")
         reopened, forwarded, held, finished, retried, restarted, kept, empty = signals.split()
         self.assertEqual(reopened, "false", "A second tap before startup must cancel the pending hold")
         self.assertEqual(forwarded, "false", "The limit must honor an in-progress cancellation")
@@ -265,9 +234,7 @@ print(silent.output.forwarded)
         worklet = source.split("const code = `", 1)[1].split("`;", 1)[0]
         # Use the bundled processor with a Web Audio message port. The keyboard
         # must show readiness on actual samples, even for a very short press.
-        run_swift(
-            "",
-            """
+        run_swift("", """
 import JavaScriptCore
 let context = JSContext()!
 let result = context.evaluateScript(#\"\"\"
@@ -282,9 +249,7 @@ class AudioWorkletProcessor {
     }
 }
 function registerProcessor(name, ctor) { FramesProcessor = ctor; }
-"""
-            + worklet
-            + """
+""" + worklet + """
 const processor = new FramesProcessor();
 processor.process([[]]);
 if (delivered.length || completed) throw Error("No microphone samples yet");
@@ -299,17 +264,14 @@ processor.process([[input.subarray(0, 128)]]);
 completed && delivered.length === input.length && delivered.every((sample, i) => sample === i - 750)
 \"\"\"#)
 precondition(context.exception == nil && result?.toBool() == true, "Missing or repeated microphone samples")
-""",
-            prefix="voice-frames",
-        )
+""", prefix="voice-frames")
 
     def test_only_the_active_local_meter_can_request_audio_without_an_alert(self):
         source = (ROOT / "Apps/SharedKeyboard/VoiceCapture.swift").read_text(encoding="utf-8")
         delegate = section(source, "    func webView(\n", "    func userContentController(")
         # WebKit creates the frame and origin objects. Model those inputs while
         # using the real delegate method and WebKit's permission enum.
-        run_swift(
-            """
+        run_swift("""
 import WebKit
 final class WKWebView { var window: NSObject? = NSObject() }
 struct WKFrameInfo { let isMainFrame: Bool }
@@ -319,17 +281,14 @@ struct Capture {
     var requested = false
     var finishing = false
     var receive: (() -> Void)? = {}
-"""
-            + delegate
-            + """
+""" + delegate + """
     func ask(_ kind: WKMediaCaptureType = .microphone, scheme: String = "file",
              main: Bool = true, from: WKWebView? = nil) async -> WKPermissionDecision {
         await webView(from ?? page, decideMediaCapturePermissionsFor: .init(protocol: scheme),
                       initiatedBy: .init(isMainFrame: main), type: kind)
     }
 }
-""",
-            """
+""", """
 import WebKit
 @main struct Check {
     static func main() async {
@@ -354,7 +313,4 @@ import WebKit
         precondition(discarded == .deny)
     }
 }
-""",
-            prefix="voice-capture",
-            library=True,
-        )
+""", prefix="voice-capture", library=True)

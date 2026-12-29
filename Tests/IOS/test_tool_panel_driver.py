@@ -7,7 +7,6 @@ them through a strict double of the UITextDocumentProxy surface (only the calls 
 real proxy has). This is driver/gateway behaviour, not a simulator run inside the
 keyboard extension.
 """
-
 import sys
 import unittest
 
@@ -30,24 +29,16 @@ class ToolPanelDriverTests(unittest.TestCase):
             EXTENSION / "ToolDocumentGateway.swift",
             ROOT / "Apps/SharedKeyboard/KeyboardLog.swift",
         ):
-            texts.append(path.read_text(encoding="utf-8").replace("import ToolKit\n", ""))
+            texts.append(
+                path.read_text(encoding="utf-8").replace("import ToolKit\n", ""))
         with scratch_directory("tool-panel-driver") as directory:
             production = directory / "Production.swift"
             production.write_text("\n".join(texts), encoding="utf-8")
             binary = directory / "probe"
-            run(
-                [
-                    "xcrun",
-                    "swiftc",
-                    "-swift-version",
-                    "5",
-                    "-parse-as-library",
-                    str(production),
-                    str(FIXTURE),
-                    "-o",
-                    str(binary),
-                ]
-            )
+            run([
+                "xcrun", "swiftc", "-swift-version", "5", "-parse-as-library",
+                str(production), str(FIXTURE), "-o", str(binary),
+            ])
             output = run([str(binary)])
         self.assertIn("PASS all", output, output)
         self.assertNotIn("FAIL ", output, output)

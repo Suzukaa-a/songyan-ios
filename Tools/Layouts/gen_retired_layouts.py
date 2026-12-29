@@ -17,7 +17,6 @@ Usage:
   python3 Tools/Layouts/gen_retired_layouts.py          # rewrite both files
   python3 Tools/Layouts/gen_retired_layouts.py --check  # exit 1 when either file is stale
 """
-
 from __future__ import annotations
 
 import json
@@ -36,7 +35,9 @@ RETIRED = json.loads(OUTPUTS[0].read_text(encoding="utf-8")) if OUTPUTS[0].exist
 
 
 def git(*args: str) -> str:
-    return subprocess.run(["git", "-C", str(ROOT), *args], check=True, capture_output=True, text=True).stdout
+    return subprocess.run(
+        ["git", "-C", str(ROOT), *args], check=True, capture_output=True, text=True
+    ).stdout
 
 
 def normalized(value: object) -> str:
@@ -69,7 +70,8 @@ def render() -> str:
         if not versions:
             continue
         body = ",\n".join(
-            "    " + json.dumps(v, sort_keys=True, separators=(",", ":"), ensure_ascii=False) for v in versions
+            "    " + json.dumps(v, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            for v in versions
         )
         lines.append(f"  {json.dumps(layout_id)}: [\n{body}\n  ]")
     return "{\n" + ",\n".join(lines) + "\n}\n"

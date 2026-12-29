@@ -1,7 +1,6 @@
 """The empty script page's AI guide and minimal example are the shared sync set from
 Tools/Script, not private copies: this guards against the copies drifting.
 """
-
 import unittest
 
 from swift_probe import ROOT
@@ -17,7 +16,9 @@ class ScriptAddonAssetTests(unittest.TestCase):
         for source, copy in COPIES.items():
             self.assertTrue(source.is_file(), source)
             self.assertTrue(copy.is_file(), copy)
-            self.assertEqual(source.read_bytes(), copy.read_bytes(), f"{copy.name} drifted from {source}")
+            self.assertEqual(
+                source.read_bytes(), copy.read_bytes(),
+                f"{copy.name} drifted from {source}")
 
     def test_the_ios_guide_never_mentions_voice_scripts(self):
         # iOS has no voice input; the audio section lives in ai-guide-audio.txt, which only

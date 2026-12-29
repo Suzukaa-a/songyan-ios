@@ -16,7 +16,6 @@ https://developer.apple.com/documentation/bundleresources/describing-use-of-requ
 Run: python3 Tests/ProjectStructure/test_privacy_manifest_target_membership.py
 Exit code 0 on success, 1 on any failure. No Xcode/simulator required.
 """
-
 from __future__ import annotations
 
 import json
@@ -58,12 +57,14 @@ EXPECTED = {
 TARGETS = {
     # target name -> (productType, manifest path relative to repo root)
     "HostApp": ("com.apple.product-type.application", "Apps/HostApp/PrivacyInfo.xcprivacy"),
-    "KeyboardExtension": ("com.apple.product-type.app-extension", "Apps/KeyboardExtension/PrivacyInfo.xcprivacy"),
+    "KeyboardExtension": ("com.apple.product-type.app-extension",
+                          "Apps/KeyboardExtension/PrivacyInfo.xcprivacy"),
 }
 
 
 def load_project() -> dict:
-    raw = subprocess.check_output(["plutil", "-convert", "json", "-o", "-", str(PBXPROJ)], text=True)
+    raw = subprocess.check_output(
+        ["plutil", "-convert", "json", "-o", "-", str(PBXPROJ)], text=True)
     return json.loads(raw)
 
 
@@ -130,7 +131,8 @@ class PrivacyManifestMembershipTests(unittest.TestCase):
                 self.assertEqual(target.get("productType"), product_type)
                 refs = self.graph.resources_phase_manifest_refs(target)
                 paths = {path for _, path in refs if path.endswith("PrivacyInfo.xcprivacy")}
-                self.assertIn(rel, paths, f"{name} Resources must include {rel}; got {sorted(paths)}")
+                self.assertIn(rel, paths,
+                              f"{name} Resources must include {rel}; got {sorted(paths)}")
 
     def test_manifests_are_not_cross_wired(self) -> None:
         # The Host manifest must not land in the appex bundle and vice versa.
@@ -138,24 +140,20 @@ class PrivacyManifestMembershipTests(unittest.TestCase):
             other = next(r for n, (_, r) in TARGETS.items() if n != name)
             with self.subTest(target=name):
                 _, target = self.graph.target_named(name)
-                paths = {
-                    p
-                    for _, p in self.graph.resources_phase_manifest_refs(target)
-                    if p.endswith("PrivacyInfo.xcprivacy")
-                }
+                paths = {p for _, p in self.graph.resources_phase_manifest_refs(target)
+                         if p.endswith("PrivacyInfo.xcprivacy")}
                 self.assertNotIn(other, paths)
 
     def test_manifest_reference_type_is_resource(self) -> None:
         for name, (_, rel) in TARGETS.items():
             with self.subTest(target=name):
                 _, target = self.graph.target_named(name)
-                ref_ids = [ref for ref, path in self.graph.resources_phase_manifest_refs(target) if path == rel]
+                ref_ids = [ref for ref, path in self.graph.resources_phase_manifest_refs(target)
+                           if path == rel]
                 self.assertEqual(len(ref_ids), 1)
                 ref = self.graph.objects[ref_ids[0]]
-                self.assertTrue(
-                    ref.get("lastKnownFileType", "").startswith("text"),
-                    f"manifest {rel} must be a recognised text resource",
-                )
+                self.assertTrue(ref.get("lastKnownFileType", "").startswith("text"),
+                                f"manifest {rel} must be a recognised text resource")
 
     def test_manifest_contents_match_apple_reason_codes(self) -> None:
         for name, (_, rel) in TARGETS.items():
@@ -165,37 +163,28 @@ class PrivacyManifestMembershipTests(unittest.TestCase):
                 self.assertIs(manifest.get("NSPrivacyTracking"), False)
                 self.assertIn("NSPrivacyCollectedDataTypes", manifest)
                 self.assertEqual(manifest.get("NSPrivacyCollectedDataTypes"), [])
-                self.assertEqual(
-                    set(manifest).issubset(
-                        {
-                            "NSPrivacyTracking",
-                            "NSPrivacyTrackingDomains",
-                            "NSPrivacyCollectedDataTypes",
-                            "NSPrivacyAccessedAPITypes",
-                        }
-                    ),
-                    True,
-                    "manifest must use only official top-level keys",
-                )
+                self.assertEqual(set(manifest).issubset(
+                    {"NSPrivacyTracking", "NSPrivacyTrackingDomains",
+                     "NSPrivacyCollectedDataTypes", "NSPrivacyAccessedAPITypes"}), True,
+                    "manifest must use only official top-level keys")
 
                 entries = manifest.get("NSPrivacyAccessedAPITypes")
                 self.assertIsInstance(entries, list)
                 declared: dict[str, list[str]] = {}
                 for entry in entries:
-                    self.assertEqual(set(entry), {"NSPrivacyAccessedAPIType", "NSPrivacyAccessedAPITypeReasons"})
+                    self.assertEqual(set(entry), {"NSPrivacyAccessedAPIType",
+                                                  "NSPrivacyAccessedAPITypeReasons"})
                     category = entry["NSPrivacyAccessedAPIType"]
                     self.assertIn(category, APPLE_CATEGORIES, f"unknown category {category}")
                     reasons = entry["NSPrivacyAccessedAPITypeReasons"]
                     self.assertTrue(reasons)
                     for reason in reasons:
-                        self.assertIn(reason, APPLE_REASONS[category], f"{reason} is not a valid code for {category}")
+                        self.assertIn(reason, APPLE_REASONS[category],
+                                      f"{reason} is not a valid code for {category}")
                     declared[category] = set(reasons)
 
-                self.assertEqual(
-                    declared,
-                    {k: set(v) for k, v in EXPECTED[name].items()},
-                    f"{rel} declared reasons differ from the audited expectations",
-                )
+                self.assertEqual(declared, {k: set(v) for k, v in EXPECTED[name].items()},
+                                 f"{rel} declared reasons differ from the audited expectations")
 
 
 if __name__ == "__main__":

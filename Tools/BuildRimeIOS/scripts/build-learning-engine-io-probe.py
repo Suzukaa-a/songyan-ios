@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Compile, never launch, the real full-framework public levers IO probe."""
-
 import argparse
 import hashlib
 import json
@@ -35,54 +34,23 @@ def main():
             raise SystemExit("candidate original public header missing: " + name)
     source = ROOT / "Tools/BuildRimeIOS/harness-mac/learning-engine-io-main.cc"
     environment = os.environ.copy()
-    environment.setdefault(
-        "DEVELOPER_DIR",
-        environment.get("XCODE_DEV_DIR")
-        or (os.environ.get("DEVELOPER_DIR") or subprocess.check_output(["xcode-select", "-p"], text=True).strip()),
-    )
-    sdk = subprocess.check_output(
-        ["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], env=environment, text=True
-    ).strip()
+    environment.setdefault("DEVELOPER_DIR", environment.get("XCODE_DEV_DIR") or (os.environ.get("DEVELOPER_DIR") or subprocess.check_output(["xcode-select", "-p"], text=True).strip()))
+    sdk = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"],
+                                  env=environment, text=True).strip()
     parent = ROOT / ".scratch/learning-engine-io"
     parent.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="build-", dir=parent))
     executable = output / "learning-engine-io"
-    command = [
-        "xcrun",
-        "--sdk",
-        "iphonesimulator",
-        "clang++",
-        "-std=c++17",
-        "-O2",
-        "-fno-modules",
-        "-fapplication-extension",
-        "-target",
-        "arm64-apple-ios17.0-simulator",
-        "-isysroot",
-        sdk,
-        "-I",
-        str(include),
-        str(source),
-        str(archive),
-        "-lc++",
-        "-lz",
-        "-liconv",
-        "-lsqlite3",
-        "-o",
-        str(executable),
-    ]
+    command = ["xcrun", "--sdk", "iphonesimulator", "clang++", "-std=c++17", "-O2", "-fno-modules",
+               "-fapplication-extension", "-target", "arm64-apple-ios17.0-simulator", "-isysroot", sdk,
+               "-I", str(include), str(source), str(archive),
+               "-lc++", "-lz", "-liconv", "-lsqlite3", "-o", str(executable)]
     subprocess.run(command, env=environment, check=True)
     if sha(archive) != identity:
         raise SystemExit("candidate changed while linking; discard this build and use final frozen identity")
     subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(executable)], check=True)
-    record = {
-        "archive": str(archive),
-        "archiveSha256": identity,
-        "sourceSha256": sha(source),
-        "publicHeaderSha256": {name: sha(include / name) for name in ("rime_api.h", "rime_levers_api.h")},
-        "command": command,
-        "executableSha256": sha(executable),
-    }
+    record = {"archive": str(archive), "archiveSha256": identity, "sourceSha256": sha(source), "publicHeaderSha256": {name: sha(include / name) for name in ("rime_api.h", "rime_levers_api.h")},
+              "command": command, "executableSha256": sha(executable)}
     (output / "build-identity.json").write_text(json.dumps(record, indent=2) + "\n")
     print("ARCHIVE_SHA256=" + identity)
     print(executable)

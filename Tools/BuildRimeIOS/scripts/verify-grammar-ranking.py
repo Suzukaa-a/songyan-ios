@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Run a pinned-model ranking pair. This is not iOS device memory acceptance."""
-
 from __future__ import annotations
 
 import argparse
@@ -35,11 +34,7 @@ def validate_fixture(fixture: dict) -> list[dict]:
             raise ValueError("invalid input fixture")
         for key in ("enabled_prefix", "disabled_prefix"):
             prefix = case.get(key)
-            if (
-                not isinstance(prefix, list)
-                or not 1 <= len(prefix) <= 5
-                or not all(isinstance(x, str) and x for x in prefix)
-            ):
+            if not isinstance(prefix, list) or not 1 <= len(prefix) <= 5 or not all(isinstance(x, str) and x for x in prefix):
                 raise ValueError("each case requires calibrated enabled/disabled candidate prefixes")
     if len({case["code"] for case in cases}) != len(cases):
         raise ValueError("duplicate input fixture")
@@ -72,58 +67,38 @@ def verify_reports(enabled: dict, disabled: dict, fixture: dict) -> dict:
     if control.get("loads") or control.get("queryCount", 0) != 0:
         raise ValueError("control consumed a model")
     codes = [case["code"] for case in cases]
-    if [row.get("code") for row in enabled.get("replay", [])] != codes or [
-        row.get("code") for row in disabled.get("replay", [])
-    ] != codes:
+    if [row.get("code") for row in enabled.get("replay", [])] != codes or [row.get("code") for row in disabled.get("replay", [])] != codes:
         raise ValueError("replay differs from the fixed input fixture")
     changed = []
     for case, on, off in zip(cases, enabled["replay"], disabled["replay"]):
         for row, key in ((on, "enabled_prefix"), (off, "disabled_prefix")):
             prefix = case[key]
-            if not row.get("commit") or row.get("candidates", [])[: len(prefix)] != prefix:
+            if not row.get("commit") or row.get("candidates", [])[:len(prefix)] != prefix:
                 raise ValueError("candidate/commit calibration failed for " + case["code"])
         if on["candidates"] != off["candidates"]:
             changed.append(case["code"])
     if not changed:
         raise ValueError("model loaded but no candidate ordering effect was observed")
-    return {
-        "platform": enabled["platform"],
-        "engine_version": enabled["version"],
-        "model_sha256": fixture["model_sha256"],
-        "changed_cases": changed,
-        "scope": "development ranking replay; not iOS device memory/performance acceptance",
-    }
+    return {"platform": enabled["platform"], "engine_version": enabled["version"],
+            "model_sha256": fixture["model_sha256"], "changed_cases": changed,
+            "scope": "development ranking replay; not iOS device memory/performance acceptance"}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--harness", required=True, type=Path)
-    parser.add_argument(
-        "--shared",
-        required=True,
-        type=Path,
-        help="prepared built-in package + Lua/OpenCC probe resources, without songyan_quanpin.custom.yaml",
-    )
+    parser.add_argument("--shared", required=True, type=Path, help="prepared built-in package + Lua/OpenCC probe resources, without songyan_quanpin.custom.yaml")
     parser.add_argument("--model", required=True, type=Path)
     parser.add_argument("--simulator", help="booted dedicated Songyan-Gram Simulator UDID")
-    parser.add_argument(
-        "--fixture",
-        required=True,
-        type=Path,
-        help="JSON: model_sha256 and cases[{code, enabled_prefix, disabled_prefix}]",
-    )
+    parser.add_argument("--fixture", required=True, type=Path, help="JSON: model_sha256 and cases[{code, enabled_prefix, disabled_prefix}]")
     args = parser.parse_args()
     transport = []
     if args.simulator:
         if not re.fullmatch(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}", args.simulator):
             raise ValueError("invalid Simulator UDID")
         inventory = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"]))
-        devices = [
-            device
-            for group in inventory["devices"].values()
-            for device in group
-            if device["udid"].lower() == args.simulator.lower()
-        ]
+        devices = [device for group in inventory["devices"].values() for device in group
+                   if device["udid"].lower() == args.simulator.lower()]
         if len(devices) != 1 or devices[0]["state"] != "Booted" or not devices[0]["name"].startswith("Songyan-Gram"):
             raise ValueError("requires one booted dedicated Songyan-Gram Simulator")
         transport = ["xcrun", "simctl", "spawn", devices[0]["udid"]]
@@ -154,9 +129,7 @@ def main() -> int:
         if (shared / "rime.lua").is_file():
             shutil.copyfile(shared / "rime.lua", user / "rime.lua")
         report = work / (mode + ".json")
-        subprocess.run(
-            transport + [str(args.harness.resolve()), str(shared), str(user), mode, str(report), str(codes)], check=True
-        )
+        subprocess.run(transport + [str(args.harness.resolve()), str(shared), str(user), mode, str(report), str(codes)], check=True)
         reports[mode] = json.loads(report.read_text())
     result = verify_reports(reports["enabled"], reports["disabled"], fixture)
     (work / "comparison.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")

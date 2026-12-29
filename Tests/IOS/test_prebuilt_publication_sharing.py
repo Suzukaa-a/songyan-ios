@@ -8,7 +8,6 @@ committed bytes and the 1.3x footprint budget on the real publication root.
 They are expected to fail until publication links identical bytes from read-only trees (the
 installed source or the previous published generation) instead of copying every generation.
 """
-
 import sys
 import unittest
 

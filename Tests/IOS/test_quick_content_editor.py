@@ -1,5 +1,4 @@
 """Common phrase editor save path: only a confirmed write dismisses, failures keep the draft."""
-
 import sys
 import unittest
 
@@ -18,7 +17,7 @@ VIEW_MARK = "\n// MARK: - Common phrase editor view"
 STORAGE_MARK = "/// All local quick-content work uses a shared writable directory"
 WRITE_QUEUE = ("enum SymbolLibraryWriteQueue {", "\nfinal class SymbolLibraryIOWorker")
 
-PROBE = r"""
+PROBE = r'''
 import Foundation
 
 // The panel resolves its storage through this seam; the probe points it at a scratch directory.
@@ -146,7 +145,7 @@ func settle(_ model: LocalQuickContentModel) async {
         print("PASS: blank, oversized and long-shortcut drafts cannot be saved and never dismiss")
     }
 }
-"""
+'''
 
 
 def production_source():
@@ -156,20 +155,19 @@ def production_source():
     pieces = [
         SERIAL_IO_QUEUE.read_text(encoding="utf-8").replace("import Foundation\n", ""),
         section(symbol_storage, *WRITE_QUEUE),
-        local_model[local_model.index(STORAGE_MARK) :],
+        local_model[local_model.index(STORAGE_MARK):],
         section(editor, SAVE_PATH_MARK, VIEW_MARK),
         # SwiftPM synthesises Bundle.module for the package; the probe supplies it.
         "",
     ]
-    return (
-        "import SwiftUI\nimport Combine\n"
-        + "\n".join(pieces)
-        + "\n".join(path.read_text(encoding="utf-8") for path in sorted(QUICK_CONTENT.glob("*.swift")))
-    )
+    return ("import SwiftUI\nimport Combine\n"
+            + "\n".join(pieces)
+            + "\n".join(path.read_text(encoding="utf-8")
+                         for path in sorted(QUICK_CONTENT.glob("*.swift"))))
 
 
 # Just the names the editor reads, so the save path and view typecheck for iOS.
-IOS_STUBS = r"""
+IOS_STUBS = r'''
 import SwiftUI
 
 struct CommonPhrase {
@@ -179,7 +177,7 @@ struct CommonPhrase {
 }
 
 enum LocalQuickContentStore { static let maximumTextBytes = 4096 }
-"""
+'''
 
 
 @unittest.skipUnless(sys.platform == "darwin", "requires the macOS Swift toolchain")
@@ -189,24 +187,10 @@ class QuickContentEditorTargetTests(unittest.TestCase):
         editor = EDITOR.read_text(encoding="utf-8")
         with scratch_directory("quick-content-editor-ios") as directory:
             source = directory / "Editor.swift"
-            source.write_text(IOS_STUBS + "\n" + editor[editor.index(SAVE_PATH_MARK) :], encoding="utf-8")
-            run(
-                [
-                    "xcrun",
-                    "swiftc",
-                    "-swift-version",
-                    "5",
-                    "-typecheck",
-                    "-parse-as-library",
-                    "-target",
-                    "arm64-apple-ios17.0-simulator",
-                    "-sdk",
-                    sdk,
-                    "-module-cache-path",
-                    str(directory / "module-cache"),
-                    str(source),
-                ]
-            )
+            source.write_text(IOS_STUBS + "\n" + editor[editor.index(SAVE_PATH_MARK):], encoding="utf-8")
+            run(["xcrun", "swiftc", "-swift-version", "5", "-typecheck", "-parse-as-library",
+                 "-target", "arm64-apple-ios17.0-simulator", "-sdk", sdk,
+                 "-module-cache-path", str(directory / "module-cache"), str(source)])
 
 
 @unittest.skipUnless(sys.platform == "darwin", "requires the macOS Swift toolchain")

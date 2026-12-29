@@ -1,5 +1,4 @@
 """Shared compiler and scratch lifecycle for production-source Swift probes."""
-
 import fcntl
 import hashlib
 import json
@@ -18,7 +17,7 @@ CORE = ROOT / "Packages/KeyboardCore/Sources/KeyboardCore"
 
 def section(text, start, end):
     begin = text.index(start)
-    return text[begin : text.index(end, begin + len(start))]
+    return text[begin:text.index(end, begin + len(start))]
 
 
 def type_sources(directory, stem):
@@ -82,8 +81,7 @@ def scratch_directory(prefix):
             command = ["/usr/bin/trash", str(directory)]
         else:
             command = [
-                "swift",
-                "-e",
+                "swift", "-e",
                 "import Foundation; var destination: NSURL?; try FileManager.default.trashItem(at: URL(fileURLWithPath: CommandLine.arguments[1]), resultingItemURL: &destination)",
                 str(directory),
             ]
@@ -93,20 +91,17 @@ def scratch_directory(prefix):
 def run(command, **kwargs):
     if os.environ.get("CI_SWIFTPM_DISABLE_SANDBOX") == "1" and list(command[:2]) == ["xcrun", "swiftc"]:
         command = [*command[:2], "-disable-sandbox", *command[2:]]
-    result = subprocess.run(command, capture_output=True, text=True, env=swift_environment(), timeout=180, **kwargs)
+    result = subprocess.run(command, capture_output=True, text=True,
+                            env=swift_environment(), timeout=180, **kwargs)
     if result.returncode:
         raise AssertionError(
-            f"Command failed ({result.returncode}): {' '.join(map(str, command))}\n" + result.stdout + result.stderr
-        )
+            f"Command failed ({result.returncode}): {' '.join(map(str, command))}\n"
+            + result.stdout + result.stderr)
     return result.stdout
 
 
-MODULES = (
-    ("KeyboardCore", ()),
-    ("LayoutKit", ()),
-    ("QuickContentKit", ()),
-    ("CandidateKit", ("KeyboardCore", "LayoutKit")),
-)
+MODULES = (("KeyboardCore", ()), ("LayoutKit", ()), ("QuickContentKit", ()),
+           ("CandidateKit", ("KeyboardCore", "LayoutKit")))
 # Packages match their Package.swift (Swift 6); probe mains stay Swift 5 for their global test doubles.
 MODULE_FLAGS = ("-swift-version", "6", "-parse-as-library", "-emit-library", "-emit-module")
 
@@ -131,36 +126,35 @@ def module_cache_key(sources, identity, environment):
         "toolchain": identity,
         "flags": MODULE_FLAGS,
         "modules": MODULES,
-        "environment": {
-            name: environment.get(name, "")
-            for name in ("DEVELOPER_DIR", "SDKROOT", "TOOLCHAINS", "SWIFT_EXEC", "PATH", "CI_SWIFTPM_DISABLE_SANDBOX")
-        },
-        "sources": [(str(path), hashlib.sha256(content).hexdigest()) for path, content in sources],
+        "environment": {name: environment.get(name, "") for name in
+                        ("DEVELOPER_DIR", "SDKROOT", "TOOLCHAINS", "SWIFT_EXEC", "PATH",
+                         "CI_SWIFTPM_DISABLE_SANDBOX")},
+        "sources": [(str(path), hashlib.sha256(content).hexdigest())
+                    for path, content in sources],
     }
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
 
 def module_artifacts():
-    return [
-        f"{name}{suffix}" if suffix != ".dylib" else f"lib{name}.dylib"
-        for name, _ in MODULES
-        for suffix in (".swiftmodule", ".swiftdoc", ".swiftsourceinfo", ".dylib")
-    ]
+    return [f"{name}{suffix}" if suffix != ".dylib" else f"lib{name}.dylib"
+            for name, _ in MODULES
+            for suffix in (".swiftmodule", ".swiftdoc", ".swiftsourceinfo", ".dylib")]
 
 
 def module_cache_is_valid(directory):
     try:
         recorded = json.loads((directory / "complete.json").read_text())
         expected = module_artifacts()
-        return set(recorded) == set(expected) and all(
-            hashlib.sha256((directory / name).read_bytes()).hexdigest() == recorded[name] for name in expected
-        )
+        return (set(recorded) == set(expected)
+                and all(hashlib.sha256((directory / name).read_bytes()).hexdigest() == recorded[name]
+                        for name in expected))
     except (OSError, ValueError, TypeError):
         return False
 
 
 def module_sources():
-    paths = {path for name, _ in MODULES for path in (ROOT / f"Packages/{name}/Sources/{name}").rglob("*.swift")}
+    paths = {path for name, _ in MODULES
+             for path in (ROOT / f"Packages/{name}/Sources/{name}").rglob("*.swift")}
     paths.update((ROOT / "Packages").glob("*/Sources/*/Resources/*.xcstrings"))
     return [(path, path.read_bytes()) for path in sorted(paths)]
 
@@ -182,16 +176,10 @@ def production_modules():
         marker = directory / "complete.json"
         marker.unlink(missing_ok=True)
         for name, dependencies in MODULES:
-            paths = [
-                path
-                for path, _ in sources
-                if path.suffix == ".swift" and path.is_relative_to(ROOT / f"Packages/{name}/Sources/{name}")
-            ]
-            catalogs = [
-                path
-                for path, _ in sources
-                if path.suffix == ".xcstrings" and path.is_relative_to(ROOT / f"Packages/{name}/Sources/{name}")
-            ]
+            paths = [path for path, _ in sources
+                     if path.suffix == ".swift" and path.is_relative_to(ROOT / f"Packages/{name}/Sources/{name}")]
+            catalogs = [path for path, _ in sources
+                        if path.suffix == ".xcstrings" and path.is_relative_to(ROOT / f"Packages/{name}/Sources/{name}")]
             if catalogs:
                 bundle = directory / f"{name}.bundle"
                 bundle.mkdir(exist_ok=True)
@@ -201,33 +189,14 @@ def production_modules():
                 accessor = directory / f"{name}-resources.swift"
                 accessor.write_text(
                     "import Foundation\nextension Bundle { static let module = Bundle(path: "
-                    + json.dumps(str(bundle))
-                    + ")! }\n"
-                )
+                    + json.dumps(str(bundle)) + ")! }\n")
                 paths.append(accessor)
-            run(
-                [
-                    "xcrun",
-                    "swiftc",
-                    *MODULE_FLAGS,
-                    "-module-name",
-                    name,
-                    "-sdk",
-                    identity["sdk"],
-                    "-I",
-                    str(directory),
-                    "-L",
-                    str(directory),
-                    "-module-cache-path",
-                    str(directory / "module-cache"),
-                    *[f"-l{dependency}" for dependency in dependencies],
-                    *map(str, paths),
-                    "-emit-module-path",
-                    str(directory / f"{name}.swiftmodule"),
-                    "-o",
-                    str(directory / f"lib{name}.dylib"),
-                ]
-            )
+            run(["xcrun", "swiftc", *MODULE_FLAGS, "-module-name", name,
+                 "-sdk", identity["sdk"], "-I", str(directory), "-L", str(directory),
+                 "-module-cache-path", str(directory / "module-cache"),
+                 *[f"-l{dependency}" for dependency in dependencies], *map(str, paths),
+                 "-emit-module-path", str(directory / f"{name}.swiftmodule"),
+                 "-o", str(directory / f"lib{name}.dylib")])
         # Inline host probes share one compilation unit, so their package keys share one bundle.
         # Their assertions use the source language; localized-package tests exercise other locales.
         source_bundle = directory / "SourceResources.bundle"
@@ -246,12 +215,11 @@ def production_modules():
         run(["xcrun", "xcstringstool", "compile", str(catalog), "--output-directory", str(source_bundle)])
         (directory / "SourceResources.swift").write_text(
             "import Foundation\nextension Bundle { static let module = Bundle(path: "
-            + json.dumps(str(source_bundle))
-            + ")! }\n"
-        )
+            + json.dumps(str(source_bundle)) + ")! }\n")
         if module_sources() != sources:
             raise AssertionError("Production module sources changed during compilation; rerun the gate")
-        hashes = {name: hashlib.sha256((directory / name).read_bytes()).hexdigest() for name in module_artifacts()}
+        hashes = {name: hashlib.sha256((directory / name).read_bytes()).hexdigest()
+                  for name in module_artifacts()}
         temporary = directory / "complete.json.tmp"
         temporary.write_text(json.dumps(hashes, sort_keys=True) + "\n")
         temporary.replace(marker)
@@ -261,11 +229,7 @@ def production_modules():
 def compile_swift(directory, sources, *, library=False, dependencies=()):
     sources = list(sources)
     text = "\n".join(Path(path).read_text() for path in sources)
-    for package, helper in (
-        ("PackageManager", "PackageText"),
-        ("QuickContentKit", "QuickContentText"),
-        ("RimeBridge", "RimeText"),
-    ):
+    for package, helper in (("PackageManager", "PackageText"), ("QuickContentKit", "QuickContentText"), ("RimeBridge", "RimeText")):
         helper_source = ROOT / f"Packages/{package}/Sources/{package}/{helper}.swift"
         if f"{helper}." in text and f"enum {helper}" not in text and helper_source not in sources:
             sources.append(helper_source)
@@ -276,18 +240,11 @@ def compile_swift(directory, sources, *, library=False, dependencies=()):
     flags = ["-parse-as-library"] if library else []
     if dependencies:
         modules = production_modules()
-        flags += [
-            "-I",
-            str(modules),
-            "-L",
-            str(modules),
-            *[f"-l{name}" for name in dependencies],
-            "-Xlinker",
-            "-rpath",
-            "-Xlinker",
-            str(modules),
-        ]
-    run(["xcrun", "swiftc", "-swift-version", "5", *flags, *map(str, sources), "-o", str(binary)])
+        flags += ["-I", str(modules), "-L", str(modules),
+                  *[f"-l{name}" for name in dependencies],
+                  "-Xlinker", "-rpath", "-Xlinker", str(modules)]
+    run(["xcrun", "swiftc", "-swift-version", "5", *flags,
+         *map(str, sources), "-o", str(binary)])
     return binary
 
 
@@ -313,34 +270,22 @@ def recipe_store_source():
     engine_types = (CORE / "Engine/EngineTypes.swift").read_text()
     declarations = [
         (CORE / "Layout/KeyboardLayout.swift").read_text().split("// MARK: - Key actions and keycaps", 1)[0],
-        section(engine_types, "public struct KeyboardSchemaDescriptor", "\npublic struct KeyboardSelectionChange"),
+        section(engine_types, "public struct KeyboardSchemaDescriptor",
+                "\npublic struct KeyboardSelectionChange"),
     ]
     for path in [
-        "Engine/SchemaKeyProfile.swift",
-        "Engine/KeyboardResourceSet.swift",
-        "Support/GrammarModelPath.swift",
-        "Engine/PublishedKeyboard.swift",
-        "Engine/PublishedKeyboardRoster.swift",
-        "Engine/KeyboardPublicationSource.swift",
-        "Engine/UserKeyboardPublicationTransaction.swift",
-        "Support/InterfacePunctuation.swift",
-        "Support/UserTerminology.swift",
-        "Support/RefreshCoordination.swift",
-        "Support/BoundedFileRead.swift",
-        "Support/ProductionInputAvailability.swift",
-        "Engine/KeyboardRouteIdentity.swift",
-        "Support/InputLanguage.swift",
-        "Support/OtherPackageKeyboard.swift",
-        "Support/AppGroupResolution.swift",
+        "Engine/SchemaKeyProfile.swift", "Engine/KeyboardResourceSet.swift", "Support/GrammarModelPath.swift",
+        "Engine/PublishedKeyboard.swift", "Engine/PublishedKeyboardRoster.swift",
+        "Engine/KeyboardPublicationSource.swift", "Engine/UserKeyboardPublicationTransaction.swift",
+        "Support/InterfacePunctuation.swift", "Support/UserTerminology.swift", "Support/RefreshCoordination.swift",
+        "Support/BoundedFileRead.swift", "Support/ProductionInputAvailability.swift",
+        "Engine/KeyboardRouteIdentity.swift", "Support/InputLanguage.swift",
+        "Support/OtherPackageKeyboard.swift", "Support/AppGroupResolution.swift",
     ]:
         declarations.append((CORE / path).read_text())
     declarations.append(section(paths, "extension KeyboardRecipeStore {", "\n// MARK: - DIY"))
-    for name in [
-        "KeyboardRecipeStore.swift",
-        "KeyboardRecipeStore+Publication.swift",
-        "GrammarRuntimeReceiptStore.swift",
-        "EngineOpQueue.swift",
-    ]:
+    for name in ["KeyboardRecipeStore.swift", "KeyboardRecipeStore+Publication.swift",
+                 "GrammarRuntimeReceiptStore.swift", "EngineOpQueue.swift"]:
         declarations.append(without_imports((shared / name).read_text()))
     declarations.append((ROOT / "Apps/SharedKeyboard/KeyboardLog.swift").read_text().replace("import OSLog\n", ""))
     shim = (ROOT / "Tests/IOS/Fixtures/RimeConfigShim.swift").read_text()

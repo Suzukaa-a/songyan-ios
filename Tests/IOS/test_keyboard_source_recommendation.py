@@ -1,5 +1,4 @@
 """The source's declared entry leads the production keyboard recommendation."""
-
 import sys
 import unittest
 
@@ -11,7 +10,7 @@ class KeyboardSourceRecommendationTests(unittest.TestCase):
     def test_declared_entry_first_without_reordering_other_sources(self):
         adapter = (ROOT / "Apps/HostApp/DictionaryImportCenterUserKeyboards.swift").read_text()
         method = section(adapter, "    func addableKeyboards()", "    func addKeyboard(")
-        source = r"""
+        source = r'''
 import Foundation
 import KeyboardCore
 struct Transaction {
@@ -41,7 +40,7 @@ struct Adapter {
         print("source entry recommendation behavior passed")
     }
 }
-""".replace("// METHOD", method)
+'''.replace("// METHOD", method)
         with scratch_directory("keyboard-source-recommendation") as directory:
             generated = directory / "RecommendationProbe.swift"
             generated.write_text(source)

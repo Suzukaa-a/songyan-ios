@@ -1,42 +1,28 @@
 """Unit-test the ranking evidence verifier, not a substitute for native replay."""
-
 import importlib.util
 import unittest
 from copy import deepcopy
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location(
-    "grammar_ranking", ROOT / "Tools/BuildRimeIOS/scripts/verify-grammar-ranking.py"
-)
+SPEC = importlib.util.spec_from_file_location("grammar_ranking", ROOT / "Tools/BuildRimeIOS/scripts/verify-grammar-ranking.py")
 RANKING = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(RANKING)
 
 
 class GrammarRankingVerifierTests(unittest.TestCase):
     def setUp(self):
-        self.fixture = {
-            "model_sha256": "0" * 64,
-            "cases": [{"code": "abc", "enabled_prefix": ["A"], "disabled_prefix": ["B"]}],
-        }
-        self.enabled = {
-            "mode": "enabled",
-            "version": "1.17.0",
-            "platform": "unit fixture",
-            "schema": "songyan_quanpin",
-            "modelSHA256": "0" * 64,
-            "grammarRegistered": True,
-            "luaRegistered": True,
-            "final": {"loads": [{"success": True, "entries": 10}], "queryCount": 5, "lookupCount": 4, "matchCount": 3},
-            "replay": [{"code": "abc", "candidates": ["A", "B"], "commit": "A"}],
-        }
+        self.fixture = {"model_sha256": "0" * 64, "cases": [
+            {"code": "abc", "enabled_prefix": ["A"], "disabled_prefix": ["B"]}
+        ]}
+        self.enabled = {"mode": "enabled", "version": "1.17.0", "platform": "unit fixture", "schema": "songyan_quanpin",
+                        "modelSHA256": "0" * 64, "grammarRegistered": True, "luaRegistered": True,
+                        "final": {"loads": [{"success": True, "entries": 10}], "queryCount": 5, "lookupCount": 4, "matchCount": 3},
+                        "replay": [{"code": "abc", "candidates": ["A", "B"], "commit": "A"}]}
         self.disabled = deepcopy(self.enabled)
-        self.disabled.update(
-            mode="disabled",
-            modelSHA256=None,
-            final={"loads": [], "queryCount": 0},
-            replay=[{"code": "abc", "candidates": ["B", "A"], "commit": "B"}],
-        )
+        self.disabled.update(mode="disabled", modelSHA256=None,
+                             final={"loads": [], "queryCount": 0},
+                             replay=[{"code": "abc", "candidates": ["B", "A"], "commit": "B"}])
 
     def test_exact_calibrated_pair_is_accepted(self):
         result = RANKING.verify_reports(self.enabled, self.disabled, self.fixture)

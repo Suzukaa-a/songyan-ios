@@ -1,6 +1,5 @@
 """The 我的键盘 page reads the published list again when the app comes back to the front, so a keyboard
 switched from the keyboard's own menu is the one marked 正在使用."""
-
 import sys
 import unittest
 
@@ -20,11 +19,11 @@ class UserKeyboardRefreshTests(unittest.TestCase):
         source = (
             "enum UserKeyboardCenter {\n" + policy + "}\n"
             "func check(_ value: Bool, _ label: String) { if !value { fatalError(label) } }\n"
-            'check(UserKeyboardCenter.refreshesOnReturn(hasChanges: false, isSaving: false, isBusy: false), "idle")\n'
-            'check(!UserKeyboardCenter.refreshesOnReturn(hasChanges: true, isSaving: false, isBusy: false), "draft")\n'
-            'check(!UserKeyboardCenter.refreshesOnReturn(hasChanges: false, isSaving: true, isBusy: false), "saving")\n'
-            'check(!UserKeyboardCenter.refreshesOnReturn(hasChanges: false, isSaving: false, isBusy: true), "busy")\n'
-            'print("refresh policy passed")\n'
+            "check(UserKeyboardCenter.refreshesOnReturn(hasChanges: false, isSaving: false, isBusy: false), \"idle\")\n"
+            "check(!UserKeyboardCenter.refreshesOnReturn(hasChanges: true, isSaving: false, isBusy: false), \"draft\")\n"
+            "check(!UserKeyboardCenter.refreshesOnReturn(hasChanges: false, isSaving: true, isBusy: false), \"saving\")\n"
+            "check(!UserKeyboardCenter.refreshesOnReturn(hasChanges: false, isSaving: false, isBusy: true), \"busy\")\n"
+            "print(\"refresh policy passed\")\n"
         )
         with scratch_directory("user-keyboard-refresh") as directory:
             main = directory / "main.swift"

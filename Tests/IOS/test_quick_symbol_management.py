@@ -1,5 +1,4 @@
 """Host whole-list quick-symbol editing probes; no simulator or real App Group."""
-
 import sys
 import unittest
 
@@ -7,7 +6,7 @@ from swift_probe import ROOT, run_swift
 
 MODEL = ROOT / "Apps/SharedKeyboard/T9QuickSymbolModel.swift"
 
-MODEL_CHECKS = r"""
+MODEL_CHECKS = r'''
 import Foundation
 import Combine
 
@@ -120,23 +119,15 @@ enum KeyboardFeedbackPreferences { static var defaults: UserDefaults { .standard
         print("PASS: without Full Access nothing is written to the shared container")
     }
 }
-"""
+'''
 
 
 @unittest.skipUnless(sys.platform == "darwin", "requires the macOS Swift toolchain")
 class QuickSymbolManagementBehaviorTests(unittest.TestCase):
     def test_real_store_model_fifo_noop_validation_and_failure(self):
         model = MODEL.read_text(encoding="utf-8")
-        print(
-            run_swift(
-                model,
-                "import LayoutKit\n" + MODEL_CHECKS,
-                prefix="quick-symbol-management",
-                library=True,
-                dependencies=("LayoutKit",),
-            ),
-            end="",
-        )
+        print(run_swift(model, "import LayoutKit\n" + MODEL_CHECKS,
+                        prefix="quick-symbol-management", library=True, dependencies=("LayoutKit",)), end="")
 
 
 if __name__ == "__main__":

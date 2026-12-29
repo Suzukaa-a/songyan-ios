@@ -13,7 +13,6 @@ key's size so the SwiftUI host lays it out again without end. Either way the key
 never shows. A probe that crashes or hangs never publishes its report, which fails this check.
 The checked cases are listed in Fixtures/SkinnedButtonLayoutProbe.swift.
 """
-
 import argparse
 import json
 import os
@@ -42,7 +41,7 @@ def strip_imports(text):
 def assemble():
     appearance = (ROOT / "Apps/SharedKeyboard/KeyboardAppearance.swift").read_text()
     routed = section(appearance, "protocol KeyboardKeyHitTarget", "class SkinnedButton")
-    button = appearance[appearance.index("class SkinnedButton: UIButton") :]
+    button = appearance[appearance.index("class SkinnedButton: UIButton"):]
     button = button[: button.index("\n}\n") + 3]
     fixture = (ROOT / "Tests/IOS/Fixtures/SkinnedButtonLayoutProbe.swift").read_text()
     header = "import CoreText\nimport Foundation\nimport SwiftUI\nimport UIKit\n"
@@ -68,57 +67,27 @@ def main():
     source.write_text(assemble())
 
     with (app / "Info.plist").open("wb") as stream:
-        plistlib.dump(
-            {
-                "CFBundleIdentifier": bundle,
-                "CFBundleName": "SkinnedButtonLayoutProbe",
-                "CFBundleExecutable": "SkinnedButtonLayoutProbe",
-                "CFBundleVersion": "1",
-                "CFBundleShortVersionString": "1.0",
-                "CFBundlePackageType": "APPL",
-                "MinimumOSVersion": "17.0",
-                "UIDeviceFamily": [1, 2],
-                "UILaunchScreen": {},
-                "UIApplicationSceneManifest": {
-                    "UIApplicationSupportsMultipleScenes": False,
-                    "UISceneConfigurations": {
-                        "UIWindowSceneSessionRoleApplication": [
-                            {"UISceneConfigurationName": "Default", "UISceneDelegateClassName": "ProbeSceneDelegate"}
-                        ]
-                    },
-                },
-            },
-            stream,
-        )
+        plistlib.dump({"CFBundleIdentifier": bundle, "CFBundleName": "SkinnedButtonLayoutProbe",
+                       "CFBundleExecutable": "SkinnedButtonLayoutProbe", "CFBundleVersion": "1",
+                       "CFBundleShortVersionString": "1.0", "CFBundlePackageType": "APPL",
+                       "MinimumOSVersion": "17.0", "UIDeviceFamily": [1, 2],
+                       "UILaunchScreen": {},
+                       "UIApplicationSceneManifest": {
+                           "UIApplicationSupportsMultipleScenes": False,
+                           "UISceneConfigurations": {"UIWindowSceneSessionRoleApplication": [
+                               {"UISceneConfigurationName": "Default",
+                                "UISceneDelegateClassName": "ProbeSceneDelegate"}]}}}, stream)
 
-    sdk = run(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], capture_output=True, env=env).stdout.strip()
-    run(
-        [
-            "xcrun",
-            "swiftc",
-            "-parse-as-library",
-            "-swift-version",
-            "5",
-            "-sdk",
-            sdk,
-            "-target",
-            "arm64-apple-ios17.0-simulator",
-            str(source),
-            "-o",
-            str(app / "SkinnedButtonLayoutProbe"),
-        ],
-        env={**env, "SDKROOT": sdk},
-    )
+    sdk = run(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"],
+              capture_output=True, env=env).stdout.strip()
+    run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-sdk", sdk,
+         "-target", "arm64-apple-ios17.0-simulator", str(source),
+         "-o", str(app / "SkinnedButtonLayoutProbe")], env={**env, "SDKROOT": sdk})
     run(["codesign", "--force", "--sign", "-", str(app)])
     run(["xcrun", "simctl", "install", options.simulator, str(app)], env=env)
     try:
-        container = Path(
-            run(
-                ["xcrun", "simctl", "get_app_container", options.simulator, bundle, "data"],
-                capture_output=True,
-                env=env,
-            ).stdout.strip()
-        )
+        container = Path(run(["xcrun", "simctl", "get_app_container", options.simulator, bundle, "data"],
+                             capture_output=True, env=env).stdout.strip())
         report = container / "Documents/skinned-button-layout-report.json"
         run(["xcrun", "simctl", "launch", options.simulator, bundle], env=env)
         deadline = time.monotonic() + 30

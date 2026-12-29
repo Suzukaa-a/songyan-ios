@@ -13,7 +13,6 @@ Usage:
 
 Exit codes: 0 nothing to localize, 1 raw user-visible literals found, 2 unreadable input.
 """
-
 from __future__ import annotations
 
 import argparse
@@ -86,8 +85,7 @@ def load_config(path: str | Path | None = None) -> dict:
         config[name] = frozenset(values)
     entries = raw.get("dataLiterals", [])
     if not isinstance(entries, list) or not all(
-        isinstance(entry, dict)
-        and all(isinstance(entry.get(key), str) and entry[key] for key in ("path", "value", "reason"))
+        isinstance(entry, dict) and all(isinstance(entry.get(key), str) and entry[key] for key in ("path", "value", "reason"))
         for entry in entries
     ):
         raise ScanError(f"{config_path}: dataLiterals must name a path, value and reason")
@@ -121,16 +119,16 @@ class Lexer:
         end = index + 1
         while index >= 0 and (self.mask[index].isalnum() or self.mask[index] == "_"):
             index -= 1
-        word = "".join(self.mask[index + 1 : end])
+        word = "".join(self.mask[index + 1:end])
         return word if IDENTIFIER.match(word) else ""
 
     def _declaration_before(self, position: int) -> str:
-        window = "".join(self.mask[max(0, position - 300) : position])
+        window = "".join(self.mask[max(0, position - 300):position])
         matches = DECLARATION.findall(window)
         return matches[-1] if matches else ""
 
     def _argument_label(self, position: int) -> str:
-        window = "".join(self.mask[max(0, position - 120) : position])
+        window = "".join(self.mask[max(0, position - 120):position])
         match = ARGUMENT_LABEL.search(window)
         return match.group(1) if match else ""
 
@@ -361,7 +359,9 @@ def discover_sources(root: str | Path, config: dict) -> list[Path]:
     base = Path(root)
     skipped = config["skippedPathComponents"]
     for directory, names, files in os.walk(base):
-        names[:] = sorted(name for name in names if name not in skipped and not name.startswith("."))
+        names[:] = sorted(
+            name for name in names if name not in skipped and not name.startswith(".")
+        )
         for name in sorted(files):
             if not name.endswith(".swift"):
                 continue

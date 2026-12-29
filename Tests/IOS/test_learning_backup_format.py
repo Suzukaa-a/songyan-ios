@@ -1,5 +1,4 @@
 """Run the real learning snapshot tests offline without an iOS binary slice."""
-
 import os
 import re
 import shutil
@@ -46,25 +45,13 @@ let package = Package(
                 encoding="utf-8",
             )
             command = [
-                "xcrun",
-                "swift",
-                "test",
-                "--package-path",
-                str(directory),
-                "--scratch-path",
-                str(directory / "build"),
-                "--cache-path",
-                str(directory / "cache"),
-                "--config-path",
-                str(directory / "configuration"),
-                "--security-path",
-                str(directory / "security"),
-                "--manifest-cache",
-                "local",
-                "--disable-dependency-cache",
-                "--disable-automatic-resolution",
-                "--jobs",
-                os.environ.get("SWIFT_TEST_JOBS", "4"),
+                "xcrun", "swift", "test", "--package-path", str(directory),
+                "--scratch-path", str(directory / "build"),
+                "--cache-path", str(directory / "cache"),
+                "--config-path", str(directory / "configuration"),
+                "--security-path", str(directory / "security"),
+                "--manifest-cache", "local", "--disable-dependency-cache",
+                "--disable-automatic-resolution", "--jobs", os.environ.get("SWIFT_TEST_JOBS", "4"),
             ]
             if os.environ.get("CI_SWIFTPM_DISABLE_SANDBOX") == "1":
                 command.append("--disable-sandbox")
@@ -73,32 +60,27 @@ let package = Package(
             temporary = directory / "temporary"
             temporary.mkdir()
             environment["TMPDIR"] = str(temporary) + os.sep
-            discovery = subprocess.run([*command, "list"], capture_output=True, text=True, env=environment, timeout=180)
+            discovery = subprocess.run([*command, "list"], capture_output=True, text=True,
+                                       env=environment, timeout=180)
             discovery_output = discovery.stdout + discovery.stderr
             self.assertEqual(discovery.returncode, 0, discovery_output)
             discovered = re.findall(
                 r"^RimeBridgeTests\.([A-Za-z_][A-Za-z0-9_]*)/(test[A-Za-z0-9_]+)$",
-                discovery.stdout,
-                flags=re.MULTILINE,
+                discovery.stdout, flags=re.MULTILINE,
             )
             self.assertTrue(discovered, "No production learning tests were discovered\n" + discovery_output)
             self.assertEqual(len(set(discovered)), len(discovered), discovery_output)
             classes = {name for name, _ in discovered}
-            self.assertIn(
-                "RimeLearningBackupTests",
-                classes,
-                "The real learning test suite must be discovered\n" + discovery_output,
-            )
-            result = subprocess.run(
-                [*command, "--skip-build"], capture_output=True, text=True, env=environment, timeout=180
-            )
+            self.assertIn("RimeLearningBackupTests", classes,
+                          "The real learning test suite must be discovered\n" + discovery_output)
+            result = subprocess.run([*command, "--skip-build"], capture_output=True, text=True,
+                                    env=environment, timeout=180)
             output = result.stdout + result.stderr
             self.assertEqual(result.returncode, 0, output)
             # Darwin SwiftPM does not consistently implement --xunit-output for XCTest.
             passed = re.findall(
                 r"^Test Case '-\[RimeBridgeTests\.([A-Za-z_][A-Za-z0-9_]*) (test[A-Za-z0-9_]+)\]' passed \(",
-                output,
-                flags=re.MULTILINE,
+                output, flags=re.MULTILINE,
             )
             self.assertEqual(len(passed), len(discovered), "Not all discovered tests passed\n" + output)
             self.assertEqual(len(set(passed)), len(passed), "Duplicate test execution\n" + output)

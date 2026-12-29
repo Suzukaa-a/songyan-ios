@@ -4,7 +4,6 @@
 
 Requires a simulator SDK, swiftc and axe. Only the isolated harness is installed.
 """
-
 import argparse
 import json
 import plistlib
@@ -114,11 +113,8 @@ def check(device):
 
     def frames():
         tree = json.loads(output("axe", "describe-ui", "--udid", device))
-        items = {
-            n["AXLabel"]: n["frame"]
-            for n in walk(tree)
-            if n.get("AXLabel") and n.get("type") in ("Button", "StaticText")
-        }
+        items = {n["AXLabel"]: n["frame"] for n in walk(tree)
+                 if n.get("AXLabel") and n.get("type") in ("Button", "StaticText")}
         if "ReviewProbe" not in items:
             raise RuntimeError("The isolated review probe is not in front.")
         return items
@@ -157,44 +153,16 @@ def main():
     app.mkdir(parents=True)
     source = app.parent / "Review.swift"
     model = ROOT / "Packages/VoiceKit/Sources/VoiceKit/VoiceReview.swift"
-    source.write_text(
-        model.read_text()
-        + "\n"
-        + VIEW.read_text().replace("import VoiceKit", "")
-        + "\n"
-        + STYLE.read_text().replace("import CandidateKit", "")
-        + PROBE
-    )
-    info = dict(
-        CFBundleIdentifier=bundle,
-        CFBundleExecutable="ReviewProbe",
-        CFBundleVersion="1",
-        CFBundleShortVersionString="1.0",
-        CFBundlePackageType="APPL",
-        CFBundleName="ReviewProbe",
-        MinimumOSVersion="17.0",
-        UIDeviceFamily=[1, 2],
-        UILaunchScreen={},
-        UIApplicationSceneManifest=dict(UIApplicationSupportsMultipleScenes=False, UISceneConfigurations={}),
-    )
+    source.write_text(model.read_text() + "\n" + VIEW.read_text().replace("import VoiceKit", "") + "\n"
+                      + STYLE.read_text().replace("import CandidateKit", "") + PROBE)
+    info = dict(CFBundleIdentifier=bundle, CFBundleExecutable="ReviewProbe", CFBundleVersion="1",
+                CFBundleShortVersionString="1.0", CFBundlePackageType="APPL", CFBundleName="ReviewProbe",
+                MinimumOSVersion="17.0", UIDeviceFamily=[1, 2], UILaunchScreen={},
+                UIApplicationSceneManifest=dict(UIApplicationSupportsMultipleScenes=False, UISceneConfigurations={}))
     (app / "Info.plist").write_bytes(plistlib.dumps(info))
     sdk = output("xcrun", "--sdk", "iphonesimulator", "--show-sdk-path")
-    output(
-        "xcrun",
-        "--sdk",
-        "iphonesimulator",
-        "swiftc",
-        "-j",
-        "1",
-        "-parse-as-library",
-        "-sdk",
-        sdk,
-        "-target",
-        "arm64-apple-ios17.0-simulator",
-        source,
-        "-o",
-        app / "ReviewProbe",
-    )
+    output("xcrun", "--sdk", "iphonesimulator", "swiftc", "-j", "1", "-parse-as-library",
+           "-sdk", sdk, "-target", "arm64-apple-ios17.0-simulator", source, "-o", app / "ReviewProbe")
     output("xcrun", "simctl", "install", device, app)
     try:
         output("xcrun", "simctl", "launch", device, bundle)

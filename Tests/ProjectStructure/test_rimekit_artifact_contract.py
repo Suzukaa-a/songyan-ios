@@ -10,14 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "Packages/RimeBridge"
 MANIFEST = PACKAGE / "RimeKitArtifact.json"
-REQUIRED_SYMBOLS = (
-    "_rb_require_lua",
-    "_rb_require_grammar",
-    "_rb_require_t9",
-    "_rb_require_predict",
-    "_rb_predict_components_registered",
-    "_rb_component_available",
-)
+REQUIRED_SYMBOLS = ("_rb_require_lua", "_rb_require_grammar", "_rb_require_t9", "_rb_require_predict",
+                    "_rb_predict_components_registered", "_rb_component_available")
 
 
 class RimeKitArtifactContractTests(unittest.TestCase):

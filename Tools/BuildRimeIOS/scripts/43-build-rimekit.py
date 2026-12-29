@@ -6,7 +6,6 @@ Inputs: pinned librime + patches, the dependency archives from 11-build-deps.sh
 .local/ios-engine/plugin-sources (fetched by 09-fetch-plugins.sh). Output goes to a fresh directory
 under .local/ios-engine; export-rimekit.py then installs it into the package.
 """
-
 import argparse
 import os
 import plistlib
@@ -24,19 +23,15 @@ SOURCE = ROOT / ".local/engine/src/librime"
 PATCHES = sorted((TOOLS / "patches").glob("*.patch"))
 CMAKE = ROOT / ".local/engine/tools/cmake/CMake.app/Contents/bin/cmake"
 PUBLIC_HEADERS = ("rime_api.h", "rime_api_deprecated.h", "rime_api_stdbool.h", "rime_levers_api.h")
-UMBRELLA = (
-    """#ifndef RIMEKIT_H_
+UMBRELLA = """#ifndef RIMEKIT_H_
 #define RIMEKIT_H_
 
 // Public umbrella for the static librime API and the reviewed iOS bridge.
 // List every shipped public header so Clang does not infer accidental private
 // submodules or warn differently between Debug and whole-module Release builds.
-"""
-    + "".join(f'#include "{name}"\n' for name in (*PUBLIC_HEADERS, "rime_bridge.h"))
-    + """
+""" + "".join(f'#include "{name}"\n' for name in (*PUBLIC_HEADERS, "rime_bridge.h")) + """
 #endif
 """
-)
 # A static library XCFramework, not a framework: Xcode embeds a framework of a binary target in the
 # app as a codeless stub with no dSYM, which App Store Connect then reports on every upload.
 MODULE_MAP = """module RimeKit {
@@ -49,10 +44,8 @@ MODULE_MAP = """module RimeKit {
 # archive carries no absolute build-machine paths.
 PATH_MAP = "-ffile-prefix-map=" + str(ROOT) + "=."
 DEPENDENCIES = ["libglog.a", "libleveldb.a", "libmarisa.a", "libopencc.a", "libyaml-cpp.a", "libboost_regex.a"]
-SLICES = (
-    ("sim", "sim-arm64", "iphonesimulator", "ios-arm64-simulator"),
-    ("dev", "device-arm64", "iphoneos", "ios-arm64"),
-)
+SLICES = (("sim", "sim-arm64", "iphonesimulator", "ios-arm64-simulator"),
+          ("dev", "device-arm64", "iphoneos", "ios-arm64"))
 
 
 def run(command, env, log=None, cwd=None):
@@ -60,7 +53,8 @@ def run(command, env, log=None, cwd=None):
     if log is None:
         return subprocess.check_output(list(map(str, command)), env=env, cwd=cwd, text=True).strip()
     with log.open("a") as stream:
-        subprocess.run(list(map(str, command)), env=env, cwd=cwd, stdout=stream, stderr=subprocess.STDOUT, check=True)
+        subprocess.run(list(map(str, command)), env=env, cwd=cwd, stdout=stream,
+                       stderr=subprocess.STDOUT, check=True)
 
 
 def pin(name, file):
@@ -71,21 +65,15 @@ def write_framework_metadata(framework):
     """Writes the xcframework wrapper and per-slice bundle files from scratch."""
     libraries = []
     for label, _, _, slice_name in sorted(SLICES, key=lambda slice_: slice_[3]):
-        library = {
-            "BinaryPath": "libRimeKit.a",
-            "HeadersPath": "Headers",
-            "LibraryIdentifier": slice_name,
-            "LibraryPath": "libRimeKit.a",
-            "SupportedArchitectures": ["arm64"],
-            "SupportedPlatform": "ios",
-        }
+        library = {"BinaryPath": "libRimeKit.a", "HeadersPath": "Headers", "LibraryIdentifier": slice_name,
+                   "LibraryPath": "libRimeKit.a", "SupportedArchitectures": ["arm64"],
+                   "SupportedPlatform": "ios"}
         if label == "sim":
             library["SupportedPlatformVariant"] = "simulator"
         libraries.append(library)
     with (framework / "Info.plist").open("wb") as stream:
-        plistlib.dump(
-            {"AvailableLibraries": libraries, "CFBundlePackageType": "XFWK", "XCFrameworkFormatVersion": "1.0"}, stream
-        )
+        plistlib.dump({"AvailableLibraries": libraries, "CFBundlePackageType": "XFWK",
+                       "XCFrameworkFormatVersion": "1.0"}, stream)
 
 
 def write_slice_metadata(destination, prefix):
@@ -110,7 +98,8 @@ def build_core(out, env, boost, jobs, deps_root):
         (prefix / "lib").mkdir(parents=True)
         # A reused prefix may contain an older librime installation. CMake searches
         # these headers before the source tree, including any local patches.
-        shutil.copytree(original / "include", prefix / "include", ignore=shutil.ignore_patterns("rime", "rime_*.h"))
+        shutil.copytree(original / "include", prefix / "include",
+                        ignore=shutil.ignore_patterns("rime", "rime_*.h"))
         if (original / "share").is_dir():
             shutil.copytree(original / "share", prefix / "share")
         for name in DEPENDENCIES:
@@ -122,31 +111,15 @@ def build_core(out, env, boost, jobs, deps_root):
         build = out / "build" / label / "librime"
         log = out / "logs" / ("librime-" + label + ".log")
         flags = f"-fapplication-extension {PATH_MAP}"
-        options = [
-            "-DCMAKE_SYSTEM_NAME=iOS",
-            f"-DCMAKE_OSX_SYSROOT={sdk}",
-            "-DCMAKE_OSX_ARCHITECTURES=arm64",
-            "-DCMAKE_OSX_DEPLOYMENT_TARGET=17.0",
-            "-DCMAKE_BUILD_TYPE=Release",
-            f"-DCMAKE_INSTALL_PREFIX={prefix}",
-            f"-DCMAKE_PREFIX_PATH={prefix}",
-            f"-DBOOST_ROOT={boost}",
-            f"-DBoost_INCLUDE_DIR={boost}",
-            "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=NEVER",
-            "-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=NEVER",
-            "-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=NEVER",
-            "-DBUILD_SHARED_LIBS=OFF",
-            "-DBUILD_STATIC=ON",
-            "-DBUILD_TEST=OFF",
-            "-DBUILD_SAMPLE=OFF",
-            "-DBUILD_DATA=OFF",
-            "-DBUILD_MERGED_PLUGINS=OFF",
-            "-DENABLE_EXTERNAL_PLUGINS=OFF",
-            "-DENABLE_LOGGING=ON",
-            "-DINSTALL_PRIVATE_HEADERS=ON",
-            f"-DCMAKE_C_FLAGS={flags}",
-            f"-DCMAKE_CXX_FLAGS={flags}",
-        ]
+        options = ["-DCMAKE_SYSTEM_NAME=iOS", f"-DCMAKE_OSX_SYSROOT={sdk}", "-DCMAKE_OSX_ARCHITECTURES=arm64",
+                   "-DCMAKE_OSX_DEPLOYMENT_TARGET=17.0", "-DCMAKE_BUILD_TYPE=Release",
+                   f"-DCMAKE_INSTALL_PREFIX={prefix}", f"-DCMAKE_PREFIX_PATH={prefix}",
+                   f"-DBOOST_ROOT={boost}", f"-DBoost_INCLUDE_DIR={boost}",
+                   "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=NEVER", "-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=NEVER",
+                   "-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=NEVER", "-DBUILD_SHARED_LIBS=OFF", "-DBUILD_STATIC=ON",
+                   "-DBUILD_TEST=OFF", "-DBUILD_SAMPLE=OFF", "-DBUILD_DATA=OFF", "-DBUILD_MERGED_PLUGINS=OFF",
+                   "-DENABLE_EXTERNAL_PLUGINS=OFF", "-DENABLE_LOGGING=ON", "-DINSTALL_PRIVATE_HEADERS=ON",
+                   f"-DCMAKE_C_FLAGS={flags}", f"-DCMAKE_CXX_FLAGS={flags}"]
         run([CMAKE, "-S", native, "-B", build, *options], env, log)
         run([CMAKE, "--build", build, "--target", "install", "-j", str(jobs)], env, log)
         if not (prefix / "lib/librime.a").is_file():
@@ -165,9 +138,8 @@ def build_plugins_and_link(out, env, boost, jobs):
     for source in (lua_source, lua_plugin, grammar_source, predict_source):
         if not source.is_dir():
             raise RuntimeError("plugin source missing: " + str(source))
-    if (lua_plugin / ".git").exists() and run(["git", "-C", lua_plugin, "rev-parse", "HEAD"], env) != pin(
-        "RIME_LUA_COMMIT", TOOLS / "LUA-VERSIONS.env"
-    ):
+    if (lua_plugin / ".git").exists() and \
+            run(["git", "-C", lua_plugin, "rev-parse", "HEAD"], env) != pin("RIME_LUA_COMMIT", TOOLS / "LUA-VERSIONS.env"):
         raise RuntimeError("librime-lua source does not match RIME_LUA_COMMIT")
     instrumented = out / "src/librime-octagram-instrumented"
     run([sys.executable, TOOLS / "scripts/instrument-grammar.py", grammar_source, instrumented], env)
@@ -183,264 +155,74 @@ def build_plugins_and_link(out, env, boost, jobs):
         sdk = run(["xcrun", "--sdk", sdk_name, "--show-sdk-path"], env)
         target = "arm64-apple-ios17.0" + ("-simulator" if label == "sim" else "")
         log = out / "logs" / ("plugins-" + label + ".log")
-        common = [
-            "-DCMAKE_SYSTEM_NAME=iOS",
-            f"-DCMAKE_OSX_SYSROOT={sdk}",
-            "-DCMAKE_OSX_ARCHITECTURES=arm64",
-            "-DCMAKE_OSX_DEPLOYMENT_TARGET=17.0",
-            "-DCMAKE_BUILD_TYPE=Release",
-            f"-DCMAKE_INSTALL_PREFIX={prefix}",
-            f"-DCMAKE_C_FLAGS={PATH_MAP}",
-            f"-DCMAKE_CXX_FLAGS={PATH_MAP}",
-        ]
+        common = ["-DCMAKE_SYSTEM_NAME=iOS", f"-DCMAKE_OSX_SYSROOT={sdk}", "-DCMAKE_OSX_ARCHITECTURES=arm64",
+                  "-DCMAKE_OSX_DEPLOYMENT_TARGET=17.0", "-DCMAKE_BUILD_TYPE=Release",
+                  f"-DCMAKE_INSTALL_PREFIX={prefix}", f"-DCMAKE_C_FLAGS={PATH_MAP}", f"-DCMAKE_CXX_FLAGS={PATH_MAP}"]
         lua_build = out / "build" / label / "lua"
-        run(
-            [
-                CMAKE,
-                "-S",
-                TOOLS / "lua",
-                "-B",
-                lua_build,
-                *common,
-                f"-DLUA_SOURCE={lua_source}",
-                f"-DPLUGIN_SOURCE={lua_plugin}",
-                f"-DRIME_SOURCE={native}",
-                f"-DBOOST_SOURCE={boost}",
-                f"-DRIME_GENERATED_INCLUDE={generated}",
-            ],
-            env,
-            log,
-        )
+        run([CMAKE, "-S", TOOLS / "lua", "-B", lua_build, *common, f"-DLUA_SOURCE={lua_source}",
+             f"-DPLUGIN_SOURCE={lua_plugin}", f"-DRIME_SOURCE={native}", f"-DBOOST_SOURCE={boost}",
+             f"-DRIME_GENERATED_INCLUDE={generated}"], env, log)
         run([CMAKE, "--build", lua_build, "--target", "install", "-j", str(jobs)], env, log)
         grammar_build = out / "build" / label / "grammar"
-        run(
-            [
-                CMAKE,
-                "-S",
-                TOOLS / "grammar",
-                "-B",
-                grammar_build,
-                *common,
-                f"-DPLUGIN_SOURCE={instrumented}",
-                f"-DRIME_SOURCE={native}",
-                f"-DBOOST_SOURCE={boost}",
-                f"-DDEPENDENCY_PREFIX={prefix}",
-                f"-DRIME_GENERATED_INCLUDE={generated}",
-            ],
-            env,
-            log,
-        )
+        run([CMAKE, "-S", TOOLS / "grammar", "-B", grammar_build, *common, f"-DPLUGIN_SOURCE={instrumented}",
+             f"-DRIME_SOURCE={native}", f"-DBOOST_SOURCE={boost}", f"-DDEPENDENCY_PREFIX={prefix}",
+             f"-DRIME_GENERATED_INCLUDE={generated}"], env, log)
         run([CMAKE, "--build", grammar_build, "--target", "install", "-j", str(jobs)], env, log)
         objects = out / "objects" / label
         objects.mkdir(parents=True)
-        cxx = [
-            clangxx,
-            "-std=c++17",
-            "-O2",
-            "-DNDEBUG",
-            "-fapplication-extension",
-            PATH_MAP,
-            "-c",
-            "-DBOOST_DLL_USE_STD_FS",
-            "-DGLOG_DEPRECATED=__attribute__((deprecated))",
-            "-DGLOG_EXPORT=",
-            "-DGLOG_NO_EXPORT=",
-            "-DOpencc_BUILT_AS_STATIC",
-            "-DYAML_CPP_STATIC_DEFINE",
-            '-DRIME_VERSION="1.17.0"',
-            "-I",
-            native / "src",
-            "-I",
-            native / "include",
-            "-I",
-            generated,
-            "-I",
-            prefix / "include",
-            "-I",
-            boost,
-            "-I",
-            TOOLS / "src",
-            "-target",
-            target,
-            "-isysroot",
-            sdk,
-        ]
+        cxx = [clangxx, "-std=c++17", "-O2", "-DNDEBUG", "-fapplication-extension", PATH_MAP, "-c",
+               "-DBOOST_DLL_USE_STD_FS", '-DGLOG_DEPRECATED=__attribute__((deprecated))',
+               "-DGLOG_EXPORT=", "-DGLOG_NO_EXPORT=", "-DOpencc_BUILT_AS_STATIC", "-DYAML_CPP_STATIC_DEFINE",
+               '-DRIME_VERSION="1.17.0"', "-I", native / "src", "-I", native / "include",
+               "-I", generated, "-I", prefix / "include", "-I", boost, "-I", TOOLS / "src",
+               "-target", target, "-isysroot", sdk]
         objs = []
         for name in ("predict_db", "predict_engine", "predict_module", "predict_translator", "predictor"):
             obj = objects / (name + ".cc.o")
             run([*cxx, "-I", predict_source / "src", predict_source / "src" / (name + ".cc"), "-o", obj], env, log)
             objs.append(obj)
-        for name in (
-            "rime_spelling",
-            "rime_display_map",
-            "rime_t9_processor",
-            "rime_lua_link",
-            "rime_grammar_link",
-            "rime_predict_link",
-        ):
+        for name in ("rime_spelling", "rime_display_map", "rime_t9_processor",
+                     "rime_lua_link", "rime_grammar_link", "rime_predict_link"):
             obj = objects / (name + ".o")
             run([*cxx, TOOLS / "src" / (name + ".cc"), "-o", obj], env, log)
             objs.append(obj)
         songyan_lm_dir = TOOLS / "src/songyan_lm"
         sylm_obj = objects / "sylm_engine.o"
-        run(
-            [
-                clangxx,
-                "-std=c++20",
-                "-O3",
-                "-DNDEBUG",
-                "-fapplication-extension",
-                "-fvisibility=hidden",
-                "-march=armv8.2-a+dotprod",
-                PATH_MAP,
-                "-c",
-                "-I",
-                songyan_lm_dir,
-                "-target",
-                target,
-                "-isysroot",
-                sdk,
-                songyan_lm_dir / "sylm_engine.cc",
-                "-o",
-                sylm_obj,
-            ],
-            env,
-            log,
-        )
+        run([clangxx, "-std=c++20", "-O3", "-DNDEBUG", "-fapplication-extension", "-fvisibility=hidden",
+             "-march=armv8.2-a+dotprod", PATH_MAP, "-c", "-I", songyan_lm_dir,
+             "-target", target, "-isysroot", sdk, songyan_lm_dir / "sylm_engine.cc", "-o", sylm_obj], env, log)
         objs.append(sylm_obj)
         sygr_obj = objects / "sygr_engine.o"
-        run(
-            [
-                clangxx,
-                "-std=c++20",
-                "-O3",
-                "-DNDEBUG",
-                "-fapplication-extension",
-                "-fvisibility=hidden",
-                PATH_MAP,
-                "-c",
-                "-I",
-                songyan_lm_dir,
-                "-target",
-                target,
-                "-isysroot",
-                sdk,
-                songyan_lm_dir / "sygr_engine.cc",
-                "-o",
-                sygr_obj,
-            ],
-            env,
-            log,
-        )
+        run([clangxx, "-std=c++20", "-O3", "-DNDEBUG", "-fapplication-extension", "-fvisibility=hidden",
+             PATH_MAP, "-c", "-I", songyan_lm_dir,
+             "-target", target, "-isysroot", sdk, songyan_lm_dir / "sygr_engine.cc", "-o", sygr_obj], env, log)
         objs.append(sygr_obj)
         lm_rime_obj = objects / "songyan_lm_rime.o"
-        run(
-            [
-                *cxx,
-                "-DRB_WITH_GRAMMAR=1",
-                "-I",
-                songyan_lm_dir,
-                "-I",
-                instrumented / "src",
-                songyan_lm_dir / "songyan_lm_rime.cc",
-                "-o",
-                lm_rime_obj,
-            ],
-            env,
-            log,
-        )
+        run([*cxx, "-DRB_WITH_GRAMMAR=1", "-I", songyan_lm_dir, "-I", instrumented / "src",
+             songyan_lm_dir / "songyan_lm_rime.cc", "-o", lm_rime_obj], env, log)
         objs.append(lm_rime_obj)
         songyan_ime_dir = TOOLS / "src/songyan_ime"
         ime_lexicon_obj = objects / "songyan_ime_lexicon.o"
-        run(
-            [
-                *cxx,
-                "-DSONGYAN_IME_WITH_RIME=1",
-                "-DSONGYAN_IME_WITH_SYLM=1",
-                "-I",
-                songyan_ime_dir,
-                "-I",
-                songyan_lm_dir,
-                songyan_ime_dir / "songyan_ime_lexicon.cc",
-                "-o",
-                ime_lexicon_obj,
-            ],
-            env,
-            log,
-        )
+        run([*cxx, "-DSONGYAN_IME_WITH_RIME=1", "-DSONGYAN_IME_WITH_SYLM=1",
+             "-I", songyan_ime_dir, "-I", songyan_lm_dir,
+             songyan_ime_dir / "songyan_ime_lexicon.cc", "-o", ime_lexicon_obj], env, log)
         objs.append(ime_lexicon_obj)
         for name in ("songyan_ime_lattice", "songyan_ime_engine", "songyan_ime_bridge", "songyan_ime_scorer"):
             ime_obj = objects / (name + ".o")
-            run(
-                [
-                    clangxx,
-                    "-std=c++20",
-                    "-O3",
-                    "-DNDEBUG",
-                    "-fapplication-extension",
-                    "-fvisibility=hidden",
-                    "-DSONGYAN_IME_WITH_RIME=1",
-                    "-DSONGYAN_IME_WITH_SYLM=1",
-                    PATH_MAP,
-                    "-c",
-                    "-I",
-                    songyan_ime_dir,
-                    "-I",
-                    songyan_lm_dir,
-                    "-target",
-                    target,
-                    "-isysroot",
-                    sdk,
-                    songyan_ime_dir / (name + ".cc"),
-                    "-o",
-                    ime_obj,
-                ],
-                env,
-                log,
-            )
+            run([clangxx, "-std=c++20", "-O3", "-DNDEBUG", "-fapplication-extension", "-fvisibility=hidden",
+                 "-DSONGYAN_IME_WITH_RIME=1", "-DSONGYAN_IME_WITH_SYLM=1", PATH_MAP, "-c",
+                 "-I", songyan_ime_dir, "-I", songyan_lm_dir, "-target", target, "-isysroot", sdk,
+                 songyan_ime_dir / (name + ".cc"), "-o", ime_obj], env, log)
             objs.append(ime_obj)
         bridge = objects / "rime_bridge.o"
-        run(
-            [
-                clang,
-                "-std=c11",
-                "-O2",
-                "-fapplication-extension",
-                PATH_MAP,
-                "-c",
-                "-DRB_WITH_LUA=1",
-                "-DRB_WITH_GRAMMAR=1",
-                "-DRB_WITH_T9=1",
-                "-DRB_WITH_PREDICT=1",
-                "-DRB_WITH_SONGYAN_LM=1",
-                "-DRB_WITH_SONGYAN_IME=1",
-                "-I",
-                TOOLS / "src",
-                "-I",
-                songyan_lm_dir,
-                "-I",
-                songyan_ime_dir,
-                "-I",
-                prefix / "include",
-                "-target",
-                target,
-                "-isysroot",
-                sdk,
-                TOOLS / "src/rime_bridge.c",
-                "-o",
-                bridge,
-            ],
-            env,
-            log,
-        )
+        run([clang, "-std=c11", "-O2", "-fapplication-extension", PATH_MAP, "-c", "-DRB_WITH_LUA=1",
+             "-DRB_WITH_GRAMMAR=1", "-DRB_WITH_T9=1", "-DRB_WITH_PREDICT=1", "-DRB_WITH_SONGYAN_LM=1",
+             "-DRB_WITH_SONGYAN_IME=1", "-I", TOOLS / "src", "-I", songyan_lm_dir, "-I", songyan_ime_dir,
+             "-I", prefix / "include", "-target", target, "-isysroot", sdk,
+             TOOLS / "src/rime_bridge.c", "-o", bridge], env, log)
         objs.append(bridge)
-        archives = [
-            prefix / "lib/librime.a",
-            *[prefix / "lib" / name for name in DEPENDENCIES],
-            prefix / "lib/librime-lua.a",
-            prefix / "lib/liblua.a",
-            prefix / "lib/librime-octagram.a",
-        ]
+        archives = [prefix / "lib/librime.a", *[prefix / "lib" / name for name in DEPENDENCIES],
+                    prefix / "lib/librime-lua.a", prefix / "lib/liblua.a", prefix / "lib/librime-octagram.a"]
         destination = framework / slice_name
         write_slice_metadata(destination, prefix)
         run([toolchain / "libtool", "-static", "-o", destination / "libRimeKit.a", *archives, *objs], env, log)
@@ -453,13 +235,11 @@ def build_plugins_and_link(out, env, boost, jobs):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--output-root", type=Path, required=True, help="fresh directory directly under .local/ios-engine"
-    )
+    parser.add_argument("--output-root", type=Path, required=True,
+                        help="fresh directory directly under .local/ios-engine")
     parser.add_argument("--jobs-per-slice", type=int, default=4)
-    parser.add_argument(
-        "--deps-root", type=Path, default=ENGINE, help="IOS_ROOT that 11-build-deps.sh installed the dependencies under"
-    )
+    parser.add_argument("--deps-root", type=Path, default=ENGINE,
+                        help="IOS_ROOT that 11-build-deps.sh installed the dependencies under")
     args = parser.parse_args()
     out = args.output_root.absolute()
     if out.parent != ENGINE or out.exists():
@@ -467,9 +247,7 @@ def main():
     if not CMAKE.is_file():
         raise SystemExit("pinned CMake is missing; run Tools/BuildRime first")
     env = dict(os.environ)
-    env["DEVELOPER_DIR"] = (
-        env.get("DEVELOPER_DIR") or subprocess.check_output(["xcode-select", "-p"], text=True).strip()
-    )
+    env["DEVELOPER_DIR"] = env.get("DEVELOPER_DIR") or subprocess.check_output(["xcode-select", "-p"], text=True).strip()
     toolchain = Path(env["DEVELOPER_DIR"]) / "Toolchains/XcodeDefault.xctoolchain/usr/bin"
     env.update(CC=str(toolchain / "clang"), CXX=str(toolchain / "clang++"))
     versions = ROOT / "Tools/BuildRime/VERSIONS.env"

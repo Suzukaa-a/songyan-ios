@@ -1,11 +1,10 @@
 """The production config editor keeps edits made while an earlier save is suspended."""
-
 import sys
 import unittest
 
 from swift_probe import ROOT, run_swift, section
 
-PROBE = r"""
+PROBE = r'''
 import Foundation
 import Combine
 
@@ -76,7 +75,7 @@ actor RecipePackageManager {
         print("PASS: a suspended save commits its snapshot; later edits stay dirty until saved")
     }
 }
-"""
+'''
 
 
 @unittest.skipUnless(sys.platform == "darwin", "requires the macOS Swift toolchain")
@@ -84,10 +83,8 @@ class RimeFileEditorTests(unittest.TestCase):
     def test_edits_during_save_remain_unsaved(self):
         source = (ROOT / "Apps/HostApp/RimeConfigView.swift").read_text(encoding="utf-8")
         model = section(source, "@MainActor\nfinal class RimeFileEditorModel", "\n/// The in-app editor")
-        print(
-            run_swift("import Foundation\nimport Combine\n" + model, PROBE, prefix="rime-file-editor", library=True),
-            end="",
-        )
+        print(run_swift("import Foundation\nimport Combine\n" + model, PROBE,
+                        prefix="rime-file-editor", library=True), end="")
 
 
 if __name__ == "__main__":

@@ -49,8 +49,7 @@ KNOWN_SHA256 = {
 # measures the script environment only, and the product would not ship stdlib modules).
 SOURCES = ("quickjs.c", "libregexp.c", "libunicode.c", "dtoa.c")
 
-DRIVER = (
-    r"""
+DRIVER = r'''
 #include <dlfcn.h>
 #include <mach/mach.h>
 #include <stdio.h>
@@ -229,9 +228,7 @@ int main(void) {
     printf("json_end\n");
     return 0;
 }
-""".strip()
-    + "\n"
-)
+'''.strip() + "\n"
 # One engine body, two carriers: the driver measured here and the static archive a probe build
 # links into the keyboard extension. Splitting the driver text on its first driver-only function
 # keeps the workloads, the footprint readers and the eval helpers single-sourced, so both
@@ -245,9 +242,7 @@ DRIVER_ONLY = "static void sweep(" + DRIVER_ONLY
 # refuses. The extension resolves these with dlsym and turns the "key=value" lines into its
 # artifact. Every call builds a fresh runtime, so the first call in that process is the engine's
 # cold start there.
-SHIM = (
-    ENGINE
-    + r"""
+SHIM = ENGINE + r'''
 #define S0QJS_EXPORT __attribute__((visibility("default")))
 
 #ifndef S0QJS_TAG
@@ -368,21 +363,17 @@ S0QJS_EXPORT int s0qjs_measure(const char *name, unsigned limit_mb, char *out, u
     memcpy(out, text, (size_t)written + 1);
     return written;
 }
-""".strip()
-    + "\n"
-)
+'''.strip() + "\n"
 
 
 def require_xcode():
     """xcode-select often points at CommandLineTools; fall back to an installed Xcode, the same
     way Tools/CI/scripts/lib/xcode.sh does, so a Makefile run works in either setup."""
     selected = os.environ.get("DEVELOPER_DIR", "")
-    candidates = [
-        selected,
-        subprocess.run(["xcode-select", "-p"], capture_output=True, text=True).stdout.strip(),
+    candidates = [selected, subprocess.run(
+        ["xcode-select", "-p"], capture_output=True, text=True).stdout.strip(),
         "/Applications/Xcode.app/Contents/Developer",
-        "/Applications/Xcode-beta.app/Contents/Developer",
-    ]
+        "/Applications/Xcode-beta.app/Contents/Developer"]
     for candidate in candidates:
         if candidate and (pathlib.Path(candidate) / "usr/bin/xcodebuild").is_file():
             os.environ["DEVELOPER_DIR"] = candidate
@@ -399,8 +390,8 @@ def simulator_udid(explicit):
     if explicit:
         return explicit
     listing = subprocess.run(
-        ["xcrun", "simctl", "list", "devices", "available"], check=True, capture_output=True, text=True
-    ).stdout
+        ["xcrun", "simctl", "list", "devices", "available"], check=True,
+        capture_output=True, text=True).stdout
     candidates = []
     for line in listing.splitlines():
         if "(Booted)" not in line:
@@ -429,17 +420,14 @@ def fetch_sources(tag, scratch):
     if not unpacked.exists():
         run(["tar", "-xzf", str(archive), "-C", str(scratch)])
         extracted = next(
-            path
-            for path in scratch.iterdir()
-            if path.is_dir() and path.name.startswith("quickjs-") and path != unpacked
-        )
+            path for path in scratch.iterdir()
+            if path.is_dir() and path.name.startswith("quickjs-") and path != unpacked)
         extracted.rename(unpacked)
     return digest, unpacked
 
 
 def median(values):
     return round(statistics.median(values), 3) if values else None
-
 
 # A probe build of the keyboard extension links this archive into its own binary, so the engine
 # code is covered by the extension's signature; a dylib loaded from outside the bundle would be
@@ -461,8 +449,8 @@ def build_archive(sources, scratch, tag, digest, platform, destination):
         probe_source.write_text(SHIM)
     sdk_name, targets = ARCHIVE_PLATFORMS[platform]
     sdk = subprocess.run(
-        ["xcrun", "--sdk", sdk_name, "--show-sdk-path"], check=True, capture_output=True, text=True
-    ).stdout.strip()
+        ["xcrun", "--sdk", sdk_name, "--show-sdk-path"],
+        check=True, capture_output=True, text=True).stdout.strip()
     destination.parent.mkdir(parents=True, exist_ok=True)
     # Rebuild only when the platform, tag, digest or probe source changed, so repeated probe
     # runs do not pay the engine compile again.
@@ -476,71 +464,40 @@ def build_archive(sources, scratch, tag, digest, platform, destination):
         arch = target.split("-")[0]
         for name in SOURCES:
             object_path = scratch / f"{name}.{platform}.{arch}.o"
-            run(
-                [
-                    "xcrun",
-                    "--sdk",
-                    sdk_name,
-                    "clang",
-                    "-target",
-                    target,
-                    "-isysroot",
-                    sdk,
-                    "-O2",
-                    "-D_GNU_SOURCE",
-                    "-I",
-                    str(sources),
-                    "-c",
-                    str(sources / name),
-                    "-o",
-                    str(object_path),
-                ]
-            )
+            run([
+                "xcrun", "--sdk", sdk_name, "clang",
+                "-target", target, "-isysroot", sdk, "-O2", "-D_GNU_SOURCE",
+                "-I", str(sources), "-c", str(sources / name), "-o", str(object_path),
+            ])
             objects.append(object_path)
         shim_object = scratch / f"s0qjs-engine.{platform}.{arch}.o"
-        run(
-            [
-                "xcrun",
-                "--sdk",
-                sdk_name,
-                "clang",
-                "-target",
-                target,
-                "-isysroot",
-                sdk,
-                "-O2",
-                "-D_GNU_SOURCE",
-                f'-DS0QJS_TAG="{tag}"',
-                "-I",
-                str(sources),
-                "-c",
-                str(probe_source),
-                "-o",
-                str(shim_object),
-            ]
-        )
+        run([
+            "xcrun", "--sdk", sdk_name, "clang",
+            "-target", target, "-isysroot", sdk, "-O2", "-D_GNU_SOURCE",
+            f'-DS0QJS_TAG="{tag}"', "-I", str(sources),
+            "-c", str(probe_source), "-o", str(shim_object),
+        ])
         objects.append(shim_object)
-    run(["libtool", "-static", "-o", str(destination), *[str(item) for item in objects]])
+    run(["libtool", "-static", "-o", str(destination),
+         *[str(item) for item in objects]])
     stamp.write_text(wanted + "\n")
     return destination
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build and run the S0 QuickJS resource probe on a simulator.")
+    parser = argparse.ArgumentParser(
+        description="Build and run the S0 QuickJS resource probe on a simulator.")
     parser.add_argument("--tag", default=DEFAULT_TAG)
     parser.add_argument("--sha256", default="", help="digest to require when the tag has no recorded one")
     parser.add_argument("--udid", default="")
     parser.add_argument("--runs", type=int, default=5, help="fresh simulator processes to measure")
     parser.add_argument("--out", default="")
     parser.add_argument(
-        "--library-out", default="", help="build the probe archive the keyboard extension links, then exit"
-    )
+        "--library-out", default="",
+        help="build the probe archive the keyboard extension links, then exit")
     parser.add_argument(
-        "--platform",
-        default="simulator",
-        choices=sorted(ARCHIVE_PLATFORMS),
-        help="platform of the archive built by --library-out",
-    )
+        "--platform", default="simulator", choices=sorted(ARCHIVE_PLATFORMS),
+        help="platform of the archive built by --library-out")
     arguments = parser.parse_args()
     require_xcode()
 
@@ -549,12 +506,12 @@ def main():
     digest, sources = fetch_sources(arguments.tag, scratch)
     expected = (arguments.sha256 or KNOWN_SHA256.get(arguments.tag, "")).lower()
     if not expected:
-        raise SystemExit(f"no recorded sha256 for {arguments.tag}; pass --sha256 <digest> to accept the archive")
+        raise SystemExit(
+            f"no recorded sha256 for {arguments.tag}; pass --sha256 <digest> to accept the archive")
     if digest != expected:
         raise SystemExit(
             f"sha256 mismatch for {arguments.tag}: expected {expected}, got {digest}; "
-            "refusing to measure an archive that changed"
-        )
+            "refusing to measure an archive that changed")
     print(f"source {sources}")
     print(f"sha256 {digest} (verified against {expected})")
 
@@ -564,8 +521,8 @@ def main():
 
     if arguments.library_out:
         archive = build_archive(
-            sources, scratch, arguments.tag, digest, arguments.platform, pathlib.Path(arguments.library_out)
-        )
+            sources, scratch, arguments.tag, digest, arguments.platform,
+            pathlib.Path(arguments.library_out))
         print(f"archive {archive}")
         print(f"tag {arguments.tag}")
         print(f"platform {arguments.platform}")
@@ -573,44 +530,31 @@ def main():
 
     driver = scratch / "s0-quickjs-probe.c"
     driver.write_text(DRIVER)
-    sdk = subprocess.run(
-        ["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], check=True, capture_output=True, text=True
-    ).stdout.strip()
+    sdk = subprocess.run(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"],
+                         check=True, capture_output=True, text=True).stdout.strip()
     executable = scratch / "s0-quickjs-probe"
-    run(
-        [
-            "xcrun",
-            "--sdk",
-            "iphonesimulator",
-            "clang",
-            "-target",
-            "arm64-apple-ios17.0-simulator",
-            "-isysroot",
-            sdk,
-            "-O2",
-            "-D_GNU_SOURCE",
-            "-I",
-            str(sources),
-            str(driver),
-            *[str(sources / name) for name in SOURCES],
-            "-lm",
-            "-o",
-            str(executable),
-        ]
-    )
+    run([
+        "xcrun", "--sdk", "iphonesimulator", "clang",
+        "-target", "arm64-apple-ios17.0-simulator", "-isysroot", sdk,
+        "-O2", "-D_GNU_SOURCE",
+        "-I", str(sources),
+        str(driver), *[str(sources / name) for name in SOURCES],
+        "-lm", "-o", str(executable),
+    ])
     run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(executable)])
 
     udid = simulator_udid(arguments.udid)
     print(f"simulator {udid}")
     reports = []
     for index in range(arguments.runs):
-        completed = run(["xcrun", "simctl", "spawn", udid, str(executable)], capture_output=True, text=True)
+        completed = run(["xcrun", "simctl", "spawn", udid, str(executable)],
+                        capture_output=True, text=True)
         text = completed.stdout
         start = text.find("json_start")
         end = text.find("json_end")
         if start < 0 or end < 0:
             raise SystemExit("driver did not print a JSON block:\n" + text + "\n" + completed.stderr)
-        report = json.loads(text[start + len("json_start") : end])
+        report = json.loads(text[start + len("json_start"):end])
         report["simulator"] = udid
         report["tag"] = arguments.tag
         report["iteration"] = index
@@ -631,7 +575,8 @@ def main():
         "footprintAfterLargeBytes": [item["footprintAfterLargeBytes"] for item in runs],
         "anyDriverStderr": any(entry["driverStderr"] for entry in reports),
         "failedRuns": [
-            entry["iteration"] for entry in reports if not (entry["run"]["smallOk"] and entry["run"]["largeOk"])
+            entry["iteration"] for entry in reports
+            if not (entry["run"]["smallOk"] and entry["run"]["largeOk"])
         ],
     }
     print(json.dumps(summary, indent=2, sort_keys=True))
@@ -639,26 +584,19 @@ def main():
     destination = pathlib.Path(arguments.out) if arguments.out else ROOT / ".local/ci/s0-quickjs"
     destination.mkdir(parents=True, exist_ok=True)
     output = destination / "report.json"
-    output.write_text(
-        json.dumps(
-            {
-                "tag": arguments.tag,
-                "archiveSha256": digest,
-                "archiveSha256Verified": True,
-                "simulator": udid,
-                "note": (
-                    "one fresh simulator process per measurement; footprint deltas are that process's "
-                    "and are not affected by page reuse from an earlier run inside it. The memory-limit "
-                    "sweeps create several runtimes in one process and therefore report only whether the "
-                    "script runs and the exception text, not footprints. Not the keyboard extension."
-                ),
-                "summary": summary,
-                "reports": reports,
-            },
-            indent=2,
-            sort_keys=True,
-        )
-    )
+    output.write_text(json.dumps({
+        "tag": arguments.tag,
+        "archiveSha256": digest,
+        "archiveSha256Verified": True,
+        "simulator": udid,
+        "note": (
+            "one fresh simulator process per measurement; footprint deltas are that process's "
+            "and are not affected by page reuse from an earlier run inside it. The memory-limit "
+            "sweeps create several runtimes in one process and therefore report only whether the "
+            "script runs and the exception text, not footprints. Not the keyboard extension."),
+        "summary": summary,
+        "reports": reports,
+    }, indent=2, sort_keys=True))
     print(f"report {output}")
     if summary["anyDriverStderr"]:
         print("WARNING: driver stderr is not empty; see report", flush=True)

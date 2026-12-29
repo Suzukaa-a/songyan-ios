@@ -7,7 +7,6 @@
 The check requires the engine entry points in both slices and no absolute
 build-machine paths in the archives.
 """
-
 import hashlib
 import json
 import shutil
@@ -20,15 +19,8 @@ PACKAGE = ROOT / "Packages/RimeBridge"
 INSTALLED = PACKAGE / "Vendored/RimeKit.xcframework"
 MANIFEST = PACKAGE / "RimeKitArtifact.json"
 SLICES = ("ios-arm64", "ios-arm64-simulator")
-REQUIRED_SYMBOLS = (
-    "_rb_require_lua",
-    "_rb_require_grammar",
-    "_rb_require_t9",
-    "_rb_require_predict",
-    "_rb_predict_components_registered",
-    "_rb_lm_load_model",
-    "_rb_lm_load_grammar",
-)
+REQUIRED_SYMBOLS = ("_rb_require_lua", "_rb_require_grammar", "_rb_require_t9", "_rb_require_predict",
+                    "_rb_predict_components_registered", "_rb_lm_load_model", "_rb_lm_load_grammar")
 FORBIDDEN_PATHS = (str(ROOT).encode(), b"/Users/")
 
 
@@ -61,16 +53,10 @@ def manifest_for(framework):
         "artifactPath": "Vendored/RimeKit.xcframework",
         "generator": "Tools/BuildRimeIOS/scripts/43-build-rimekit.py",
         "export": "Tools/BuildRimeIOS/scripts/export-rimekit.py",
-        "pins": [
-            "Tools/BuildRime/VERSIONS.env",
-            "Tools/BuildRimeIOS/LUA-VERSIONS.env",
-            "Tools/BuildRimeIOS/GRAMMAR-VERSIONS.env",
-            "Tools/BuildRimeIOS/PREDICT-VERSIONS.env",
-        ],
-        "slices": {
-            name: {"archive": name + "/libRimeKit.a", "sha256": sha256(archive_path(framework, name))}
-            for name in SLICES
-        },
+        "pins": ["Tools/BuildRime/VERSIONS.env", "Tools/BuildRimeIOS/LUA-VERSIONS.env",
+                 "Tools/BuildRimeIOS/GRAMMAR-VERSIONS.env", "Tools/BuildRimeIOS/PREDICT-VERSIONS.env"],
+        "slices": {name: {"archive": name + "/libRimeKit.a",
+                          "sha256": sha256(archive_path(framework, name))} for name in SLICES},
     }
 
 
@@ -91,15 +77,9 @@ def main():
         check_archive(archive_path(source, name))
     if INSTALLED.exists():
         subprocess.run(
-            [
-                "xcrun",
-                "swift",
-                "-e",
-                "import Foundation; try FileManager.default.trashItem(at: URL(fileURLWithPath: CommandLine.arguments[1]), resultingItemURL: nil)",
-                str(INSTALLED),
-            ],
-            check=True,
-        )
+            ["xcrun", "swift", "-e",
+             "import Foundation; try FileManager.default.trashItem(at: URL(fileURLWithPath: CommandLine.arguments[1]), resultingItemURL: nil)",
+             str(INSTALLED)], check=True)
     shutil.copytree(source, INSTALLED)
     MANIFEST.write_text(json.dumps(manifest_for(INSTALLED), indent=2) + "\n")
     print("PASS exported to " + str(INSTALLED))

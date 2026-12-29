@@ -6,7 +6,6 @@ panel's injection slots, the host/presenter forwarding, the controller's closure
 the single-session driver. It reads production sources instead of running UIKit, so it
 does not claim the panel was opened on a simulator.
 """
-
 import unittest
 
 from swift_probe import ROOT
@@ -83,9 +82,9 @@ class ToolPanelWiringTests(unittest.TestCase):
 
     def test_attach_retries_the_panel_build(self):
         text = source(EXTENSION / "KeyboardViewController+HostDocument.swift")
-        attach = text[text.index("func attachToHostDocument()") :]
+        attach = text[text.index("func attachToHostDocument()"):]
         self.assertIn("hostDocumentAttachPending = false", attach)
-        tail = attach[attach.index("hostDocumentAttachPending = false") :]
+        tail = attach[attach.index("hostDocumentAttachPending = false"):]
         self.assertIn("reapplyToolPanelIfNeeded()", tail)
 
 

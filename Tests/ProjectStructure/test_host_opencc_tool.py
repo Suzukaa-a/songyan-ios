@@ -41,7 +41,8 @@ def scratch_directory(prefix):
 
 def engine_root():
     """The engine root the scripts resolve to, or None when it is absent."""
-    for candidate in (os.environ.get("HOST_ENGINE_ROOT"), os.environ.get("ENGINE_WORK"), str(ENGINE_ROOT)):
+    for candidate in (os.environ.get("HOST_ENGINE_ROOT"), os.environ.get("ENGINE_WORK"),
+                      str(ENGINE_ROOT)):
         if candidate and (pathlib.Path(candidate) / "src/librime/deps/opencc").is_dir():
             return pathlib.Path(candidate)
     return None
@@ -83,8 +84,7 @@ class EmulatorWrapperTests(unittest.TestCase):
             "#!" + sys.executable + "\n"
             "import os, pathlib, sys\n"
             "pathlib.Path(os.environ['OPENCC_ARGUMENTS']).write_text('\\n'.join(sys.argv[1:]) + '\\n')\n",
-            encoding="utf-8",
-        )
+            encoding="utf-8")
         host_tool.chmod(0o755)
 
     def arguments_seen_by_host_tool(self):
@@ -93,40 +93,16 @@ class EmulatorWrapperTests(unittest.TestCase):
     def test_wrapper_runs_the_host_tool_with_the_dictionary_arguments(self):
         target = self.work / "build/src/tools/opencc_dict"
         environment = dict(os.environ, OPENCC_ARGUMENTS=str(self.argfile))
-        result = run(
-            [
-                str(self.wrapper),
-                str(target),
-                "--input",
-                "in.txt",
-                "--output",
-                "out.ocd2",
-                "--from",
-                "text",
-                "--to",
-                "ocd2",
-            ],
-            env=environment,
-        )
+        result = run([str(self.wrapper), str(target), "--input", "in.txt",
+                      "--output", "out.ocd2", "--from", "text", "--to", "ocd2"], env=environment)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            self.arguments_seen_by_host_tool(),
-            ["--input", "in.txt", "--output", "out.ocd2", "--from", "text", "--to", "ocd2"],
-        )
+        self.assertEqual(self.arguments_seen_by_host_tool(),
+                         ["--input", "in.txt", "--output", "out.ocd2", "--from", "text", "--to", "ocd2"])
 
     def test_wrapper_refuses_to_replace_a_different_executable(self):
         environment = dict(os.environ, OPENCC_ARGUMENTS=str(self.argfile))
-        result = run(
-            [
-                str(self.wrapper),
-                str(self.work / "build/src/tools/opencc_phrase_extract"),
-                "--from",
-                "text",
-                "--to",
-                "ocd2",
-            ],
-            env=environment,
-        )
+        result = run([str(self.wrapper), str(self.work / "build/src/tools/opencc_phrase_extract"),
+                      "--from", "text", "--to", "ocd2"], env=environment)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("opencc_dict", result.stderr)
         self.assertFalse(self.argfile.exists())
@@ -160,37 +136,24 @@ class CrossConfigureGeneratorTests(unittest.TestCase):
         (self.work / "src/data").mkdir(parents=True)
         (self.work / "src/CMakeLists.txt").write_text(
             "cmake_minimum_required(VERSION 3.20)\nproject(opencc_dict_probe C)\n"
-            "add_subdirectory(tools)\nadd_subdirectory(data)\n",
-            encoding="utf-8",
-        )
+            "add_subdirectory(tools)\nadd_subdirectory(data)\n", encoding="utf-8")
         (self.work / "src/tools/CMakeLists.txt").write_text(
-            "add_executable(opencc_dict main.c)\nadd_executable(opencc_phrase_extract main.c)\n", encoding="utf-8"
-        )
+            "add_executable(opencc_dict main.c)\n"
+            "add_executable(opencc_phrase_extract main.c)\n", encoding="utf-8")
         (self.work / "src/tools/main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
         (self.work / "src/data/CMakeLists.txt").write_text(
             "add_custom_target(Dictionaries ALL\n"
             "  COMMAND opencc_dict --input ${CMAKE_CURRENT_SOURCE_DIR}/STCharacters.txt"
             " --output STCharacters.ocd2 --from text --to ocd2\n"
-            '  COMMENT "Building STCharacters.ocd2")\n',
-            encoding="utf-8",
-        )
+            '  COMMENT "Building STCharacters.ocd2")\n', encoding="utf-8")
 
     def configure(self, build, emulator=None):
         compiler = shutil.which("cc") or shutil.which("clang")
         if not compiler:
             self.skipTest("no C compiler available for the generator reproduction")
-        command = [
-            self.cmake,
-            "-S",
-            str(self.work / "src"),
-            "-B",
-            str(build),
-            "-G",
-            "Unix Makefiles",
-            "-DCMAKE_SYSTEM_NAME=Generic",
-            "-DCMAKE_C_COMPILER=" + compiler,
-            "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY",
-        ]
+        command = [self.cmake, "-S", str(self.work / "src"), "-B", str(build),
+                   "-G", "Unix Makefiles", "-DCMAKE_SYSTEM_NAME=Generic",
+                   "-DCMAKE_C_COMPILER=" + compiler, "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY"]
         if emulator:
             command.append("-DCMAKE_CROSSCOMPILING_EMULATOR=" + emulator)
         return run(command)
@@ -199,11 +162,8 @@ class CrossConfigureGeneratorTests(unittest.TestCase):
         recipe = build / "data/CMakeFiles/Dictionaries.dir/build.make"
         if not recipe.is_file():
             self.skipTest("the generator did not emit a Makefiles recipe")
-        lines = [
-            line
-            for line in recipe.read_text(encoding="utf-8").splitlines()
-            if "opencc_dict" in line and "--input" in line
-        ]
+        lines = [line for line in recipe.read_text(encoding="utf-8").splitlines()
+                 if "opencc_dict" in line and "--input" in line]
         self.assertEqual(len(lines), 1, lines)
         return lines[0].split("&&", 1)[-1].strip()
 
@@ -225,9 +185,8 @@ class InstalledHostToolTests(unittest.TestCase):
     def setUp(self):
         self.tool = ROOT / ".local/ios-engine/prefix-mac/bin/opencc_dict"
         if not os.access(self.tool, os.X_OK):
-            self.skipTest(
-                "the macOS host opencc_dict is not built here; run Tools/BuildRimeIOS/scripts/14-build-host-opencc.sh"
-            )
+            self.skipTest("the macOS host opencc_dict is not built here; run "
+                          "Tools/BuildRimeIOS/scripts/14-build-host-opencc.sh")
 
     def test_text_dictionary_round_trips_through_ocd2(self):
         with tempfile.TemporaryDirectory(prefix="opencc-dict-roundtrip-") as temporary:
@@ -235,19 +194,16 @@ class InstalledHostToolTests(unittest.TestCase):
             source = work / "known.tsv"
             source.write_text(FIXTURE_ENTRIES, encoding="utf-8")
             compiled = work / "known.ocd2"
-            result = run(
-                [str(self.tool), "--input", str(source), "--output", str(compiled), "--from", "text", "--to", "ocd2"]
-            )
+            result = run([str(self.tool), "--input", str(source), "--output", str(compiled),
+                          "--from", "text", "--to", "ocd2"])
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertGreater(compiled.stat().st_size, 0)
             expanded = work / "known.roundtrip.tsv"
-            result = run(
-                [str(self.tool), "--input", str(compiled), "--output", str(expanded), "--from", "ocd2", "--to", "text"]
-            )
+            result = run([str(self.tool), "--input", str(compiled), "--output", str(expanded),
+                          "--from", "ocd2", "--to", "text"])
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(
-                sorted(expanded.read_text(encoding="utf-8").splitlines()), sorted(FIXTURE_ENTRIES.splitlines())
-            )
+            self.assertEqual(sorted(expanded.read_text(encoding="utf-8").splitlines()),
+                             sorted(FIXTURE_ENTRIES.splitlines()))
 
     def test_installed_data_converts_known_text(self):
         prefix = self.tool.parents[1]
@@ -260,7 +216,8 @@ class InstalledHostToolTests(unittest.TestCase):
             source = work / "in.txt"
             target = work / "out.txt"
             source.write_text(FIXTURE_TEXT + "\n", encoding="utf-8")
-            result = run([str(prefix / "bin/opencc"), "-c", str(config), "-i", str(source), "-o", str(target)])
+            result = run([str(prefix / "bin/opencc"), "-c", str(config),
+                          "-i", str(source), "-o", str(target)])
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(target.read_text(encoding="utf-8").strip(), FIXTURE_TRADITIONAL)
 
@@ -279,9 +236,8 @@ class HostPrefixIntegrityTests(unittest.TestCase):
     def setUp(self):
         self.prefix = ROOT / ".local/ios-engine/prefix-mac"
         if not os.access(self.prefix / "bin/opencc_dict", os.X_OK):
-            self.skipTest(
-                "the macOS host opencc_dict is not built here; run Tools/BuildRimeIOS/scripts/14-build-host-opencc.sh"
-            )
+            self.skipTest("the macOS host opencc_dict is not built here; run "
+                          "Tools/BuildRimeIOS/scripts/14-build-host-opencc.sh")
         if not engine_root():
             self.skipTest("the pinned sources are not fetched, so --check cannot run")
         self.temporary = scratch_directory("host-opencc-integrity-")
@@ -341,15 +297,12 @@ class HostPrefixIntegrityTests(unittest.TestCase):
         stub_directory = pathlib.Path(self.temporary.name) / "stub-bin"
         stub_directory.mkdir()
         stub = stub_directory / "xcrun"
-        stub.write_text(
-            "#!/bin/sh\n"
-            'case "$1" in\n'
-            '  --find) exec /usr/bin/xcrun "$@" ;;\n'
-            "esac\n"
-            'echo "xcrun: SDK queries are unavailable in this test" >&2\n'
-            "exit 1\n",
-            encoding="utf-8",
-        )
+        stub.write_text("#!/bin/sh\n"
+                        "case \"$1\" in\n"
+                        "  --find) exec /usr/bin/xcrun \"$@\" ;;\n"
+                        "esac\n"
+                        "echo \"xcrun: SDK queries are unavailable in this test\" >&2\n"
+                        "exit 1\n", encoding="utf-8")
         stub.chmod(0o755)
         result = self.check({"PATH": str(stub_directory) + os.pathsep + os.environ["PATH"]})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
