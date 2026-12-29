@@ -4713,7 +4713,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Typing works without it; a few features like key sounds and phrases require it."
+            "value": "Typing works without it; a few features like key sounds, phrases, and offline voice input require it."
           }
         }
       }
@@ -10611,7 +10611,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Settings, tap Keyboards, and add Songyan.\n\nThe keyboard stays offline and processes all input on your device. Typing works without Allow Full Access; a few features like key sounds and phrases require it."
+            "value": "Open Settings, tap Keyboards, and add Songyan.\n\nThe keyboard stays offline and processes all input on your device. Typing works without Allow Full Access; a few features like key sounds, phrases, and offline voice input require it."
           }
         }
       }
@@ -40958,6 +40958,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "離線語音輸入"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline voice input"
           }
         }
       }
