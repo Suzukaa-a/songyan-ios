@@ -172,7 +172,7 @@ struct VoiceInputSettingsView: View {
                 }
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(String(localized: "支持普通话、粤语和英语，录音只在设备上处理。"))
+                    Text(String(localized: "支持普通话、粤语和英语。"))
                     if settings.model?.hasEditor == true {
                         Text(String(localized: "后处理会补上标点，整理数字格式，去掉重复的词和语气词。"))
                     }
@@ -213,9 +213,6 @@ struct VoiceInputSettingsView: View {
                             .font(.subheadline)
                             .monospacedDigit()
                         ProgressView(value: progress.fraction)
-                        Text(String(localized: "切换到其他 App 时会暂停，回到松烟后继续。"))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 4)
                     Button(String(localized: "取消下载"), role: .cancel) { settings.cancelDownload() }

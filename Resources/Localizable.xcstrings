@@ -7296,28 +7296,6 @@
         }
       }
     },
-    "切换到其他 App 时会暂停，回到松烟后继续。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ほかの App に切り替えると一時停止し、松煙に戻ると再開します。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "切换到其他 App 时会暂停，回到松烟后继续。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "切換到其他 App 時會暫停，回到松煙後繼續。"
-          }
-        }
-      }
-    },
     "切换到英文输入后可用。": {
       "localizations": {
         "ja": {
@@ -20519,24 +20497,24 @@
         }
       }
     },
-    "支持普通话、粤语和英语，录音只在设备上处理。": {
+    "支持普通话、粤语和英语。": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "中国語（標準語）、広東語、英語に対応。録音はデバイス上だけで処理します。"
+            "value": "中国語（標準語）、広東語、英語に対応。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "支持普通话、粤语和英语，录音只在设备上处理。"
+            "value": "支持普通话、粤语和英语。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "支援普通話、粵語和英語，錄音只在裝置上處理。"
+            "value": "支援普通話、粵語和英語。"
           }
         }
       }
