@@ -13,6 +13,18 @@ public enum RimeSourceDependencies {
         // query and every dependency download shares it instead of one session per file.
         let transport = HTTPSResourceTransport()
         defer { transport.invalidate() }
+        return try await acquire(
+            for: explicit, existingFiles: existingFiles,
+            sharedOpenCCDirectory: sharedOpenCCDirectory,
+            progress: progress, transport: transport)
+    }
+
+    static func acquire(
+        for explicit: [AcquiredRimeSource], existingFiles: [String: Data] = [:],
+        sharedOpenCCDirectory: URL? = nil,
+        progress: @escaping @Sendable (String) -> Void = { _ in },
+        transport: HTTPSResourceTransport
+    ) async throws -> [AcquiredRimeSource] {
         var dependencies: [AcquiredRimeSource] = []
         var inventories: [String: Set<String>]? = nil
         for _ in 0..<16 {
@@ -40,8 +52,10 @@ public enum RimeSourceDependencies {
             let optional = Set(closure.optional)
             if inventories == nil {
                 progress(PackageText.string("dependencies.progress.querying"))
-                var found: [String: Set<String>] = [:]
-                for order in try await RimeSourceOrder.expand(":preset", transport: transport) {
+                let presetOrders = try await RimeSourceOrder.expand(":preset", transport: transport)
+                let queried = try await mapConcurrently(
+                    presetOrders, maxConcurrency: transport.maxConcurrentTransfers
+                ) { order -> (String, Set<String>) in
                     struct Tree: Decodable {
                         struct Entry: Decodable {
                             let path: String
@@ -58,7 +72,11 @@ public enum RimeSourceDependencies {
                         throw RecipeInstallError.invalidResource(
                             PackageText.format("dependencies.error.indexTruncated", order.repository))
                     }
-                    found[order.repository] = Set(tree.tree.filter { $0.type == "blob" }.map(\.path))
+                    return (order.repository, Set(tree.tree.filter { $0.type == "blob" }.map(\.path)))
+                }
+                var found: [String: Set<String>] = [:]
+                for (repository, paths) in queried {
+                    found[repository] = paths
                 }
                 inventories = found
             }
@@ -75,22 +93,27 @@ public enum RimeSourceDependencies {
                 providers.insert(provider)
             }
             if providers.isEmpty { return sources }
-            for repository in providers.sorted() {
-                let sourceBytes = (dependencies + explicit).reduce(0) {
-                    $0 + $1.files.values.reduce(0) { $0 + $1.count }
-                }
-                let modelBytes = (dependencies + explicit).reduce(0) {
-                    $0 + $1.models.values.reduce(0) { $0 + $1.size }
-                }
+            let sourceBytes = (dependencies + explicit).reduce(0) {
+                $0 + $1.files.values.reduce(0) { $0 + $1.count }
+            }
+            let modelBytes = (dependencies + explicit).reduce(0) {
+                $0 + $1.models.values.reduce(0) { $0 + $1.size }
+            }
+            let budget = BatchResourceBudget(
+                sourceBudget: RecipeResourceBudget.sourceTotal - sourceBytes,
+                modelBudget: RecipeResourceBudget.modelTotal - modelBytes)
+            let fetched = try await mapConcurrently(
+                providers.sorted(), maxConcurrency: transport.maxConcurrentTransfers
+            ) { repository -> AcquiredRimeSource in
                 progress(PackageText.format("dependencies.progress.downloading", repository))
                 var dependency = try await AcquiredRimeSource.fetch(
                     RimeSourceOrder(repository),
-                    sourceBudget: RecipeResourceBudget.sourceTotal - sourceBytes,
-                    modelBudget: RecipeResourceBudget.modelTotal - modelBytes, progress: progress,
+                    budget: budget, progress: progress,
                     transport: transport)
                 dependency.isDependency = true
-                dependencies.append(dependency)
+                return dependency
             }
+            dependencies.append(contentsOf: fetched)
         }
         throw RecipeInstallError.invalidResource(PackageText.string("dependencies.error.tooDeep"))
     }
