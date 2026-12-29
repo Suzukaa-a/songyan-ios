@@ -255,11 +255,7 @@ final class ScriptTextTool: TextTool, @unchecked Sendable {
         }
         guard code == SONGYAN_SCRIPT_OK, header.name != nil else {
             let line = Int(error.line)
-            // error.message is a fixed C array (imported as a tuple), so decode up to the first NUL.
-            let bytes = withUnsafeBytes(of: error.message) { raw in
-                Array(raw.prefix { $0 != 0 })
-            }
-            let message = String(decoding: bytes, as: UTF8.self)
+            let message = ScriptBridgeMarshalling.headerErrorMessage(from: error)
             throw ScriptToolError.fromEngine(code, line: line, message: message)
         }
         let pointer = UnsafeMutablePointer<songyan_script_header>.allocate(capacity: 1)
@@ -271,7 +267,7 @@ final class ScriptTextTool: TextTool, @unchecked Sendable {
         self.settingsJSON = settingsJSON
         self.settingsUnavailable = settingsUnavailable
         self.urlSessionProtocolClasses = urlSessionProtocolClasses
-        self.declarations = Self.declarations(from: header)
+        self.declarations = ScriptBridgeMarshalling.declarations(from: header)
         var hasher = SHA256()
         hasher.update(data: Data(source.utf8))
         hasher.update(data: Data("\u{0}".utf8))
@@ -386,38 +382,6 @@ final class ScriptTextTool: TextTool, @unchecked Sendable {
         }
     }
 
-    /// Mirrors the shared parser's header into ScriptAddonKit's value type, so the catalog can
-    /// check the confirmation digest against what the user confirmed.
-    private static func declarations(from header: songyan_script_header) -> ScriptDeclarations {
-        let hosts = (0..<Int(header.connect_count)).map { String(cString: header.connects[$0]!) }
-        let settings = (0..<Int(header.setting_count)).map { index -> ScriptDeclarations.Setting in
-            let setting = header.settings[index]
-            let kind: ScriptDeclarations.SettingKind =
-                switch setting.kind {
-                case SONGYAN_SCRIPT_SETTING_URL: .url
-                case SONGYAN_SCRIPT_SETTING_CHOICE: .choice
-                default: .text
-                }
-            let options = (0..<Int(setting.option_count)).map {
-                String(cString: setting.options[$0]!)
-            }
-            return ScriptDeclarations.Setting(
-                key: String(cString: setting.key), kind: kind,
-                label: String(cString: setting.label), options: options)
-        }
-        let secrets = (0..<Int(header.secret_count)).map { index in
-            ScriptDeclarations.Secret(
-                key: String(cString: header.secrets[index].key),
-                label: String(cString: header.secrets[index].label))
-        }
-        return ScriptDeclarations(
-            apiVersion: Int(header.api), name: String(cString: header.name),
-            summary: header.description.map { String(cString: $0) }, connectHosts: hosts,
-            settings: settings, secrets: secrets,
-            needsAudio: header.needs & UInt32(SONGYAN_SCRIPT_CAPABILITY_AUDIO.rawValue) != 0,
-            timeoutSeconds: header.timeout_seconds > 0 ? Int(header.timeout_seconds) : nil)
-    }
-
     private static func executeRun(
         config: inout songyan_script_run_config, cancellation: ScriptRunCancellation,
         host: ScriptFetchHostContext
@@ -470,14 +434,7 @@ final class ScriptTextTool: TextTool, @unchecked Sendable {
             }
             throw ScriptToolError.fromEngine(result.error, line: Int(result.line), message: message)
         }
-        guard let outputs = result.outputs, let lengths = result.output_lengths else { return [] }
-        return (0..<result.output_count).map { index in
-            guard let bytes = outputs[index] else { return "" }
-            let buffer = UnsafeBufferPointer(
-                start: UnsafeRawPointer(bytes).assumingMemoryBound(to: UInt8.self),
-                count: lengths[index])
-            return String(decoding: buffer, as: UTF8.self)
-        }
+        return ScriptBridgeMarshalling.outputs(from: result)
     }
 }
 
