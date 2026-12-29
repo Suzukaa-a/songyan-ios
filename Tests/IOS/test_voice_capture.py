@@ -234,13 +234,14 @@ print(silent.output.forwarded)
         store = (ROOT / "Packages/VoiceKit/Sources/VoiceKit/VoiceStore.swift").read_text(encoding="utf-8")
         toolbar = (ROOT / "Packages/KeyboardCore/Sources/KeyboardCore/Support/IdleToolbarLayout.swift").read_text()
         errors = section(store, "/// Typed ASR runtime error codes", "public struct VoiceModel:")
+        remote_code = section(source, "@MainActor\nfinal class VoiceKeyRemote:", "@MainActor\nenum VoiceTarget")
         state = section(source, "    private enum Phase", "    private var paused")
-        tracking = section(source, "    override func beginTracking", "    override func didMoveToWindow")
+        tracking = section(source, "    override func beginTracking", "    private var standby:")
         handling = section(source, "    private func handle(_ event: VoiceCapture.Event)", "    private func finish()")
         recovery = section(source, "    private static func errorMessage(for error: Error)", "    private func end(_ message: String?)")
         end_fn = section(source, "    private func end(_ message: String?)", "\n}\n")
         slide = toolbar[toolbar.index("public enum DictationSlide:"):]
-        run_swift("import Foundation\nimport CoreGraphics\n" + errors + "\n" + slide + """
+        run_swift("import Foundation\nimport Combine\nimport CoreGraphics\n" + errors + "\n" + slide + "\n" + remote_code + """
 struct UITouch {
     var y: CGFloat
     func location(in window: Int?) -> CGPoint { CGPoint(x: 0, y: y) }
@@ -253,6 +254,9 @@ class UIControl: NSObject {
     func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool { false }
     func endTracking(_ touch: UITouch?, with event: UIEvent?) {}
     func cancelTracking(with event: UIEvent?) {}
+    func didMoveToWindow() {}
+    func accessibilityActivate() -> Bool { false }
+    func accessibilityPerformEscape() -> Bool { false }
 }
 enum UIAccessibility {
     enum Notification { case announcement }
@@ -293,7 +297,7 @@ final class Sink {
     func finish() {}
 }
 @MainActor
-final class Button: UIControl {
+final class VoiceButtonView: UIControl {
 """ + state + tracking + handling + recovery + end_fn + """
     private var paused = false
     private var takeID = UUID()
@@ -305,29 +309,51 @@ final class Button: UIControl {
     private var preview: Sink?
     private var draft: String?
     private var destination: VoiceTarget.Destination?
-    private var recoveryMessage: String?
     private var recoveryDraft: String?
     private var recoverySpaced = false
     private var recoveryReviewing = false
+    var isBusy: Bool { phase != .idle && phase != .notice }
+    var isRecovering: Bool { phase == .recovery }
+    weak var remote: VoiceKeyRemote? {
+        didSet { if remote !== oldValue, window != nil { remote?.attach(self) } }
+    }
     private let elapsed = Sink()
     private var audioBytes = 0
     var onReview: ((PendingVoiceReview) -> Void)?
+    var onExpanded: (Bool) -> Void = { _ in }
+    var destinationProvider: (() -> VoiceTarget.Destination?)?
     var startedLocked: [Bool] = []
+    var expandedEvents: [Bool] = []
     var shownNotice: String?
     var lostDestinationCount = 0
 
     private func start(locked: Bool, held: Bool = false) {
+        change?.cancel()
+        monitor?.cancel()
+        guard let outlet = destinationProvider?() else {
+            end("unavailable")
+            return
+        }
+        destination = outlet
         startedLocked.append(locked)
         handsFree = locked
         hasAudio = false
         slide = .normal
+        recoveryDraft = nil
+        takeID = UUID()
         show(.holding)
     }
     private func show(_ next: Phase, notice: String? = nil) {
+        let wasCompact = phase.compact
         phase = next
         shownNotice = notice
+        if wasCompact != next.compact {
+            expandedEvents.append(!next.compact)
+            onExpanded(!next.compact)
+        }
     }
     private func cancelTake() { if phase != .idle { end(nil) } }
+    private func leaveToolbar() { cancelTake() }
     private func finish() { show(.ending) }
     private func schedulePreparation() {}
     private func loseDestination() {
@@ -336,7 +362,7 @@ final class Button: UIControl {
     }
 
     func beginTake(locked: Bool, draft text: String?, destination outlet: VoiceTarget.Destination) {
-        destination = outlet
+        destinationProvider = { outlet }
         paused = true
         start(locked: locked)
         show(.starting)
@@ -344,7 +370,7 @@ final class Button: UIControl {
         draft = text
     }
     func failTake(error: Error, spaced: Bool = false, reviewing: Bool = false) {
-        enterRecovery(message: Self.errorMessage(for: error), spaced: spaced, reviewing: reviewing)
+        handleFailure(error, spaced: spaced, reviewing: reviewing)
     }
     func tapKeepDraft() { keepDraftTapped() }
     func tapRetry() { retryTapped() }
@@ -357,28 +383,36 @@ final class Button: UIControl {
         return accepted
     }
     var isIdle: Bool { phase == .idle }
-    var isRecovering: Bool { phase == .recovery }
+    var isNotice: Bool { phase == .notice }
+    var isHolding: Bool { phase == .holding }
     var isLocked: Bool { phase == .locked }
     var isEnding: Bool { phase == .ending }
     var keptDraft: String? { recoveryDraft }
     var resumedAfterPause: Bool { !paused }
     static func message(for error: Error) -> String { errorMessage(for: error) }
+    static func shortReason(for error: Error) -> String { shortErrorReason(for: error) }
 }
 """, """
 @MainActor func check() async throws {
-    // 1. Only three distinct error messages are exposed and never mention 60s or SYM_*.
-    let importMsg = Button.message(for: VoiceError.engine(.io))
-    let memMsg = Button.message(for: VoiceError.engine(.memory))
-    let retryMsg = Button.message(for: VoiceError.engine(.invalid))
+    // 1. Only three distinct error messages and three short reasons are exposed; never mention 60s or SYM_*.
+    let importMsg = VoiceButtonView.message(for: VoiceError.engine(.io))
+    let memMsg = VoiceButtonView.message(for: VoiceError.engine(.memory))
+    let retryMsg = VoiceButtonView.message(for: VoiceError.engine(.invalid))
     precondition(Set([importMsg, memMsg, retryMsg]).count == 3)
-    precondition(Button.message(for: VoiceError.engine(.format)) == importMsg)
-    precondition(Button.message(for: VoiceError.unavailable) == importMsg)
-    precondition(Button.message(for: VoiceError.engine(.limit)) == retryMsg)
-    precondition(Button.message(for: VoiceError.engine(.noAudio)) == retryMsg)
-    precondition(Button.message(for: VoiceError.engine(.cancelled)) == retryMsg)
+    precondition(VoiceButtonView.message(for: VoiceError.engine(.format)) == importMsg)
+    precondition(VoiceButtonView.message(for: VoiceError.unavailable) == importMsg)
+    precondition(VoiceButtonView.message(for: VoiceError.engine(.limit)) == retryMsg)
+    precondition(VoiceButtonView.message(for: VoiceError.engine(.noAudio)) == retryMsg)
+    precondition(VoiceButtonView.message(for: VoiceError.engine(.cancelled)) == retryMsg)
     precondition(!retryMsg.contains("60") && !retryMsg.contains("SYM_"))
 
-    // 2. Failure with a draft enters recovery and Keep Draft inserts into the valid field.
+    let importShort = VoiceButtonView.shortReason(for: VoiceError.engine(.io))
+    let memShort = VoiceButtonView.shortReason(for: VoiceError.engine(.memory))
+    let retryShort = VoiceButtonView.shortReason(for: VoiceError.engine(.invalid))
+    precondition(Set([importShort, memShort, retryShort]).count == 3)
+    precondition(importShort.count < importMsg.count && memShort.count < memMsg.count && retryShort.count < retryMsg.count)
+
+    // 2. Failure with a draft enters recovery with the short reason, and Keep Draft inserts into the valid field.
     var fieldValid = true
     var resumed = 0
     var inserted: [String] = []
@@ -386,45 +420,121 @@ final class Button: UIControl {
         valid: { fieldValid },
         resume: { resumed += 1 },
         insert: { inserted.append($0); return true })
-    let keep = Button()
+    let keep = VoiceButtonView()
     keep.beginTake(locked: false, draft: "今天天气真好", destination: outlet)
     keep.failTake(error: VoiceError.engine(.memory))
-    precondition(keep.isRecovering && keep.keptDraft == "今天天气真好" && keep.shownNotice == memMsg)
+    precondition(keep.isRecovering && keep.keptDraft == "今天天气真好" && keep.shownNotice == memShort)
     precondition(resumed == 1 && keep.resumedAfterPause)
     precondition(!keep.touchDown(at: .zero), "Background tap must not dismiss recovery")
     keep.tapKeepDraft()
     precondition(keep.isIdle && keep.keptDraft == nil && inserted == ["今天天气真好"])
 
-    // 3. Keep Draft hands off to review when review-before-insert was active.
+    // 3. Failure without a draft shows an auto-dismissing notice instead of persistent recovery.
+    let noDraft = VoiceButtonView()
+    noDraft.beginTake(locked: false, draft: nil, destination: outlet)
+    noDraft.failTake(error: VoiceError.engine(.memory))
+    precondition(noDraft.isNotice && !noDraft.isRecovering && noDraft.shownNotice == memMsg)
+
+    let blankDraft = VoiceButtonView()
+    blankDraft.beginTake(locked: false, draft: "   \\n ", destination: outlet)
+    blankDraft.failTake(error: VoiceError.engine(.io))
+    precondition(blankDraft.isNotice && !blankDraft.isRecovering && blankDraft.shownNotice == importMsg)
+
+    // 4. Keep Draft hands off to review when review-before-insert was active.
     var reviewed: [String] = []
-    let reviewBtn = Button()
+    let reviewBtn = VoiceButtonView()
     reviewBtn.onReview = { reviewed.append($0.review.text) }
     reviewBtn.beginTake(locked: false, draft: "先校对再上屏", destination: outlet)
     reviewBtn.failTake(error: VoiceError.engine(.limit), reviewing: true)
     reviewBtn.tapKeepDraft()
     precondition(reviewBtn.isIdle && reviewed == ["先校对再上屏"] && inserted == ["今天天气真好"])
 
-    // 4. Retry after a press-and-hold failure starts hands-free and can be stopped by a tap.
-    let retry = Button()
-    retry.beginTake(locked: false, draft: "半句话", destination: outlet)
-    retry.failTake(error: VoiceError.engine(.invalid))
-    precondition(retry.isRecovering)
-    retry.tapRetry()
-    precondition(retry.startedLocked.last == true, "Retry from a tap must start hands-free")
-    retry.openPending()
-    retry.firstAudio()
-    precondition(retry.isLocked, "Retried take must enter .locked so a tap can stop it")
-    precondition(retry.tapStop() && retry.isEnding, "Tapping must stop a retried take")
+    // 5. With the microphone OFF the toolbar (key-driven via VoiceKeyRemote), Retry transitions
+    // directly from recovery to the new hands-free take without passing through idle or settling remote.
+    let remote = VoiceKeyRemote()
+    let keyBtn = VoiceButtonView()
+    keyBtn.window = nil
+    keyBtn.destinationProvider = { outlet }
+    keyBtn.onExpanded = { [weak keyBtn] expanded in
+        if !expanded { remote.settle() }
+        // Mirror KeyboardPanelView: when the mic is off the toolbar, settling removes the view.
+        if !remote.isActive, let keyBtn, keyBtn.window != nil {
+            keyBtn.window = nil
+            keyBtn.didMoveToWindow()
+        }
+    }
+    let key = VoiceKey(remote: remote, access: { .held }, showToolbar: {})
+    precondition(key.press(at: .zero, held: true) == .held)
+    precondition(remote.isActive)
+    // Toolbar mounts VoiceButtonView because remote.isActive became true.
+    keyBtn.window = 0
+    keyBtn.remote = remote
+    keyBtn.didMoveToWindow()
+    for _ in 0..<10 where !keyBtn.isHolding {
+        await Task.yield()
+    }
+    precondition(keyBtn.isHolding && remote.isActive)
+    keyBtn.openPending()
+    keyBtn.firstAudio()
+    keyBtn.beginTake(locked: false, draft: "半句话", destination: outlet)
+    keyBtn.failTake(error: VoiceError.engine(.invalid))
+    precondition(keyBtn.isRecovering && remote.isActive && keyBtn.window != nil)
 
-    // 5. Dismiss drops the recovery draft without inserting.
-    let dismiss = Button()
+    // 6. Dictation key presses and VoiceOver toggle are refused while recovery is shown, keeping the draft.
+    precondition(key.press(at: .zero, held: false) == .refused)
+    precondition(key.press(at: .zero, held: true) == .refused)
+    key.toggle()
+    precondition(!keyBtn.accessibilityActivate())
+    precondition(keyBtn.isRecovering && keyBtn.keptDraft == "半句话" && remote.isActive)
+
+    // Retry from recovery must NOT pass through idle or remove the view when mic is off the toolbar.
+    let expandedBeforeRetry = keyBtn.expandedEvents.count
+    keyBtn.tapRetry()
+    precondition(keyBtn.isHolding, "Retry must stay alive instead of cancelling on window removal")
+    precondition(remote.isActive && keyBtn.window != nil, "VoiceKeyRemote must remain active across retry")
+    precondition(keyBtn.expandedEvents.count == expandedBeforeRetry, "Retry must not emit onExpanded(false)")
+    precondition(keyBtn.startedLocked.last == true, "Retry from a tap must start hands-free")
+    keyBtn.openPending()
+    keyBtn.firstAudio()
+    precondition(keyBtn.isLocked, "Retried take must enter .locked so a tap can stop it")
+    precondition(keyBtn.tapStop() && keyBtn.isEnding, "Tapping must stop a retried take")
+
+    // 7. Keeping the draft when insert() fails must show the notice without settling remote first.
+    let failingOutlet = VoiceTarget.Destination(
+        valid: { true },
+        resume: {},
+        insert: { _ in false })
+    let failKeepRemote = VoiceKeyRemote()
+    let failKeepBtn = VoiceButtonView()
+    failKeepBtn.destinationProvider = { failingOutlet }
+    failKeepBtn.onExpanded = { [weak failKeepBtn] expanded in
+        if !expanded { failKeepRemote.settle() }
+        if !failKeepRemote.isActive, let failKeepBtn, failKeepBtn.window != nil {
+            failKeepBtn.window = nil
+            failKeepBtn.didMoveToWindow()
+        }
+    }
+    failKeepBtn.remote = failKeepRemote
+    let failKey = VoiceKey(remote: failKeepRemote, access: { .held }, showToolbar: {})
+    precondition(failKey.press(at: .zero, held: true) == .held)
+    failKeepBtn.beginTake(locked: false, draft: "保留失败测试", destination: failingOutlet)
+    failKeepBtn.failTake(error: VoiceError.engine(.memory))
+    precondition(failKeepBtn.isRecovering && failKeepRemote.isActive)
+    let expandedBeforeFailKeep = failKeepBtn.expandedEvents.count
+    failKeepBtn.tapKeepDraft()
+    precondition(failKeepBtn.isNotice && failKeepRemote.isActive && failKeepBtn.window != nil,
+        "Insert failure notice must not be swallowed when mic is off the toolbar")
+    precondition(failKeepBtn.expandedEvents.count == expandedBeforeFailKeep)
+
+    // 8. Dismiss drops the recovery draft without inserting.
+    let dismiss = VoiceButtonView()
     dismiss.beginTake(locked: false, draft: "不要这句", destination: outlet)
     dismiss.failTake(error: VoiceError.engine(.io))
     dismiss.tapDismiss()
     precondition(dismiss.isIdle && dismiss.keptDraft == nil && inserted == ["今天天气真好"])
 
-    // 6. Changed text field prevents Keep Draft from inserting and auto-dismisses via monitor.
-    let switchedTap = Button()
+    // 9. Changed text field prevents Keep Draft from inserting and auto-dismisses via monitor.
+    let switchedTap = VoiceButtonView()
     fieldValid = true
     switchedTap.beginTake(locked: false, draft: "切框前的草稿", destination: outlet)
     switchedTap.failTake(error: VoiceError.engine(.memory))
@@ -433,7 +543,7 @@ final class Button: UIControl {
     precondition(switchedTap.lostDestinationCount == 1 && switchedTap.keptDraft == nil)
     precondition(inserted == ["今天天气真好"], "Keep Draft must never insert into a changed text field")
 
-    let switchedMonitor = Button()
+    let switchedMonitor = VoiceButtonView()
     fieldValid = true
     switchedMonitor.beginTake(locked: false, draft: "切框自动关闭", destination: outlet)
     switchedMonitor.failTake(error: VoiceError.engine(.memory))

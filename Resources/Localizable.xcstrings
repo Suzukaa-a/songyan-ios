@@ -7381,6 +7381,12 @@
     },
     "保留草稿": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Draft"
+          }
+        },
         "ja": {
           "stringUnit": {
             "state": "translated",
@@ -8907,8 +8913,42 @@
         }
       }
     },
+    "内存不足": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Out of memory"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メモリ不足"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内存不足"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "記憶體不足"
+          }
+        }
+      }
+    },
     "内存不足，语音识别已停止。": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Out of memory. Voice recognition stopped."
+          }
+        },
         "ja": {
           "stringUnit": {
             "state": "translated",
@@ -35266,6 +35306,34 @@
         }
       }
     },
+    "模型读取失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model error"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデル読込失敗"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型读取失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型讀取失敗"
+          }
+        }
+      }
+    },
     "模型：%@": {
       "localizations": {
         "ja": {
@@ -45653,36 +45721,42 @@
         }
       }
     },
-    "识别失败，请检查语音模型后重试。": {
+    "识别失败": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognition failed"
+          }
+        },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "認識できませんでした。音声モデルを確認して、もう一度お試しください。"
+            "value": "認識失敗"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "识别失败，请检查语音模型后重试。"
+            "value": "识别失败"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "辨識失敗，請檢查語音模型後重試。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recognition failed. Check the voice model and try again."
+            "value": "辨識失敗"
           }
         }
       }
     },
     "识别失败，请重试。": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognition failed. Try again."
+          }
+        },
         "ja": {
           "stringUnit": {
             "state": "translated",
@@ -46568,6 +46642,12 @@
     },
     "语音模型文件读取失败，请重新导入。": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to read the voice model. Import it again."
+          }
+        },
         "ja": {
           "stringUnit": {
             "state": "translated",
