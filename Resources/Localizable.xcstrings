@@ -4690,30 +4690,30 @@
         }
       }
     },
-    "不开启也能正常打字；按键声音、常用语等少数功能需要开启。": {
+    "不开启也能正常打字；按键声音、常用语、离线语音输入等少数功能需要开启。": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "オフのままでも普通に入力できます。キーの音や定型文など、一部の機能にはオンが必要です。"
+            "value": "オフのままでも普通に入力できます。キーの音、定型文、オフライン音声入力など、一部の機能にはオンが必要です。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "不开启也能正常打字；按键声音、常用语等少数功能需要开启。"
+            "value": "不开启也能正常打字；按键声音、常用语、离线语音输入等少数功能需要开启。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "不開啟也能正常打字；按鍵聲音、常用語等少數功能需要開啟。"
+            "value": "不開啟也能正常打字；按鍵聲音、常用語、離線語音輸入等少數功能需要開啟。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Typing works without it; a few features like key sounds and phrases require it."
+            "value": "Typing works without it; a few features like key sounds, phrases, and offline voice input require it."
           }
         }
       }
@@ -10588,30 +10588,30 @@
         }
       }
     },
-    "前往系统「设置」，轻点「键盘」并添加「松烟」。\n\n键盘不会连接网络，输入内容仅在设备端处理。不开启「允许完全访问」也能正常打字；按键声音、常用语等少数功能需要开启。": {
+    "前往系统「设置」，轻点「键盘」并添加「松烟」。\n\n键盘不会连接网络，输入内容仅在设备端处理。不开启「允许完全访问」也能正常打字；按键声音、常用语、离线语音输入等少数功能需要开启。": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "「設定」を開き、「キーボード」をタップして「松煙」を追加します。\n\nキーボードはネットワークに接続せず、入力内容は端末内だけで処理されます。「フルアクセスを許可」がオフでも普通に入力できます。キーの音や定型文など、一部の機能にはオンが必要です。"
+            "value": "「設定」を開き、「キーボード」をタップして「松煙」を追加します。\n\nキーボードはネットワークに接続せず、入力内容は端末内だけで処理されます。「フルアクセスを許可」がオフでも普通に入力できます。キーの音、定型文、オフライン音声入力など、一部の機能にはオンが必要です。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "前往系统「设置」，轻点「键盘」并添加「松烟」。\n\n键盘不会连接网络，输入内容仅在设备端处理。不开启「允许完全访问」也能正常打字；按键声音、常用语等少数功能需要开启。"
+            "value": "前往系统「设置」，轻点「键盘」并添加「松烟」。\n\n键盘不会连接网络，输入内容仅在设备端处理。不开启「允许完全访问」也能正常打字；按键声音、常用语、离线语音输入等少数功能需要开启。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "前往系統「設定」，點一下「鍵盤」並新增「松煙」。\n\n鍵盤不會連線網路，輸入內容僅在裝置端處理。不開啟「允許完整取用」也能正常打字；按鍵聲音、常用語等少數功能需要開啟。"
+            "value": "前往系統「設定」，點一下「鍵盤」並新增「松煙」。\n\n鍵盤不會連線網路，輸入內容僅在裝置端處理。不開啟「允許完整取用」也能正常打字；按鍵聲音、常用語、離線語音輸入等少數功能需要開啟。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Settings, tap Keyboards, and add Songyan.\n\nThe keyboard stays offline and processes all input on your device. Typing works without Allow Full Access; a few features like key sounds and phrases require it."
+            "value": "Open Settings, tap Keyboards, and add Songyan.\n\nThe keyboard stays offline and processes all input on your device. Typing works without Allow Full Access; a few features like key sounds, phrases, and offline voice input require it."
           }
         }
       }
@@ -40936,6 +40936,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Offline recognition"
+          }
+        }
+      }
+    },
+    "离线语音输入": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフライン音声入力"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离线语音输入"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "離線語音輸入"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline voice input"
           }
         }
       }
