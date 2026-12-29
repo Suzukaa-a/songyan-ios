@@ -170,8 +170,6 @@ jobs:
           else
             notes="$(Tools/CI/scripts/changelog-section.sh "${SECTION}")"
           fi
-          checksums="$(cat dist/SHA256SUMS.txt)"
-          notes="$(printf '%s\n\n### SHA-256 Checksum\n```\n%s\n```' "${notes}" "${checksums}")"
           flags=(--title "松烟 ${VERSION}" --notes "${notes}")
           if [[ "${PRERELEASE}" == true ]]; then
             flags+=(--prerelease --target "${GITHUB_SHA}")
