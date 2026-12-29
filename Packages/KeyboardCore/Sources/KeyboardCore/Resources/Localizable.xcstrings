@@ -332,7 +332,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Language key"
+            "value": "Language switch key"
           }
         }
       }
@@ -500,7 +500,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Used by \"%1$@\" and %2$@ keyboards"
+            "value": "Used by %2$@ keyboards, including \"%1$@\""
           }
         }
       }
@@ -1312,7 +1312,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hold the language key to switch keyboards."
+            "value": "Hold the language switch key to switch keyboards."
           }
         }
       }
@@ -2180,7 +2180,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "These files will not merge:"
+            "value": "These files won't be merged:"
           }
         }
       }
@@ -2292,7 +2292,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "None of these files can merge. Nothing was changed."
+            "value": "None of the selected files can be merged. Nothing was changed."
           }
         }
       }
@@ -2320,7 +2320,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Too many or too large files. Import them a few at a time. Nothing was changed."
+            "value": "The selected files are too many or too large. Import them a few at a time. Nothing was changed."
           }
         }
       }
@@ -2964,7 +2964,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ exceeds the maximum length."
+            "value": "The %1$@ exceeds the maximum length."
           }
         }
       }
@@ -2992,7 +2992,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ contains disallowed control characters."
+            "value": "The %1$@ contains disallowed control characters."
           }
         }
       }
@@ -4813,6 +4813,202 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dependency package"
+          }
+        }
+      }
+    },
+    "core.punctuation.listSeparator": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "、"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "、"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "、"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", "
+          }
+        }
+      }
+    },
+    "core.punctuation.clauseSeparator": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "，"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "，"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "、"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", "
+          }
+        }
+      }
+    },
+    "core.punctuation.fullStop": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "."
+          }
+        }
+      }
+    },
+    "core.punctuation.labeled": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：%2$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：%2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：%2$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$@"
+          }
+        }
+      }
+    },
+    "core.punctuation.note": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@（%2$@）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@（%2$@）"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@（%2$@）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (%2$@)"
+          }
+        }
+      }
+    },
+    "core.punctuation.quoted": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%1$@\""
+          }
+        }
+      }
+    },
+    "core.punctuation.adjoined": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@%2$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@%2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@%2$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ %2$@"
           }
         }
       }

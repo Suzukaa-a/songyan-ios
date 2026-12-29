@@ -21,7 +21,7 @@
 - 「键盘布局」可以设置 14 键、18 键和 9 键哪些编码合用一个键。
 - 「页面库」可以编辑内置页面，也可以恢复默认。
 - 英文模式会记住你打过的单词，拼错时给出建议。
-- 完整的英文界面本地化，覆盖主 App、键盘扩展与全部内置组件。
+- App 和键盘界面支持英文。
 
 ### 改进
 
@@ -53,6 +53,7 @@
 - 万象拼音在「我的键盘」里没有标准 26 键。
 - 更新带语法模型的输入方案后，可能提示「语法模型没能加载」。
 - 快速打字时候选栏频繁闪动。
+- 繁体中文和日文界面里有些文字仍是简体中文。
 - 「快捷内容」的搜索结果会被键盘挡住。
 - 已安装的输入方案仍显示「下载」。
 
@@ -75,7 +76,7 @@
 - Keyboard layouts let you choose which codes share a key on 14-, 18- and 9-key layouts.
 - Edit the built-in pages in Page library, or restore the originals.
 - English mode remembers the words you type and suggests corrections.
-- Complete English localization across the host app, keyboard extension, and all built-in packages.
+- The app and keyboard are available in English.
 
 ### Improved
 
@@ -107,6 +108,7 @@
 - Wanxiang Pinyin was missing its standard 26-key layout in My Keyboards.
 - Updating an input scheme with a grammar model could show an error saying the model failed to load.
 - The candidate bar flickered during fast typing.
+- Some text stayed in Simplified Chinese in the Traditional Chinese and Japanese interfaces.
 - The keyboard covered search results in Quick Content.
 - Installed input schemes still showed Download.
 

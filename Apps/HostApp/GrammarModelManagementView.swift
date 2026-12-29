@@ -231,7 +231,7 @@ struct GrammarModelManagementView: View {
                                 Text(
                                     bound.isEmpty
                                         ? String(localized: "还没有用于任何输入方式")
-                                        : String(localized: "用于：\(bound.map(schemaName).joined(separator: "、"))")
+                                        : String(localized: "用于：\(InterfacePunctuation.list(bound.map(schemaName)))")
                                 )
                                 .font(.caption).foregroundStyle(.secondary)
                             }
@@ -360,8 +360,8 @@ struct GrammarModelManagementView: View {
                 ForEach(missingModels, id: \.path) { item in
                     VStack(alignment: .leading, spacing: 5) {
                         Text(modelTitle(item.path))
-                        Text(String(localized: "用于：") + item.schemaIDs.map(schemaName).joined(separator: "、")).font(
-                            .caption)
+                        Text(String(localized: "用于：\(InterfacePunctuation.list(item.schemaIDs.map(schemaName)))"))
+                            .font(.caption)
                         Button(String(localized: "导入模型文件")) {
                             startImport(requirementPath: item.path, bindSchemaID: nil)
                         }.disabled(center.busy || applying)

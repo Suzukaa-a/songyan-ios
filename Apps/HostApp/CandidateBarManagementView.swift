@@ -163,7 +163,7 @@ struct CandidateAreaEditorSections: View {
 
     private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
         VStack(alignment: .leading) {
-            Text("\(title)：\(value.wrappedValue, specifier: "%.0f")")
+            Text(InterfacePunctuation.labeled(title, String(Int(value.wrappedValue.rounded()))))
             Slider(value: value, in: range, step: 1)
                 .accessibilityLabel(title)
                 .accessibilityValue(String(Int(value.wrappedValue.rounded())))
@@ -307,7 +307,7 @@ struct DisplayFontsView: View {
             }.value
             message =
                 result.rejected.isEmpty
-                ? nil : String(localized: "不是字体文件：\(result.rejected.joined(separator: "、"))")
+                ? nil : String(localized: "不是字体文件：\(InterfacePunctuation.list(result.rejected))")
             busy = false
             reload()
             apply()

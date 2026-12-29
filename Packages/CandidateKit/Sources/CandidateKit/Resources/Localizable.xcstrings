@@ -146,25 +146,25 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "只支持版本 %1$@ 的候选栏文件，请检查文件。"
+            "value": "只支持版本 1、2 的候选栏文件，请检查文件。"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "対応している候補列ファイルのバージョンは %1$@ だけです。ファイルを確認してください。"
+            "value": "対応している候補列ファイルのバージョンは 1、2 だけです。ファイルを確認してください。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "只支援版本 %1$@ 的候選列檔案，請檢查檔案。"
+            "value": "只支援版本 1、2 的候選列檔案，請檢查檔案。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only version %1$@ candidate bar files are supported. Check the file."
+            "value": "Only candidate bar file versions 1 and 2 are supported. Check the file."
           }
         }
       }
@@ -500,7 +500,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retry earlier"
+            "value": "Retry loading earlier"
           }
         }
       }
@@ -752,7 +752,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Select key %1$@"
+            "value": "Selection key %1$@"
           }
         }
       }

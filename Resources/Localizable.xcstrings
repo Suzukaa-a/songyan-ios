@@ -52,7 +52,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": " and %lld files"
+            "value": " (%lld files in total)"
           }
         }
       }
@@ -911,7 +911,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld items"
+            "value": "%lld entries"
           }
         }
       }
@@ -939,7 +939,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld items · %@"
+            "value": "%lld entries · %@"
           }
         }
       }
@@ -995,7 +995,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld types"
+            "value": "%lld"
           }
         }
       }
@@ -2344,6 +2344,34 @@
         }
       }
     },
+    "iCloud 备份 恢复 学习数据 词频 设置 换机": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud backup restore learning data word frequency settings new phone"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud バックアップ 復元 学習データ 頻度 設定 機種変更"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud 备份 恢复 学习数据 词频 设置 换机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud 備份 恢復 學習資料 詞頻 設定 換機"
+          }
+        }
+      }
+    },
     "iCloud 暂时不可用：%@": {
       "localizations": {
         "ja": {
@@ -3346,6 +3374,34 @@
         }
       }
     },
+    "上屏联想预测": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next-word prediction"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次の語句を予測"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上屏联想预测"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上屏聯想預測"
+          }
+        }
+      }
+    },
     "上档键": {
       "localizations": {
         "ja": {
@@ -3453,7 +3509,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Swipe up Delete to clear"
+            "value": "Swipe up on Delete to clear"
           }
         }
       }
@@ -4014,6 +4070,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Download URL: %@"
+          }
+        }
+      }
+    },
+    "下载失败（状态码 %lld），请重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download failed (status code %lld). Try again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロードに失敗しました（ステータスコード %lld）。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载失败（状态码 %lld），请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下載失敗（狀態碼 %lld），請重試。"
           }
         }
       }
@@ -5189,7 +5273,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Type in Chinese symbols"
+            "value": "With Chinese symbols"
           }
         }
       }
@@ -5587,6 +5671,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Connects only when you download files or check for updates. If automatic hotword sync is on, the Songyan app also checks for and downloads hotword updates in the background."
+          }
+        }
+      }
+    },
+    "仅松烟拼音支持错键纠正。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only Songyan Pinyin supports typo correction."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タイプミス補正は松煙ピンインのみ対応しています。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅松烟拼音支持错键纠正。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅松煙拼音支援錯字修正。"
           }
         }
       }
@@ -6762,6 +6874,34 @@
         }
       }
     },
+    "使用新版本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use new version"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しいバージョンを使用"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用新版本"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用新版本"
+          }
+        }
+      }
+    },
     "使用方案默认": {
       "localizations": {
         "ja": {
@@ -7037,7 +7177,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Saving this switch requires Allow Full Access; previous selection was kept"
+            "value": "Saving this change requires Allow Full Access; previous selection was kept"
           }
         }
       }
@@ -7374,7 +7514,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Candidates"
+            "value": "Candidates & mixed input"
           }
         }
       }
@@ -7738,7 +7878,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Candidates"
+            "value": "Candidate generation"
           }
         }
       }
@@ -8269,6 +8409,34 @@
         }
       }
     },
+    "全部输入方式改用…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use for all input methods…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべての入力方式で使用…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部输入方式改用…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部輸入方式改用…"
+          }
+        }
+      }
+    },
     "共 %lld 条词条": {
       "localizations": {
         "ja": {
@@ -8460,7 +8628,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Close"
+            "value": "Off"
           }
         }
       }
@@ -8489,6 +8657,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Turn off one-handed mode"
+          }
+        }
+      }
+    },
+    "关闭后仍保留打字时的候选重排，不再在词句上屏后弹出联想。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When off, candidates are still reranked as you type, but no suggestions appear after a word is inserted."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフにすると確定後の予測を出さず、入力中の候補並べ替えのみ行います。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭后仍保留打字时的候选重排，不再在词句上屏后弹出联想。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉後仍保留打字時的候選重排，不再在詞句上屏後彈出聯想。"
           }
         }
       }
@@ -8600,7 +8796,35 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Turn off hints"
+            "value": "Dismiss"
+          }
+        }
+      }
+    },
+    "关闭语言模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off language model"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "言語モデルをオフにする"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭语言模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉語言模型"
           }
         }
       }
@@ -9631,7 +9855,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Opening marks"
+            "value": "Initial symbols"
           }
         }
       }
@@ -10108,6 +10332,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete script?"
+          }
+        }
+      }
+    },
+    "删除语言模型失败，请重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to delete the language model. Try again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "言語モデルを削除できませんでした。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除语言模型失败，请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刪除語言模型失敗，請重試。"
           }
         }
       }
@@ -11607,7 +11859,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Right"
+            "value": "Move right"
           }
         }
       }
@@ -11971,7 +12223,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "After offline recognition"
+            "value": "After dictation"
           }
         }
       }
@@ -12111,6 +12363,34 @@
         }
       }
     },
+    "启用语言模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on language model"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "言語モデルを有効にする"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用语言模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟用語言模型"
+          }
+        }
+      }
+    },
     "和主键盘一样拆分": {
       "localizations": {
         "ja": {
@@ -12218,7 +12498,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Return to the letters"
+            "value": "Back to letters"
           }
         }
       }
@@ -12340,7 +12620,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Slide across letters on 26-key to type. Turning this on disables swipe cursor movement."
+            "value": "Slide across letters on 26-key to type. Turning this on disables \"Slide to move the cursor\"."
           }
         }
       }
@@ -12593,7 +12873,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add phrases in Phrases in the Songyan app"
+            "value": "Add phrases under \"Phrases\" in the Songyan app"
           }
         }
       }
@@ -12783,7 +13063,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Slide across letters to type (not available on 9-key). Turns off cursor swipe."
+            "value": "Slide across letters to type (not available on 9-key). Turning this on disables \"Slide to move the cursor\"."
           }
         }
       }
@@ -14037,7 +14317,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copy details"
+            "value": "Copy guide"
           }
         }
       }
@@ -15357,7 +15637,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Width %@%%"
+            "value": "Width: %@%%"
           }
         }
       }
@@ -16577,7 +16857,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Will stop using for %lld input methods"
+            "value": "Will stop being used for %lld input methods"
           }
         }
       }
@@ -17103,7 +17383,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Expanded panel"
+            "value": "Expanded"
           }
         }
       }
@@ -17439,7 +17719,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Left"
+            "value": "Move left"
           }
         }
       }
@@ -18307,7 +18587,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The tool was cancelled."
+            "value": "Canceled."
           }
         }
       }
@@ -18448,6 +18728,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Appearance JSON copied"
+          }
+        }
+      }
+    },
+    "已安排并入。请调出「松烟」键盘一次，进度可在「备份与恢复」查看。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merge scheduled. Open the Songyan keyboard once; track progress in Backup & Restore."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "統合を受け付けました。「松煙」キーボードを一度開いてください。進捗は「バックアップと復元」で確認できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安排并入。请调出「松烟」键盘一次，进度可在「备份与恢复」查看。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安排併入。請調出「松煙」鍵盤一次，進度可在「備份與恢復」檢視。"
           }
         }
       }
@@ -20506,6 +20814,34 @@
         }
       }
     },
+    "开发者诊断": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer diagnostics"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開発者向け診断"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发者诊断"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開發者診斷"
+          }
+        }
+      }
+    },
     "开发者详情": {
       "localizations": {
         "ja": {
@@ -20777,7 +21113,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enables full-sentence grammar and a lightweight language model, balancing fluidity and memory."
+            "value": "Enables full-sentence grammar and a lightweight language model, balancing speed and memory use."
           }
         }
       }
@@ -22144,7 +22480,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Record"
+            "value": "Recording"
           }
         }
       }
@@ -23297,6 +23633,34 @@
         }
       }
     },
+    "所选文件不是可用的语法模型（.sygr）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected file is not a usable grammar model (.sygr)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選んだファイルは使用できる文法モデル（.sygr）ではありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选文件不是可用的语法模型（.sygr）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所選檔案不是可用的語法模型（.sygr）。"
+          }
+        }
+      }
+    },
     "所选文件不是有效的联想词库（predict.db）。": {
       "localizations": {
         "ja": {
@@ -23405,6 +23769,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Invalid grammar model selected. Choose a .gram file."
+          }
+        }
+      }
+    },
+    "所选语法模型无效，请选择 .sygr 或 .gram 文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid grammar model selected. Choose a .sygr or .gram file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選んだ文法モデルは使えません。.sygr または .gram ファイルを選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选语法模型无效，请选择 .sygr 或 .gram 文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所選語法模型無效，請選擇 .sygr 或 .gram 檔案。"
           }
         }
       }
@@ -23824,7 +24216,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Could not find the try-out dictionary directory for this version. Start trying again in the Songyan app."
+            "value": "Could not find the try-out dictionary directory for this version. Start trial typing again in the Songyan app."
           }
         }
       }
@@ -25028,7 +25420,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Key Feedback"
+            "value": "Key feedback"
           }
         }
       }
@@ -25129,6 +25521,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Key sounds"
+          }
+        }
+      }
+    },
+    "按键声音、工具栏、手势与键盘高度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Key sounds, toolbar, gestures, and keyboard height"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キー操作音・ツールバー・ジェスチャ・キーボードの高さ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按键声音、工具栏、手势与键盘高度"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按鍵聲音、工具欄、手勢與鍵盤高度"
           }
         }
       }
@@ -27208,7 +27628,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Text"
+            "value": "Text colors"
           }
         }
       }
@@ -27376,7 +27796,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "New & edit"
+            "value": "Create and edit"
           }
         }
       }
@@ -27516,7 +27936,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The new dictionary will replace the installed one and cannot be undone."
+            "value": "The new dictionary will replace the installed one, which cannot be recovered."
           }
         }
       }
@@ -28049,6 +28469,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unable to generate key labels for input method \"%@\": %@"
+          }
+        }
+      }
+    },
+    "无法保存语言模型设置，请重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to save language model settings. Try again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "言語モデルの設定を保存できません。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存语言模型设置，请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法儲存語言模型設定，請重試。"
           }
         }
       }
@@ -30222,7 +30670,35 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Smart model tier, fuzzy pinyin, script, and quick input"
+            "value": "Smart model tier, fuzzy pinyin, Simplified/Traditional, and quick input"
+          }
+        }
+      }
+    },
+    "智能模型档位、简繁与快捷输入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart model tier, Simplified/Traditional, and quick input"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スマートモデル・簡繁変換・ショートカット"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能模型档位、简繁与快捷输入"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智慧模型檔位、簡繁與快捷輸入"
           }
         }
       }
@@ -30787,6 +31263,34 @@
         }
       }
     },
+    "暂时无法读取设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to read settings right now"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定を読み取れません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂时无法读取设置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暫時無法讀取設定"
+          }
+        }
+      }
+    },
     "暂时无法读取设置，请重新安装 App 后再试。": {
       "localizations": {
         "ja": {
@@ -31050,7 +31554,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "After updating, tap \"Use\" for the keyboard to switch to the new version."
+            "value": "After updating, tap \"Start using\" for the keyboard to switch to the new version."
           }
         }
       }
@@ -31442,7 +31946,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Last use"
+            "value": "Recently used"
           }
         }
       }
@@ -32591,7 +33095,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Failed to back up learning data; backup was incomplete."
+            "value": "Failed to back up learning data; no complete backup was created."
           }
         }
       }
@@ -33151,7 +33655,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Release to insert · Down cancel · Up lock"
+            "value": "Release to insert. Down to cancel, up to lock."
           }
         }
       }
@@ -33263,7 +33767,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Release to review · Down cancel · Up lock"
+            "value": "Release to review. Down to cancel, up to lock."
           }
         }
       }
@@ -33602,6 +34106,62 @@
         }
       }
     },
+    "松烟语法模型（2M）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Songyan grammar model (2M)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙文法モデル（2M）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松烟语法模型（2M）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙語法模型（2M）"
+          }
+        }
+      }
+    },
+    "松烟语法模型（6M）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Songyan grammar model (6M)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙文法モデル（6M）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松烟语法模型（6M）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙語法模型（6M）"
+          }
+        }
+      }
+    },
     "松烟语言模型": {
       "extractionState": "manual",
       "localizations": {
@@ -33627,6 +34187,62 @@
           "stringUnit": {
             "state": "translated",
             "value": "Songyan language model"
+          }
+        }
+      }
+    },
+    "松烟语言模型（18M）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Songyan language model (18M)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙言語モデル（18M）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松烟语言模型（18M）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙語言模型（18M）"
+          }
+        }
+      }
+    },
+    "松烟语言模型（30M）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Songyan language model (30M)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙言語モデル（30M）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松烟语言模型（30M）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松煙語言模型（30M）"
           }
         }
       }
@@ -34349,6 +34965,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Model download did not finish. Check your network and try again."
+          }
+        }
+      }
+    },
+    "模型已导入，轻点列表中的模型即可启用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model imported. Tap it in the list to use it."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルを読み込みました。リストのモデルをタップすると有効になります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型已导入，轻点列表中的模型即可启用。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型已匯入，點一下列表中的模型即可啟用。"
           }
         }
       }
@@ -35094,6 +35738,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Downloading from iCloud…"
+          }
+        }
+      }
+    },
+    "正在使用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In use"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用中"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在使用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用中"
           }
         }
       }
@@ -37737,7 +38409,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unable to generate %@ for \"%@\""
+            "value": "Unable to adapt \"%@\" to %@"
           }
         }
       }
@@ -39686,34 +40358,6 @@
         }
       }
     },
-    "用于：": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用中："
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用于："
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用於："
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Used for:"
-          }
-        }
-      }
-    },
     "用于：%@": {
       "localizations": {
         "ja": {
@@ -41400,7 +42044,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paste JSON"
+            "value": "Paste appearance JSON"
           }
         }
       }
@@ -41512,7 +42156,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cantonese lexicon"
+            "value": "Cantonese dictionary"
           }
         }
       }
@@ -41724,7 +42368,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Combination"
+            "value": "Composing"
           }
         }
       }
@@ -42088,7 +42732,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keep trying"
+            "value": "Keep testing"
           }
         }
       }
@@ -42910,7 +43554,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Predictions are provided by the current input scheme."
+            "value": "Suggestions are provided by the current input scheme."
           }
         }
       }
@@ -43346,7 +43990,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The script's settings and secrets will also be deleted and cannot be undone."
+            "value": "This also deletes the script's settings and secrets. This can't be undone."
           }
         }
       }
@@ -44460,7 +45104,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Surfaces"
+            "value": "Surface colors"
           }
         }
       }
@@ -45177,7 +45821,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Try-out area"
+            "value": "Trial typing area"
           }
         }
       }
@@ -45317,7 +45961,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Try-out text field"
+            "value": "Trial typing text field"
           }
         }
       }
@@ -45518,6 +46162,34 @@
         }
       }
     },
+    "语法模型 模型 sygr": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "grammar model sygr"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文法モデル モデル sygr"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语法模型 模型 sygr"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語法模型 模型 sygr"
+          }
+        }
+      }
+    },
     "语法模型链接": {
       "localizations": {
         "ja": {
@@ -45570,6 +46242,62 @@
           "stringUnit": {
             "state": "translated",
             "value": "Grammar model: %@"
+          }
+        }
+      }
+    },
+    "语言模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Language model"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "言語モデル"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语言模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語言模型"
+          }
+        }
+      }
+    },
+    "语言模型 联想 候选 模型 sylm": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "language model prediction candidates sylm"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "言語モデル 予測 候補 モデル sylm"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语言模型 联想 候选 模型 sylm"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語言模型 聯想 候選 模型 sylm"
           }
         }
       }
@@ -46386,6 +47114,34 @@
         }
       }
     },
+    "请输入 .sygr 或 .gram 文件的链接。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a link to a .sygr or .gram file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ".sygr または .gram ファイルのリンクを入力してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入 .sygr 或 .gram 文件的链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請輸入 .sygr 或 .gram 檔案的連結。"
+          }
+        }
+      }
+    },
     "请输入 HTTPS 地址，或局域网里的 http 地址": {
       "localizations": {
         "ja": {
@@ -46606,6 +47362,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Choose a .gram model file."
+          }
+        }
+      }
+    },
+    "请选择 .sygr 或 .gram 模型文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a .sygr or .gram model file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ".sygr または .gram のモデルファイルを選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请选择 .sygr 或 .gram 模型文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請選擇 .sygr 或 .gram 模型檔案。"
           }
         }
       }
@@ -47047,7 +47831,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Over the width, not shown"
+            "value": "Too wide, not shown"
           }
         }
       }
@@ -47355,7 +48139,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap \"Use\" to switch the keyboard to this input scheme."
+            "value": "Tap \"Start using\" to switch the keyboard to this input scheme."
           }
         }
       }
@@ -47831,7 +48615,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap a keyboard to switch immediately, or swipe left to remove. You can also hold the language key on the keyboard to switch anytime."
+            "value": "Tap a keyboard to switch immediately, or swipe left to remove. You can also hold the language switch key on the keyboard to switch anytime."
           }
         }
       }
@@ -47971,7 +48755,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "\"%@\" was not found in candidates after typing \"%@\""
+            "value": "After typing \"%@\", \"%@\" was not found in candidates"
           }
         }
       }
@@ -47999,7 +48783,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "\"%@\" was not found in candidates after typing \"%@\": %@"
+            "value": "After typing \"%@\", \"%@\" was not found in candidates: %@"
           }
         }
       }
@@ -48139,7 +48923,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enter pinyin or name, e.g. arrow"
+            "value": "Enter pinyin or name, e.g. jiantou"
           }
         }
       }
@@ -49758,7 +50542,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reset"
+            "value": "Revert"
           }
         }
       }
@@ -50094,7 +50878,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No active input scheme yet. Enable a keyboard in My Keyboards first."
+            "value": "No active input scheme yet. Use a keyboard in My Keyboards first."
           }
         }
       }
@@ -50486,7 +51270,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This file is already unchanged."
+            "value": "This file is already in its original state."
           }
         }
       }
@@ -50598,7 +51382,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This scheme also requires a grammar model file. Add it in Grammar model and try again."
+            "value": "This scheme also requires a grammar model file. Add it in \"Grammar model\" and try again."
           }
         }
       }
@@ -52165,6 +52949,34 @@
         }
       }
     },
+    "配置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置"
+          }
+        }
+      }
+    },
     "配置文件超过256 KiB": {
       "localizations": {
         "ja": {
@@ -53670,7 +54482,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Panel background"
+            "value": "Keyboard background"
           }
         }
       }
@@ -54924,7 +55736,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Required"
+            "value": "Requires Full Access"
           }
         }
       }
@@ -55009,6 +55821,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Requires a grammar model file (.gram)."
+          }
+        }
+      }
+    },
+    "需要语法模型文件（.sygr 或 .gram）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A grammar model file (.sygr or .gram) is required."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文法モデルファイル（.sygr または .gram）が必要です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要语法模型文件（.sygr 或 .gram）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要語法模型檔案（.sygr 或 .gram）。"
           }
         }
       }
@@ -55758,7 +56598,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Full-width characters"
+            "value": "Full width by default"
           }
         }
       }
@@ -55842,7 +56682,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "(Line %lld)"
+            "value": " (line %lld)"
           }
         }
       }
@@ -55871,6 +56711,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "; replace it before removing."
+          }
+        }
+      }
+    },
+    "；恢复上一输入方案失败：%@；当前输入方案为 %@，输入功能已停用，请重试以恢复输入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "; could not restore the previous input scheme: %@. The current input scheme is %@ and typing is off. Try again to resume typing"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "；前の入力パックに戻せませんでした：%@。現在の入力パックは %@ です。入力は停止中です。もう一度お試しください"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "；恢复上一输入方案失败：%@；当前输入方案为 %@，输入功能已停用，请重试以恢复输入"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "；恢復上一輸入方案失敗：%@；當前輸入方案為 %@，輸入功能已停用，請重試以恢復輸入"
           }
         }
       }

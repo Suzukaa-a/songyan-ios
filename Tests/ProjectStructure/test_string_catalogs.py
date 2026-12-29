@@ -228,7 +228,8 @@ class JapaneseWordingTests(unittest.TestCase):
             for key, entry in catalog["strings"].items():
                 source = _source_text(entry, key)
                 value, _ = _localized_value(entry, "ja")
-                if value != source:
+                # Chinese and Japanese share most punctuation.
+                if value != source or key.startswith("core.punctuation."):
                     continue
                 pinned = allowed.get((relative, key))
                 if pinned is not None:
@@ -303,6 +304,63 @@ class EnglishWordingTests(unittest.TestCase):
             if value != _source_text(matches[0], key):
                 unused.append(f"{catalog}: {key} is translated now")
         self.assertEqual(unused, [], "stale English exemptions")
+
+
+class LocalizedKeyTests(unittest.TestCase):
+    """A localized literal without a catalog key builds fine and shows Simplified Chinese everywhere."""
+
+    CATALOG_LITERALS = {"localized", "swiftui-text"}
+
+    @staticmethod
+    def _comparable(text: str) -> str:
+        return re.sub(r"\s", "", PRINTF.sub("", text).replace("%%", "%"))
+
+    def _keys(self, catalog: Path) -> set[str]:
+        keys = json.loads(catalog.read_text(encoding="utf-8"))["strings"]
+        # The lexer drops interpolations and leaves the letter of an escaped newline.
+        return {self._comparable(text) for key in keys for text in (key, key.replace("\n", "n"))}
+
+    def test_every_localized_literal_has_a_key(self):
+        config = scanner.load_config(SCAN_CONFIG)
+        exempt = {(entry["path"], entry["value"]) for entry in config["dataLiterals"]}
+        app = self._keys(ROOT / "Resources/Localizable.xcstrings")
+        packages: dict[str, set[str]] = {}
+        missing = []
+        for path in scanner.discover_sources(ROOT, config):
+            relative = path.relative_to(ROOT)
+            keys = app
+            if relative.parts[0] == "Packages":
+                name = relative.parts[1]
+                if name not in packages:
+                    catalog = ROOT / f"Packages/{name}/Sources/{name}/Resources/Localizable.xcstrings"
+                    packages[name] = self._keys(catalog) if catalog.is_file() else set()
+                keys = packages[name]
+            source = path.read_text(encoding="utf-8")
+            for literal in scanner.Lexer(source).scan():
+                if not scanner.CJK.search(literal.value) or (str(relative), literal.value) in exempt:
+                    continue
+                if scanner.classify(literal, config) not in self.CATALOG_LITERALS:
+                    continue
+                if self._comparable(literal.value) not in keys:
+                    line = source.count("\n", 0, literal.start) + 1
+                    missing.append(f"{relative}:{line}: {literal.value}")
+        self.assertEqual(missing, [], "add these strings to the String Catalog")
+
+    def test_code_does_not_join_text_with_chinese_punctuation(self):
+        """`InterfacePunctuation` joins pieces of text; a literal "、" shows up in English too."""
+        config = scanner.load_config(SCAN_CONFIG)
+        joined = re.compile(
+            r'separator: "[，、：；]"|"(?:[^"\\\n]|\\.)*\)[，、：；（「](?:[^"\\\n]|\\.)*"'
+        )
+        found = []
+        for path in scanner.discover_sources(ROOT, config):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                match = joined.search(line)
+                if not match or line.lstrip().startswith("//") or scanner.CJK.search(match.group()):
+                    continue
+                if "localized:" not in line:
+                    found.append(f"{path.relative_to(ROOT)}:{number}: {match.group()}")
+        self.assertEqual(found, [], "use InterfacePunctuation")
 
 
 class ScriptAddonCopyTests(unittest.TestCase):

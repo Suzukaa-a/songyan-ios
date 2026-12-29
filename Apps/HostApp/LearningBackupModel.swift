@@ -595,7 +595,7 @@ final class LearningBackupModel: ObservableObject {
         case .cancelled:
             return String(localized: "已取消。")
         case .interrupted:
-            let suffix = state.message.map { "（\($0)）" } ?? ""
+            let suffix = state.message.map { InterfacePunctuation.noted("", $0) } ?? ""
             return String(localized: "上一次操作被中断，未能确认结果\(suffix)。请重新尝试。")
         }
     }

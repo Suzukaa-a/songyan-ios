@@ -388,7 +388,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ · %2$@-key"
+            "value": "%1$@ · adapted for %2$@ keys"
           }
         }
       }
@@ -3272,7 +3272,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Next-word suggestion database is incomplete or corrupted"
+            "value": "Prediction database is incomplete or corrupted"
           }
         }
       }
@@ -3328,7 +3328,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not a valid next-word suggestion database (Rime::Predict format required)"
+            "value": "Not a valid prediction database (Rime::Predict format required)"
           }
         }
       }
@@ -3356,7 +3356,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ is not a valid next-word suggestion database"
+            "value": "%1$@ is not a valid prediction database"
           }
         }
       }
@@ -6184,7 +6184,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verification codes for %1$@ may only use letters actually sent by this layout: %2$@"
+            "value": "Test input for %1$@ may only use letters actually sent by this layout's keys: %2$@"
           }
         }
       }
@@ -7696,7 +7696,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "YAML alias expansion scale too large (%1$@); rejected to protect the device"
+            "value": "YAML alias expansion is too large (%1$@); rejected to protect the device"
           }
         }
       }

@@ -248,7 +248,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unrecognized language key action. Choose again."
+            "value": "Unrecognized language switch key action. Choose again."
           }
         }
       }
