@@ -243,23 +243,24 @@ final class TypoProbeEngine: EngineBackend, @unchecked Sendable {
             let custom = lock.withLock { exactResponses["th"] }
             if custom == nil { return ["the", "this"] }
         }
-        let (shouldPause, releaseGate, delay, response): (
-            Bool, DispatchSemaphore?, TimeInterval, [String]
-        ) = lock.withLock {
-            recordedPrefixes.append(prefix)
-            let idx = recordedPrefixes.count
-            let pause = pauseOnQueryIndex == idx
-            if pause { pausedAtQuery = true }
-            let result: [String]
-            if let exact = exactResponses[prefix] {
-                result = exact
-            } else if limit == EnglishTypoSuggestions.prefixBucketLimit, let bucket = bucketResponses[prefix] {
-                result = bucket
-            } else {
-                result = []
+        let (shouldPause, releaseGate, delay, response):
+            (
+                Bool, DispatchSemaphore?, TimeInterval, [String]
+            ) = lock.withLock {
+                recordedPrefixes.append(prefix)
+                let idx = recordedPrefixes.count
+                let pause = pauseOnQueryIndex == idx
+                if pause { pausedAtQuery = true }
+                let result: [String]
+                if let exact = exactResponses[prefix] {
+                    result = exact
+                } else if limit == EnglishTypoSuggestions.prefixBucketLimit, let bucket = bucketResponses[prefix] {
+                    result = bucket
+                } else {
+                    result = []
+                }
+                return (pause, queryReleaseGate, perQueryDelaySeconds, result)
             }
-            return (pause, queryReleaseGate, perQueryDelaySeconds, result)
-        }
         if shouldPause, let releaseGate {
             precondition(releaseGate.wait(timeout: .now() + 5) == .success, "timed out waiting for release gate")
         }
