@@ -31,7 +31,7 @@ English · [简体中文](README.zh-CN.md)
 ## Songyan Pinyin, Dictionaries & On-Device Models
 
 <p align="center">
-  <img src=".github/screenshots/lm-demo.png" width="820" alt="Songyan Pinyin and on-device LM demo — hotwords, literary whole-sentence reranking, and next-word prediction with post-commit undo">
+  <img src=".github/screenshots/lm-demo.gif" width="820" alt="Songyan Pinyin and on-device LM demo — hotwords, literary whole-sentence reranking, and next-word prediction">
 </p>
 
 Songyan bundles **Songyan Pinyin** and prepares it automatically on first launch.
@@ -66,6 +66,11 @@ Songyan bundles **Songyan Pinyin** and prepares it automatically on first launch
 - **Typo repair & English memory:** 26-key neighboring-key touch-position correction works even with the language model off (including trailing `-ian`/`-ain` transpositions and Ziranma/Microsoft Double Pinyin), and English mode surfaces spelling suggestions for mistyped words. Completed English words are remembered locally (disabled in password fields).
 - **Gestures & undo:** Spacebar cursor drag, progressive-speed **Swipe left on Delete to select**, optional **Swipe up on Delete to clear input**, and optional **Post-commit undo** to revert a committed Chinese phrase back to its spelling.
 - **Offline dictation**. In **Voice Input**, turn on **Offline recognition**, download the model (about 694 MB) or import its ZIP file, and try it in the app. To use the microphone in other apps, turn on **Allow Full Access** for Songyan. Hold the toolbar microphone and speak when the bubble changes color. Slide down to cancel or up to lock recording. Choose whether to insert text on release or review it first.
+
+<p align="center">
+  <img src=".github/screenshots/voice-demo.gif" width="820" alt="Offline dictation — insert on release, or review and fix a word first">
+</p>
+
 - **JavaScript scripts:** Add custom JS snippets (for example, calling your own LLM API to polish or translate text) with result preview and undo.
 
 ## Install
