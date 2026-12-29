@@ -60,6 +60,7 @@ echo "[script-tests] simulator ${SIM_NAME} ${UDID}"
   -jobs "${XCODE_BUILD_JOBS:-4}" \
   CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO \
   DEVELOPMENT_TEAM='' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+  -testLanguage zh-Hans -testRegion CN \
   test >"${LOG}" 2>&1 || {
     tail -40 "${LOG}" >&2
     echo "[script-tests] failed; full log: ${LOG}" >&2

@@ -277,7 +277,7 @@ def recipe_store_source():
         "Engine/SchemaKeyProfile.swift", "Engine/KeyboardResourceSet.swift", "Support/GrammarModelPath.swift",
         "Engine/PublishedKeyboard.swift", "Engine/PublishedKeyboardRoster.swift",
         "Engine/KeyboardPublicationSource.swift", "Engine/UserKeyboardPublicationTransaction.swift",
-        "Support/UserTerminology.swift", "Support/RefreshCoordination.swift",
+        "Support/InterfacePunctuation.swift", "Support/UserTerminology.swift", "Support/RefreshCoordination.swift",
         "Support/BoundedFileRead.swift", "Support/ProductionInputAvailability.swift",
         "Engine/KeyboardRouteIdentity.swift", "Support/InputLanguage.swift",
         "Support/OtherPackageKeyboard.swift", "Support/AppGroupResolution.swift",

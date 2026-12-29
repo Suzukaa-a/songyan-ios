@@ -223,8 +223,7 @@ public struct CandidateBarDefinition: Codable, Equatable, Identifiable, Sendable
         }
         guard let declared = source["formatVersion"] as? Int, (1...2).contains(declared) else {
             throw CandidateBarError(
-                String(
-                    format: String(localized: "candidate.error.unsupportedVersion", bundle: .module), "1、2"))
+                String(localized: "candidate.error.unsupportedVersion", bundle: .module))
         }
         let bar = try JSONDecoder().decode(
             Self.self,

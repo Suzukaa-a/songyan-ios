@@ -9,7 +9,7 @@ import KeyboardCore
 
     static func main() async throws {
         let compiledCatalog = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-        let openccKind: (String) -> String? = { _ in "繁体输出" }
+        let openccKind: (String) -> String? = { _ in String(localized: "繁体输出") }
         let bundledYAML = """
             switches:
               - options: [simplification, zht, zh_tw, zh_hk]
@@ -71,8 +71,7 @@ import KeyboardCore
         }
 
         // Selection keeps exactly one of the four states and reads it back from real files.
-        let storeDirectory = compiledCatalog.deletingLastPathComponent()
-            .appendingPathComponent("option-store", isDirectory: true)
+        let storeDirectory = compiledCatalog.appendingPathComponent("option-store", isDirectory: true)
         for (index, state) in BuiltinScriptState.allCases.enumerated() {
             let member = bundled[index]
             _ = try await OptionPreferenceCache(store: OptionStore(directory: storeDirectory))

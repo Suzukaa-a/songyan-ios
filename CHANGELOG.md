@@ -21,6 +21,7 @@
 - 「键盘布局」可以设置 14 键、18 键和 9 键哪些编码合用一个键。
 - 「页面库」可以编辑内置页面，也可以恢复默认。
 - 英文模式会记住你打过的单词，拼错时给出建议。
+- App 和键盘界面支持英文。
 
 ### 改进
 
@@ -32,6 +33,8 @@
 - 「我的键盘」里轻点切换、左滑移除，「添加键盘」可以一次添加多个。
 - 自定义布局只要有完整的 26 个字母，就能显示双拼提示。
 - 9 键左侧的常用标点增加到四个。
+- 从 GitHub 下载输入方案更快。
+- 英文模式查找拼写建议时，不再拖慢后面的按键。
 - 输入网址时，空格旁边有「.」和「/」。
 - 移除「在网页上编辑外观」。
 
@@ -50,6 +53,7 @@
 - 万象拼音在「我的键盘」里没有标准 26 键。
 - 更新带语法模型的输入方案后，可能提示「语法模型没能加载」。
 - 快速打字时候选栏频繁闪动。
+- 繁体中文和日文界面里有些文字仍是简体中文。
 - 「快捷内容」的搜索结果会被键盘挡住。
 - 已安装的输入方案仍显示「下载」。
 
@@ -72,6 +76,7 @@
 - Keyboard layouts let you choose which codes share a key on 14-, 18- and 9-key layouts.
 - Edit the built-in pages in Page library, or restore the originals.
 - English mode remembers the words you type and suggests corrections.
+- The app and keyboard are available in English.
 
 ### Improved
 
@@ -83,6 +88,8 @@
 - In My Keyboards, tap to switch and swipe left to remove. Add keyboard can add several at once.
 - Any custom layout with all 26 letters can show double pinyin hints.
 - The 9-key side column now shows four common punctuation marks.
+- Input schemes download faster from GitHub.
+- Looking up spelling suggestions in English mode no longer delays the next key.
 - Web address fields have "." and "/" beside the space bar.
 - Removed the web appearance editor.
 
@@ -101,6 +108,7 @@
 - Wanxiang Pinyin was missing its standard 26-key layout in My Keyboards.
 - Updating an input scheme with a grammar model could show an error saying the model failed to load.
 - The candidate bar flickered during fast typing.
+- Some text stayed in Simplified Chinese in the Traditional Chinese and Japanese interfaces.
 - The keyboard covered search results in Quick Content.
 - Installed input schemes still showed Download.
 

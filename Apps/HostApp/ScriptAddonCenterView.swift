@@ -1,3 +1,4 @@
+import KeyboardCore
 import ScriptAddonKit
 import SwiftUI
 import UIKit
@@ -127,7 +128,7 @@ struct ScriptAddonCenterView: View {
             Text(
                 String(
                     localized: "脚本的设置和密钥也会一起删除，且无法撤销。")
-                    + "\n" + pendingDeletes.map { title(of: $0) }.joined(separator: "、"))
+                    + "\n" + InterfacePunctuation.list(pendingDeletes.map { title(of: $0) }))
         }
     }
 

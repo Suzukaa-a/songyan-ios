@@ -237,7 +237,7 @@ extension SchemeImportCenter {
             guard !unused.isEmpty else {
                 return .finished(String(localized: "已应用更改。"), applied: true, overrides: told)
             }
-            let names = unused.map { "「\($0)」" }.joined(separator: "")
+            let names = InterfacePunctuation.list(unused.map(InterfacePunctuation.quoted))
             return .finished(
                 String(
                     localized:

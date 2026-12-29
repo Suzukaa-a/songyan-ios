@@ -587,7 +587,7 @@ public struct KeyboardResourceSet: Equatable, Sendable {
         guard !allowed.contains(where: { $0.id == sourceID }) else { return nil }
         return String(
             format: String(localized: "core.status.schemeNotEnabled", bundle: .module),
-            schemaID, allowed.map(\.id).joined(separator: "、"))
+            schemaID, InterfacePunctuation.list(allowed.map(\.id)))
     }
 }
 
