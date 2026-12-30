@@ -276,11 +276,11 @@ struct SongyanPinyinSettingsView: View {
     ) -> String {
         switch action {
         case .downloadAgain:
-            return String(localized: "模型文件已损坏或不兼容。请重新下载。")
+            return String(localized: "模型文件无法使用，请重新下载。")
         case .importAgain:
-            return String(localized: "模型文件已损坏或不兼容。请重新导入。")
+            return String(localized: "模型文件无法使用，请重新导入。")
         case .retry:
-            return String(localized: "暂时无法加载模型。请重试。")
+            return String(localized: "无法加载模型，请重试。")
         }
     }
 

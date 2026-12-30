@@ -28754,6 +28754,34 @@
         }
       }
     },
+    "无法加载模型，请重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model could not be loaded. Try again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルを読み込めませんでした。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载模型，请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法載入模型，請重試。"
+          }
+        }
+      }
+    },
     "无法安装此词库，请检查文件后重试。": {
       "localizations": {
         "ja": {
@@ -31120,34 +31148,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unable to save right now. Try again later."
-          }
-        }
-      }
-    },
-    "暂时无法加载模型。请重试。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not load the model right now. Please try again."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "現在モデルを読み込めません。もう一度お試しください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂时无法加载模型。请重试。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暫時無法載入模型。請重試。"
           }
         }
       }
@@ -35222,58 +35222,58 @@
         }
       }
     },
-    "模型文件已损坏或不兼容。请重新下载。": {
+    "模型文件无法使用，请重新下载。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The model file is damaged or incompatible. Download again."
+            "value": "The model file cannot be used. Download it again."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "モデルファイルが破損しているか互換性がありません。再ダウンロードしてください。"
+            "value": "モデルファイルを使用できません。再ダウンロードしてください。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型文件已损坏或不兼容。请重新下载。"
+            "value": "模型文件无法使用，请重新下载。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型檔案已損壞或不相容。請重新下載。"
+            "value": "模型檔案無法使用，請重新下載。"
           }
         }
       }
     },
-    "模型文件已损坏或不兼容。请重新导入。": {
+    "模型文件无法使用，请重新导入。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The model file is damaged or incompatible. Import again."
+            "value": "The model file cannot be used. Import it again."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "モデルファイルが破損しているか互換性がありません。再読み込みしてください。"
+            "value": "モデルファイルを使用できません。もう一度読み込んでください。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型文件已损坏或不兼容。请重新导入。"
+            "value": "模型文件无法使用，请重新导入。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型檔案已損壞或不相容。請重新匯入。"
+            "value": "模型檔案無法使用，請重新匯入。"
           }
         }
       }

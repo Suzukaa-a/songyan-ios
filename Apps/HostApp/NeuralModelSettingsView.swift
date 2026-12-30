@@ -205,9 +205,9 @@ struct NeuralModelSettingsView: View {
     private static func degradedStatusMessage(for action: SongyanLMRuntime.RecoveryAction) -> String {
         switch action {
         case .importAgain, .downloadAgain:
-            return String(localized: "模型文件已损坏或不兼容。请重新导入。")
+            return String(localized: "模型文件无法使用，请重新导入。")
         case .retry:
-            return String(localized: "暂时无法加载模型。请重试。")
+            return String(localized: "无法加载模型，请重试。")
         }
     }
 
