@@ -1171,6 +1171,18 @@ public struct KeyboardPanelView: View {
         )
         .environment(\.voiceKey, voiceKey)
         .environment(
+            \.keyboardPressTyping,
+            KeyboardPressTyping(
+                isAllowed: { action in
+                    // A press that may start a glide types nothing before the finger lifts.
+                    page == .letters && controller.typesOnPress(action)
+                        && !controller.canGlideType(
+                            isLettersPage: !usesStandardT9, enabled: KeyboardGlideTypingPreferences.isEnabled)
+                },
+                onType: { type in controller.typeOnPress(type) },
+                onTakeBack: { controller.takeBackPress() })
+        )
+        .environment(
             \.keyboardDeleteHasComposition,
             { controller.snapshot.isComposing || !controller.session.pendingCodes.isEmpty }
         )

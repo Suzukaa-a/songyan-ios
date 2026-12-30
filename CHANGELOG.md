@@ -28,6 +28,7 @@
 - 离线听写出错时会说明原因，并留下已经听写的文字，可以「保留草稿」或「重试」。
 - 默认键盘换了新外观。
 - 键盘弹出更快，占用的内存更少。
+- 连续打字时，按下字母键就会显示，不用等松手。
 - 键盘高度可以在 50%–150% 之间连续调节，也可以直接在键盘上拖动。
 - 单手模式可以拖动侧边空白调整宽度。
 - 长按语言切换键后，键盘菜单不会一松手就关闭。
@@ -87,6 +88,7 @@
 - When offline dictation fails, it says why and keeps the text so far, with Keep Draft and Retry.
 - The default keyboard has a new look.
 - The keyboard opens faster and uses less memory.
+- While you type a word, letters appear as soon as you press the key, not when you lift your finger.
 - Set the keyboard height anywhere from 50% to 150%, or drag it on the keyboard itself.
 - Drag the empty side area to resize the one-handed keyboard.
 - The keyboard menu stays open after you hold and release the language switch key.

@@ -370,6 +370,31 @@ final class SelectionEngine: EngineBackend {
 
 /// Holds code-key work until the test runs it: a deterministic stand-in for the production
 /// engine queue, so a first key is provably still decoding while the next action is handled.
+/// Appends letters and deletes the last one, like the engine at the end of a composition.
+final class LetterEngine: EngineBackend {
+    let kind: EngineBackendKind = .demoSimulator("controller-regression")
+    var statusSummary: String { "fixture" }
+    private(set) var input = ""
+    var caretAtEnd = true
+    private var schemaID = "songyan_quanpin"
+    func setup(sharedDirectory: URL, userDirectory: URL) throws {}
+    func selectSchema(_ schemaID: String) throws { self.schemaID = schemaID }
+    func processKey(_ keyValue: String) throws -> EngineSnapshot {
+        if keyValue == "\u{08}" { input = String(input.dropLast()) } else { input += keyValue }
+        return currentSnapshot()
+    }
+    func selectCandidate(_ index: Int) throws -> EngineSnapshot { currentSnapshot() }
+    func nextPage() throws -> EngineSnapshot { currentSnapshot() }
+    func previousPage() throws -> EngineSnapshot { currentSnapshot() }
+    func currentSnapshot() -> EngineSnapshot {
+        var state = EngineSnapshot(preedit: input, rawInput: input, isComposing: !input.isEmpty)
+        state.schemaID = schemaID
+        state.preeditCaretByte = caretAtEnd ? input.utf8.count : 0
+        return state
+    }
+    func shutdown() {}
+}
+
 final class ManualQueue: EngineWorkQueue {
     private(set) var queued: [@Sendable () -> Void] = []
     func async(_ work: @escaping @Sendable () -> Void) { queued.append(work) }
@@ -1274,6 +1299,59 @@ final class ManualQueue: EngineWorkQueue {
         browsed.retire()
     }
 
+    /// A letter typed at its press leaves the composition exactly as it was when the press turns into
+    /// another gesture, whether the engine has seen the letter yet or not.
+    @MainActor static func lettersTypedAtThePress() async {
+        // Phase 0 takes the letter back before the queue ran it, phase 1 while its result is on the way
+        // to the main thread, phase 2 after it landed.
+        for phase in 0...2 {
+            let engine = LetterEngine()
+            let controller = KeyboardController(engine: engine)
+            precondition(controller.selectedSchemaID.hasPrefix("songyan_"), "fixture must run a Songyan scheme")
+            let queue = ManualQueue()
+            controller.session.codeKeyQueue = queue
+            precondition(!controller.typesOnPress(.code("n")), "the first letter waits for the release")
+            controller.handle(.code("n"))
+            controller.session.settlePendingCodes()
+            precondition(controller.typesOnPress(.code("i")), "a letter joins the open composition at the press")
+            precondition(!controller.typesOnPress(.literal("1")), "only letters type at the press")
+            controller.typeOnPress { controller.handle(.code("i")) }
+            if phase > 0 { queue.runAll() }
+            if phase > 1 { await eventually("the letter did not land") { controller.snapshot.rawInput == "ni" } }
+            controller.takeBackPress()
+            controller.takeBackPress()
+            queue.runAll()
+            await eventually("phase \(phase) left \(engine.input)") {
+                controller.snapshot.rawInput == "n" && controller.session.pendingCodes.isEmpty
+            }
+            precondition(engine.input == "n", "phase \(phase) left \(engine.input)")
+
+            // A letter typed right behind a queued Backspace is still the one taken back.
+            controller.handle(.code("i"))
+            controller.session.settlePendingCodes()
+            controller.handle(.backspace)
+            controller.typeOnPress { controller.handle(.code("h")) }
+            controller.takeBackPress()
+            queue.runAll()
+            await eventually("after a backspace: \(engine.input)") {
+                engine.input == "n" && controller.session.pendingCodes.isEmpty
+            }
+
+            // A composition that changed meanwhile keeps what it holds.
+            controller.typeOnPress { controller.handle(.code("i")) }
+            controller.handle(.code("h"))
+            controller.takeBackPress()
+            controller.session.settlePendingCodes()
+            precondition(engine.input == "nih", "a later letter must not be deleted: \(engine.input)")
+
+            engine.caretAtEnd = false
+            controller.session.refresh()
+            precondition(!controller.typesOnPress(.code("a")), "a letter inside the composition waits")
+            controller.retire()
+            queue.runAll()
+        }
+    }
+
     @MainActor static func candidateSinkDuringDecode() async {
         // Two fingers overlap: the last letter is still held when the candidate
         // goes down. The real rollover coordinator must feed it to the real
@@ -1638,6 +1716,7 @@ final class ManualQueue: EngineWorkQueue {
         await predictionPaging()
         await staleCandidateSink()
         await candidateSinkDuringDecode()
+        await lettersTypedAtThePress()
         await firstKeyDeferred()
         await markedEchoIsNotCommittedContext()
         changingPrivacyClearsInput()

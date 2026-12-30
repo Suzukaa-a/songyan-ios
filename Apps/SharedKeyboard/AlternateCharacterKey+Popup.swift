@@ -101,6 +101,7 @@ extension AlternateCharacterKey.CharacterButton {
             dictating = false
             voiceKey?.remote.cancel()
         }
+        takeBackLetter()
         resetFlickVisual()
         holdTimer?.invalidate()
         holdTimer = nil
@@ -149,6 +150,7 @@ extension AlternateCharacterKey.CharacterButton {
         let keyFrame = convert(bounds, to: host)
         let safe = host.bounds.insetBy(dx: 6, dy: 6)
         guard safe.width >= 48, safe.height >= 48 else { return }
+        takeBackLetter()
         // Keep the fifth choice (four keyboards plus tools) visible above the
         // language key on a standard-height keyboard. Larger lists still scroll;
         // each option retains its 44-point touch target.

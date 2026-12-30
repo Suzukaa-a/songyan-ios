@@ -47,6 +47,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.keyboardPopupSurface) private var popupSurface
     @Environment(\.voiceKey) private var voiceKey
+    @Environment(\.keyboardPressTyping) private var pressTyping
     let cap: KeyCap
     let alternates: [KeyCap]
     var longPressDelay: TimeInterval = 0.35
@@ -100,6 +101,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
         button.appearance = appearance
         button.popupSurface = popupSurface
         button.voiceKey = voiceKey
+        button.pressTyping = pressTyping
         button.hostLifetime = hostLifetime
         button.accessibilityIdentifier = accessibilityID
         button.configure(
@@ -121,6 +123,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
     func updateUIView(_ button: CharacterButton, context: Context) {
         button.appearance = appearance
         button.voiceKey = voiceKey
+        button.pressTyping = pressTyping
         button.popupSurface = popupSurface
         button.hostLifetime = hostLifetime
         button.accessibilityIdentifier = accessibilityID
@@ -174,6 +177,9 @@ struct AlternateCharacterKey: UIViewRepresentable {
         var scrollTimer: CADisplayLink?
         weak var popupSurface: UIView?
         var voiceKey: VoiceKey?
+        var pressTyping: KeyboardPressTyping?
+        /// The key's letter was typed at the press; any gesture that types something else takes it back.
+        private var typedOnPress = false
         /// The toolbar's microphone has this touch until it ends.
         var dictating = false
         var popupHostSize = CGSize.zero
@@ -949,10 +955,17 @@ struct AlternateCharacterKey: UIViewRepresentable {
         func commitRolloverPress() {
             guard popup == nil, !didHold, !didSwipeUp, !didLetterSwipe, !slidOff,
                 isHighlighted, joinsRollover, let cap
-            else { return }
+            else {
+                // Its letter has to go now: after the second finger's key it would no longer be the last.
+                takeBackLetter()
+                return
+            }
             let origin = touchLocalOrigin
+            let typed = typedOnPress
+            typedOnPress = false
             cancelPress()
             consumed = true
+            if typed { return }
             recordTouchOffset(for: cap, at: origin)
             onSelect?(cap)
         }
@@ -977,7 +990,28 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 holdTimer = timer
                 RunLoop.main.add(timer, forMode: .common)
             }
+            typeOnPress()
             return true
+        }
+
+        /// While something is being typed, a letter acts on the press: waiting for the release adds the
+        /// whole time the finger rests on the key to every letter. The first letter still waits, because
+        /// a hold or a flick on an idle keyboard types a digit and the letter would flash in the field.
+        /// So do a key whose hold is dictation and VoiceOver, which has no press of its own.
+        private func typeOnPress() {
+            guard let cap, let pressTyping, !layoutPicker, !UIAccessibility.isVoiceOverRunning,
+                !(alternates.count == 1 && alternates[0].action == .dictation),
+                pressTyping.isAllowed(cap.action)
+            else { return }
+            recordTouchOffset(for: cap, at: touchLocalOrigin)
+            typedOnPress = true
+            pressTyping.onType { onSelect?(cap) }
+        }
+
+        func takeBackLetter() {
+            guard typedOnPress else { return }
+            typedOnPress = false
+            pressTyping?.onTakeBack()
         }
 
         override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
@@ -1058,6 +1092,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 keyPreview?.hide(for: self, immediately: true)
                 keyPreview = nil
                 KeyRollover.release(self)
+                takeBackLetter()
                 isHighlighted = false
                 slidOff = true
             }
@@ -1164,6 +1199,12 @@ struct AlternateCharacterKey: UIViewRepresentable {
             // Record the touch-down point (matching rollover and Android) so lift drift toward the
             // next key does not skew the spatial typo model.
             let localPt = touchLocalOrigin
+            if typedOnPress, popup == nil, let selected, selected == cap {
+                // The press typed this key's own letter, and the release confirms it.
+                typedOnPress = false
+                cancelPress()
+                return
+            }
             let recordable = (popup == nil && !didSwipeUp && !didLetterSwipe && !slidOff && !exitedDownward)
             cancelPress()
             if let selected {
@@ -1394,6 +1435,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 holdTimer?.invalidate()
                 holdTimer = nil
                 KeyRollover.release(self)
+                takeBackLetter()
             }
             if changed {
                 swipeChoice = tracker.choice

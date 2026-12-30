@@ -200,6 +200,8 @@ public final class KeyboardController: ObservableObject {
     /// Tracks whether the most recent composing edit was a backspace so rapid-backspace LM skips
     /// are flushed after a brief pause even when on-demand Tier-3 is off.
     var lastActionWasBackspace = false
+    /// Length of the raw input with a letter typed at its press, while the finger may still take it back.
+    var pressedInputLength: Int?
 
     // MARK: Post-key completion coalescing state (see KeyboardController+Readings.swift)
 
