@@ -1058,8 +1058,10 @@ class ThreadPool {
     task_fn_ = &fn;
     task_total_ = total;
     remaining_.store(n_threads_ - 1, std::memory_order_release);
-    gen_.fetch_add(1, std::memory_order_release);
-    if (sleeping_.load(std::memory_order_acquire) > 0) {
+    // Paired with the seq_cst operations of a worker going to sleep: either this sees the sleeper or the
+    // worker sees the new generation. Release and acquire alone allow neither, and the worker sleeps on.
+    gen_.fetch_add(1, std::memory_order_seq_cst);
+    if (sleeping_.load(std::memory_order_seq_cst) > 0) {
       std::lock_guard<std::mutex> lk(mu_);
       cv_start_.notify_all();
     }
@@ -1095,8 +1097,8 @@ class ThreadPool {
       }
       if (cur == seen_gen) {
         std::unique_lock<std::mutex> lk(mu_);
-        sleeping_.fetch_add(1, std::memory_order_acq_rel);
-        cv_start_.wait(lk, [this, seen_gen]() { return gen_.load(std::memory_order_acquire) != seen_gen; });
+        sleeping_.fetch_add(1, std::memory_order_seq_cst);
+        cv_start_.wait(lk, [this, seen_gen]() { return gen_.load(std::memory_order_seq_cst) != seen_gen; });
         sleeping_.fetch_sub(1, std::memory_order_acq_rel);
         cur = gen_.load(std::memory_order_acquire);
       }
