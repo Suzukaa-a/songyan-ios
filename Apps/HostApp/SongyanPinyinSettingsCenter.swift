@@ -12,14 +12,44 @@ import SwiftUI
 @MainActor
 final class SongyanPinyinSettingsCenter: ObservableObject {
     struct PendingTierDownload: Identifiable {
+        enum Purpose: Equatable {
+            case switchTier
+            case repair(DegradedModelWarning.Kind)
+        }
+
         let id = UUID()
         let tier: SongyanPinyinSettings.PerformanceTier
         let missingFiles: [SongyanPinyinSettings.PerformanceTier.RequiredModelFile]
         let localGrammarResourceToInstall: RecipeFileResource?
+        let purpose: Purpose
+
+        init(
+            tier: SongyanPinyinSettings.PerformanceTier,
+            missingFiles: [SongyanPinyinSettings.PerformanceTier.RequiredModelFile],
+            localGrammarResourceToInstall: RecipeFileResource?,
+            purpose: Purpose = .switchTier
+        ) {
+            self.tier = tier
+            self.missingFiles = missingFiles
+            self.localGrammarResourceToInstall = localGrammarResourceToInstall
+            self.purpose = purpose
+        }
 
         var totalApproxBytes: Int64 {
             missingFiles.reduce(0) { $0 + $1.approxBytes }
         }
+    }
+
+    struct DegradedModelWarning: Equatable {
+        enum Kind: Equatable {
+            case neural
+            case grammar
+        }
+
+        let kind: Kind
+        let fileName: String?
+        let status: SongyanLMRuntime.ModelLoadStatus
+        let action: SongyanLMRuntime.RecoveryAction
     }
 
     @Published private(set) var loading = true
@@ -32,11 +62,18 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
     @Published private(set) var checkingTierFiles = false
     @Published private(set) var downloadingTier: SongyanPinyinSettings.PerformanceTier?
     @Published private(set) var applyingTier = false
+    @Published private(set) var repairingModel = false
     @Published private(set) var clearingModels = false
     @Published private(set) var downloadProgress: Double?
     @Published private(set) var downloadStatusText: String?
     @Published private(set) var managedModelsBytes: Int64 = 0
     @Published private(set) var upgradeAvailable = false
+    @Published private(set) var activeNeuralModelName: String?
+    @Published private(set) var runtimeReceipt: SongyanLMRuntime.RuntimeLoadReceipt?
+    @Published private(set) var failingNeuralFileExists = true
+    @Published private(set) var failingNeuralFileValid = true
+    @Published private(set) var failingGrammarFileExists = true
+    @Published private(set) var failingGrammarFileValid = true
     @Published private(set) var userOwned: Set<SongyanPinyinSettings.FeatureGroup> = []
     @Published private(set) var cantoneseLexiconSupported = false
     @Published private(set) var notice: String?
@@ -50,7 +87,68 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
     }
 
     var tierBusy: Bool {
-        checkingTierFiles || downloadingTier != nil || applyingTier || clearingModels
+        checkingTierFiles || downloadingTier != nil || applyingTier || repairingModel || clearingModels
+    }
+
+    /// Non-nil when the active language or grammar model for `songyan-pinyin` is missing, fails
+    /// local header validation, or failed to load in the latest keyboard runtime receipt.
+    var degradedWarning: DegradedModelWarning? {
+        let neuralReceipt = runtimeReceipt?.neural.flatMap {
+            ($0.schemaID.isEmpty || SongyanPinyinScheme.allSchemaIDs.contains($0.schemaID)) ? $0 : nil
+        }
+        if saved.performanceTier != .off || activeNeuralModelName != nil {
+            let failingName =
+                Self.nonEmpty(neuralReceipt?.modelName)
+                ?? Self.nonEmpty(activeNeuralModelName)
+                ?? saved.performanceTier.lmModelFileName
+            let isManaged =
+                saved.performanceTier != .off
+                && (failingName.map { SongyanPinyinSettings.PerformanceTier.isManagedNeuralFileName($0) } ?? false)
+            if let status = SongyanLMRuntime.effectiveFailureStatus(
+                receiptEntry: neuralReceipt,
+                fileExists: failingNeuralFileExists,
+                fileValid: failingNeuralFileValid
+            ),
+                let action = SongyanLMRuntime.recoveryAction(
+                    status: status,
+                    isManaged: isManaged,
+                    fileExists: failingNeuralFileExists
+                )
+            {
+                return DegradedModelWarning(
+                    kind: .neural, fileName: failingName, status: status, action: action)
+            }
+        }
+        let grammarReceipt = runtimeReceipt?.grammar.flatMap {
+            ($0.schemaID.isEmpty || SongyanPinyinScheme.allSchemaIDs.contains($0.schemaID)) ? $0 : nil
+        }
+        let grammarName =
+            Self.nonEmpty(grammarReceipt?.modelName) ?? saved.performanceTier.grammarModelFileName
+        if grammarReceipt != nil || grammarName != nil {
+            let isManaged =
+                saved.performanceTier != .off
+                && (grammarName.map { SongyanPinyinSettings.PerformanceTier.isManagedGrammarFileName($0) } ?? false)
+            if let status = SongyanLMRuntime.effectiveFailureStatus(
+                receiptEntry: grammarReceipt,
+                fileExists: failingGrammarFileExists,
+                fileValid: failingGrammarFileValid
+            ),
+                let action = SongyanLMRuntime.recoveryAction(
+                    status: status,
+                    isManaged: isManaged,
+                    fileExists: failingGrammarFileExists
+                )
+            {
+                return DegradedModelWarning(
+                    kind: .grammar, fileName: grammarName, status: status, action: action)
+            }
+        }
+        return nil
+    }
+
+    private nonisolated static func nonEmpty(_ value: String?) -> String? {
+        guard let value, !value.isEmpty else { return nil }
+        return value
     }
 
     var hasUnsavedChanges: Bool {
@@ -111,17 +209,148 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         let store = SchemeImportCenter.shared.manager(currentPackageID)
         let active = try? await store.activeInstallation()
         let neuralDir = RimePaths.neuralModelsDirectory()
-        let result = await Task.detached(priority: .utility) { () -> (Int64, Bool) in
+        let result = await Task.detached(priority: .utility) {
+            () -> (Int64, Bool, String?, SongyanLMRuntime.RuntimeLoadReceipt?, Bool, Bool, Bool, Bool) in
             let extraDirs = active.map { [$0.resourceURL] } ?? []
             let bytes = SongyanLMRuntime.managedStorageBytes(
                 in: neuralDir,
                 additionalDirectories: extraDirs,
                 managedFileNames: SongyanPinyinSettings.PerformanceTier.allKnownManagedFileNames)
             let lmSettings = SongyanLMRuntime.loadSettings(in: neuralDir)
-            return (bytes, currentTier.hasManagedUpgradePending(activeModelName: lmSettings.activeModel))
+            let receipt = SongyanLMRuntime.loadRuntimeReceipt(in: neuralDir)
+            let neuralReceipt = receipt?.neural.flatMap {
+                ($0.schemaID.isEmpty || SongyanPinyinScheme.allSchemaIDs.contains($0.schemaID)) ? $0 : nil
+            }
+            let neuralName =
+                Self.nonEmpty(neuralReceipt?.modelName)
+                ?? Self.nonEmpty(lmSettings.activeModel)
+                ?? currentTier.lmModelFileName
+            let neuralExists: Bool
+            let neuralValid: Bool
+            if let neuralName {
+                let neuralURL = neuralDir.appendingPathComponent(neuralName)
+                neuralExists = FileManager.default.fileExists(atPath: neuralURL.path)
+                neuralValid = neuralExists && SongyanLMRuntime.validateModelFile(at: neuralURL)
+            } else {
+                neuralExists = true
+                neuralValid = true
+            }
+            let grammarReceipt = receipt?.grammar.flatMap {
+                ($0.schemaID.isEmpty || SongyanPinyinScheme.allSchemaIDs.contains($0.schemaID)) ? $0 : nil
+            }
+            let grammarName =
+                Self.nonEmpty(grammarReceipt?.modelName) ?? currentTier.grammarModelFileName
+            // The keyboard loads the grammar from its own published copy, which can be damaged while
+            // the installation's copy is fine.
+            let published = (try? KeyboardRecipeStore.snapshot()).flatMap {
+                $0.activation.packageID == currentPackageID ? $0.resources : nil
+            }
+            let grammarDirs =
+                published.map { [$0] } ?? [active?.userDataURL, active?.resourceURL].compactMap { $0 }
+            let grammarExists: Bool
+            let grammarValid: Bool
+            if let grammarName {
+                if grammarDirs.isEmpty && grammarReceipt == nil {
+                    grammarExists = true
+                    grammarValid = true
+                } else {
+                    let grammarURL =
+                        grammarDirs
+                        .map { $0.appendingPathComponent(grammarName) }
+                        .first { FileManager.default.fileExists(atPath: $0.path) }
+                    grammarExists = grammarURL != nil
+                    if let grammarURL {
+                        grammarValid =
+                            grammarName.lowercased().hasSuffix(".sygr")
+                            ? SongyanLMRuntime.validateSygrFile(at: grammarURL)
+                            : true
+                    } else {
+                        grammarValid = false
+                    }
+                }
+            } else {
+                grammarExists = grammarReceipt == nil
+                grammarValid = grammarReceipt == nil
+            }
+            return (
+                bytes,
+                currentTier.hasManagedUpgradePending(activeModelName: lmSettings.activeModel),
+                lmSettings.activeModel,
+                receipt,
+                neuralExists,
+                neuralValid,
+                grammarExists,
+                grammarValid
+            )
         }.value
         managedModelsBytes = result.0
         upgradeAvailable = result.1
+        activeNeuralModelName = result.2
+        runtimeReceipt = result.3
+        failingNeuralFileExists = result.4
+        failingNeuralFileValid = result.5
+        failingGrammarFileExists = result.6
+        failingGrammarFileValid = result.7
+    }
+
+    /// Asks the user (via `pendingDownload`, showing approximate size) before re-downloading only
+    /// the failing managed file named in `degradedWarning`. Never overwrites a user-imported
+    /// language model selection.
+    func reDownloadDegradedModel() {
+        guard available, !saving, !tierBusy,
+            saved.performanceTier != .off,
+            let warning = degradedWarning,
+            warning.action == .downloadAgain
+        else { return }
+        let targetTier = saved.performanceTier
+        guard let file = Self.managedFileToReDownload(for: warning, tier: targetTier) else { return }
+        failure = nil
+        notice = nil
+        pendingDownload = PendingTierDownload(
+            tier: targetTier,
+            missingFiles: [file],
+            localGrammarResourceToInstall: nil,
+            purpose: .repair(warning.kind))
+    }
+
+    /// Clears the active failure receipt so the keyboard tries loading the model again on next
+    /// open, without running a full Rime redeploy or altering selections.
+    func retryDegradedModel() {
+        guard available, !saving, !tierBusy, let warning = degradedWarning else { return }
+        failure = nil
+        notice = nil
+        let kind = warning.kind
+        let neuralDir = RimePaths.neuralModelsDirectory()
+        tierTask?.cancel()
+        tierTask = Task { [weak self] in
+            guard let self else { return }
+            await Task.detached(priority: .utility) {
+                switch kind {
+                case .neural:
+                    _ = SongyanLMRuntime.clearNeuralFailure(in: neuralDir)
+                case .grammar:
+                    _ = SongyanLMRuntime.clearGrammarFailure(in: neuralDir)
+                }
+            }.value
+            await self.refreshManagedModelStorage()
+            self.notice = String(localized: "下次打开键盘时会重新加载模型。")
+        }
+    }
+
+    private static func managedFileToReDownload(
+        for warning: DegradedModelWarning,
+        tier: SongyanPinyinSettings.PerformanceTier
+    ) -> SongyanPinyinSettings.PerformanceTier.RequiredModelFile? {
+        let expectedKind: SongyanPinyinSettings.PerformanceTier.RequiredModelFile.Kind =
+            warning.kind == .grammar ? .grammar : .languageModel
+        if let name = warning.fileName?.lowercased(),
+            let exact = tier.requiredFiles.first(where: {
+                $0.kind == expectedKind && $0.fileName.lowercased() == name
+            })
+        {
+            return exact
+        }
+        return tier.requiredFiles.first(where: { $0.kind == expectedKind })
     }
 
     /// Checks and downloads updated managed model files for the currently selected non-`.off` tier.
@@ -199,7 +428,8 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
 
         do {
             _ = try await Task.detached(priority: .userInitiated) {
-                try Self.pruneSupersededManagedModels(for: .off, in: neuralDir)
+                Self.clearManagedModelFailures(in: neuralDir)
+                return try Self.pruneSupersededManagedModels(for: .off, in: neuralDir)
             }.value
             await refreshManagedModelStorage()
             notice = String(localized: "已清除已下载模型。")
@@ -387,7 +617,7 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         downloadingTier = nil
         downloadProgress = nil
         downloadStatusText = nil
-        if !applyingTier {
+        if !applyingTier && !repairingModel {
             displayedPerformanceTier = saved.performanceTier
         }
     }
@@ -474,7 +704,78 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         downloadingTier = nil
         downloadProgress = nil
         downloadStatusText = nil
-        await applyPerformanceTier(pending.tier, stagedGrammarResource: stagedGrammarResource)
+        switch pending.purpose {
+        case .switchTier:
+            await applyPerformanceTier(pending.tier, stagedGrammarResource: stagedGrammarResource)
+        case .repair(let kind):
+            await applyRepairedModel(kind: kind, tier: pending.tier, stagedGrammarResource: stagedGrammarResource)
+        }
+    }
+
+    /// Installs a single re-downloaded managed model without altering the user's tier,
+    /// per-scheme grammar choices, or an imported active language model.
+    private func applyRepairedModel(
+        kind: DegradedModelWarning.Kind,
+        tier: SongyanPinyinSettings.PerformanceTier,
+        stagedGrammarResource: RecipeFileResource?
+    ) async {
+        repairingModel = true
+        failure = nil
+        notice = nil
+        defer { repairingModel = false }
+
+        let neuralDir = RimePaths.neuralModelsDirectory()
+        switch kind {
+        case .neural:
+            do {
+                _ = try await Task.detached(priority: .userInitiated) {
+                    let updated = try Self.syncNeuralSettings(
+                        for: tier, in: neuralDir, preserveImportedActiveModel: true)
+                    SongyanLMRuntime.clearNeuralFailure(in: neuralDir)
+                    return updated
+                }.value
+                await refreshManagedModelStorage()
+                notice = String(localized: "下次打开键盘时会重新加载模型。")
+            } catch {
+                HostLog.append("songyan pinyin neural repair failed: \(error.localizedDescription)")
+                failure = String(localized: "未能保存，请重试。")
+            }
+        case .grammar:
+            let imports = SchemeImportCenter.shared
+            do {
+                let outcome = try await imports.applySongyanPinyinSettings(
+                    packageID: packageID,
+                    settings: saved.normalized(),
+                    grammarFileResource: stagedGrammarResource,
+                    syncNeuralWiring: false,
+                    predictionEnabled: saved.neuralPrediction)
+                if outcome.installed != nil {
+                    await imports.refresh()
+                    if let viewed = try? await SourcePublishedKeyboardProvider(source: .package(packageID))
+                        .snapshot(),
+                        viewed.activation?.packageID == packageID,
+                        !viewed.roster.isEmpty
+                    {
+                        _ = try await imports.performReplaceKeyboards(
+                            packageID: packageID,
+                            requested: viewed.roster,
+                            viewedActivation: viewed.activation,
+                            viewedRoster: viewed.roster,
+                            viewedSourceKey: viewed.sourceKey)
+                    }
+                }
+                await Task.detached(priority: .utility) {
+                    _ = SongyanLMRuntime.clearGrammarFailure(in: neuralDir)
+                }.value
+                await refreshManagedModelStorage()
+                notice = String(localized: "下次打开键盘时会重新加载模型。")
+            } catch {
+                HostLog.append("songyan pinyin grammar repair failed: \(error.localizedDescription)")
+                failure =
+                    (error as? UserKeyboardPublicationError)?.localizedDescription
+                    ?? String(localized: "未能保存，请重试。")
+            }
+        }
     }
 
     private func applyPerformanceTier(
@@ -539,8 +840,15 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                     notice = String(localized: "已切换到「\(Self.tierTitle(tier))」，切换到松烟拼音后生效。")
                 }
             }
-            // Reclaim superseded managed files only after deployment succeeds so rollback stays intact.
+            // Reclaim superseded managed files and clear managed model failures only after
+            // deployment succeeds so rollback stays intact.
             await Task.detached(priority: .utility) {
+                if tier == .off {
+                    Self.clearManagedModelFailures(in: neuralDir)
+                } else {
+                    SongyanLMRuntime.clearNeuralFailure(in: neuralDir)
+                    SongyanLMRuntime.clearGrammarFailure(in: neuralDir)
+                }
                 _ = try? Self.pruneSupersededManagedModels(for: tier, in: neuralDir)
             }.value
             saved = targetSettings
@@ -658,7 +966,12 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         let names = InterfacePunctuation.list(
             pending.missingFiles.map { friendlyModelName(for: $0.fileName) })
         let sizeText = ByteCountFormatter.string(fromByteCount: pending.totalApproxBytes, countStyle: .file)
-        return String(localized: "切换到「\(tierTitle(pending.tier))」需要下载\(names)（约 \(sizeText)），是否现在下载？")
+        switch pending.purpose {
+        case .switchTier:
+            return String(localized: "切换到「\(tierTitle(pending.tier))」需要下载\(names)（约 \(sizeText)），是否现在下载？")
+        case .repair:
+            return String(localized: "重新下载\(names)（约 \(sizeText)），是否现在下载？")
+        }
     }
 
     private static func hasCompiledNeuralPredictor(packageID: String) async -> Bool {
@@ -721,12 +1034,26 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         }.value
     }
 
+    private nonisolated static func clearManagedModelFailures(in dir: URL) {
+        guard let receipt = SongyanLMRuntime.loadRuntimeReceipt(in: dir) else { return }
+        if let neuralName = receipt.neural?.modelName,
+            SongyanPinyinSettings.PerformanceTier.knownManagedNeuralFileNames.contains(neuralName.lowercased())
+        {
+            SongyanLMRuntime.clearNeuralFailure(in: dir)
+        }
+        if let grammarName = receipt.grammar?.modelName,
+            SongyanPinyinSettings.PerformanceTier.knownManagedGrammarFileNames.contains(grammarName.lowercased())
+        {
+            SongyanLMRuntime.clearGrammarFailure(in: dir)
+        }
+    }
+
     private nonisolated static func findStoredNeuralModel(fileName: String, in dir: URL) -> URL? {
         let lower = fileName.lowercased()
         let settings = SongyanLMRuntime.loadSettings(in: dir)
-        if let existing = settings.models.first(where: {
-            $0.displayName.lowercased() == lower || $0.name.lowercased() == lower
-        }) {
+        // Match only stored managed filenames, never `displayName`, so user-imported models
+        // that share the same filename stay independent.
+        if let existing = settings.models.first(where: { $0.name.lowercased() == lower }) {
             let candidate = dir.appendingPathComponent(existing.name)
             if SongyanLMRuntime.validateModelFile(at: candidate) {
                 return candidate
@@ -765,15 +1092,9 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
 
         var settings = SongyanLMRuntime.loadSettings(in: dir)
         let lower = canonicalFileName.lowercased()
-        for old in settings.models
-        where (old.displayName.lowercased() == lower || old.name.lowercased() == lower)
-            && old.name != canonicalFileName
-        {
-            try? FileManager.default.removeItem(at: dir.appendingPathComponent(old.name))
-        }
-        settings.models.removeAll {
-            $0.displayName.lowercased() == lower || $0.name.lowercased() == lower
-        }
+        // Never delete or replace user-imported files (which use UUID-based `name`), even when
+        // their `displayName` matches `canonicalFileName`.
+        settings.models.removeAll { $0.name.lowercased() == lower }
         settings.models.append(
             SongyanLMRuntime.StoredModel(name: canonicalFileName, displayName: canonicalFileName, size: size))
         try SongyanLMRuntime.saveSettings(settings, in: dir)
@@ -781,17 +1102,29 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
 
     private nonisolated static func syncNeuralSettings(
         for tier: SongyanPinyinSettings.PerformanceTier,
-        in dir: URL
+        in dir: URL,
+        preserveImportedActiveModel: Bool = false
     ) throws -> SongyanLMRuntime.Settings {
         var settings = SongyanLMRuntime.loadSettings(in: dir)
+        if preserveImportedActiveModel,
+            let active = settings.activeModel,
+            !active.isEmpty,
+            !SongyanPinyinSettings.PerformanceTier.isManagedNeuralFileName(active)
+        {
+            return settings
+        }
         guard let targetFileName = tier.lmModelFileName else {
-            settings.activeModel = nil
-            try SongyanLMRuntime.saveSettings(settings, in: dir)
+            if let active = settings.activeModel,
+                SongyanPinyinSettings.PerformanceTier.knownManagedNeuralFileNames.contains(active.lowercased())
+            {
+                settings.activeModel = nil
+                try SongyanLMRuntime.saveSettings(settings, in: dir)
+            }
             return settings
         }
         let lower = targetFileName.lowercased()
         if let entry = settings.models.first(where: {
-            ($0.displayName.lowercased() == lower || $0.name.lowercased() == lower)
+            $0.name.lowercased() == lower
                 && SongyanLMRuntime.validateModelFile(at: dir.appendingPathComponent($0.name))
         }) {
             settings.activeModel = entry.name

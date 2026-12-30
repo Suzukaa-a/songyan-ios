@@ -151,4 +151,174 @@ final class SongyanLMRuntimeTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: tempDir.appendingPathComponent(custom).path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: schemeGrammar.path))
     }
+
+    func testRuntimeLoadReceiptPersistsIndependentSlotsOnlyWhenChanged() throws {
+        XCTAssertNil(SongyanLMRuntime.loadRuntimeReceipt(in: tempDir))
+        XCTAssertEqual(SongyanLMRuntime.ModelLoadStatus.fromNativeCode(0), .ok)
+        XCTAssertEqual(SongyanLMRuntime.ModelLoadStatus.fromNativeCode(1), .unreadable)
+        XCTAssertEqual(SongyanLMRuntime.ModelLoadStatus.fromNativeCode(2), .damagedOrIncompatible)
+        XCTAssertEqual(SongyanLMRuntime.ModelLoadStatus.fromNativeCode(3), .outOfMemory)
+        XCTAssertNil(SongyanLMRuntime.ModelLoadStatus.fromNativeCode(99))
+        XCTAssertTrue(SongyanLMRuntime.ModelLoadStatus.damagedOrIncompatible.requiresFreshModel)
+        XCTAssertFalse(SongyanLMRuntime.ModelLoadStatus.unreadable.requiresFreshModel)
+        XCTAssertFalse(SongyanLMRuntime.ModelLoadStatus.outOfMemory.requiresFreshModel)
+
+        let neuralFailure = SongyanLMRuntime.ModelLoadFailure(
+            schemaID: "songyan_pinyin",
+            modelName: "songyan_lm_30m_q4.sylm",
+            status: .damagedOrIncompatible
+        )
+        XCTAssertTrue(SongyanLMRuntime.recordNeuralFailure(neuralFailure, in: tempDir))
+        XCTAssertFalse(SongyanLMRuntime.recordNeuralFailure(neuralFailure, in: tempDir))
+
+        let grammarFailure = SongyanLMRuntime.ModelLoadFailure(
+            schemaID: "songyan_pinyin",
+            modelName: "songyan_gram_12m.sygr",
+            status: .unreadable
+        )
+        XCTAssertTrue(SongyanLMRuntime.recordGrammarFailure(grammarFailure, in: tempDir))
+        XCTAssertFalse(SongyanLMRuntime.recordGrammarFailure(grammarFailure, in: tempDir))
+
+        let both = SongyanLMRuntime.loadRuntimeReceipt(in: tempDir)
+        XCTAssertEqual(both?.neural, neuralFailure)
+        XCTAssertEqual(both?.grammar, grammarFailure)
+
+        XCTAssertTrue(SongyanLMRuntime.clearNeuralFailure(in: tempDir))
+        XCTAssertFalse(SongyanLMRuntime.clearNeuralFailure(in: tempDir))
+        let grammarOnly = SongyanLMRuntime.loadRuntimeReceipt(in: tempDir)
+        XCTAssertNil(grammarOnly?.neural)
+        XCTAssertEqual(grammarOnly?.grammar, grammarFailure)
+
+        XCTAssertTrue(SongyanLMRuntime.clearGrammarFailure(in: tempDir))
+        XCTAssertFalse(SongyanLMRuntime.clearGrammarFailure(in: tempDir))
+        XCTAssertNil(SongyanLMRuntime.loadRuntimeReceipt(in: tempDir))
+        let receiptURL = tempDir.appendingPathComponent(SongyanLMRuntime.runtimeReceiptFileName)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: receiptURL.path))
+    }
+
+    func testPruneManagedModelsNeverDeletesUserImportWithManagedDisplayName() throws {
+        let managedName = "songyan_lm_18m_q4.sylm"
+        let importedName = "songyan-lm-12345678.sylm"
+        let imported = SongyanLMRuntime.StoredModel(
+            name: importedName,
+            displayName: managedName,
+            size: 256
+        )
+        let managed = SongyanLMRuntime.StoredModel(
+            name: managedName,
+            displayName: managedName,
+            size: 256
+        )
+        _ = try writeTemp(importedName, data: makeSylm())
+        _ = try writeTemp(managedName, data: makeSylm())
+        try SongyanLMRuntime.saveSettings(
+            .init(models: [managed, imported], activeModel: importedName),
+            in: tempDir
+        )
+
+        let bytes = SongyanLMRuntime.managedStorageBytes(
+            in: tempDir,
+            managedFileNames: [managedName]
+        )
+        XCTAssertEqual(bytes, 256)
+
+        let result = try SongyanLMRuntime.pruneManagedModels(
+            in: tempDir,
+            managedModelFileNames: [managedName],
+            keepingModelFileNames: []
+        )
+        XCTAssertEqual(result.removedModelNames, [managedName])
+        XCTAssertEqual(result.freedBytes, 256)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tempDir.appendingPathComponent(importedName).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tempDir.appendingPathComponent(managedName).path))
+        let reloaded = SongyanLMRuntime.loadSettings(in: tempDir)
+        XCTAssertEqual(reloaded.models, [imported])
+        XCTAssertEqual(reloaded.activeModel, importedName)
+    }
+
+    func testRecoveryActionTable() {
+        let cases: [(SongyanLMRuntime.ModelLoadStatus, Bool, Bool, SongyanLMRuntime.RecoveryAction?)] = [
+            // status == .ok -> no warning/action regardless of ownership or file presence
+            (.ok, true, true, nil),
+            (.ok, true, false, nil),
+            (.ok, false, true, nil),
+            (.ok, false, false, nil),
+            // status == .damagedOrIncompatible -> always replace via download (managed) or import (imported)
+            (.damagedOrIncompatible, true, true, .downloadAgain),
+            (.damagedOrIncompatible, true, false, .downloadAgain),
+            (.damagedOrIncompatible, false, true, .importAgain),
+            (.damagedOrIncompatible, false, false, .importAgain),
+            // status == .unreadable -> retry if file still exists; download/import if file is missing
+            (.unreadable, true, true, .retry),
+            (.unreadable, true, false, .downloadAgain),
+            (.unreadable, false, true, .retry),
+            (.unreadable, false, false, .importAgain),
+            // status == .outOfMemory -> retry if file still exists; download/import if file is missing
+            (.outOfMemory, true, true, .retry),
+            (.outOfMemory, true, false, .downloadAgain),
+            (.outOfMemory, false, true, .retry),
+            (.outOfMemory, false, false, .importAgain),
+        ]
+        for (status, isManaged, fileExists, expected) in cases {
+            XCTAssertEqual(
+                SongyanLMRuntime.recoveryAction(status: status, isManaged: isManaged, fileExists: fileExists),
+                expected,
+                "status=\(status) isManaged=\(isManaged) fileExists=\(fileExists)"
+            )
+        }
+    }
+
+    func testEffectiveFailureStatusTable() {
+        let entry: (SongyanLMRuntime.ModelLoadStatus) -> SongyanLMRuntime.ModelLoadFailure = {
+            SongyanLMRuntime.ModelLoadFailure(
+                schemaID: "songyan_pinyin",
+                modelName: "songyan_gram_12m.sygr",
+                status: $0
+            )
+        }
+        let cases:
+            [(
+                SongyanLMRuntime.ModelLoadFailure?,
+                Bool,
+                Bool,
+                SongyanLMRuntime.ModelLoadStatus?
+            )] = [
+                // No receipt (e.g., Full Access off): warn as status 2 if missing or header-invalid.
+                (nil, true, true, nil),
+                (nil, true, false, .damagedOrIncompatible),
+                (nil, false, true, .damagedOrIncompatible),
+                (nil, false, false, .damagedOrIncompatible),
+                // Receipt ok: warn as status 2 if file disappeared or header is now invalid.
+                (entry(.ok), true, true, nil),
+                (entry(.ok), true, false, .damagedOrIncompatible),
+                (entry(.ok), false, true, .damagedOrIncompatible),
+                (entry(.ok), false, false, .damagedOrIncompatible),
+                // Receipt damaged: keep receipt even when header check passes (engine checks more).
+                (entry(.damagedOrIncompatible), true, true, .damagedOrIncompatible),
+                (entry(.damagedOrIncompatible), true, false, .damagedOrIncompatible),
+                (entry(.damagedOrIncompatible), false, true, .damagedOrIncompatible),
+                (entry(.damagedOrIncompatible), false, false, .damagedOrIncompatible),
+                // Receipt unreadable: keep receipt when header passes; upgrade to damaged when missing/invalid.
+                (entry(.unreadable), true, true, .unreadable),
+                (entry(.unreadable), true, false, .damagedOrIncompatible),
+                (entry(.unreadable), false, true, .damagedOrIncompatible),
+                (entry(.unreadable), false, false, .damagedOrIncompatible),
+                // Receipt outOfMemory: keep receipt when header passes; upgrade to damaged when missing/invalid.
+                (entry(.outOfMemory), true, true, .outOfMemory),
+                (entry(.outOfMemory), true, false, .damagedOrIncompatible),
+                (entry(.outOfMemory), false, true, .damagedOrIncompatible),
+                (entry(.outOfMemory), false, false, .damagedOrIncompatible),
+            ]
+        for (receiptEntry, fileExists, fileValid, expected) in cases {
+            XCTAssertEqual(
+                SongyanLMRuntime.effectiveFailureStatus(
+                    receiptEntry: receiptEntry,
+                    fileExists: fileExists,
+                    fileValid: fileValid
+                ),
+                expected,
+                "receipt=\(String(describing: receiptEntry?.status)) exists=\(fileExists) valid=\(fileValid)"
+            )
+        }
+    }
 }

@@ -162,8 +162,9 @@ extension RimeEngine {
             guard let expected = paths.first(where: { FileManager.default.fileExists(atPath: $0.path) }) else {
                 throw RimeEngineError.operationFailed(RimeText.string("engine.error.grammarFileMissing"))
             }
-            guard loadSongyanGrammar(at: expected) else {
-                throw RimeEngineError.operationFailed(RimeText.format("engine.error.grammarLoadFailed", sygrModel))
+            let status = loadSongyanGrammarWithStatus(at: expected)
+            guard status == .ok else {
+                throw RimeEngineError.grammarLoadFailed(model: sygrModel, status: status)
             }
             return sygrModel
         }

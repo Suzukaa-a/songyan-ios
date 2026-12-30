@@ -1,10 +1,7 @@
 import Foundation
 import KeyboardCore
+import OSLog
 import RimeBridge
-
-#if DEBUG
-    import OSLog
-#endif
 
 /// RimeBridge adapter: narrows the standalone `RimeBridge.RimeEngine` to the `KeyboardCore.EngineBackend`
 /// protocol this app consumes.
@@ -354,6 +351,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         }
         rime = engine
         syncNeuralModel(on: engine)
+        syncInitialGrammarStatus(on: engine, schemaID: state.schemaID)
         // A composition display request may have been installed by `InputSession` before start; install it here too.
         engine.spellingDemand = spellingDemand
         enabledSchemas = schemas
@@ -471,6 +469,13 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             // live grammar instance. It can fail before or after the select, so both paths restore the previous schema.
             try engine.validateSchemaForActivation(schemaID: schemaID)
         } catch {
+            var recordedGrammarFailure = false
+            if case RimeEngineError.grammarLoadFailed(let model, let status) = error,
+                let status, status.isFailure
+            {
+                recordSygrFailure(schemaID: schemaID, modelName: model, status: status)
+                recordedGrammarFailure = true
+            }
             var detail = error.localizedDescription
             do {
                 guard let previousSchema else {
@@ -478,7 +483,12 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
                 }
                 // A select Bool alone does not establish a live grammar instance.
                 try engine.validateSchemaForActivation(schemaID: previousSchema)
-                recordRuntimeGrammarReceipt(engine: engine, schemaID: previousSchema)
+                // Rolling back to the previous schema must keep any grammar load failure
+                // recorded for the schema that failed to load.
+                recordRuntimeGrammarReceipt(
+                    engine: engine,
+                    schemaID: previousSchema,
+                    clearModelLoadFailure: !recordedGrammarFailure)
                 for (name, value) in previousOptions {
                     engine.setOption(name, value: value)
                 }
@@ -529,7 +539,11 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         } catch { lastErrorText = String(localized: "选项恢复失败：\(String(describing: error))") }
     }
 
-    private func recordRuntimeGrammarReceipt(engine: RimeEngine, schemaID: String) {
+    private func recordRuntimeGrammarReceipt(
+        engine: RimeEngine,
+        schemaID: String,
+        clearModelLoadFailure: Bool = true
+    ) {
         guard let context = runtimeGrammarReceiptContext, sharedWritesAllowed() else { return }
         // Activation already rejected a configured-but-unloaded model. Re-read the exact live
         // association to obtain its language; a receipt write is diagnostic and must not make a
@@ -537,11 +551,58 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         let language: String?
         do { language = try engine.loadedGrammarLanguage(schemaID: schemaID) } catch { return }
         let sourceID = sourceSchemaID(schemaID)
+        let sygrModelName = schemaString(
+            engine: engine, running: schemaID, source: sourceID, key: "songyan_grammar/model")
+        let shouldClearGrammar = clearModelLoadFailure && (sygrModelName?.isEmpty == false)
+        let neuralDir = RimePaths.neuralModelsDirectory()
         _ = OptionPersistenceIO.enqueue {
             try? GrammarRuntimeReceiptStore.record(
                 context: context,
                 sourceSchemaID: sourceID, runtimeSchemaID: schemaID,
                 loadedLanguage: language)
+            if shouldClearGrammar {
+                SongyanLMRuntime.clearGrammarFailure(in: neuralDir)
+            }
+        }
+    }
+
+    private func syncInitialGrammarStatus(on engine: RimeEngine, schemaID: String) {
+        guard !schemaID.isEmpty else { return }
+        let sourceID = sourceSchemaID(schemaID)
+        guard
+            let sygrModelName = schemaString(
+                engine: engine, running: schemaID, source: sourceID, key: "songyan_grammar/model"),
+            !sygrModelName.isEmpty
+        else { return }
+        guard let status = engine.lastGrammarLoadStatus() else { return }
+        if status.isFailure {
+            recordSygrFailure(schemaID: schemaID, modelName: sygrModelName, status: status)
+        } else if sharedWritesAllowed() {
+            let neuralDir = RimePaths.neuralModelsDirectory()
+            _ = OptionPersistenceIO.enqueue {
+                SongyanLMRuntime.clearGrammarFailure(in: neuralDir)
+            }
+        }
+    }
+
+    private func recordSygrFailure(
+        schemaID: String,
+        modelName: String,
+        status: SongyanLMRuntime.ModelLoadStatus
+    ) {
+        guard status.isFailure else { return }
+        let sourceID = sourceSchemaID(schemaID)
+        Logger.keyboardLifecycle.warning(
+            "grammarModel.loadFailed status=\(status.rawValue, privacy: .public) model=\(modelName, privacy: .public) schema=\(schemaID, privacy: .public)"
+        )
+        guard sharedWritesAllowed() else { return }
+        let neuralDir = RimePaths.neuralModelsDirectory()
+        let failure = SongyanLMRuntime.ModelLoadFailure(
+            schemaID: sourceID,
+            modelName: modelName,
+            status: status)
+        _ = OptionPersistenceIO.enqueue {
+            _ = SongyanLMRuntime.recordGrammarFailure(failure, in: neuralDir)
         }
     }
 
@@ -1317,31 +1378,55 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
 
         var loaded = false
         var loadedURL: URL?
+        var attemptedModelName: String?
+        var neuralStatus: SongyanLMRuntime.ModelLoadStatus?
         // Prefer the user's explicit selection in `settings.activeModel` (which covers both
         // managed tiers and manually imported `.sylm` models even when the tier is `.off`),
         // falling back to a schema-declared `songyan_lm/model` when no active model is stored.
         if let active = settings.activeModel,
             settings.models.contains(where: { $0.name == active })
         {
+            attemptedModelName = active
             let file = dir.appendingPathComponent(active)
-            if FileManager.default.fileExists(atPath: file.path) {
-                loaded = engine.loadNeuralModel(at: file)
-                if loaded { loadedURL = file }
-            } else {
-                engine.unloadNeuralModel()
-            }
+            neuralStatus = engine.loadNeuralModelWithStatus(at: file)
+            loaded = neuralStatus == .ok
+            if loaded { loadedURL = file }
         } else if let declaredModel {
             let trimmed = declaredModel.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
                 engine.unloadNeuralModel()
-            } else if let resolved = resolveNeuralModelURL(named: trimmed, in: dir, settings: settings) {
-                loaded = engine.loadNeuralModel(at: resolved)
-                if loaded { loadedURL = resolved }
             } else {
-                engine.unloadNeuralModel()
+                attemptedModelName = trimmed
+                let target =
+                    resolveNeuralModelURL(named: trimmed, in: dir, settings: settings)
+                    ?? dir.appendingPathComponent(trimmed)
+                neuralStatus = engine.loadNeuralModelWithStatus(at: target)
+                loaded = neuralStatus == .ok
+                if loaded { loadedURL = target }
             }
         } else {
             engine.unloadNeuralModel()
+        }
+
+        if let status = neuralStatus, status.isFailure {
+            let modelLabel = attemptedModelName ?? "unknown"
+            Logger.keyboardLifecycle.warning(
+                "neuralModel.loadFailed status=\(status.rawValue, privacy: .public) model=\(modelLabel, privacy: .public) schema=\(runningSchema, privacy: .public)"
+            )
+        }
+
+        if sharedWritesAllowed(), let status = neuralStatus {
+            let receiptSchemaID = sourceSchema.isEmpty ? runningSchema : sourceSchema
+            let failure: SongyanLMRuntime.ModelLoadFailure? =
+                status.isFailure
+                ? SongyanLMRuntime.ModelLoadFailure(
+                    schemaID: receiptSchemaID,
+                    modelName: attemptedModelName,
+                    status: status)
+                : nil
+            _ = OptionPersistenceIO.enqueue {
+                _ = SongyanLMRuntime.recordNeuralFailure(failure, in: dir)
+            }
         }
 
         let tier3 =

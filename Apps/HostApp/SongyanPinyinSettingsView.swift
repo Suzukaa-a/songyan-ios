@@ -1,5 +1,6 @@
 import KeyboardCore
 import PackageManager
+import RimeBridge
 import SwiftUI
 
 /// Dedicated SwiftUI settings page for `songyan-pinyin`.
@@ -11,6 +12,7 @@ struct SongyanPinyinSettingsView: View {
     let packageID: String
     @StateObject private var center: SongyanPinyinSettingsCenter
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showingUnsavedAlert = false
     @State private var showingClearModelsConfirm = false
 
@@ -110,6 +112,11 @@ struct SongyanPinyinSettingsView: View {
                 Task { await center.refreshManagedModelStorage() }
             }
         }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active, center.available {
+                Task { await center.refreshManagedModelStorage() }
+            }
+        }
         .onDisappear { center.stopOngoingTasks() }
         .confirmationDialog(
             String(localized: "清除已下载模型"),
@@ -132,11 +139,15 @@ struct SongyanPinyinSettingsView: View {
                 }
             ),
             presenting: center.pendingDownload
-        ) { _ in
+        ) { pending in
             Button(String(localized: "取消"), role: .cancel) {
                 center.cancelPendingDownloadConfirmation()
             }
-            Button(String(localized: "下载并启用")) {
+            Button(
+                pending.purpose == .switchTier
+                    ? String(localized: "下载并启用")
+                    : String(localized: "重新下载")
+            ) {
                 center.confirmPendingDownload()
             }
         } message: { pending in
@@ -146,6 +157,9 @@ struct SongyanPinyinSettingsView: View {
 
     private var performanceTierSection: some View {
         Section {
+            if let warning = center.degradedWarning {
+                degradedStatusBanner(for: warning)
+            }
             VStack(alignment: .leading, spacing: 10) {
                 Picker(
                     String(localized: "档位"),
@@ -191,6 +205,8 @@ struct SongyanPinyinSettingsView: View {
                 ProgressView(String(localized: "正在检查本地模型…"))
             } else if center.applyingTier {
                 ProgressView(String(localized: "正在切换档位…"))
+            } else if center.repairingModel {
+                ProgressView(String(localized: "正在保存…"))
             } else if center.clearingModels {
                 ProgressView(String(localized: "正在清除模型…"))
             }
@@ -216,6 +232,61 @@ struct SongyanPinyinSettingsView: View {
             if center.displayedPerformanceTier == .off {
                 Text(String(localized: "开启「轻量」或「均衡」后可使用上屏联想预测。"))
             }
+        }
+    }
+
+    @ViewBuilder
+    private func degradedStatusBanner(for warning: SongyanPinyinSettingsCenter.DegradedModelWarning) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(String(localized: "模型未加载"), systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.orange)
+            Text(Self.degradedStatusMessage(for: warning.action))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            switch warning.action {
+            case .downloadAgain:
+                Button(String(localized: "重新下载")) {
+                    center.reDownloadDegradedModel()
+                }
+                .buttonStyle(.bordered)
+                .disabled(center.tierBusy || center.saving)
+            case .importAgain:
+                if warning.kind == .neural {
+                    NavigationLink(String(localized: "重新导入")) {
+                        NeuralModelSettingsView()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(center.tierBusy || center.saving)
+                } else {
+                    NavigationLink(String(localized: "重新导入")) {
+                        GrammarModelManagementView(packageID: packageID)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(center.tierBusy || center.saving)
+                }
+            case .retry:
+                Button(String(localized: "重试")) {
+                    center.retryDegradedModel()
+                }
+                .buttonStyle(.bordered)
+                .disabled(center.tierBusy || center.saving)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityIdentifier("songyan-pinyin.model-degraded-banner")
+    }
+
+    private static func degradedStatusMessage(
+        for action: SongyanLMRuntime.RecoveryAction
+    ) -> String {
+        switch action {
+        case .downloadAgain:
+            return String(localized: "模型文件无法使用，请重新下载。")
+        case .importAgain:
+            return String(localized: "模型文件无法使用，请重新导入。")
+        case .retry:
+            return String(localized: "无法加载模型，请重试。")
         }
     }
 
