@@ -500,6 +500,9 @@ int rb_last_deploy_state(const rb_engine* engine);
 int rb_lm_load_model(const char* sylm_path);
 void rb_lm_unload_model(void);
 int rb_lm_is_loaded(void);
+/* Why the last load ended as it did; read it before the next load or unload. 0 loaded,
+ * 1 unreadable, 2 damaged or incompatible, 3 out of memory. */
+int rb_lm_last_model_status(void);
 void rb_lm_set_enabled(int enabled);
 void rb_lm_set_prediction_enabled(int enabled);
 void rb_lm_set_pending_keys(int pending_keys);
@@ -508,6 +511,7 @@ void rb_lm_pause_for_dictation(void);
 void rb_lm_trim_memory(void);
 int rb_lm_load_grammar(const char* sygr_path);
 void rb_lm_unload_grammar(void);
+int rb_lm_last_grammar_status(void);
 
 /* ---- SongyanIME (native C++20 two-stage decoder middleware) -------------- */
 
