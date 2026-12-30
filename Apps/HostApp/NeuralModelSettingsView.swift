@@ -29,7 +29,7 @@ struct NeuralModelSettingsView: View {
     private var busy: Bool { applying || center.busy }
     private var degradedStatus: SongyanLMRuntime.ModelLoadStatus? {
         guard settings.activeModel != nil,
-            let status = runtimeReceipt?.neuralStatus,
+            let status = runtimeReceipt?.neural?.status,
             status.isFailure
         else { return nil }
         return status
@@ -46,27 +46,18 @@ struct NeuralModelSettingsView: View {
                         Text(Self.degradedStatusMessage(for: status))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
-                        switch status {
-                        case .fileNotFound, .invalidHeaderOrCorrupt, .unsupportedVersion:
-                            Button(String(localized: "导入语言模型")) {
+                        if status.requiresFreshModel {
+                            Button(String(localized: "重新导入")) {
                                 showingImporter = true
                             }
                             .buttonStyle(.bordered)
                             .disabled(busy)
-                        case .outOfMemory:
-                            Button(String(localized: "关闭语言模型")) {
-                                selectModel(nil)
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(busy)
-                        case .ioOrMmapFailed:
+                        } else {
                             Button(String(localized: "重试")) {
                                 retryActiveModel()
                             }
                             .buttonStyle(.bordered)
                             .disabled(busy)
-                        case .ok, .notConfigured:
-                            EmptyView()
                         }
                     }
                     .padding(.vertical, 4)
@@ -186,8 +177,8 @@ struct NeuralModelSettingsView: View {
 
     private func retryActiveModel() {
         guard settings.activeModel != nil, !busy else { return }
-        SongyanLMRuntime.clearRuntimeReceipt(in: directory)
-        runtimeReceipt = nil
+        SongyanLMRuntime.clearNeuralFailure(in: directory)
+        runtimeReceipt?.neural = nil
         applying = true
         errorMessage = nil
         notice = nil
@@ -203,20 +194,10 @@ struct NeuralModelSettingsView: View {
     }
 
     private static func degradedStatusMessage(for status: SongyanLMRuntime.ModelLoadStatus) -> String {
-        switch status {
-        case .fileNotFound:
-            return String(localized: "模型文件缺失，当前已回退到基础词库。重新导入即可恢复智能候选。")
-        case .invalidHeaderOrCorrupt:
-            return String(localized: "模型文件已损坏，当前已回退到基础词库。重新导入即可恢复智能候选。")
-        case .unsupportedVersion:
-            return String(localized: "模型版本与当前应用不兼容，当前已回退到基础词库。请导入兼容版本。")
-        case .outOfMemory:
-            return String(localized: "设备可用内存不足，无法加载当前模型，已回退到基础词库。建议关闭或更换更轻的模型。")
-        case .ioOrMmapFailed:
-            return String(localized: "暂时无法读取模型文件，当前已回退到基础词库。请重试加载。")
-        case .ok, .notConfigured:
-            return ""
+        if status.requiresFreshModel {
+            return String(localized: "模型文件已损坏或与当前版本不兼容，已回退到基础词库。请重新导入。")
         }
+        return String(localized: "暂时无法加载模型，已回退到基础词库。请重试。")
     }
 
     private func selectModel(_ name: String?) {
@@ -226,9 +207,9 @@ struct NeuralModelSettingsView: View {
         next.activeModel = name
         do {
             try SongyanLMRuntime.saveSettings(next, in: directory)
-            SongyanLMRuntime.clearRuntimeReceipt(in: directory)
+            SongyanLMRuntime.clearNeuralFailure(in: directory)
             settings = next
-            runtimeReceipt = nil
+            runtimeReceipt?.neural = nil
             errorMessage = nil
             notice = nil
         } catch {
@@ -282,6 +263,9 @@ struct NeuralModelSettingsView: View {
         var next = settings
         let removed = offsets.map { next.models[$0] }
         let wasActive = removed.contains { $0.name == next.activeModel }
+        let removedFailedModel = removed.contains {
+            $0.name == runtimeReceipt?.neural?.modelName
+        }
         next.models.remove(atOffsets: offsets)
         for item in removed {
             if next.activeModel == item.name {
@@ -291,6 +275,10 @@ struct NeuralModelSettingsView: View {
         }
         do {
             try SongyanLMRuntime.saveSettings(next, in: directory)
+            if wasActive || removedFailedModel {
+                SongyanLMRuntime.clearNeuralFailure(in: directory)
+                runtimeReceipt?.neural = nil
+            }
             settings = next
             if wasActive {
                 applying = true
@@ -339,6 +327,8 @@ struct NeuralModelSettingsView: View {
         next.models.removeAll { $0.displayName == displayName && $0.name != next.activeModel }
         next.models.append(SongyanLMRuntime.StoredModel(name: storedName, displayName: displayName, size: size))
         try SongyanLMRuntime.saveSettings(next, in: directory)
+        SongyanLMRuntime.clearNeuralFailure(in: directory)
+        runtimeReceipt?.neural = nil
         settings = next
         errorMessage = nil
     }

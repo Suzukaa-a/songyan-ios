@@ -153,8 +153,8 @@ struct SongyanPinyinSettingsView: View {
 
     private var performanceTierSection: some View {
         Section {
-            if let status = center.degradedLoadStatus {
-                degradedStatusBanner(for: status)
+            if let warning = center.degradedWarning {
+                degradedStatusBanner(for: warning)
             }
             VStack(alignment: .leading, spacing: 10) {
                 Picker(
@@ -230,58 +230,57 @@ struct SongyanPinyinSettingsView: View {
     }
 
     @ViewBuilder
-    private func degradedStatusBanner(for status: SongyanLMRuntime.ModelLoadStatus) -> some View {
+    private func degradedStatusBanner(for warning: SongyanPinyinSettingsCenter.DegradedModelWarning) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(String(localized: "语言模型未生效"), systemImage: "exclamationmark.triangle.fill")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.orange)
-            Text(Self.degradedStatusMessage(for: status))
+            Text(Self.degradedStatusMessage(for: warning.action))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            switch status {
-            case .fileNotFound, .invalidHeaderOrCorrupt, .unsupportedVersion:
+            switch warning.action {
+            case .downloadAgain:
                 Button(String(localized: "重新下载")) {
                     center.reDownloadCurrentTier()
                 }
                 .buttonStyle(.bordered)
                 .disabled(center.tierBusy || center.saving)
-            case .outOfMemory:
-                if let lighter = center.lighterTier {
-                    let tierName = SongyanPinyinSettingsCenter.tierTitle(lighter)
-                    Button(String(localized: "切换到\(tierName)")) {
-                        center.switchToLighterTier()
+            case .importAgain:
+                if warning.kind == .neural {
+                    NavigationLink(String(localized: "重新导入")) {
+                        NeuralModelSettingsView()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(center.tierBusy || center.saving)
+                } else {
+                    NavigationLink(String(localized: "重新导入")) {
+                        GrammarModelManagementView(packageID: packageID)
                     }
                     .buttonStyle(.bordered)
                     .disabled(center.tierBusy || center.saving)
                 }
-            case .ioOrMmapFailed:
+            case .tryAgain:
                 Button(String(localized: "重试")) {
                     center.retryCurrentTier()
                 }
                 .buttonStyle(.bordered)
                 .disabled(center.tierBusy || center.saving)
-            case .ok, .notConfigured:
-                EmptyView()
             }
         }
         .padding(.vertical, 4)
         .accessibilityIdentifier("songyan-pinyin.model-degraded-banner")
     }
 
-    private static func degradedStatusMessage(for status: SongyanLMRuntime.ModelLoadStatus) -> String {
-        switch status {
-        case .fileNotFound:
-            return String(localized: "模型文件缺失，当前已回退到基础词库。重新下载即可恢复智能候选。")
-        case .invalidHeaderOrCorrupt:
-            return String(localized: "模型文件已损坏，当前已回退到基础词库。重新下载即可恢复智能候选。")
-        case .unsupportedVersion:
-            return String(localized: "模型版本与当前应用不兼容，当前已回退到基础词库。请重新下载以获取兼容版本。")
-        case .outOfMemory:
-            return String(localized: "设备可用内存不足，无法加载当前档位，已回退到基础词库。建议切换到更轻档位。")
-        case .ioOrMmapFailed:
-            return String(localized: "暂时无法读取模型文件，当前已回退到基础词库。请重试加载。")
-        case .ok, .notConfigured:
-            return ""
+    private static func degradedStatusMessage(
+        for action: SongyanPinyinSettingsCenter.DegradedModelWarning.Action
+    ) -> String {
+        switch action {
+        case .downloadAgain:
+            return String(localized: "模型文件已损坏或与当前版本不兼容，已回退到基础词库。请重新下载。")
+        case .importAgain:
+            return String(localized: "模型文件已损坏或与当前版本不兼容，已回退到基础词库。请重新导入。")
+        case .tryAgain:
+            return String(localized: "暂时无法加载模型，已回退到基础词库。请重试。")
         }
     }
 

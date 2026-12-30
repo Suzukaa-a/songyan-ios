@@ -8857,28 +8857,6 @@
         }
       }
     },
-    "关闭语言模型": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "言語モデルをオフにする"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关闭语言模型"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "關閉語言模型"
-          }
-        }
-      }
-    },
     "其他布局": {
       "localizations": {
         "ja": {
@@ -9569,28 +9547,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Switch Chinese/English symbols"
-          }
-        }
-      }
-    },
-    "切换到%@": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@に切り替え"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "切换到%@"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "切換到%@"
           }
         }
       }
@@ -31140,6 +31096,34 @@
         }
       }
     },
+    "暂时无法加载模型，已回退到基础词库。请重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not load the model right now. Using the basic lexicon. Please try again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在モデルを読み込めません。基本辞書に切り替えました。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂时无法加载模型，已回退到基础词库。请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暫時無法載入模型，已回退到基礎詞庫。請重試。"
+          }
+        }
+      }
+    },
     "暂时无法检查输入方式，请稍后重试。": {
       "localizations": {
         "ja": {
@@ -31276,28 +31260,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unable to read current input scheme right now"
-          }
-        }
-      }
-    },
-    "暂时无法读取模型文件，当前已回退到基础词库。请重试加载。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "モデルファイルを読み込めなかったため、基本辞書のみで動作しています。もう一度読み込みをお試しください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂时无法读取模型文件，当前已回退到基础词库。请重试加载。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暫時無法讀取模型檔案，當前已回退到基礎詞庫。請重試載入。"
           }
         }
       }
@@ -35232,46 +35194,58 @@
         }
       }
     },
-    "模型文件已损坏，当前已回退到基础词库。重新下载即可恢复智能候选。": {
+    "模型文件已损坏或与当前版本不兼容，已回退到基础词库。请重新下载。": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model file is damaged or incompatible with this version. Using the basic lexicon. Download again."
+          }
+        },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "モデルファイルが破損しているため、基本辞書のみで動作しています。再ダウンロードするとスマート候補が復元されます。"
+            "value": "モデルファイルが破損しているか、このバージョンと互換性がありません。基本辞書に切り替えました。再ダウンロードしてください。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型文件已损坏，当前已回退到基础词库。重新下载即可恢复智能候选。"
+            "value": "模型文件已损坏或与当前版本不兼容，已回退到基础词库。请重新下载。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型檔案已損壞，當前已回退到基礎詞庫。重新下載即可恢復智慧候選。"
+            "value": "模型檔案已損壞或與當前版本不相容，已回退到基礎詞庫。請重新下載。"
           }
         }
       }
     },
-    "模型文件已损坏，当前已回退到基础词库。重新导入即可恢复智能候选。": {
+    "模型文件已损坏或与当前版本不兼容，已回退到基础词库。请重新导入。": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model file is damaged or incompatible with this version. Using the basic lexicon. Import again."
+          }
+        },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "モデルファイルが破損しているため、基本辞書のみで動作しています。再読み込みするとスマート候補が復元されます。"
+            "value": "モデルファイルが破損しているか、このバージョンと互換性がありません。基本辞書に切り替えました。再読み込みしてください。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型文件已损坏，当前已回退到基础词库。重新导入即可恢复智能候选。"
+            "value": "模型文件已损坏或与当前版本不兼容，已回退到基础词库。请重新导入。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型檔案已損壞，當前已回退到基礎詞庫。重新匯入即可恢復智慧候選。"
+            "value": "模型檔案已損壞或與當前版本不相容，已回退到基礎詞庫。請重新匯入。"
           }
         }
       }
@@ -35300,50 +35274,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Model file is missing or empty. Choose a model file again."
-          }
-        }
-      }
-    },
-    "模型文件缺失，当前已回退到基础词库。重新下载即可恢复智能候选。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "モデルファイルが見つからないため、基本辞書のみで動作しています。再ダウンロードするとスマート候補が復元されます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模型文件缺失，当前已回退到基础词库。重新下载即可恢复智能候选。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模型檔案缺失，當前已回退到基礎詞庫。重新下載即可恢復智慧候選。"
-          }
-        }
-      }
-    },
-    "模型文件缺失，当前已回退到基础词库。重新导入即可恢复智能候选。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "モデルファイルが見つからないため、基本辞書のみで動作しています。再読み込みするとスマート候補が復元されます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模型文件缺失，当前已回退到基础词库。重新导入即可恢复智能候选。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模型檔案缺失，當前已回退到基礎詞庫。重新匯入即可恢復智慧候選。"
           }
         }
       }
@@ -35400,50 +35330,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unrecognized model file path; tap to choose again"
-          }
-        }
-      }
-    },
-    "模型版本与当前应用不兼容，当前已回退到基础词库。请导入兼容版本。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "モデルがこのアプリのバージョンと互換性がないため、基本辞書のみで動作しています。互換性のあるバージョンを読み込んでください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模型版本与当前应用不兼容，当前已回退到基础词库。请导入兼容版本。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模型版本與當前應用不相容，當前已回退到基礎詞庫。請匯入相容版本。"
-          }
-        }
-      }
-    },
-    "模型版本与当前应用不兼容，当前已回退到基础词库。请重新下载以获取兼容版本。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "モデルがこのアプリのバージョンと互換性がないため、基本辞書のみで動作しています。互換性のあるバージョンを再ダウンロードしてください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模型版本与当前应用不兼容，当前已回退到基础词库。请重新下载以获取兼容版本。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模型版本與當前應用不相容，當前已回退到基礎詞庫。請重新下載以獲取相容版本。"
           }
         }
       }
@@ -45751,50 +45637,6 @@
         }
       }
     },
-    "设备可用内存不足，无法加载当前档位，已回退到基础词库。建议切换到更轻档位。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "メモリ不足のため現在のレベルを読み込めず、基本辞書のみで動作しています。より軽量なレベルへ切り替えてください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "设备可用内存不足，无法加载当前档位，已回退到基础词库。建议切换到更轻档位。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "裝置可用記憶體不足，無法載入當前檔位，已回退到基礎詞庫。建議切換到更輕檔位。"
-          }
-        }
-      }
-    },
-    "设备可用内存不足，无法加载当前模型，已回退到基础词库。建议关闭或更换更轻的模型。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "メモリ不足のため現在のモデルを読み込めず、基本辞書のみで動作しています。オフにするか、より軽量なモデルへ切り替えてください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "设备可用内存不足，无法加载当前模型，已回退到基础词库。建议关闭或更换更轻的模型。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "裝置可用記憶體不足，無法載入當前模型，已回退到基礎詞庫。建議關閉或更換更輕的模型。"
-          }
-        }
-      }
-    },
     "设置": {
       "localizations": {
         "ja": {
@@ -46800,6 +46642,12 @@
     },
     "语言模型未生效": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Language model inactive"
+          }
+        },
         "ja": {
           "stringUnit": {
             "state": "translated",
@@ -53733,6 +53581,12 @@
     },
     "重新下载": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download again"
+          }
+        },
         "ja": {
           "stringUnit": {
             "state": "translated",
@@ -53805,6 +53659,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Save selection again"
+          }
+        }
+      }
+    },
+    "重新导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import again"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再読み込み"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新导入"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新匯入"
           }
         }
       }

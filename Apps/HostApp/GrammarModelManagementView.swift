@@ -1,6 +1,7 @@
 import Foundation
 import KeyboardCore
 import PackageManager
+import RimeBridge
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -497,6 +498,7 @@ struct GrammarModelManagementView: View {
                 pendingToggles = [:]
                 return
             }
+            SongyanLMRuntime.clearGrammarFailure(in: RimePaths.neuralModelsDirectory())
             notice =
                 publishedCurrentInstallation
                 ? String(localized: "已保存，下次打开键盘时生效。")
@@ -550,6 +552,7 @@ struct GrammarModelManagementView: View {
         fallbackFilename: String
     ) async {
         guard added else { return }
+        SongyanLMRuntime.clearGrammarFailure(in: RimePaths.neuralModelsDirectory())
         guard let bindSchemaID else {
             // A first model is added to be used: turn it on wherever nothing is on yet.
             let path = requirementPath ?? GrammarModelRecipe.installPath(for: fallbackFilename) ?? ""

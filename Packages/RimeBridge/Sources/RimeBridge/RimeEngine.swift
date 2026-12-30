@@ -910,31 +910,13 @@ public final class RimeEngine: @unchecked Sendable {
 
     // MARK: - SongyanLM (.sylm) & Songyan Grammar (.sygr)
 
-    private typealias NativeStatusFn = @convention(c) () -> Int32
-
-    private static func nativeLastModelStatusOnQueue() -> SongyanLMRuntime.ModelLoadStatus? {
-        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "rb_lm_last_model_status") else {
-            return nil
-        }
-        let fn = unsafeBitCast(sym, to: NativeStatusFn.self)
-        return SongyanLMRuntime.ModelLoadStatus.fromNativeCode(fn())
-    }
-
-    private static func nativeLastGrammarStatusOnQueue() -> SongyanLMRuntime.ModelLoadStatus? {
-        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "rb_lm_last_grammar_status") else {
-            return nil
-        }
-        let fn = unsafeBitCast(sym, to: NativeStatusFn.self)
-        return SongyanLMRuntime.ModelLoadStatus.fromNativeCode(fn())
-    }
-
     @discardableResult
     public func loadNeuralModel(at url: URL) -> Bool {
         loadNeuralModelWithStatus(at: url) == .ok
     }
 
     @discardableResult
-    public func loadNeuralModelWithStatus(at url: URL) -> SongyanLMRuntime.ModelLoadStatus {
+    public func loadNeuralModelWithStatus(at url: URL) -> SongyanLMRuntime.ModelLoadStatus? {
         queue.sync {
             let signature = Self.modelSignature(for: url)
             if let signature, Self.loadedNeuralModel == signature, rb_lm_is_loaded() != 0 {
@@ -945,10 +927,12 @@ public final class RimeEngine: @unchecked Sendable {
             if loaded {
                 return .ok
             }
-            if let nativeStatus = Self.nativeLastModelStatusOnQueue(), nativeStatus.isFailure {
-                return nativeStatus
+            guard let status = SongyanLMRuntime.ModelLoadStatus.fromNativeCode(rb_lm_last_model_status()),
+                status.isFailure
+            else {
+                return nil
             }
-            return SongyanLMRuntime.diagnoseModelFile(at: url)
+            return status
         }
     }
 
@@ -1031,16 +1015,24 @@ public final class RimeEngine: @unchecked Sendable {
     }
 
     @discardableResult
-    public func loadSongyanGrammarWithStatus(at url: URL) -> SongyanLMRuntime.ModelLoadStatus {
+    public func loadSongyanGrammarWithStatus(at url: URL) -> SongyanLMRuntime.ModelLoadStatus? {
         queue.sync {
             let loaded = url.path.withCString { rb_lm_load_grammar($0) != 0 }
             if loaded {
                 return .ok
             }
-            if let nativeStatus = Self.nativeLastGrammarStatusOnQueue(), nativeStatus.isFailure {
-                return nativeStatus
+            guard let status = SongyanLMRuntime.ModelLoadStatus.fromNativeCode(rb_lm_last_grammar_status()),
+                status.isFailure
+            else {
+                return nil
             }
-            return SongyanLMRuntime.diagnoseSygrFile(at: url)
+            return status
+        }
+    }
+
+    public func lastGrammarLoadStatus() -> SongyanLMRuntime.ModelLoadStatus? {
+        queue.sync {
+            SongyanLMRuntime.ModelLoadStatus.fromNativeCode(rb_lm_last_grammar_status())
         }
     }
 

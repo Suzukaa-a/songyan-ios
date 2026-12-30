@@ -3,56 +3,64 @@ import Foundation
 /// Live engine loading runs on `RimeEngine`'s serial queue through `RimeKit`'s `rb_lm_*` C bridge.
 public enum SongyanLMRuntime {
     /// Structured load outcome reported by `songyan-lm` for `.sylm` language models and `.sygr`
-    /// grammar models. Raw values match `sylm_load_status_t` in `songyan_lm.h`.
+    /// grammar models. Raw values match `rb_lm_last_model_status()` and
+    /// `rb_lm_last_grammar_status()`.
     public enum ModelLoadStatus: Int, Codable, Sendable, Equatable {
         case ok = 0
-        case notConfigured = 1
-        case fileNotFound = 2
-        case ioOrMmapFailed = 3
-        case invalidHeaderOrCorrupt = 4
-        case unsupportedVersion = 5
-        case outOfMemory = 6
+        case unreadable = 1
+        case damagedOrIncompatible = 2
+        case outOfMemory = 3
 
         public var isFailure: Bool {
-            self != .ok && self != .notConfigured
+            self != .ok
         }
 
-        public static func fromNativeCode(_ code: Int32) -> ModelLoadStatus {
-            ModelLoadStatus(rawValue: Int(code)) ?? .ioOrMmapFailed
+        /// True when the engine reports a damaged or incompatible file (`2`), which requires
+        /// getting a fresh copy of the model rather than retrying the same file.
+        public var requiresFreshModel: Bool {
+            self == .damagedOrIncompatible
+        }
+
+        /// Maps a native status code (`0` loaded, `1` unreadable, `2` damaged or incompatible,
+        /// `3` out of memory). Unrecognized codes return `nil` (unknown; show nothing).
+        public static func fromNativeCode(_ code: Int32) -> ModelLoadStatus? {
+            ModelLoadStatus(rawValue: Int(code))
         }
     }
 
-    /// Cross-process receipt persisted atomically by the keyboard extension after attempting to
-    /// load configured language/grammar models, and read by the host app Settings views.
-    public struct RuntimeLoadReceipt: Codable, Sendable, Equatable {
+    /// One recorded load failure for either the language model or the grammar model.
+    public struct ModelLoadFailure: Codable, Sendable, Equatable {
         public var schemaID: String
-        public var neuralModelName: String?
-        public var neuralStatus: ModelLoadStatus
-        public var grammarModelName: String?
-        public var grammarStatus: ModelLoadStatus
-        public var updatedAtEpochMs: Int64
+        public var modelName: String?
+        public var status: ModelLoadStatus
 
         public init(
             schemaID: String = "",
-            neuralModelName: String? = nil,
-            neuralStatus: ModelLoadStatus = .notConfigured,
-            grammarModelName: String? = nil,
-            grammarStatus: ModelLoadStatus = .notConfigured,
-            updatedAtEpochMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+            modelName: String? = nil,
+            status: ModelLoadStatus
         ) {
             self.schemaID = schemaID
-            self.neuralModelName = neuralModelName
-            self.neuralStatus = neuralStatus
-            self.grammarModelName = grammarModelName
-            self.grammarStatus = grammarStatus
-            self.updatedAtEpochMs = updatedAtEpochMs
+            self.modelName = modelName
+            self.status = status
+        }
+    }
+
+    /// Cross-process receipt persisted atomically by the keyboard extension only when a language
+    /// or grammar model failure changes, and read by HostApp Settings.
+    public struct RuntimeLoadReceipt: Codable, Sendable, Equatable {
+        public var neural: ModelLoadFailure?
+        public var grammar: ModelLoadFailure?
+
+        public init(
+            neural: ModelLoadFailure? = nil,
+            grammar: ModelLoadFailure? = nil
+        ) {
+            self.neural = neural
+            self.grammar = grammar
         }
 
-        /// Most actionable non-OK failure across neural and grammar models, or `nil` when healthy.
-        public var primaryFailureStatus: ModelLoadStatus? {
-            if neuralStatus.isFailure { return neuralStatus }
-            if grammarStatus.isFailure { return grammarStatus }
-            return nil
+        public var isEmpty: Bool {
+            neural == nil && grammar == nil
         }
     }
 
@@ -138,70 +146,6 @@ public enum SongyanLMRuntime {
         inspectModelFile(at: url) != nil
     }
 
-    /// Classifies why a `.sylm` file failed to load when the native bridge does not expose a
-    /// structured status symbol.
-    public static func diagnoseModelFile(at url: URL) -> ModelLoadStatus {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return .fileNotFound
-        }
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-            let rawSize = attrs[.size] as? Int64,
-            let handle = try? FileHandle(forReadingFrom: url)
-        else {
-            return .ioOrMmapFailed
-        }
-        defer { try? handle.close() }
-        guard rawSize >= Int64(sylmMinHeaderBytes), UInt64(rawSize) <= maxModelFileBytes else {
-            return .invalidHeaderOrCorrupt
-        }
-        guard let header = try? handle.read(upToCount: sylmMinHeaderBytes),
-            header.count == sylmMinHeaderBytes
-        else {
-            return .ioOrMmapFailed
-        }
-        guard header.starts(with: "SYLM".utf8) else {
-            return .invalidHeaderOrCorrupt
-        }
-        let version = readUInt32(header, at: 4)
-        guard version == 1 || version == 2 else {
-            return .unsupportedVersion
-        }
-        return .ioOrMmapFailed
-    }
-
-    /// Classifies why a `.sygr` file failed to load when the native bridge does not expose a
-    /// structured status symbol.
-    public static func diagnoseSygrFile(at url: URL) -> ModelLoadStatus {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return .fileNotFound
-        }
-        let headerBytes = 104
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-            let rawSize = attrs[.size] as? Int64,
-            let handle = try? FileHandle(forReadingFrom: url)
-        else {
-            return .ioOrMmapFailed
-        }
-        defer { try? handle.close() }
-        guard rawSize >= Int64(headerBytes), UInt64(rawSize) <= maxModelFileBytes else {
-            return .invalidHeaderOrCorrupt
-        }
-        guard let hdr = try? handle.read(upToCount: headerBytes), hdr.count == headerBytes else {
-            return .ioOrMmapFailed
-        }
-        guard hdr.prefix(4) == Data([0x53, 0x59, 0x47, 0x52]) else {
-            return .invalidHeaderOrCorrupt
-        }
-        let version = readUInt32(hdr, at: 4)
-        guard version == 1 else {
-            return .unsupportedVersion
-        }
-        if !validateSygrFile(at: url) {
-            return .invalidHeaderOrCorrupt
-        }
-        return .ioOrMmapFailed
-    }
-
     /// Validates the 104-byte SYGR v1 binary header and all 5 table bounds before storing an imported grammar model.
     public static func validateSygrFile(at url: URL) -> Bool {
         let headerBytes = 104
@@ -278,24 +222,71 @@ public enum SongyanLMRuntime {
         try data.write(to: directory.appendingPathComponent("settings.json"), options: .atomic)
     }
 
-    private static let runtimeReceiptFileName = "runtime-status.json"
+    static let runtimeReceiptFileName = "runtime-status.json"
 
     public static func loadRuntimeReceipt(in directory: URL) -> RuntimeLoadReceipt? {
         let file = directory.appendingPathComponent(runtimeReceiptFileName)
         guard let data = try? Data(contentsOf: file),
-            let decoded = try? JSONDecoder().decode(RuntimeLoadReceipt.self, from: data)
+            let decoded = try? JSONDecoder().decode(RuntimeLoadReceipt.self, from: data),
+            !decoded.isEmpty
         else { return nil }
         return decoded
     }
 
-    public static func saveRuntimeReceipt(_ receipt: RuntimeLoadReceipt, in directory: URL) throws {
+    /// Writes `receipt` atomically only when it differs from what is already persisted.
+    /// Removes the file when both language and grammar failures are cleared.
+    @discardableResult
+    public static func saveRuntimeReceiptIfChanged(_ receipt: RuntimeLoadReceipt, in directory: URL) throws -> Bool {
+        let existing = loadRuntimeReceipt(in: directory)
+        let file = directory.appendingPathComponent(runtimeReceiptFileName)
+        if receipt.isEmpty {
+            guard FileManager.default.fileExists(atPath: file.path) else { return false }
+            try? FileManager.default.removeItem(at: file)
+            return true
+        }
+        guard existing != receipt else { return false }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let data = try JSONEncoder().encode(receipt)
-        try data.write(to: directory.appendingPathComponent(runtimeReceiptFileName), options: .atomic)
+        try data.write(to: file, options: .atomic)
+        return true
+    }
+
+    /// Updates only the language-model failure slot, leaving any grammar failure intact.
+    /// Writes to disk only when the status changes.
+    @discardableResult
+    public static func recordNeuralFailure(_ failure: ModelLoadFailure?, in directory: URL) -> Bool {
+        let normalized = failure.flatMap { $0.status.isFailure ? $0 : nil }
+        var receipt = loadRuntimeReceipt(in: directory) ?? RuntimeLoadReceipt()
+        guard receipt.neural != normalized else { return false }
+        receipt.neural = normalized
+        return (try? saveRuntimeReceiptIfChanged(receipt, in: directory)) ?? false
+    }
+
+    /// Updates only the grammar-model failure slot, leaving any language-model failure intact.
+    /// Writes to disk only when the status changes.
+    @discardableResult
+    public static func recordGrammarFailure(_ failure: ModelLoadFailure?, in directory: URL) -> Bool {
+        let normalized = failure.flatMap { $0.status.isFailure ? $0 : nil }
+        var receipt = loadRuntimeReceipt(in: directory) ?? RuntimeLoadReceipt()
+        guard receipt.grammar != normalized else { return false }
+        receipt.grammar = normalized
+        return (try? saveRuntimeReceiptIfChanged(receipt, in: directory)) ?? false
+    }
+
+    @discardableResult
+    public static func clearNeuralFailure(in directory: URL) -> Bool {
+        recordNeuralFailure(nil, in: directory)
+    }
+
+    @discardableResult
+    public static func clearGrammarFailure(in directory: URL) -> Bool {
+        recordGrammarFailure(nil, in: directory)
     }
 
     public static func clearRuntimeReceipt(in directory: URL) {
-        try? FileManager.default.removeItem(at: directory.appendingPathComponent(runtimeReceiptFileName))
+        let file = directory.appendingPathComponent(runtimeReceiptFileName)
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        try? FileManager.default.removeItem(at: file)
     }
 
     /// Reclaims superseded or unused managed model files from `directory` and `settings.json` while
@@ -333,10 +324,11 @@ public enum SongyanLMRuntime {
 
         settings.models.removeAll { entry in
             let nameLower = entry.name.lowercased()
-            let displayLower = entry.displayName.lowercased()
-            let isManaged = managedModelsLower.contains(nameLower) || managedModelsLower.contains(displayLower)
+            // Match only the stored filename, never `displayName`, so a user-imported file
+            // that happens to share a managed filename is never deleted or unselected.
+            let isManaged = managedModelsLower.contains(nameLower)
             guard isManaged else { return false }
-            let shouldKeep = keepModelsLower.contains(nameLower) || keepModelsLower.contains(displayLower)
+            let shouldKeep = keepModelsLower.contains(nameLower)
             guard !shouldKeep else { return false }
             if settings.activeModel == entry.name {
                 settings.activeModel = nil
@@ -403,7 +395,7 @@ public enum SongyanLMRuntime {
 
         let settings = loadSettings(in: directory)
         for entry in settings.models {
-            if managedLower.contains(entry.name.lowercased()) || managedLower.contains(entry.displayName.lowercased()) {
+            if managedLower.contains(entry.name.lowercased()) {
                 addIfPresent(directory.appendingPathComponent(entry.name))
             }
         }

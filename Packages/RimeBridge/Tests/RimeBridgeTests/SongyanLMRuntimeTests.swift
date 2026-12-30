@@ -152,68 +152,87 @@ final class SongyanLMRuntimeTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: schemeGrammar.path))
     }
 
-    func testRuntimeLoadReceiptPersistsAtomicallyAndPrioritizesFailures() throws {
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("sylm-receipt-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tempDir) }
-
+    func testRuntimeLoadReceiptPersistsIndependentSlotsOnlyWhenChanged() throws {
         XCTAssertNil(SongyanLMRuntime.loadRuntimeReceipt(in: tempDir))
+        XCTAssertEqual(SongyanLMRuntime.ModelLoadStatus.fromNativeCode(0), .ok)
+        XCTAssertEqual(SongyanLMRuntime.ModelLoadStatus.fromNativeCode(1), .unreadable)
+        XCTAssertEqual(SongyanLMRuntime.ModelLoadStatus.fromNativeCode(2), .damagedOrIncompatible)
+        XCTAssertEqual(SongyanLMRuntime.ModelLoadStatus.fromNativeCode(3), .outOfMemory)
+        XCTAssertNil(SongyanLMRuntime.ModelLoadStatus.fromNativeCode(99))
+        XCTAssertTrue(SongyanLMRuntime.ModelLoadStatus.damagedOrIncompatible.requiresFreshModel)
+        XCTAssertFalse(SongyanLMRuntime.ModelLoadStatus.unreadable.requiresFreshModel)
+        XCTAssertFalse(SongyanLMRuntime.ModelLoadStatus.outOfMemory.requiresFreshModel)
 
-        let receipt = SongyanLMRuntime.RuntimeLoadReceipt(
+        let neuralFailure = SongyanLMRuntime.ModelLoadFailure(
             schemaID: "songyan_pinyin",
-            neuralModelName: "songyan_lm_30m_q4.sylm",
-            neuralStatus: .invalidHeaderOrCorrupt,
-            grammarModelName: "songyan_gram_12m.sygr",
-            grammarStatus: .fileNotFound,
-            updatedAtEpochMs: 1_700_000_000_000
+            modelName: "songyan_lm_30m_q4.sylm",
+            status: .damagedOrIncompatible
         )
-        try SongyanLMRuntime.saveRuntimeReceipt(receipt, in: tempDir)
-        let loaded = SongyanLMRuntime.loadRuntimeReceipt(in: tempDir)
-        XCTAssertEqual(loaded, receipt)
-        XCTAssertEqual(loaded?.primaryFailureStatus, .invalidHeaderOrCorrupt)
+        XCTAssertTrue(SongyanLMRuntime.recordNeuralFailure(neuralFailure, in: tempDir))
+        XCTAssertFalse(SongyanLMRuntime.recordNeuralFailure(neuralFailure, in: tempDir))
 
-        var grammarOnly = receipt
-        grammarOnly.neuralStatus = .ok
-        grammarOnly.grammarStatus = .unsupportedVersion
-        XCTAssertEqual(grammarOnly.primaryFailureStatus, .unsupportedVersion)
+        let grammarFailure = SongyanLMRuntime.ModelLoadFailure(
+            schemaID: "songyan_pinyin",
+            modelName: "songyan_gram_12m.sygr",
+            status: .unreadable
+        )
+        XCTAssertTrue(SongyanLMRuntime.recordGrammarFailure(grammarFailure, in: tempDir))
+        XCTAssertFalse(SongyanLMRuntime.recordGrammarFailure(grammarFailure, in: tempDir))
 
-        var healthy = receipt
-        healthy.neuralStatus = .ok
-        healthy.grammarStatus = .notConfigured
-        XCTAssertNil(healthy.primaryFailureStatus)
+        let both = SongyanLMRuntime.loadRuntimeReceipt(in: tempDir)
+        XCTAssertEqual(both?.neural, neuralFailure)
+        XCTAssertEqual(both?.grammar, grammarFailure)
 
-        SongyanLMRuntime.clearRuntimeReceipt(in: tempDir)
+        XCTAssertTrue(SongyanLMRuntime.clearNeuralFailure(in: tempDir))
+        XCTAssertFalse(SongyanLMRuntime.clearNeuralFailure(in: tempDir))
+        let grammarOnly = SongyanLMRuntime.loadRuntimeReceipt(in: tempDir)
+        XCTAssertNil(grammarOnly?.neural)
+        XCTAssertEqual(grammarOnly?.grammar, grammarFailure)
+
+        XCTAssertTrue(SongyanLMRuntime.clearGrammarFailure(in: tempDir))
+        XCTAssertFalse(SongyanLMRuntime.clearGrammarFailure(in: tempDir))
         XCTAssertNil(SongyanLMRuntime.loadRuntimeReceipt(in: tempDir))
+        let receiptURL = tempDir.appendingPathComponent(SongyanLMRuntime.runtimeReceiptFileName)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: receiptURL.path))
     }
 
-    func testDiagnoseModelAndSygrFiles() throws {
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("sylm-diag-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tempDir) }
+    func testPruneManagedModelsNeverDeletesUserImportWithManagedDisplayName() throws {
+        let managedName = "songyan_lm_18m_q4.sylm"
+        let importedName = "songyan-lm-12345678.sylm"
+        let imported = SongyanLMRuntime.StoredModel(
+            name: importedName,
+            displayName: managedName,
+            size: 256
+        )
+        let managed = SongyanLMRuntime.StoredModel(
+            name: managedName,
+            displayName: managedName,
+            size: 256
+        )
+        _ = try writeTemp(importedName, data: makeSylm())
+        _ = try writeTemp(managedName, data: makeSylm())
+        try SongyanLMRuntime.saveSettings(
+            .init(models: [managed, imported], activeModel: importedName),
+            in: tempDir
+        )
 
-        let missing = tempDir.appendingPathComponent("missing.sylm")
-        XCTAssertEqual(SongyanLMRuntime.diagnoseModelFile(at: missing), .fileNotFound)
-        XCTAssertEqual(SongyanLMRuntime.diagnoseSygrFile(at: missing), .fileNotFound)
+        let bytes = SongyanLMRuntime.managedStorageBytes(
+            in: tempDir,
+            managedFileNames: [managedName]
+        )
+        XCTAssertEqual(bytes, 256)
 
-        let badMagic = tempDir.appendingPathComponent("bad.sylm")
-        try Data(repeating: 0x00, count: 256).write(to: badMagic)
-        XCTAssertEqual(SongyanLMRuntime.diagnoseModelFile(at: badMagic), .invalidHeaderOrCorrupt)
-
-        var unsupportedSylm = Data(repeating: 0x00, count: 256)
-        unsupportedSylm.replaceSubrange(0..<4, with: Data("SYLM".utf8))
-        var v99: UInt32 = 99
-        unsupportedSylm.replaceSubrange(4..<8, with: Data(bytes: &v99, count: 4))
-        let badVersionUrl = tempDir.appendingPathComponent("v99.sylm")
-        try unsupportedSylm.write(to: badVersionUrl)
-        XCTAssertEqual(SongyanLMRuntime.diagnoseModelFile(at: badVersionUrl), .unsupportedVersion)
-
-        var unsupportedSygr = Data(repeating: 0x00, count: 128)
-        unsupportedSygr.replaceSubrange(0..<4, with: Data("SYGR".utf8))
-        unsupportedSygr.replaceSubrange(4..<8, with: Data(bytes: &v99, count: 4))
-        let badSygrUrl = tempDir.appendingPathComponent("v99.sygr")
-        try unsupportedSygr.write(to: badSygrUrl)
-        XCTAssertEqual(SongyanLMRuntime.diagnoseSygrFile(at: badSygrUrl), .unsupportedVersion)
+        let result = try SongyanLMRuntime.pruneManagedModels(
+            in: tempDir,
+            managedModelFileNames: [managedName],
+            keepingModelFileNames: []
+        )
+        XCTAssertEqual(result.removedModelNames, [managedName])
+        XCTAssertEqual(result.freedBytes, 256)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tempDir.appendingPathComponent(importedName).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tempDir.appendingPathComponent(managedName).path))
+        let reloaded = SongyanLMRuntime.loadSettings(in: tempDir)
+        XCTAssertEqual(reloaded.models, [imported])
+        XCTAssertEqual(reloaded.activeModel, importedName)
     }
 }

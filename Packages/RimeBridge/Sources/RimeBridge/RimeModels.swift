@@ -40,6 +40,8 @@ public enum RimeEngineError: Error, Equatable, LocalizedError {
     /// Native sync (`sync_user_data`) could not be performed or its
     /// deployment reported failure.
     case syncFailed(String)
+    /// A configured `.sygr` grammar model failed to load in the native engine.
+    case grammarLoadFailed(model: String, status: SongyanLMRuntime.ModelLoadStatus?)
     /// A key/candidate/option operation returned a failure from librime.
     case operationFailed(String)
 
@@ -59,6 +61,8 @@ public enum RimeEngineError: Error, Equatable, LocalizedError {
             return RimeText.format("engine.error.schemaSelectionFailed", schemaID)
         case .syncFailed(let detail):
             return RimeText.format("engine.error.syncFailed", detail)
+        case .grammarLoadFailed(let model, _):
+            return RimeText.format("engine.error.grammarLoadFailed", model)
         case .operationFailed(let detail):
             // The detail is already a user-facing sentence localized where it is raised; no
             // prefix is invented around it.

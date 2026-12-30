@@ -486,6 +486,12 @@ final class SchemeImportCenter: ObservableObject {
             // The engine's own Chinese reasons name the file or input method at fault; its English
             // ones are internal and stay behind the generic message.
             return String(localized: "无法完成安装：\(detail)。")
+        case RimeEngineError.grammarLoadFailed:
+            let detail = failure.localizedDescription
+            if detail.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) }) {
+                return String(localized: "无法完成安装：\(detail)。")
+            }
+            return String(localized: "操作未完成，请重试。")
         default:
             // The 「Rime 配置」 folder's own errors already carry their text.
             return rimeConfigUserMessage(failure) ?? String(localized: "操作未完成，请重试。")
