@@ -47,6 +47,7 @@
 - 在闲鱼等应用里上屏后，光标会跳到最前面。
 - 用松烟拼音打字时，输入框里的光标停在拼音最前面。
 - 用松烟拼音打长句时，拼音之间的空格时有时无。
+- 用松烟拼音时，第一个字只打声母（如「hyongdeya」），首选会漏掉这个字。
 - 切换输入框后，候选词可能受上一个输入框影响。
 - 展开候选后，同音字的顺序可能改变。
 - 用 14 键或 18 键选好读音后，退格不能逐个撤销读音。
@@ -104,6 +105,7 @@
 - The cursor jumped to the start after inserting text in apps such as Xianyu.
 - The cursor stayed in front of the pinyin while typing with Songyan Pinyin.
 - The spaces between syllables came and went while typing long sentences with Songyan Pinyin.
+- With Songyan Pinyin, the first suggestion could drop the first word when only its initial was typed, as in "hyongdeya".
 - Suggestions could be affected by the text field you just left.
 - Characters that sound alike could change order after you expanded the suggestions.
 - Delete did not undo chosen readings one at a time on 14- and 18-key layouts.
