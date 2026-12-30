@@ -644,8 +644,8 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
         }
     }
 
-    /// Installs a single re-downloaded managed model without altering the user's tier or
-    /// overwriting an imported active language model.
+    /// Installs a single re-downloaded managed model without altering the user's tier,
+    /// per-scheme grammar choices, or an imported active language model.
     private func applyRepairedModel(
         kind: DegradedModelWarning.Kind,
         tier: SongyanPinyinSettings.PerformanceTier,
@@ -673,19 +673,12 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                 failure = String(localized: "未能保存，请重试。")
             }
         case .grammar:
-            let removedGrammarPaths = SongyanPinyinSettings.PerformanceTier.knownManagedGrammarFileNames
-                .subtracting(tier.requiredFileNames(for: .grammar))
             let imports = SchemeImportCenter.shared
             do {
-                guard await imports.restoreGrammarDefaults(packageID: packageID) else {
-                    throw UserKeyboardPublicationError.unavailable(
-                        imports.error ?? String(localized: "未能保存，请重试。"))
-                }
                 let outcome = try await imports.applySongyanPinyinSettings(
                     packageID: packageID,
                     settings: saved.normalized(),
                     grammarFileResource: stagedGrammarResource,
-                    removedResourcePaths: removedGrammarPaths,
                     syncNeuralWiring: false,
                     predictionEnabled: saved.neuralPrediction)
                 if outcome.installed != nil {

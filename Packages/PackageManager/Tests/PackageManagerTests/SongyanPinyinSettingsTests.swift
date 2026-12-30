@@ -516,4 +516,149 @@ final class SongyanPinyinSettingsTests: XCTestCase {
         XCTAssertTrue(Tier.balance.hasManagedUpgradePending(activeModelName: nil))
         XCTAssertFalse(Tier.balance.hasManagedUpgradePending(activeModelName: "user.sylm"))
     }
+
+    func testGrammarRepairPreservesSchemeOverrideAndFile() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("songyan-grammar-repair-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let manager = RecipePackageManager(rootURL: root.appendingPathComponent("store"))
+        let schemaIDs = ["songyan_pinyin", "songyan_flypy"]
+        let deploy: RecipePackageManager.Deploy = { deployment in
+            let build = deployment.userDataURL.appendingPathComponent("build")
+            try FileManager.default.createDirectory(at: build, withIntermediateDirectories: true)
+            try Data("schema_list: [{schema: songyan_pinyin}, {schema: songyan_flypy}]\n".utf8).write(
+                to: build.appendingPathComponent("default.yaml"))
+            for id in schemaIDs {
+                try Data("schema: {schema_id: \(id)}\n".utf8).write(
+                    to: build.appendingPathComponent(id + ".schema.yaml"))
+            }
+            return .init(
+                availableComponents: [],
+                validatedSchemaID: "songyan_pinyin",
+                validatedEnabledSchemaIDs: schemaIDs)
+        }
+
+        let managedGrammar = SongyanPinyinSettings.PerformanceTier.grammar12mFileName
+        let damagedData = Data("damaged-sygr".utf8)
+        let damagedURL = root.appendingPathComponent("damaged.sygr")
+        try damagedData.write(to: damagedURL)
+        let damagedResource = try RecipeFileResource.reference(at: damagedURL)
+
+        let lightSettings = SongyanPinyinSettings(performanceTier: .light)
+        let initialRecipe = try XCTUnwrap(
+            try SongyanPinyinPatch.makeRecipe(schemaIDs: schemaIDs, installGrammarFileName: managedGrammar))
+        var initialFiles = basePackageFiles
+        initialFiles[initialRecipe.path] = initialRecipe.source
+        initialFiles[SongyanPinyinScheme.settingsFileName] = Data(
+            SongyanPinyinPatch.renderSettingsYAML(lightSettings).utf8)
+        let initialPlan = try DeclarativeRecipePlan(
+            recipe: initialRecipe,
+            packageReference: "pkg-songyan",
+            selectedRecipe: try XCTUnwrap(initialRecipe.declaredName),
+            arguments: [],
+            packageFiles: initialFiles,
+            existingFiles: basePackageFiles,
+            packageFileResources: [managedGrammar: damagedResource])
+        _ = try await manager.installRecipePlan(
+            initialPlan, packageID: "pkg-songyan", schemaID: "songyan_pinyin", deploy: deploy)
+
+        // User chooses a separate grammar model for `songyan_flypy` on the grammar model page.
+        let customGrammar = "custom_flypy.gram"
+        let customData = Data("custom-flypy-grammar".utf8)
+        let customURL = root.appendingPathComponent(customGrammar)
+        try customData.write(to: customURL)
+        let customResource = try RecipeFileResource.reference(at: customURL)
+
+        let afterInitialInstall = try await manager.activeInstallation()
+        let afterInitial = try XCTUnwrap(afterInitialInstall)
+        let sourcesAfterInitial = try RecipePackageManager.readInstalledRecipeSources(
+            resources: afterInitial.resourceURL)
+        let snapshotAfterInitial = try RecipePackageManager.readRecipeWorkspaceSnapshot(
+            resources: afterInitial.resourceURL, userConfiguration: afterInitial.userDataURL)
+        let bindRecipe = try GrammarModelRecipe.make(modelPath: customGrammar, bindingSchemaIDs: ["songyan_flypy"])
+        var bindFiles = sourcesAfterInitial.files
+        bindFiles[bindRecipe.path] = bindRecipe.source
+        var bindResources = sourcesAfterInitial.fileResources
+        bindResources[customGrammar] = customResource
+        let bindPlan = try DeclarativeRecipePlan(
+            recipe: bindRecipe,
+            packageReference: "pkg-songyan",
+            selectedRecipe: try XCTUnwrap(bindRecipe.declaredName),
+            arguments: [],
+            packageFiles: bindFiles,
+            existingFiles: snapshotAfterInitial.files,
+            sourceRevision: afterInitial.installation.revision,
+            expectedGeneration: afterInitial.installation.generation,
+            packageFileResources: bindResources,
+            existingFileResources: snapshotAfterInitial.fileResources,
+            userCustomBaseline: snapshotAfterInitial.userCustomFiles,
+            managedGrammar: true)
+        _ = try await manager.installRecipePlan(
+            bindPlan, packageID: "pkg-songyan", schemaID: "songyan_pinyin", deploy: deploy)
+
+        // Repair replaces only the damaged managed grammar file without restoring overrides or
+        // removing other grammar resources.
+        let repairedData = Data("repaired-sygr".utf8)
+        let repairedURL = root.appendingPathComponent("repaired.sygr")
+        try repairedData.write(to: repairedURL)
+        let repairedResource = try RecipeFileResource.reference(at: repairedURL)
+
+        let beforeRepairInstall = try await manager.activeInstallation()
+        let beforeRepair = try XCTUnwrap(beforeRepairInstall)
+        let sourcesBeforeRepair = try RecipePackageManager.readInstalledRecipeSources(
+            resources: beforeRepair.resourceURL)
+        let snapshotBeforeRepair = try RecipePackageManager.readRecipeWorkspaceSnapshot(
+            resources: beforeRepair.resourceURL, userConfiguration: beforeRepair.userDataURL)
+        let repairRecipe = try XCTUnwrap(
+            try SongyanPinyinPatch.makeRecipe(schemaIDs: schemaIDs, installGrammarFileName: managedGrammar))
+        var repairFiles = sourcesBeforeRepair.files
+        repairFiles[repairRecipe.path] = repairRecipe.source
+        repairFiles[SongyanPinyinScheme.settingsFileName] = Data(
+            SongyanPinyinPatch.renderSettingsYAML(lightSettings).utf8)
+        var repairResources = sourcesBeforeRepair.fileResources
+        repairResources[managedGrammar] = repairedResource
+        let repairPlan = try DeclarativeRecipePlan(
+            recipe: repairRecipe,
+            packageReference: "pkg-songyan",
+            selectedRecipe: try XCTUnwrap(repairRecipe.declaredName),
+            arguments: [],
+            packageFiles: repairFiles,
+            existingFiles: snapshotBeforeRepair.files,
+            sourceRevision: beforeRepair.installation.revision,
+            expectedGeneration: beforeRepair.installation.generation,
+            packageFileResources: repairResources,
+            existingFileResources: snapshotBeforeRepair.fileResources,
+            userCustomBaseline: snapshotBeforeRepair.userCustomFiles)
+        _ = try await manager.installRecipePlan(
+            repairPlan, packageID: "pkg-songyan", schemaID: "songyan_pinyin", deploy: deploy)
+
+        let afterRepairInstall = try await manager.activeInstallation()
+        let afterRepair = try XCTUnwrap(afterRepairInstall)
+        let sourcesAfterRepair = try RecipePackageManager.readInstalledRecipeSources(
+            resources: afterRepair.resourceURL)
+        let snapshotAfterRepair = try RecipePackageManager.readRecipeWorkspaceSnapshot(
+            resources: afterRepair.resourceURL, userConfiguration: afterRepair.userDataURL)
+
+        // The damaged managed grammar file was replaced with the repaired bytes.
+        XCTAssertEqual(
+            try Data(contentsOf: afterRepair.userDataURL.appendingPathComponent(managedGrammar)),
+            repairedData)
+        XCTAssertEqual(snapshotAfterRepair.fileResources[managedGrammar]?.sha256, repairedResource.sha256)
+
+        // `songyan_flypy` still keeps its chosen grammar model override and file.
+        XCTAssertEqual(sourcesAfterRepair.grammarOverrides.map(\.schemaID), ["songyan_flypy"])
+        XCTAssertEqual(
+            GrammarModelRecipe.overrides(in: sourcesAfterRepair, files: snapshotAfterRepair.files).map(\.schemaID),
+            ["songyan_flypy"])
+        let flypyCustom = try String(
+            contentsOf: afterRepair.userDataURL.appendingPathComponent("songyan_flypy.custom.yaml"),
+            encoding: .utf8)
+        XCTAssertTrue(flypyCustom.contains("grammar/language: \"custom_flypy\""), flypyCustom)
+        XCTAssertEqual(
+            try Data(contentsOf: afterRepair.userDataURL.appendingPathComponent(customGrammar)),
+            customData)
+        XCTAssertEqual(snapshotAfterRepair.fileResources[customGrammar]?.sha256, customResource.sha256)
+    }
 }
