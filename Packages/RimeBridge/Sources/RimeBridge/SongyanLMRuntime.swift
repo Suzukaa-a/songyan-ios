@@ -28,6 +28,33 @@ public enum SongyanLMRuntime {
         }
     }
 
+    /// Recovery action offered in Settings when a model failed to load.
+    public enum RecoveryAction: Sendable, Equatable {
+        case downloadAgain
+        case importAgain
+        case retry
+    }
+
+    /// Decides which recovery button to show and what action it performs for a model load status.
+    ///
+    /// - Parameters:
+    ///   - status: Native load status reported by the engine.
+    ///   - isManaged: `true` when the failing file is an app-managed tier file that can be
+    ///     re-downloaded from Settings; `false` for user-imported files or views without tier
+    ///     downloads.
+    ///   - fileExists: `true` when the failing file currently exists on disk.
+    public static func recoveryAction(
+        status: ModelLoadStatus,
+        isManaged: Bool,
+        fileExists: Bool
+    ) -> RecoveryAction? {
+        guard status.isFailure else { return nil }
+        if status.requiresFreshModel || !fileExists {
+            return isManaged ? .downloadAgain : .importAgain
+        }
+        return .retry
+    }
+
     /// One recorded load failure for either the language model or the grammar model.
     public struct ModelLoadFailure: Codable, Sendable, Equatable {
         public var schemaID: String
@@ -281,12 +308,6 @@ public enum SongyanLMRuntime {
     @discardableResult
     public static func clearGrammarFailure(in directory: URL) -> Bool {
         recordGrammarFailure(nil, in: directory)
-    }
-
-    public static func clearRuntimeReceipt(in directory: URL) {
-        let file = directory.appendingPathComponent(runtimeReceiptFileName)
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
-        try? FileManager.default.removeItem(at: file)
     }
 
     /// Reclaims superseded or unused managed model files from `directory` and `settings.json` while

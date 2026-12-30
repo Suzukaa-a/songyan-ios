@@ -20,6 +20,7 @@ struct NeuralModelSettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var settings = SongyanLMRuntime.Settings()
     @State private var runtimeReceipt: SongyanLMRuntime.RuntimeLoadReceipt?
+    @State private var failingNeuralFileExists = true
     @State private var showingImporter = false
     @State private var applying = false
     @State private var notice: String?
@@ -27,32 +28,36 @@ struct NeuralModelSettingsView: View {
 
     private var directory: URL { RimePaths.neuralModelsDirectory() }
     private var busy: Bool { applying || center.busy }
-    private var degradedStatus: SongyanLMRuntime.ModelLoadStatus? {
+    private var degradedAction: SongyanLMRuntime.RecoveryAction? {
         guard settings.activeModel != nil,
-            let status = runtimeReceipt?.neural?.status,
-            status.isFailure
+            let status = runtimeReceipt?.neural?.status
         else { return nil }
-        return status
+        return SongyanLMRuntime.recoveryAction(
+            status: status,
+            isManaged: false,
+            fileExists: failingNeuralFileExists
+        )
     }
 
     var body: some View {
         List {
-            if let status = degradedStatus {
+            if let action = degradedAction {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         Label(String(localized: "语言模型未生效"), systemImage: "exclamationmark.triangle.fill")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.orange)
-                        Text(Self.degradedStatusMessage(for: status))
+                        Text(Self.degradedStatusMessage(for: action))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
-                        if status.requiresFreshModel {
+                        switch action {
+                        case .importAgain, .downloadAgain:
                             Button(String(localized: "重新导入")) {
                                 showingImporter = true
                             }
                             .buttonStyle(.bordered)
                             .disabled(busy)
-                        } else {
+                        case .retry:
                             Button(String(localized: "重试")) {
                                 retryActiveModel()
                             }
@@ -168,36 +173,42 @@ struct NeuralModelSettingsView: View {
         let dir = directory
         Task {
             let loaded = await Task.detached(priority: .userInitiated) {
-                (SongyanLMRuntime.loadSettings(in: dir), SongyanLMRuntime.loadRuntimeReceipt(in: dir))
+                let loadedSettings = SongyanLMRuntime.loadSettings(in: dir)
+                let receipt = SongyanLMRuntime.loadRuntimeReceipt(in: dir)
+                let failingName = receipt?.neural?.modelName ?? loadedSettings.activeModel
+                let fileExists =
+                    failingName.map {
+                        !$0.isEmpty && FileManager.default.fileExists(atPath: dir.appendingPathComponent($0).path)
+                    } ?? false
+                return (loadedSettings, receipt, fileExists)
             }.value
             settings = loaded.0
             runtimeReceipt = loaded.1
+            failingNeuralFileExists = loaded.2
         }
     }
 
     private func retryActiveModel() {
         guard settings.activeModel != nil, !busy else { return }
-        SongyanLMRuntime.clearNeuralFailure(in: directory)
-        runtimeReceipt?.neural = nil
-        applying = true
+        let dir = directory
         errorMessage = nil
         notice = nil
         Task {
-            let ok = await center.applyNeuralModelWiring(enabled: true, prediction: settings.predictionEnabled)
-            applying = false
-            if ok {
-                notice = String(localized: "已保存，下次打开键盘时生效。")
-            } else {
-                errorMessage = center.error ?? String(localized: "无法保存语言模型设置，请重试。")
-            }
+            await Task.detached(priority: .utility) {
+                SongyanLMRuntime.clearNeuralFailure(in: dir)
+            }.value
+            runtimeReceipt?.neural = nil
+            notice = String(localized: "下次打开键盘时会重新加载模型。")
         }
     }
 
-    private static func degradedStatusMessage(for status: SongyanLMRuntime.ModelLoadStatus) -> String {
-        if status.requiresFreshModel {
-            return String(localized: "模型文件已损坏或与当前版本不兼容，已回退到基础词库。请重新导入。")
+    private static func degradedStatusMessage(for action: SongyanLMRuntime.RecoveryAction) -> String {
+        switch action {
+        case .importAgain, .downloadAgain:
+            return String(localized: "模型文件已损坏或不兼容。请重新导入。")
+        case .retry:
+            return String(localized: "暂时无法加载模型。请重试。")
         }
-        return String(localized: "暂时无法加载模型，已回退到基础词库。请重试。")
     }
 
     private func selectModel(_ name: String?) {

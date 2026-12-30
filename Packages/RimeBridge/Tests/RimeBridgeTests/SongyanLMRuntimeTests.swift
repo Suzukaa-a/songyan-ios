@@ -235,4 +235,36 @@ final class SongyanLMRuntimeTests: XCTestCase {
         XCTAssertEqual(reloaded.models, [imported])
         XCTAssertEqual(reloaded.activeModel, importedName)
     }
+
+    func testRecoveryActionTable() {
+        let cases: [(SongyanLMRuntime.ModelLoadStatus, Bool, Bool, SongyanLMRuntime.RecoveryAction?)] = [
+            // status == .ok -> no warning/action regardless of ownership or file presence
+            (.ok, true, true, nil),
+            (.ok, true, false, nil),
+            (.ok, false, true, nil),
+            (.ok, false, false, nil),
+            // status == .damagedOrIncompatible -> always replace via download (managed) or import (imported)
+            (.damagedOrIncompatible, true, true, .downloadAgain),
+            (.damagedOrIncompatible, true, false, .downloadAgain),
+            (.damagedOrIncompatible, false, true, .importAgain),
+            (.damagedOrIncompatible, false, false, .importAgain),
+            // status == .unreadable -> retry if file still exists; download/import if file is missing
+            (.unreadable, true, true, .retry),
+            (.unreadable, true, false, .downloadAgain),
+            (.unreadable, false, true, .retry),
+            (.unreadable, false, false, .importAgain),
+            // status == .outOfMemory -> retry if file still exists; download/import if file is missing
+            (.outOfMemory, true, true, .retry),
+            (.outOfMemory, true, false, .downloadAgain),
+            (.outOfMemory, false, true, .retry),
+            (.outOfMemory, false, false, .importAgain),
+        ]
+        for (status, isManaged, fileExists, expected) in cases {
+            XCTAssertEqual(
+                SongyanLMRuntime.recoveryAction(status: status, isManaged: isManaged, fileExists: fileExists),
+                expected,
+                "status=\(status) isManaged=\(isManaged) fileExists=\(fileExists)"
+            )
+        }
+    }
 }

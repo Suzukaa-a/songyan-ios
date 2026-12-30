@@ -241,7 +241,7 @@ struct SongyanPinyinSettingsView: View {
             switch warning.action {
             case .downloadAgain:
                 Button(String(localized: "重新下载")) {
-                    center.reDownloadCurrentTier()
+                    center.reDownloadDegradedModel()
                 }
                 .buttonStyle(.bordered)
                 .disabled(center.tierBusy || center.saving)
@@ -259,9 +259,9 @@ struct SongyanPinyinSettingsView: View {
                     .buttonStyle(.bordered)
                     .disabled(center.tierBusy || center.saving)
                 }
-            case .tryAgain:
+            case .retry:
                 Button(String(localized: "重试")) {
-                    center.retryCurrentTier()
+                    center.retryDegradedModel()
                 }
                 .buttonStyle(.bordered)
                 .disabled(center.tierBusy || center.saving)
@@ -272,15 +272,15 @@ struct SongyanPinyinSettingsView: View {
     }
 
     private static func degradedStatusMessage(
-        for action: SongyanPinyinSettingsCenter.DegradedModelWarning.Action
+        for action: SongyanLMRuntime.RecoveryAction
     ) -> String {
         switch action {
         case .downloadAgain:
-            return String(localized: "模型文件已损坏或与当前版本不兼容，已回退到基础词库。请重新下载。")
+            return String(localized: "模型文件已损坏或不兼容。请重新下载。")
         case .importAgain:
-            return String(localized: "模型文件已损坏或与当前版本不兼容，已回退到基础词库。请重新导入。")
-        case .tryAgain:
-            return String(localized: "暂时无法加载模型，已回退到基础词库。请重试。")
+            return String(localized: "模型文件已损坏或不兼容。请重新导入。")
+        case .retry:
+            return String(localized: "暂时无法加载模型。请重试。")
         }
     }
 
