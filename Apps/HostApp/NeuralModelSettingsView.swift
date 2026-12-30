@@ -200,7 +200,7 @@ struct NeuralModelSettingsView: View {
         notice = nil
         Task {
             await Task.detached(priority: .utility) {
-                SongyanLMRuntime.clearNeuralFailure(in: dir)
+                _ = SongyanLMRuntime.clearNeuralFailure(in: dir)
             }.value
             runtimeReceipt?.neural = nil
             notice = String(localized: "下次打开键盘时会重新加载模型。")

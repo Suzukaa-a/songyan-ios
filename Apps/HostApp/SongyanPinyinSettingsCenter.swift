@@ -327,9 +327,9 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
             await Task.detached(priority: .utility) {
                 switch kind {
                 case .neural:
-                    SongyanLMRuntime.clearNeuralFailure(in: neuralDir)
+                    _ = SongyanLMRuntime.clearNeuralFailure(in: neuralDir)
                 case .grammar:
-                    SongyanLMRuntime.clearGrammarFailure(in: neuralDir)
+                    _ = SongyanLMRuntime.clearGrammarFailure(in: neuralDir)
                 }
             }.value
             await self.refreshManagedModelStorage()
@@ -765,7 +765,7 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                     }
                 }
                 await Task.detached(priority: .utility) {
-                    SongyanLMRuntime.clearGrammarFailure(in: neuralDir)
+                    _ = SongyanLMRuntime.clearGrammarFailure(in: neuralDir)
                 }.value
                 await refreshManagedModelStorage()
                 notice = String(localized: "下次打开键盘时会重新加载模型。")
