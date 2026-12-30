@@ -139,11 +139,15 @@ struct SongyanPinyinSettingsView: View {
                 }
             ),
             presenting: center.pendingDownload
-        ) { _ in
+        ) { pending in
             Button(String(localized: "取消"), role: .cancel) {
                 center.cancelPendingDownloadConfirmation()
             }
-            Button(String(localized: "下载并启用")) {
+            Button(
+                pending.purpose == .switchTier
+                    ? String(localized: "下载并启用")
+                    : String(localized: "重新下载")
+            ) {
                 center.confirmPendingDownload()
             }
         } message: { pending in
@@ -201,6 +205,8 @@ struct SongyanPinyinSettingsView: View {
                 ProgressView(String(localized: "正在检查本地模型…"))
             } else if center.applyingTier {
                 ProgressView(String(localized: "正在切换档位…"))
+            } else if center.repairingModel {
+                ProgressView(String(localized: "正在保存…"))
             } else if center.clearingModels {
                 ProgressView(String(localized: "正在清除模型…"))
             }
@@ -232,7 +238,7 @@ struct SongyanPinyinSettingsView: View {
     @ViewBuilder
     private func degradedStatusBanner(for warning: SongyanPinyinSettingsCenter.DegradedModelWarning) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(String(localized: "语言模型未生效"), systemImage: "exclamationmark.triangle.fill")
+            Label(String(localized: "模型未加载"), systemImage: "exclamationmark.triangle.fill")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.orange)
             Text(Self.degradedStatusMessage(for: warning.action))

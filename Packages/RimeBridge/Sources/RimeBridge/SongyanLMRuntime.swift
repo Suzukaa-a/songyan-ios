@@ -55,6 +55,25 @@ public enum SongyanLMRuntime {
         return .retry
     }
 
+    /// Resolves the effective load failure status for a selected model file by combining any
+    /// keyboard runtime receipt entry with the host app's local file-header check.
+    ///
+    /// A selected file that is missing or fails header validation produces `.damagedOrIncompatible`
+    /// even when no receipt was written (such as when Full Access is off). When the file passes
+    /// header validation, any recorded receipt failure is kept because the engine checks more than
+    /// the file header (and reports runtime conditions such as out of memory).
+    public static func effectiveFailureStatus(
+        receiptEntry: ModelLoadFailure?,
+        fileExists: Bool,
+        fileValid: Bool
+    ) -> ModelLoadStatus? {
+        if !fileExists || !fileValid {
+            return .damagedOrIncompatible
+        }
+        guard let status = receiptEntry?.status, status.isFailure else { return nil }
+        return status
+    }
+
     /// One recorded load failure for either the language model or the grammar model.
     public struct ModelLoadFailure: Codable, Sendable, Equatable {
         public var schemaID: String

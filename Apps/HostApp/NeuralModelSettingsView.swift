@@ -21,6 +21,7 @@ struct NeuralModelSettingsView: View {
     @State private var settings = SongyanLMRuntime.Settings()
     @State private var runtimeReceipt: SongyanLMRuntime.RuntimeLoadReceipt?
     @State private var failingNeuralFileExists = true
+    @State private var failingNeuralFileValid = true
     @State private var showingImporter = false
     @State private var applying = false
     @State private var notice: String?
@@ -30,7 +31,11 @@ struct NeuralModelSettingsView: View {
     private var busy: Bool { applying || center.busy }
     private var degradedAction: SongyanLMRuntime.RecoveryAction? {
         guard settings.activeModel != nil,
-            let status = runtimeReceipt?.neural?.status
+            let status = SongyanLMRuntime.effectiveFailureStatus(
+                receiptEntry: runtimeReceipt?.neural,
+                fileExists: failingNeuralFileExists,
+                fileValid: failingNeuralFileValid
+            )
         else { return nil }
         return SongyanLMRuntime.recoveryAction(
             status: status,
@@ -176,15 +181,15 @@ struct NeuralModelSettingsView: View {
                 let loadedSettings = SongyanLMRuntime.loadSettings(in: dir)
                 let receipt = SongyanLMRuntime.loadRuntimeReceipt(in: dir)
                 let failingName = receipt?.neural?.modelName ?? loadedSettings.activeModel
-                let fileExists =
-                    failingName.map {
-                        !$0.isEmpty && FileManager.default.fileExists(atPath: dir.appendingPathComponent($0).path)
-                    } ?? false
-                return (loadedSettings, receipt, fileExists)
+                let fileURL = failingName.flatMap { $0.isEmpty ? nil : dir.appendingPathComponent($0) }
+                let fileExists = fileURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+                let fileValid = fileExists && fileURL.map { SongyanLMRuntime.validateModelFile(at: $0) } == true
+                return (loadedSettings, receipt, fileExists, fileValid)
             }.value
             settings = loaded.0
             runtimeReceipt = loaded.1
             failingNeuralFileExists = loaded.2
+            failingNeuralFileValid = loaded.3
         }
     }
 
@@ -221,6 +226,8 @@ struct NeuralModelSettingsView: View {
             SongyanLMRuntime.clearNeuralFailure(in: directory)
             settings = next
             runtimeReceipt?.neural = nil
+            failingNeuralFileExists = true
+            failingNeuralFileValid = true
             errorMessage = nil
             notice = nil
         } catch {
@@ -232,10 +239,12 @@ struct NeuralModelSettingsView: View {
             let ok = await center.applyNeuralModelWiring(enabled: name != nil, prediction: next.predictionEnabled)
             applying = false
             if ok {
+                reload()
                 notice = String(localized: "已保存，下次打开键盘时生效。")
             } else {
                 try? SongyanLMRuntime.saveSettings(previous, in: directory)
                 settings = previous
+                reload()
                 errorMessage = center.error ?? String(localized: "无法保存语言模型设置，请重试。")
             }
         }

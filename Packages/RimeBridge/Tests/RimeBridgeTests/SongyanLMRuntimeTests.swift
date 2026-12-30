@@ -267,4 +267,58 @@ final class SongyanLMRuntimeTests: XCTestCase {
             )
         }
     }
+
+    func testEffectiveFailureStatusTable() {
+        let entry: (SongyanLMRuntime.ModelLoadStatus) -> SongyanLMRuntime.ModelLoadFailure = {
+            SongyanLMRuntime.ModelLoadFailure(
+                schemaID: "songyan_pinyin",
+                modelName: "songyan_gram_12m.sygr",
+                status: $0
+            )
+        }
+        let cases:
+            [(
+                SongyanLMRuntime.ModelLoadFailure?,
+                Bool,
+                Bool,
+                SongyanLMRuntime.ModelLoadStatus?
+            )] = [
+                // No receipt (e.g., Full Access off): warn as status 2 if missing or header-invalid.
+                (nil, true, true, nil),
+                (nil, true, false, .damagedOrIncompatible),
+                (nil, false, true, .damagedOrIncompatible),
+                (nil, false, false, .damagedOrIncompatible),
+                // Receipt ok: warn as status 2 if file disappeared or header is now invalid.
+                (entry(.ok), true, true, nil),
+                (entry(.ok), true, false, .damagedOrIncompatible),
+                (entry(.ok), false, true, .damagedOrIncompatible),
+                (entry(.ok), false, false, .damagedOrIncompatible),
+                // Receipt damaged: keep receipt even when header check passes (engine checks more).
+                (entry(.damagedOrIncompatible), true, true, .damagedOrIncompatible),
+                (entry(.damagedOrIncompatible), true, false, .damagedOrIncompatible),
+                (entry(.damagedOrIncompatible), false, true, .damagedOrIncompatible),
+                (entry(.damagedOrIncompatible), false, false, .damagedOrIncompatible),
+                // Receipt unreadable: keep receipt when header passes; upgrade to damaged when missing/invalid.
+                (entry(.unreadable), true, true, .unreadable),
+                (entry(.unreadable), true, false, .damagedOrIncompatible),
+                (entry(.unreadable), false, true, .damagedOrIncompatible),
+                (entry(.unreadable), false, false, .damagedOrIncompatible),
+                // Receipt outOfMemory: keep receipt when header passes; upgrade to damaged when missing/invalid.
+                (entry(.outOfMemory), true, true, .outOfMemory),
+                (entry(.outOfMemory), true, false, .damagedOrIncompatible),
+                (entry(.outOfMemory), false, true, .damagedOrIncompatible),
+                (entry(.outOfMemory), false, false, .damagedOrIncompatible),
+            ]
+        for (receiptEntry, fileExists, fileValid, expected) in cases {
+            XCTAssertEqual(
+                SongyanLMRuntime.effectiveFailureStatus(
+                    receiptEntry: receiptEntry,
+                    fileExists: fileExists,
+                    fileValid: fileValid
+                ),
+                expected,
+                "receipt=\(String(describing: receiptEntry?.status)) exists=\(fileExists) valid=\(fileValid)"
+            )
+        }
+    }
 }
