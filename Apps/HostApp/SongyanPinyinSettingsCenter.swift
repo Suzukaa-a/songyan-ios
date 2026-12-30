@@ -240,7 +240,13 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
             }
             let grammarName =
                 Self.nonEmpty(grammarReceipt?.modelName) ?? currentTier.grammarModelFileName
-            let grammarDirs = [active?.userDataURL, active?.resourceURL].compactMap { $0 }
+            // The keyboard loads the grammar from its own published copy, which can be damaged while
+            // the installation's copy is fine.
+            let published = (try? KeyboardRecipeStore.snapshot()).flatMap {
+                $0.activation.packageID == currentPackageID ? $0.resources : nil
+            }
+            let grammarDirs =
+                published.map { [$0] } ?? [active?.userDataURL, active?.resourceURL].compactMap { $0 }
             let grammarExists: Bool
             let grammarValid: Bool
             if let grammarName {
