@@ -1415,17 +1415,15 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
             )
         }
 
-        if sharedWritesAllowed() {
+        if sharedWritesAllowed(), let status = neuralStatus {
             let receiptSchemaID = sourceSchema.isEmpty ? runningSchema : sourceSchema
-            let failure: SongyanLMRuntime.ModelLoadFailure?
-            if let status = neuralStatus, status.isFailure {
-                failure = SongyanLMRuntime.ModelLoadFailure(
+            let failure: SongyanLMRuntime.ModelLoadFailure? =
+                status.isFailure
+                ? SongyanLMRuntime.ModelLoadFailure(
                     schemaID: receiptSchemaID,
                     modelName: attemptedModelName,
                     status: status)
-            } else {
-                failure = nil
-            }
+                : nil
             _ = OptionPersistenceIO.enqueue {
                 _ = SongyanLMRuntime.recordNeuralFailure(failure, in: dir)
             }
