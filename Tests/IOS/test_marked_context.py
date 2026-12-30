@@ -36,7 +36,8 @@ class MarkedContextProductionTests(unittest.TestCase):
             "observeMarkedEcho", "observeCancelledMarkedEcho", "writeProxy", "updateMarked",
             "commitOverOwnedMarked", "cancelOwnedMarked", "checkDocumentOwnership",
             "writableDocument", "adoptDocument", "adoptChangedDocument", "stillOwns", "abandonDocumentOwnership",
-            "forgetLocalDocumentState", "dispatchCommit", "noteHostTextFinalized",
+            "forgetLocalDocumentState", "dispatchCommit", "joinCommits", "writeCommit",
+            "noteHostTextFinalized",
             "textDidChange", "selectionDidChange", "syncNeuralContext"))
         mark = section(core, "    /// A display-only replacement", "    /// Conservative visibility")
         program = r'''
@@ -435,6 +436,28 @@ nextTurn()
 precondition(burst.pendingMarked == nil && burst.textDocumentProxy.setMarkedCalls == burstCalls + 1)
 precondition(burst.textDocumentProxy.document == burstBefore + "你好x" + burstAfter && burst.clears == 0)
 print("PASS a mark after a commit in the same turn waits for the next turn; a later commit drops it")
+
+// The same batch rule puts a mark typed over a composition before the word it confirms, unless
+// both arrive as one insertion.
+let joined = Subject()
+let joinedBefore = joined.textDocumentProxy.originalBefore
+let joinedAfter = joined.textDocumentProxy.originalAfter
+joined.updateMarked(MarkedComposition(text: "ni"))
+let joinedWritten = joined.joinCommits {
+    precondition(joined.dispatchCommit("你"))
+    joined.updateMarked(nil)
+    return joined.dispatchCommit("，")
+}
+precondition(joinedWritten && joined.textDocumentProxy.insertCalls == 1)
+precondition(joined.textDocumentProxy.document == joinedBefore + "你，" + joinedAfter && joined.clears == 0)
+nextTurn()
+joined.updateMarked(MarkedComposition(text: "hao"))
+precondition(!joined.joinCommits { _ = joined.dispatchCommit("好"); joined.updateMarked(MarkedComposition(text: "a")); return false })
+nextTurn()
+precondition(joined.textDocumentProxy.insertCalls == 2 && joined.pendingMarked?.text == "a")
+joined.identity = UUID()
+precondition(!joined.joinCommits { joined.dispatchCommit("旧") } && joined.textDocumentProxy.insertCalls == 2)
+print("PASS a mark typed over a composition lands after the word, in one insertion")
 
 for change in 0..<4 {
     let external = Subject()

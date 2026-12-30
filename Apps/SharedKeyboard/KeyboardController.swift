@@ -591,6 +591,8 @@ public final class KeyboardController: ObservableObject {
     public var onCommit: ((String) -> Void)?
     /// True means dispatched to a live outlet, not document acceptance.
     public var onDispatchCommit: ((String) -> Bool)?
+    /// Runs an operation whose commits must reach the document as one insertion, in order.
+    public var onJoinCommits: ((() -> Bool) -> Bool)?
     /// Callback when backspace is pressed with an empty composition (the host deletes an already-committed character).
     public var onRequestDeleteBackward: (() -> Void)?
     public var onReadDocumentContext: (() -> String?)?
@@ -833,6 +835,7 @@ public final class KeyboardController: ObservableObject {
         session.retire()
         onCommit = nil
         onDispatchCommit = nil
+        onJoinCommits = nil
         onRequestDeleteBackward = nil
         onReadDocumentContext = nil
         onReplaceLiteralSuffix = nil

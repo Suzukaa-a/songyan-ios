@@ -11,6 +11,8 @@ import OSLog
 public protocol KeyboardPadHost: AnyObject {
     /// False rejects the current operation, including any dependent document edit.
     func dispatchCommit(_ text: String) -> Bool
+    /// Writes everything `operation` commits as one insertion.
+    func joinCommits(_ operation: () -> Bool) -> Bool
     /// Memory-only identity of the writable document; nil while none can be written.
     /// Tools refuse delivery if confirmation changes the target.
     func hostContextIdentifier() -> String?
@@ -898,6 +900,7 @@ public final class KeyboardPadSession: ObservableObject {
         ctrl.onDispatchCommit = { [weak self] text in
             self?.dispatchCommitToHost(text) ?? false
         }
+        ctrl.onJoinCommits = { [weak self] operation in self?.host?.joinCommits(operation) ?? operation() }
         ctrl.onRequestDeleteBackward = { [weak self] in self?.host?.deleteBackward() }
         ctrl.onReadDocumentContext = { [weak self] in
             guard let host = self?.host, host.hostContextIdentifier() != nil else { return nil }

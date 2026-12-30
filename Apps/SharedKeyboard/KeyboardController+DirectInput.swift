@@ -198,8 +198,9 @@ extension KeyboardController {
             lastGlideStrokeLengths.removeAll()
         }
         punctuationCycle.reset()
-        guard !text.isEmpty, confirmReadingTarget() else { return false }
-        let completed = session.insertLiteral(text)
+        guard !text.isEmpty else { return false }
+        let insert = { [self] in confirmReadingTarget() && session.insertLiteral(text) }
+        let completed = onJoinCommits.map { $0(insert) } ?? insert()
         if completed { ambiguityPicker.clear() }
         return completed
     }

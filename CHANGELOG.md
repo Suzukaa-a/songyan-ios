@@ -43,6 +43,7 @@
 ### 修复
 
 - 切回键盘后马上打字，开头的字母或数字可能直接上屏。
+- 拼音还没上屏时输入标点或数字，标点或数字可能跑到字的前面。
 - 部分应用里点按候选词或按空格无法上屏。
 - 在闲鱼等应用里上屏后，光标会跳到最前面。
 - 用松烟拼音打字时，输入框里的光标停在拼音最前面。
@@ -101,6 +102,7 @@
 ### Fixed
 
 - Typing right after returning to the keyboard could insert the first letters or digits directly.
+- Punctuation or a digit typed over pinyin could land before the word.
 - Tapping a suggestion or pressing space did not insert text in some apps.
 - The cursor jumped to the start after inserting text in apps such as Xianyu.
 - The cursor stayed in front of the pinyin while typing with Songyan Pinyin.

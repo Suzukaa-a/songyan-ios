@@ -176,6 +176,10 @@ extension KeyboardViewController {
     }
 
     func updateMarked(_ composition: MarkedComposition?) {
+        if joinedCommit?.isEmpty == false {
+            joinedMarked = composition
+            return
+        }
         deferredMarked = nil
         guard let composition, !composition.text.isEmpty else {
             cancelOwnedMarked()
@@ -462,10 +466,35 @@ extension KeyboardViewController: KeyboardPadHost {
             checkDocumentOwnership()
             return false
         }
-        if commitOverOwnedMarked(text, document: document) {
+        if let held = joinedCommit {
+            joinedCommit = held + text
             session.quickInsert.recordCommitted(text)
             return true
         }
+        guard writeCommit(text, document: document) else { return false }
+        session.quickInsert.recordCommitted(text)
+        return true
+    }
+
+    /// A confirmed word and the mark typed after it are two commits of one turn. The host applies
+    /// the first one's unmark last (see `hostTextFinalizedThisTurn`), which puts the mark before
+    /// the word, so both go in as one insertion.
+    func joinCommits(_ operation: () -> Bool) -> Bool {
+        guard joinedCommit == nil else { return operation() }
+        joinedCommit = ""
+        let completed = operation()
+        let text = joinedCommit ?? ""
+        let marked = joinedMarked
+        joinedCommit = nil
+        joinedMarked = nil
+        guard !text.isEmpty else { return completed }
+        guard let document = writableDocument(), writeCommit(text, document: document) else { return false }
+        if let marked { updateMarked(marked) }
+        return completed
+    }
+
+    private func writeCommit(_ text: String, document: UUID) -> Bool {
+        if commitOverOwnedMarked(text, document: document) { return true }
         cancelOwnedMarked()
         // The payload belongs to `document`; cancelling can find another one.
         guard stillOwns(document) else { return false }
@@ -473,7 +502,6 @@ extension KeyboardViewController: KeyboardPadHost {
         keyboardOnlyComposition = false
         writeProxy { textDocumentProxy.insertText(text) }
         noteHostTextFinalized()
-        session.quickInsert.recordCommitted(text)
         return true
     }
 
