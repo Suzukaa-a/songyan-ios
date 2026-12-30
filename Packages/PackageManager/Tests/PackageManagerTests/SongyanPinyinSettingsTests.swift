@@ -540,6 +540,11 @@ final class SongyanPinyinSettingsTests: XCTestCase {
                 validatedEnabledSchemaIDs: schemaIDs)
         }
 
+        // The recipe's settings file refers to both, and an install refuses a package that lacks them.
+        var packageFiles = basePackageFiles
+        packageFiles["songyan_algebra.yaml"] = Data("fuzzy_empty: []\n".utf8)
+        packageFiles["songyan_symbols.yaml"] = Data("half_shape_paired: {}\n".utf8)
+
         let managedGrammar = SongyanPinyinSettings.PerformanceTier.grammar12mFileName
         let damagedData = Data("damaged-sygr".utf8)
         let damagedURL = root.appendingPathComponent("damaged.sygr")
@@ -549,7 +554,7 @@ final class SongyanPinyinSettingsTests: XCTestCase {
         let lightSettings = SongyanPinyinSettings(performanceTier: .light)
         let initialRecipe = try XCTUnwrap(
             try SongyanPinyinPatch.makeRecipe(schemaIDs: schemaIDs, installGrammarFileName: managedGrammar))
-        var initialFiles = basePackageFiles
+        var initialFiles = packageFiles
         initialFiles[initialRecipe.path] = initialRecipe.source
         initialFiles[SongyanPinyinScheme.settingsFileName] = Data(
             SongyanPinyinPatch.renderSettingsYAML(lightSettings).utf8)
@@ -559,7 +564,7 @@ final class SongyanPinyinSettingsTests: XCTestCase {
             selectedRecipe: try XCTUnwrap(initialRecipe.declaredName),
             arguments: [],
             packageFiles: initialFiles,
-            existingFiles: basePackageFiles,
+            existingFiles: packageFiles,
             packageFileResources: [managedGrammar: damagedResource])
         _ = try await manager.installRecipePlan(
             initialPlan, packageID: "pkg-songyan", schemaID: "songyan_pinyin", deploy: deploy)
@@ -643,7 +648,7 @@ final class SongyanPinyinSettingsTests: XCTestCase {
 
         // The damaged managed grammar file was replaced with the repaired bytes.
         XCTAssertEqual(
-            try Data(contentsOf: afterRepair.userDataURL.appendingPathComponent(managedGrammar)),
+            try Data(contentsOf: afterRepair.resourceURL.appendingPathComponent(managedGrammar)),
             repairedData)
         XCTAssertEqual(snapshotAfterRepair.fileResources[managedGrammar]?.sha256, repairedResource.sha256)
 
@@ -657,7 +662,7 @@ final class SongyanPinyinSettingsTests: XCTestCase {
             encoding: .utf8)
         XCTAssertTrue(flypyCustom.contains("grammar/language: \"custom_flypy\""), flypyCustom)
         XCTAssertEqual(
-            try Data(contentsOf: afterRepair.userDataURL.appendingPathComponent(customGrammar)),
+            try Data(contentsOf: afterRepair.resourceURL.appendingPathComponent(customGrammar)),
             customData)
         XCTAssertEqual(snapshotAfterRepair.fileResources[customGrammar]?.sha256, customResource.sha256)
     }
