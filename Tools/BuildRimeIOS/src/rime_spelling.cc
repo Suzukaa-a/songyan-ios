@@ -42,6 +42,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
@@ -1291,18 +1292,19 @@ extern "C" char* rb_copy_context_metadata_json(uintptr_t session_id) {
   return result;
 }
 
-// Read-only pronunciation metadata for one absolute candidate. NULL means
-// unproven provenance (including sentence/completion/foreign translators), never
-// a guessed reading. The caller retains such candidates in the unfiltered list.
-extern "C" char* rb_copy_candidate_syllables_json(uintptr_t session_id, int index) {
-  if (!session_id || index < 0) return nullptr;
-  auto session = rime::Service::instance().GetSession((rime::SessionId)session_id);
-  if (!session) return nullptr;
-  auto* context = session->context();
-  if (!context || context->composition().empty()) return nullptr;
-  auto root = context->composition().back().GetCandidateAt(index);
-  if (!root) return nullptr;
-  const TokenLabels labels = reading_labels(session.get());
+namespace {
+
+constexpr int kCandidateSyllablesRangeMaxCount = 1024;
+
+// Shared per-candidate pronunciation decoder used by both single-item and
+// batched range queries so provenance rules for ShadowCandidate,
+// UniquifiedCandidate, and completion duplicates stay identical.
+bool encode_candidate_syllables_json(rime::Session* session,
+                                     const rime::an<rime::Candidate>& root,
+                                     const TokenLabels& labels,
+                                     int index,
+                                     std::string* out_json) {
+  if (!session || !root || index < 0 || !out_json) return false;
   std::vector<std::vector<std::string>> paths;
   std::set<std::vector<std::string>> seen;
   bool complete = true;
@@ -1353,7 +1355,7 @@ extern "C" char* rb_copy_candidate_syllables_json(uintptr_t session_id, int inde
     }
     std::vector<std::string> syllables;
     std::string delimiter;
-    if (!decode_highlighted_syllables(session.get(), &syllables, &delimiter, index, item)) {
+    if (!decode_highlighted_syllables(session, &syllables, &delimiter, index, item)) {
       complete = false;
       return false;
     }
@@ -1362,18 +1364,76 @@ extern "C" char* rb_copy_candidate_syllables_json(uintptr_t session_id, int inde
     return true;
   };
   visit(root, root->text());
-  if (paths.empty()) return nullptr;
-  std::string json = std::string("{\"complete\":") + (complete ? "true" : "false") + ",\"paths\":[";
+  if (paths.empty()) return false;
+  out_json->clear();
+  *out_json += std::string("{\"complete\":") + (complete ? "true" : "false") + ",\"paths\":[";
   for (size_t p = 0; p < paths.size(); ++p) {
-    if (p) json += ",";
-    json += "[";
+    if (p) *out_json += ",";
+    *out_json += "[";
     for (size_t i = 0; i < paths[p].size(); ++i) {
-      if (i) json += ",";
-      json += "\"" + json_escape(paths[p][i]) + "\"";
+      if (i) *out_json += ",";
+      *out_json += "\"" + json_escape(paths[p][i]) + "\"";
     }
-    json += "]";
+    *out_json += "]";
   }
-  json += "]}";
+  *out_json += "]}";
+  return true;
+}
+
+}  // namespace
+
+// Read-only pronunciation metadata for one absolute candidate. NULL means
+// unproven provenance (including sentence/completion/foreign translators), never
+// a guessed reading. The caller retains such candidates in the unfiltered list.
+extern "C" char* rb_copy_candidate_syllables_json(uintptr_t session_id, int index) {
+  if (!session_id || index < 0) return nullptr;
+  auto session = rime::Service::instance().GetSession((rime::SessionId)session_id);
+  if (!session) return nullptr;
+  auto* context = session->context();
+  if (!context || context->composition().empty()) return nullptr;
+  auto root = context->composition().back().GetCandidateAt(index);
+  if (!root) return nullptr;
+  const TokenLabels labels = reading_labels(session.get());
+  std::string json;
+  if (!encode_candidate_syllables_json(session.get(), root, labels, index, &json)) {
+    return nullptr;
+  }
+  char* result = static_cast<char*>(malloc(json.size() + 1));
+  if (result) std::memcpy(result, json.c_str(), json.size() + 1);
+  return result;
+}
+
+// Batched read-only pronunciation metadata for [from_index, from_index + count).
+// Resolves the session, active segment, and reading labels once per batch, then
+// encodes a JSON array with one entry per candidate (object or null).
+extern "C" char* rb_copy_candidate_syllables_range_json(uintptr_t session_id,
+                                                        int from_index,
+                                                        int count) {
+  if (!session_id || from_index < 0 || count <= 0 ||
+      count > kCandidateSyllablesRangeMaxCount ||
+      from_index > std::numeric_limits<int>::max() - count) {
+    return nullptr;
+  }
+  auto session = rime::Service::instance().GetSession((rime::SessionId)session_id);
+  if (!session) return nullptr;
+  auto* context = session->context();
+  if (!context || context->composition().empty()) return nullptr;
+  auto& segment = context->composition().back();
+  const TokenLabels labels = reading_labels(session.get());
+
+  std::string json = "[";
+  std::string entry;
+  for (int offset = 0; offset < count; ++offset) {
+    if (offset) json += ",";
+    const int index = from_index + offset;
+    auto root = segment.GetCandidateAt(index);
+    if (root && encode_candidate_syllables_json(session.get(), root, labels, index, &entry)) {
+      json += entry;
+    } else {
+      json += "null";
+    }
+  }
+  json += "]";
   char* result = static_cast<char*>(malloc(json.size() + 1));
   if (result) std::memcpy(result, json.c_str(), json.size() + 1);
   return result;

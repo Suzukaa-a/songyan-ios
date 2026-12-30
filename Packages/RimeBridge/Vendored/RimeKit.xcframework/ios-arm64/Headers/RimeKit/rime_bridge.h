@@ -135,6 +135,11 @@ char* rb_copy_highlighted_spelling(uintptr_t session_id);
 char* rb_copy_highlighted_syllables_json(uintptr_t session_id);
 /* Read-only absolute candidate pronunciations. NULL = unproven; free() JSON {paths:[[...]],complete:bool}. */
 char* rb_copy_candidate_syllables_json(uintptr_t session_id, int index);
+/* Batched read-only absolute candidate pronunciations for [from_index, from_index + count).
+ * Returns a malloc'd JSON array of `count` entries, each either {"complete":bool,"paths":[[...]]}
+ * or null when provenance is unproven or the index is out of range. NULL on invalid bounds
+ * (from_index < 0, count <= 0, count > 1024) or missing session/composition. Caller owns result. */
+char* rb_copy_candidate_syllables_range_json(uintptr_t session_id, int from_index, int count);
 
 /* Runtime display context for the ACTIVE schema, as JSON:
  *   {"capability": { ...keyboard_adapter... } | null,

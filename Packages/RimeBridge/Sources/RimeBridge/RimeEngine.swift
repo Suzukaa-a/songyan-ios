@@ -521,39 +521,49 @@ public final class RimeEngine: @unchecked Sendable {
             // and is page-independent, so every read-only page keeps the schema's
             // own slot labels. Undeclared stays nil; nothing is fabricated.
             let selectMetadata = contextSelectMetadataOnQueue()
-            struct ReadingWire: Decodable {
-                let paths: [[String]]
-                let complete: Bool
+            var entries: [(text: String, comment: String?)] = []
+            entries.reserveCapacity(count)
+            while entries.count < count, api.pointee.candidate_list_next(&iterator) != 0 {
+                entries.append(
+                    (
+                        string(fromC: iterator.candidate.text) ?? "",
+                        iterator.candidate.comment.flatMap { string(fromC: $0) }
+                    ))
             }
-            let readingDecoder = includeReadings ? JSONDecoder() : nil
-            var page: [RimeCandidate] = []
-            page.reserveCapacity(count)
-            while page.count < count {
-                guard api.pointee.candidate_list_next(&iterator) != 0 else { break }
-                let absoluteIndex = fromIndex + page.count
-                var reading: ReadingWire?
-                if let readingDecoder, let json = rb_copy_candidate_syllables_json(session, Int32(absoluteIndex)) {
-                    defer { free(json) }
-                    // Decoding copies every string out before the deferred free.
-                    let bytes = Data(bytesNoCopy: json, count: strlen(json), deallocator: .none)
-                    reading = try? readingDecoder.decode(ReadingWire.self, from: bytes)
-                }
+            let readings = includeReadings ? candidateReadingsOnQueue(fromIndex: fromIndex, count: entries.count) : []
+            let page = entries.enumerated().map { offset, entry in
+                let reading = offset < readings.count ? readings[offset] : nil
                 var selectKey: String?
                 var selectLabel: String?
                 if let metadata = selectMetadata, metadata.pageSize > 0 {
-                    let slot = absoluteIndex % metadata.pageSize
+                    let slot = (fromIndex + offset) % metadata.pageSize
                     selectKey = metadata.selectKey(pageLocalIndex: slot)
                     selectLabel = metadata.selectLabel(pageLocalIndex: slot)
                 }
-                page.append(
-                    RimeCandidate(
-                        text: string(fromC: iterator.candidate.text) ?? "",
-                        comment: iterator.candidate.comment.flatMap { string(fromC: $0) },
-                        readingPaths: reading?.paths, readingsComplete: reading?.complete ?? false,
-                        selectKey: selectKey, selectLabel: selectLabel))
+                return RimeCandidate(
+                    text: entry.text, comment: entry.comment,
+                    readingPaths: reading?.paths, readingsComplete: reading?.complete ?? false,
+                    selectKey: selectKey, selectLabel: selectLabel)
             }
             return page
         }
+    }
+
+    private struct ReadingWire: Decodable {
+        let paths: [[String]]
+        let complete: Bool
+    }
+
+    /// Must run on `queue`. One entry per candidate; nil where the engine cannot prove a reading.
+    /// Asking once per page checks the schema once instead of once per candidate.
+    private func candidateReadingsOnQueue(fromIndex: Int, count: Int) -> [ReadingWire?] {
+        guard count > 0,
+            let json = rb_copy_candidate_syllables_range_json(session, Int32(fromIndex), Int32(count))
+        else { return [] }
+        defer { free(json) }
+        // Decoding copies every string out before the deferred free.
+        let bytes = Data(bytesNoCopy: json, count: strlen(json), deallocator: .none)
+        return (try? JSONDecoder().decode([ReadingWire?].self, from: bytes)) ?? []
     }
 
     /// Must run on `queue`. Read-only schema slot metadata for cross-page
