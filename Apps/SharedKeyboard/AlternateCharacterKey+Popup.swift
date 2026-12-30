@@ -29,15 +29,9 @@ extension AlternateCharacterKey.CharacterButton {
     }
 
     /// Hands this touch to the toolbar's microphone. False leaves the key an ordinary press, so while
-    /// a composition is open a long press still types the key itself. While a recovery card is shown,
-    /// the press is consumed so lifting the finger does not type a letter and discard the draft.
+    /// a composition is open a long press still types the key itself.
     func beginDictation(held: Bool) -> Bool {
         guard let voiceKey else { return false }
-        if voiceKey.remote.isRecovering {
-            cancelPress()
-            consumed = true
-            return true
-        }
         switch voiceKey.press(at: lastLocation, held: held) {
         case .refused: return false
         case .held:

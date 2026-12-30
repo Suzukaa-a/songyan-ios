@@ -2,10 +2,8 @@
 #include "SongyanVoice.h"
 #include "songyan_asr.h"
 #include "songyan_dictation.h"
-#include <cstdio>
 #include <cstring>
 #include <memory>
-#include <new>
 #include <string>
 #include <vector>
 
@@ -39,25 +37,13 @@ struct sy_voice {
 };
 
 extern "C" sy_voice* sy_voice_open(const char* folder, int polish, int spaced, int ending, int keyboard,
-                                  int (*cancelled)(void*), int* status_out) {
-  auto set_status = [status_out](int rc) {
-    if (status_out) *status_out = rc;
-  };
-  set_status(SYM_INVALID);
-  if (!folder) return nullptr;
+                                  int (*cancelled)(void*)) {
   try {
     std::string dir(folder);
     auto voice = std::make_unique<sy_voice>();
-    int rc = sym_aed_open((dir + "/mandarin.syad").c_str(), &voice->model);
-    if (rc != SYM_OK) {
-      set_status(rc);
+    if (sym_aed_open((dir + "/mandarin.syad").c_str(), &voice->model) != SYM_OK ||
+        sym_aed_attach_activity(voice->model, (dir + "/voice.syav").c_str()) != SYM_OK)
       return nullptr;
-    }
-    rc = sym_aed_attach_activity(voice->model, (dir + "/voice.syav").c_str());
-    if (rc != SYM_OK) {
-      set_status(rc);
-      return nullptr;
-    }
     voice->cancelled = cancelled;
     sym_aed_set_cancel_check(voice->model, cancelled, nullptr);
     voice->keyboard = keyboard != 0;
@@ -66,23 +52,13 @@ extern "C" sy_voice* sy_voice_open(const char* folder, int polish, int spaced, i
     if (polish) {
       char error[128]{};
       voice->editor = syasr_postproc_open((dir + "/voice.sypost").c_str(), error, sizeof(error));
-      if (!voice->editor) {
-        // Optional post-processor failed to open: continue with unpolished dictation.
-        std::fprintf(stderr, "songyan_voice: voice.sypost unavailable (%s), continuing unpolished\n", error);
-      }
+      if (!voice->editor) return nullptr;
     }
-    set_status(SYM_OK);
     return voice.release();
-  } catch (const std::bad_alloc&) {
-    set_status(SYM_MEMORY);
-    return nullptr;
   } catch (...) {
-    set_status(SYM_INVALID);
     return nullptr;
   }
 }
-
-extern "C" int sy_voice_has_editor(const sy_voice* voice) { return voice && voice->editor ? 1 : 0; }
 
 extern "C" void sy_voice_close(sy_voice* voice) { delete voice; }
 
@@ -110,14 +86,12 @@ extern "C" int sy_voice_append(sy_voice* voice, const uint8_t* bytes, size_t siz
     const uint32_t seconds = used >= 57 * mib ? 6 : used >= 55 * mib ? 7 : used >= 53 * mib ? 8 : 10;
     const int rc = used <= 40 * mib ? sym_recording_open(voice->model, nullptr, &voice->take)
                                     : sym_recording_open_windowed(voice->model, seconds, &voice->take);
-    if (rc != SYM_OK) return rc;
+    if (rc != SYM_OK) return 0;
     if (voice->review) sym_recording_enable_review(voice->take);
   }
-  return sym_recording_append(voice->take, bytes, size);
-} catch (const std::bad_alloc&) {
-  return SYM_MEMORY;
+  return sym_recording_append(voice->take, bytes, size) == SYM_OK;
 } catch (...) {
-  return SYM_INVALID;
+  return 0;
 }
 
 extern "C" int sy_voice_preview(sy_voice* voice, char* text, size_t capacity,
@@ -145,7 +119,7 @@ extern "C" int sy_voice_finish(sy_voice* voice, char* text, size_t capacity) {
   try {
     if (!voice->take) return 0;
     int n = sym_recording_finish(voice->take, text, capacity - 1);
-    if (n < 0) return n;
+    if (n < 0) return -1;
     if (n && voice->editor) {
       text[n] = 0;
       std::vector<char> edited(capacity);
@@ -156,9 +130,7 @@ extern "C" int sy_voice_finish(sy_voice* voice, char* text, size_t capacity) {
       }
     }
     return n ? voice->show(text, n, capacity) : 0;
-  } catch (const std::bad_alloc&) {
-    return SYM_MEMORY;
   } catch (...) {
-    return SYM_INVALID;
+    return -1;
   }
 }

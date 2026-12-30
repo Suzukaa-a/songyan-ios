@@ -12,8 +12,7 @@ extern "C" {
 typedef struct sy_voice sy_voice;
 /* ending is a SYASR_ENDING value: 0 drops closing punctuation, 1 keeps it on long text, 2 keeps it. */
 sy_voice* sy_voice_open(const char* folder, int polish, int spaced, int ending, int keyboard,
-                        int (*cancelled)(void*), int* status_out);
-int sy_voice_has_editor(const sy_voice* voice);
+                        int (*cancelled)(void*));
 void sy_voice_close(sy_voice* voice);
 void sy_voice_enable_review(sy_voice* voice);
 int sy_voice_append(sy_voice* voice, const uint8_t* bytes, size_t size);

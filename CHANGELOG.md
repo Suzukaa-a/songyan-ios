@@ -26,7 +26,6 @@
 ### 改进
 
 - 语言模型或语法模型无法加载时，设置页会说明原因并提供重试、重新下载或重新导入。
-- 离线听写出错时会说明原因，并留下已经听写的文字，可以「保留草稿」或「重试」。
 - 默认键盘换了新外观。
 - 键盘弹出更快，占用的内存更少。
 - 连续打字时，按下字母键就会显示，不用等松手。
@@ -87,7 +86,6 @@
 ### Improved
 
 - When a language or grammar model fails to load, Settings explains why and offers Retry, Download again, or Import again.
-- When offline dictation fails, it says why and keeps the text so far, with Keep Draft and Retry.
 - The default keyboard has a new look.
 - The keyboard opens faster and uses less memory.
 - While you type a word, letters appear as soon as you press the key, not when you lift your finger.

@@ -74,14 +74,11 @@ public enum Dictation {
         preview: Preview? = nil, collectChoices: Bool
     ) async throws -> VoiceReview {
         try Task.checkCancellation()
-        guard let model = store.current() else { throw VoiceError.unavailable }
-        var openStatus: Int32 = 0
-        guard
+        guard let model = store.current(),
             let engine = sy_voice_open(
                 model.folder.path, model.hasEditor && polish ? 1 : 0, spaced ? 1 : 0, Int32(ending.rawValue),
-                Bundle.main.bundleURL.pathExtension == "appex" ? 1 : 0, { _ in Task.isCancelled ? 1 : 0 },
-                &openStatus)
-        else { throw VoiceError.engine(AsrErrorCode(status: openStatus)) }
+                Bundle.main.bundleURL.pathExtension == "appex" ? 1 : 0, { _ in Task.isCancelled ? 1 : 0 })
+        else { throw VoiceError.unavailable }
         defer { sy_voice_close(engine) }
         if collectChoices { sy_voice_enable_review(engine) }
 
@@ -89,11 +86,11 @@ public enum Dictation {
         var consumedBytes = 0
         for try await chunk in audio {
             try Task.checkCancellation()
-            let appendStatus = chunk.withUnsafeBytes { bytes in
+            let ok = chunk.withUnsafeBytes { bytes in
                 sy_voice_append(engine, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
             }
             try Task.checkCancellation()
-            guard appendStatus == 0 else { throw VoiceError.engine(AsrErrorCode(status: appendStatus)) }
+            guard ok != 0 else { throw VoiceError.invalidAudio }
             consumedBytes += chunk.count
             if let preview, let text = preview.read(engine, consumedBytes: consumedBytes, into: &bytes) {
                 try Task.checkCancellation()
@@ -104,9 +101,9 @@ public enum Dictation {
         guard store.current() == model else { throw VoiceError.unavailable }
         let count = sy_voice_finish(engine, &bytes, bytes.count)
         try Task.checkCancellation()
-        if count < 0 { throw VoiceError.engine(AsrErrorCode(status: count)) }
-        guard let result = String(bytes: bytes.prefix(Int(count)).map { UInt8(bitPattern: $0) }, encoding: .utf8)
-        else { throw VoiceError.engine(.format) }
+        guard count >= 0,
+            let result = String(bytes: bytes.prefix(Int(count)).map { UInt8(bitPattern: $0) }, encoding: .utf8)
+        else { throw VoiceError.recognitionFailed }
         let text = result.trimmingCharacters(in: .whitespacesAndNewlines)
         var choices: [VoiceReview.Choice] = []
         if collectChoices, !text.isEmpty {
