@@ -102,6 +102,9 @@ jobs:
         with:
           path: .local/localization-opencc
           key: ${{ steps.opencc-cache.outputs.cache-primary-key }}
+      - name: Use Simplified Chinese
+        # The package tests check the wording of the development language.
+        run: defaults write -g AppleLanguages -array zh-Hans
       - name: Run tests
         run: Tools/CI/ci.sh ${{ matrix.part }}
       - name: Save Swift build caches
