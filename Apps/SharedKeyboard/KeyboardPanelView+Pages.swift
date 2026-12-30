@@ -448,6 +448,8 @@ extension KeyboardPanelView {
             // drawn by its surface select). It still means that gesture; the kana handler spells
             // the row or moves the composition caret instead of the action becoming an engine key.
             performKana12LayoutAction(action)
+        case .voice:
+            voiceKey.toggle()
         case .code:
             break
         }
@@ -578,7 +580,8 @@ extension KeyboardPanelView {
         switch action.type {
         case .shift:
             keyFeedbackAfterEffect { controller.handleShiftTap() }
-        case .pageSwitch, .languageSwitch, .symbolLock, .symbolLibrary, .clearInput, .layoutPageSwitch:
+        case .pageSwitch, .languageSwitch, .symbolLock, .symbolLibrary, .clearInput, .layoutPageSwitch,
+            .voice:
             performAuthoredPageAction(action, isAlternate: isAlternate)
         case .modeSwitch:
             recordCategoryAction(.cycleLayout)

@@ -190,3 +190,63 @@ public enum EnglishTypoSuggestions {
         return probes
     }
 }
+
+/// Runs English typo fallback probes in bounded cooperative hops so interactive keystrokes
+/// and mode switches can interleave on the serial engine queue without publishing partial repairs.
+public enum EnglishTypoProbeBatch {
+    public enum BatchError: Error { case invalidRequest }
+
+    public static let defaultHopSize = 2
+    public static let maxHopSize = 2
+    public static let repairLimit = 2
+
+    @MainActor
+    public static func resolveRepairs(
+        for word: String,
+        hopSize: Int = defaultHopSize,
+        repairLimit: Int = repairLimit,
+        isCurrent: @MainActor () -> Bool,
+        probeChunk: ([String], Int) async throws -> [String],
+        fetchBucket: (String, Int) async throws -> [String]
+    ) async throws -> [String] {
+        guard hopSize > 0, hopSize <= maxHopSize, repairLimit > 0 else {
+            throw BatchError.invalidRequest
+        }
+        guard isCurrent() else { throw CancellationError() }
+        let probes = EnglishTypoSuggestions.exactEditProbes(for: word)
+        var repairs: [String] = []
+        var seen = Set<String>()
+        var index = 0
+        while index < probes.count, repairs.count < repairLimit {
+            guard isCurrent() else { throw CancellationError() }
+            let end = min(index + hopSize, probes.count)
+            let chunk = Array(probes[index..<end])
+            index = end
+            let remaining = repairLimit - repairs.count
+            let matches = try await probeChunk(chunk, remaining)
+            guard isCurrent() else { throw CancellationError() }
+            for match in matches {
+                guard repairs.count < repairLimit else { break }
+                if seen.insert(match.lowercased()).inserted {
+                    repairs.append(match)
+                }
+            }
+        }
+        if repairs.count < repairLimit {
+            guard isCurrent() else { throw CancellationError() }
+            let bucketPrefix = EnglishTypoSuggestions.bucketPrefix(for: word)
+            let bucketWords = try await fetchBucket(bucketPrefix, EnglishTypoSuggestions.prefixBucketLimit)
+            guard isCurrent() else { throw CancellationError() }
+            for match in EnglishTypoSuggestions.rankPrefixBucket(
+                typed: word, candidates: bucketWords, limit: repairLimit)
+            {
+                guard repairs.count < repairLimit else { break }
+                if seen.insert(match.lowercased()).inserted {
+                    repairs.append(match)
+                }
+            }
+        }
+        guard isCurrent() else { throw CancellationError() }
+        return repairs
+    }
+}

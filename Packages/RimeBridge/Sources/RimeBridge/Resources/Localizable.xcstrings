@@ -20,6 +20,12 @@
             "state": "translated",
             "value": "無法讀取候選，請重新開啟鍵盤再試（起始 %1$@，數量 %2$@）。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to read candidates. Reopen the keyboard and try again (start %1$@, count %2$@)."
+          }
         }
       }
     },
@@ -41,6 +47,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入方案缺少配套檔案，請重新匯入這個輸入方案：%1$@.schema.yaml"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input scheme is missing a required file. Reimport this input scheme: %1$@.schema.yaml"
           }
         }
       }
@@ -64,6 +76,12 @@
             "state": "translated",
             "value": "輸入引擎缺少要用的元件，請重新開啟鍵盤再試：%1$@"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input engine is missing a required component. Reopen the keyboard and try again: %1$@"
+          }
         }
       }
     },
@@ -85,6 +103,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法獲取語法模型的診斷資訊，請稍後再試。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to fetch grammar model diagnostics. Try again later."
           }
         }
       }
@@ -108,6 +132,12 @@
             "state": "translated",
             "value": "「%1$@」這個輸入方式需要語法模型「%2$@」，但當前輸入引擎不支援語法模型。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input method \"%1$@\" requires grammar model \"%2$@\", which the current input engine does not support."
+          }
         }
       }
     },
@@ -129,6 +159,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "找不到語法模型檔案，請重新匯入語法模型。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grammar model file not found. Reimport the grammar model."
           }
         }
       }
@@ -152,6 +188,12 @@
             "state": "translated",
             "value": "「%1$@」語法模型沒能載入，請重新開啟鍵盤再試。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grammar model \"%1$@\" failed to load. Reopen the keyboard and try again."
+          }
         }
       }
     },
@@ -173,6 +215,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "找不到語法模型檔案「%1$@.gram」，或這個路徑不支援，請重新匯入語法模型。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grammar model file \"%1$@.gram\" was not found or its path is not supported. Reimport the grammar model."
           }
         }
       }
@@ -196,6 +244,12 @@
             "state": "translated",
             "value": "語法模型只能為正在使用的輸入方式確認，請重新選擇後再試。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grammar models can only be verified for the active input method. Select it and try again."
+          }
         }
       }
     },
@@ -217,6 +271,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入引擎沒能啟動，請重新開啟鍵盤再試：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input engine failed to start. Reopen the keyboard and try again: %1$@"
           }
         }
       }
@@ -240,6 +300,12 @@
             "state": "translated",
             "value": "輸入已經暫停，請重新開啟鍵盤再試。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input has been paused. Reopen the keyboard and try again."
+          }
         }
       }
     },
@@ -261,6 +327,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入引擎還沒準備好，請稍後再試。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input engine is not ready yet. Try again in a moment."
           }
         }
       }
@@ -284,6 +356,12 @@
             "state": "translated",
             "value": "無法啟用「%1$@」這個輸入方式，請重新選擇。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to enable input method \"%1$@\". Choose it again."
+          }
         }
       }
     },
@@ -305,6 +383,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入方案的配套關係有誤，請重新匯入這個輸入方案：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input scheme has invalid dependencies. Reimport this input scheme: %1$@"
           }
         }
       }
@@ -328,6 +412,12 @@
             "state": "translated",
             "value": "輸入方案的配套依賴超過 256 項，請重新匯入這個輸入方案。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input scheme has more than 256 dependencies. Reimport this input scheme."
+          }
         }
       }
     },
@@ -349,6 +439,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入方案或配套依賴沒能準備好，請重新匯入這個輸入方案：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input scheme or its dependencies could not be prepared. Reimport this input scheme: %1$@"
           }
         }
       }
@@ -372,6 +468,12 @@
             "state": "translated",
             "value": "無法切換到「%1$@」這個輸入方式，請重新選擇。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to switch to input method \"%1$@\". Choose it again."
+          }
         }
       }
     },
@@ -393,6 +495,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "引擎狀態讀取失敗，輸入已暫停；請放棄當前組合並重試。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to read engine state and input was paused. Discard the current composition and try again."
           }
         }
       }
@@ -416,6 +524,12 @@
             "state": "translated",
             "value": "輸入已經停止，請重新開啟鍵盤再試。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input has stopped. Reopen the keyboard and try again."
+          }
         }
       }
     },
@@ -437,6 +551,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "詞庫同步失敗，請稍後再試：%1$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictionary sync failed. Try again later: %1$@"
           }
         }
       }

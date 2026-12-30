@@ -44,6 +44,13 @@ jobs:
         run: xcodebuild -version
       - name: Install shellcheck
         run: brew install shellcheck
+      - name: Install ruff
+        run: |
+          RUFF_VERSION="$(awk -F'"' '/^RUFF_VERSION=/{print $2; exit}' Tools/CI/ci.sh)"
+          test -n "${RUFF_VERSION}"
+          python3 -m venv "${RUNNER_TEMP:-/tmp}/ruff-venv"
+          "${RUNNER_TEMP:-/tmp}/ruff-venv/bin/python" -m pip install --quiet "ruff==${RUFF_VERSION}"
+          echo "${RUNNER_TEMP:-/tmp}/ruff-venv/bin" >> "${GITHUB_PATH}"
       - name: Lint
         run: Tools/CI/ci.sh lint
 
@@ -95,6 +102,9 @@ jobs:
         with:
           path: .local/localization-opencc
           key: ${{ steps.opencc-cache.outputs.cache-primary-key }}
+      - name: Use Simplified Chinese
+        # The package tests check the wording of the development language.
+        run: defaults write -g AppleLanguages -array zh-Hans
       - name: Run tests
         run: Tools/CI/ci.sh ${{ matrix.part }}
       - name: Save Swift build caches

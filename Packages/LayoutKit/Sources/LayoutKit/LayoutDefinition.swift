@@ -21,6 +21,9 @@ public struct LayoutAction: Codable, Equatable, Sendable {
         case kanaModifier
         /// Moves the composition caret left through the engine's own Left key; nothing is typed.
         case cursorLeft
+        /// Dictation: held as the key itself or as its only long-press option, it works like the
+        /// toolbar's microphone. Chosen from a list of options, it starts a hands-free recording.
+        case voice
     }
 
     /// The only page a `.pageSwitch` key may open.
@@ -204,7 +207,7 @@ public struct LayoutAction: Codable, Equatable, Sendable {
                 throw LayoutError.invalid(String(localized: "layout.error.kanaRow", bundle: .module))
             }
         case .shift, .symbolLock, .symbolLibrary, .clearInput, .space, .backspace, .enter, .globe, .kanaModifier,
-            .cursorLeft:
+            .cursorLeft, .voice:
             guard value == nil else {
                 throw LayoutError.invalid(
                     String(localized: "layout.error.functionKeyValue", bundle: .module))

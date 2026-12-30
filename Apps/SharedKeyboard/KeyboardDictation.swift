@@ -7,10 +7,16 @@ enum VoicePreferences {
     static let enabled = "voice.showMicrophone"
     static let polish = "voice.polish"
     static let spaced = "voice.spaceAroundEnglish"
+    static let ending = "voice.ending"
     static let reviewBeforeInsert = "voice.reviewBeforeInsert"
     static var defaults: UserDefaults { KeyboardRecipeStore.sharedDefaults() ?? .standard }
     static var isEnabled: Bool { defaults.bool(forKey: enabled) }
     static var shouldReviewBeforeInsert: Bool { defaults.bool(forKey: reviewBeforeInsert) }
+    /// Messages to a friend rarely end in a full stop; longer text does.
+    static let defaultEnding = Dictation.Ending.long
+    static var endingChoice: Dictation.Ending {
+        (defaults.object(forKey: ending) as? Int).flatMap(Dictation.Ending.init) ?? defaultEnding
+    }
     static var store: VoiceStore? { KeyboardRecipeStore.sharedContainerURL().map(VoiceStore.init(container:)) }
 }
 
@@ -26,6 +32,111 @@ struct VoiceDocument: Sendable {
 
 extension EnvironmentValues {
     @Entry var voiceDocument: VoiceDocument? = nil
+    @Entry var voiceKey: VoiceKey? = nil
+}
+
+/// Lets a key hold the toolbar's microphone, so both show, record and end a take the same way.
+@MainActor
+final class VoiceKeyRemote: ObservableObject {
+    /// The toolbar draws its microphone for the key, also where the user leaves it out.
+    @Published private(set) var isActive = false
+    private weak var button: VoiceButtonView?
+    private var pending: ((VoiceButtonView) -> Void)?
+    private var patience: Task<Void, Never>?
+
+    var isRecording: Bool { button?.isBusy == true }
+    var isRecovering: Bool { button?.isRecovering == true }
+
+    /// The microphone is on screen: a press that asked for it can start.
+    func attach(_ button: VoiceButtonView) {
+        self.button = button
+        guard pending != nil else { return }
+        // The view tree is still being updated here, and starting changes its state.
+        Task { [weak self, weak button] in
+            guard let self, let button, let start = self.pending else { return }
+            self.pending = nil
+            start(button)
+        }
+    }
+
+    func press(at point: CGPoint, held: Bool) {
+        begin { $0.touchDown(at: point, held: held) }
+    }
+
+    func startHandsFree() {
+        begin { _ = $0.accessibilityActivate() }
+    }
+
+    private func begin(_ start: @escaping (VoiceButtonView) -> Void) {
+        isActive = true
+        patience?.cancel()
+        if let button, button.window != nil {
+            start(button)
+            return
+        }
+        pending = start
+        patience = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, !Task.isCancelled, self.pending != nil else { return }
+            self.settle()
+        }
+    }
+
+    func move(to point: CGPoint) { button?.touchMoved(to: point) }
+
+    func release(at point: CGPoint?) {
+        if pending != nil { settle() } else { button?.touchUp(at: point) }
+    }
+
+    func cancel() {
+        if pending != nil {
+            settle()
+        } else if !isRecovering {
+            _ = button?.accessibilityPerformEscape()
+        }
+    }
+
+    /// The take and its message are over.
+    func settle() {
+        pending = nil
+        patience?.cancel()
+        if isActive { isActive = false }
+    }
+}
+
+/// What a dictation key reaches; the panel decides whether a press may start one.
+struct VoiceKey {
+    enum Access {
+        case refused
+        /// The touch belongs to the microphone until it ends.
+        case held
+        /// The page changes to one with a toolbar, so the recording cannot follow this touch.
+        case handsFree
+    }
+    let remote: VoiceKeyRemote
+    let access: @MainActor () -> Access
+    let showToolbar: @MainActor () -> Void
+
+    @MainActor func press(at point: CGPoint, held: Bool) -> Access {
+        guard !remote.isRecovering else { return .refused }
+        let access = access()
+        switch access {
+        case .refused: break
+        case .held: remote.press(at: point, held: held)
+        case .handsFree: toggle()
+        }
+        return access
+    }
+
+    /// Chosen from a list or by VoiceOver: there is no hold to follow.
+    @MainActor func toggle() {
+        guard !remote.isRecovering else { return }
+        if !remote.isRecording {
+            guard access() != .refused else { return }
+            showToolbar()
+        }
+        remote.startHandsFree()
+    }
 }
 
 @MainActor
@@ -88,6 +199,7 @@ struct VoiceToolbarButton: UIViewRepresentable {
     var ink: UIColor = .label
     var accent: UIColor = .systemBlue
     var replacingWord = false
+    var remote: VoiceKeyRemote?
     var onReview: ((PendingVoiceReview) -> Void)?
     var onExpanded: (Bool) -> Void = { _ in }
     @Environment(\.keyboardPanelHostLifetime) private var lifetime
@@ -102,6 +214,7 @@ struct VoiceToolbarButton: UIViewRepresentable {
         button.color = tint
         button.apply(surface: surface, ink: ink, accent: accent)
         button.reduceMotion = context.environment.accessibilityReduceMotion
+        button.remote = remote
     }
     static func dismantleUIView(_ button: VoiceButtonView, coordinator: ()) { button.detach() }
 }
@@ -174,7 +287,7 @@ private final class VoiceCaption: UIView {
 
 final class VoiceButtonView: UIControl {
     private enum Phase {
-        case idle, holding, starting, listening, locked, ending, decoding, notice
+        case idle, holding, starting, listening, locked, ending, decoding, notice, recovery
 
         var compact: Bool { self == .idle }
         var preparing: Bool { self == .holding || self == .starting }
@@ -197,6 +310,14 @@ final class VoiceButtonView: UIControl {
     private var draft: String?
     private var destination: VoiceTarget.Destination?
     private var reviewing = false
+    private var recoveryDraft: String?
+    private var recoverySpaced = false
+    private var recoveryReviewing = false
+    var isBusy: Bool { phase != .idle && phase != .notice }
+    var isRecovering: Bool { phase == .recovery }
+    weak var remote: VoiceKeyRemote? {
+        didSet { if remote !== oldValue, window != nil { remote?.attach(self) } }
+    }
     var replacingWord = false {
         didSet {
             // SwiftUI supplies the role after the button first enters the idle state.
@@ -232,6 +353,10 @@ final class VoiceButtonView: UIControl {
     private let icon = UIImageView()
     private let label = UILabel()
     private let spinner = UIActivityIndicatorView(style: .medium)
+    private let retryButton = UIButton(type: .system)
+    private let keepDraftButton = UIButton(type: .system)
+    private let dismissButton = UIButton(type: .system)
+    private let recoveryReasonLabel = UILabel()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -258,12 +383,49 @@ final class VoiceButtonView: UIControl {
         addSubview(meter)
         addSubview(label)
         addSubview(spinner)
+        configureRecoveryControls()
         show(.idle)
         NotificationCenter.default.addObserver(
             self, selector: #selector(shutdown), name: UIScene.willDeactivateNotification, object: nil)
         NotificationCenter.default.addObserver(
             self, selector: #selector(releaseIdlePage), name: UIApplication.didReceiveMemoryWarningNotification,
             object: nil)
+    }
+
+    private func configureRecoveryControls() {
+        retryButton.setTitle(String(localized: "重试"), for: .normal)
+        retryButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .medium)
+        retryButton.layer.borderWidth = 1
+        retryButton.layer.cornerCurve = .continuous
+        retryButton.clipsToBounds = true
+        retryButton.accessibilityIdentifier = "keyboard.toolbar.voice.retry"
+        retryButton.addTarget(self, action: #selector(retryTapped), for: .touchUpInside)
+
+        keepDraftButton.setTitle(String(localized: "保留草稿"), for: .normal)
+        keepDraftButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
+        keepDraftButton.layer.cornerCurve = .continuous
+        keepDraftButton.clipsToBounds = true
+        keepDraftButton.accessibilityIdentifier = "keyboard.toolbar.voice.keepDraft"
+        keepDraftButton.addTarget(self, action: #selector(keepDraftTapped), for: .touchUpInside)
+
+        dismissButton.setImage(
+            UIImage(
+                systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)),
+            for: .normal)
+        dismissButton.accessibilityLabel = String(localized: "放弃")
+        dismissButton.accessibilityIdentifier = "keyboard.toolbar.voice.dismiss"
+        dismissButton.addTarget(self, action: #selector(dismissRecoveryTapped), for: .touchUpInside)
+
+        recoveryReasonLabel.font = .systemFont(ofSize: 10, weight: .regular)
+        recoveryReasonLabel.lineBreakMode = .byTruncatingTail
+        recoveryReasonLabel.isHidden = true
+        recoveryReasonLabel.isUserInteractionEnabled = false
+        addSubview(recoveryReasonLabel)
+
+        for button in [retryButton, keepDraftButton, dismissButton] {
+            button.isHidden = true
+            addSubview(button)
+        }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -277,6 +439,13 @@ final class VoiceButtonView: UIControl {
         stop.tintColor = accent
         spinner.color = accent
         self.accent = accent
+        retryButton.setTitleColor(ink, for: .normal)
+        retryButton.backgroundColor = fill
+        retryButton.layer.borderColor = ink.withAlphaComponent(0.24).cgColor
+        keepDraftButton.backgroundColor = accent
+        keepDraftButton.setTitleColor(.white, for: .normal)
+        dismissButton.tintColor = ink.withAlphaComponent(0.72)
+        recoveryReasonLabel.textColor = ink.withAlphaComponent(0.68)
     }
 
     override func layoutSubviews() {
@@ -285,7 +454,11 @@ final class VoiceButtonView: UIControl {
         // Centre the expanded control in the part the user can actually see.
         let top = window.map { max(0, -convert(bounds, to: $0).minY) } ?? 0
         let visible = bounds.inset(by: UIEdgeInsets(top: top, left: 0, bottom: 0, right: 0))
-        let height = max(0, min(36, visible.height - 6))
+        let regularHeight = max(0, min(36, visible.height - 6))
+        let height =
+            phase == .recovery
+            ? max(0, min(36, max(regularHeight, min(30, visible.height - 2))))
+            : regularHeight
         let bar = CGRect(x: 0, y: visible.midY - height / 2, width: bounds.width, height: height)
         surface.frame = bar
         surface.layer.cornerRadius = height / 2
@@ -301,6 +474,44 @@ final class VoiceButtonView: UIControl {
         meter.frame = CGRect(x: center.x - 16, y: center.y - 14, width: 32, height: 28)
         stop.frame = CGRect(x: bar.maxX - 30, y: bar.midY - 11, width: 22, height: 22)
         elapsed.frame = CGRect(x: bar.maxX - 54, y: bar.minY, width: 40, height: height)
+
+        if phase == .recovery {
+            let compact = height < 32
+            label.font = .systemFont(ofSize: compact ? 12 : 13, weight: .medium)
+            recoveryReasonLabel.font = .systemFont(ofSize: compact ? 9.5 : 10, weight: .regular)
+            icon.frame = CGRect(x: 10, y: bar.midY - 7, width: 14, height: 14)
+            let buttonHeight = min(26, max(20, height - 8))
+            let buttonY = bar.midY - buttonHeight / 2
+            var cursor = bar.maxX - 6
+            let dismissWidth: CGFloat = 24
+            dismissButton.frame = CGRect(
+                x: cursor - dismissWidth, y: buttonY, width: dismissWidth, height: buttonHeight)
+            cursor -= dismissWidth + 4
+
+            if !keepDraftButton.isHidden {
+                let keepWidth = max(52, ceil(keepDraftButton.intrinsicContentSize.width) + 14)
+                keepDraftButton.frame = CGRect(
+                    x: cursor - keepWidth, y: buttonY, width: keepWidth, height: buttonHeight)
+                keepDraftButton.layer.cornerRadius = buttonHeight / 2
+                cursor -= keepWidth + 4
+            }
+
+            let retryWidth = max(40, ceil(retryButton.intrinsicContentSize.width) + 14)
+            retryButton.frame = CGRect(x: cursor - retryWidth, y: buttonY, width: retryWidth, height: buttonHeight)
+            retryButton.layer.cornerRadius = buttonHeight / 2
+            cursor -= retryWidth + 6
+
+            let textLeft: CGFloat = 28
+            let textWidth = max(0, cursor - textLeft)
+            let draftHeight = ceil(height * 0.52)
+            let reasonHeight = max(0, height - draftHeight - 2)
+            label.frame = CGRect(x: textLeft, y: bar.minY + 1, width: textWidth, height: draftHeight)
+            recoveryReasonLabel.frame = CGRect(
+                x: textLeft, y: bar.minY + draftHeight + 1, width: textWidth, height: reasonHeight)
+            caption.frame = label.frame
+            return
+        }
+
         let right: CGFloat = !stop.isHidden ? 40 : !elapsed.isHidden ? 56 : 14
         let line = CGRect(x: 40, y: bar.minY, width: max(0, bar.width - right - 40), height: height)
         caption.frame = line
@@ -370,6 +581,16 @@ final class VoiceButtonView: UIControl {
         if wasCompact != next.compact { onExpanded(!next.compact) }
         let live = next.live
         let busy = next == .ending || next == .decoding
+        let recovering = next == .recovery
+        isAccessibilityElement = !recovering
+        retryButton.isHidden = !recovering
+        keepDraftButton.isHidden = !recovering || recoveryDraft == nil
+        dismissButton.isHidden = !recovering
+        recoveryReasonLabel.isHidden = !recovering
+        label.textAlignment = recovering ? .left : .center
+        label.font = recovering ? .systemFont(ofSize: 13, weight: .medium) : .preferredFont(forTextStyle: .subheadline)
+        label.adjustsFontSizeToFitWidth = !recovering
+        label.lineBreakMode = recovering ? .byTruncatingTail : .byTruncatingMiddle
         surface.isHidden = next.compact
         if becameReady && !reduceMotion {
             UIView.animate(withDuration: 0.14, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
@@ -381,17 +602,35 @@ final class VoiceButtonView: UIControl {
         }
         meter.isHidden = !live && next != .starting
         icon.isHidden = live || busy
+        let iconName =
+            if recovering {
+                "exclamationmark.triangle.fill"
+            } else if next == .notice {
+                "info.circle"
+            } else {
+                "mic"
+            }
         icon.image = UIImage(
-            systemName: next == .notice ? "info.circle" : "mic",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 18))
-        icon.tintColor = color
+            systemName: iconName,
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: recovering ? 15 : 18))
+        icon.tintColor = recovering ? .systemOrange : color
         icon.alpha = next.preparing ? 0.72 : 1
         if busy { spinner.startAnimating() } else { spinner.stopAnimating() }
         switch next {
-        case .idle: label.text = nil
-        case .notice: label.text = notice
-        case .ending, .decoding: label.text = String(localized: "正在识别，轻点取消")
+        case .idle:
+            label.text = nil
+            recoveryReasonLabel.text = nil
+        case .notice:
+            label.text = notice
+            recoveryReasonLabel.text = nil
+        case .recovery:
+            label.text = recoveryDraft
+            recoveryReasonLabel.text = notice
+        case .ending, .decoding:
+            label.text = String(localized: "正在识别，轻点取消")
+            recoveryReasonLabel.text = nil
         case .holding, .starting, .listening, .locked:
+            recoveryReasonLabel.text = nil
             switch slide {
             case .cancel: label.text = String(localized: "松开取消")
             case .lock: label.text = String(localized: "松开后保持听写")
@@ -420,7 +659,14 @@ final class VoiceButtonView: UIControl {
     }
 
     override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
-        point = touch.location(in: window)
+        touchDown(at: touch.location(in: window))
+    }
+
+    /// Points are in the window: a dictation key passes on its own touch. `held` skips the wait that
+    /// tells a hold from a tap, which a long press has already been through.
+    @discardableResult
+    func touchDown(at location: CGPoint, held: Bool = false) -> Bool {
+        point = location
         switch phase {
         case .ending, .decoding:
             cancelTake()
@@ -431,32 +677,41 @@ final class VoiceButtonView: UIControl {
             cancelTake()
             return false
         case .idle, .notice:
-            start(locked: false)
+            start(locked: false, held: held)
             return true
+        case .recovery:
+            return false
         default: return false
         }
     }
 
-    private func gesture(_ touch: UITouch) -> DictationSlide {
-        let current = touch.location(in: window)
-        return DictationSlide(dx: current.x - point.x, dy: current.y - point.y)
+    private func gesture(_ current: CGPoint) -> DictationSlide {
+        DictationSlide(dx: current.x - point.x, dy: current.y - point.y)
     }
 
     override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
-        let next = gesture(touch)
-        guard next != slide else { return true }
-        slide = next
-        if phase.preparing || phase.live { show(phase) }
+        touchMoved(to: touch.location(in: window))
         return true
     }
 
+    func touchMoved(to location: CGPoint) {
+        let next = gesture(location)
+        guard next != slide else { return }
+        slide = next
+        if phase.preparing || phase.live { show(phase) }
+    }
+
     override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
-        guard let touch else {
+        touchUp(at: touch?.location(in: window))
+    }
+
+    func touchUp(at location: CGPoint?) {
+        guard phase == .holding || phase == .starting || phase == .listening || phase == .locked else { return }
+        guard let location else {
             cancelTake()
             return
         }
-        guard phase == .holding || phase == .starting || phase == .listening || phase == .locked else { return }
-        slide = gesture(touch)
+        slide = gesture(location)
         switch slide {
         case .cancel: cancelTake()
         case .lock:
@@ -474,16 +729,24 @@ final class VoiceButtonView: UIControl {
         }
     }
 
-    override func cancelTracking(with event: UIEvent?) { cancelTake() }
+    override func cancelTracking(with event: UIEvent?) {
+        if phase != .recovery { cancelTake() }
+    }
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil { leaveToolbar() } else { schedulePreparation() }
+        if window == nil {
+            leaveToolbar()
+        } else {
+            schedulePreparation()
+            remote?.attach(self)
+        }
     }
 
     override func accessibilityActivate() -> Bool {
         switch phase {
         case .locked: finish()
         case .idle, .notice: start(locked: true)
+        case .recovery: return false
         default: cancelTake()
         }
         return true
@@ -546,13 +809,14 @@ final class VoiceButtonView: UIControl {
         ring.add(progress, forKey: "hold")
     }
 
-    private func start(locked: Bool) {
-        let duration = 0.14
+    private func start(locked: Bool, held: Bool = false) {
+        let duration = held ? 0 : 0.14
         let deadline = ContinuousClock.now + .seconds(duration)
         change?.cancel()
+        monitor?.cancel()
         warmup?.cancel()
         guard let outlet = target?.destination(), let store = VoicePreferences.store else {
-            end(String(localized: "请先轻点要输入文字的位置。"))
+            end(unavailableNotice)
             return
         }
         destination = outlet
@@ -560,6 +824,7 @@ final class VoiceButtonView: UIControl {
         slide = .normal
         hasAudio = false
         audioBytes = 0
+        recoveryDraft = nil
         elapsed.text = "0:00"
         let token = UUID()
         takeID = token
@@ -568,10 +833,11 @@ final class VoiceButtonView: UIControl {
         // The editor finishes sentences; a replaced word sits in the middle of one.
         let polish = !replacingWord && VoicePreferences.defaults.bool(forKey: VoicePreferences.polish)
         let spaced = VoicePreferences.defaults.bool(forKey: VoicePreferences.spaced)
+        let ending = replacingWord ? .off : VoicePreferences.endingChoice
         reviewing = onReview != nil && VoicePreferences.shouldReviewBeforeInsert
         let collectChoices = reviewing
         show(.holding)
-        if !locked { drawHold(duration: duration) }
+        if !locked, !held { drawHold(duration: duration) }
         let updates = Dictation.Preview { [weak self] text in
             guard let self, self.takeID == token, self.phase == .listening || self.phase == .locked,
                 self.draft != text
@@ -587,8 +853,8 @@ final class VoiceButtonView: UIControl {
         worker = Task { [weak self] in
             do {
                 let result = try await Dictation.recognize(
-                    from: store, polish: polish, spaced: spaced, audio: pipe.stream, preview: updates,
-                    collectChoices: collectChoices)
+                    from: store, polish: polish, spaced: spaced, ending: ending, audio: pipe.stream,
+                    preview: updates, collectChoices: collectChoices)
                 let text = result.text
                 guard let self, self.takeID == token, self.phase == .decoding else { return }
                 guard self.destination?.valid() == true else {
@@ -606,8 +872,11 @@ final class VoiceButtonView: UIControl {
                 }
                 let ok = self.destination?.insert(text) == true
                 self.end(ok ? nil : String(localized: "未能输入文字，请再说一次。"))
+            } catch is CancellationError {
+                return
             } catch {
-                if self?.takeID == token { self?.end(String(localized: "识别失败，请检查语音模型后重试。")) }
+                guard let self, self.takeID == token else { return }
+                self.handleFailure(error, spaced: spaced, reviewing: collectChoices)
             }
         }
         change = Task { [weak self] in
@@ -629,6 +898,16 @@ final class VoiceButtonView: UIControl {
             self.show(.starting)
             self.watch(token)
         }
+    }
+
+    /// The toolbar shows no microphone before dictation is set up; a key can still be pressed.
+    private var unavailableNotice: String {
+        guard case .keyboard = target else { return String(localized: "请先轻点要输入文字的位置。") }
+        if !KeyboardRecipeStore.canWriteSharedContainer {
+            return String(localized: "请为松烟键盘打开「允许完全访问」。")
+        }
+        if !VoicePreferences.isEnabled { return String(localized: "请先在松烟的「语音输入」里打开「离线识别」。") }
+        return String(localized: "请先轻点要输入文字的位置。")
     }
 
     private func watch(_ token: UUID) {
@@ -723,7 +1002,7 @@ final class VoiceButtonView: UIControl {
     }
 
     @objc private func releaseIdlePage() {
-        guard phase == .idle || phase == .decoding || phase == .notice else { return }
+        guard phase == .idle || phase == .decoding || phase == .notice || phase == .recovery else { return }
         warmup?.cancel()
         capture?.close()
         capture = nil
@@ -752,11 +1031,135 @@ final class VoiceButtonView: UIControl {
         target = nil
     }
 
+    private static func errorMessage(for error: Error) -> String {
+        if let voiceError = error as? VoiceError {
+            switch voiceError {
+            case .engine(.io), .engine(.format), .unavailable:
+                return String(localized: "语音模型文件读取失败，请重新导入。")
+            case .engine(.memory):
+                return String(localized: "内存不足，语音识别已停止。")
+            case .engine(.invalid), .engine(.limit), .engine(.noAudio), .engine(.cancelled),
+                .invalidAudio, .recognitionFailed:
+                return String(localized: "识别失败，请重试。")
+            }
+        }
+        return String(localized: "识别失败，请重试。")
+    }
+
+    private static func shortErrorReason(for error: Error) -> String {
+        if let voiceError = error as? VoiceError {
+            switch voiceError {
+            case .engine(.io), .engine(.format), .unavailable:
+                return String(localized: "模型读取失败")
+            case .engine(.memory):
+                return String(localized: "内存不足")
+            case .engine(.invalid), .engine(.limit), .engine(.noAudio), .engine(.cancelled),
+                .invalidAudio, .recognitionFailed:
+                return String(localized: "识别失败")
+            }
+        }
+        return String(localized: "识别失败")
+    }
+
+    private func handleFailure(_ error: Error, spaced: Bool, reviewing: Bool) {
+        let fullMessage = Self.errorMessage(for: error)
+        let keptDraft = draft?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let preserved = keptDraft, !preserved.isEmpty else {
+            end(fullMessage)
+            return
+        }
+        enterRecovery(
+            reason: Self.shortErrorReason(for: error),
+            announcement: "\(fullMessage) \(preserved)",
+            draft: preserved,
+            spaced: spaced,
+            reviewing: reviewing)
+    }
+
+    private func enterRecovery(
+        reason: String, announcement: String, draft preserved: String, spaced: Bool, reviewing: Bool
+    ) {
+        takeID = UUID()
+        preview?.stop()
+        preview = nil
+        draft = nil
+        change?.cancel()
+        monitor?.cancel()
+        worker?.cancel()
+        if hasAudio && (phase == .listening || phase == .locked || phase == .ending) {
+            capture?.discard()
+        } else if capture?.reusable != true {
+            capture?.close()
+            capture = nil
+        }
+        sink?.finish()
+        sink = nil
+        if paused {
+            paused = false
+            destination?.resume()
+        }
+        recoveryDraft = preserved
+        recoverySpaced = spaced
+        recoveryReviewing = reviewing
+        show(.recovery, notice: reason)
+        if UIAccessibility.isVoiceOverRunning {
+            UIAccessibility.post(notification: .announcement, argument: announcement)
+        }
+        let token = takeID
+        monitor = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard let self, self.takeID == token, self.phase == .recovery else { return }
+                if self.window == nil || self.destination?.valid() != true {
+                    self.end(nil)
+                    return
+                }
+            }
+        }
+    }
+
+    @objc private func keepDraftTapped() {
+        guard phase == .recovery, let kept = recoveryDraft, !kept.isEmpty else { return }
+        guard let outlet = destination, outlet.valid() else {
+            loseDestination()
+            return
+        }
+        let useReview = recoveryReviewing
+        let spaced = recoverySpaced
+        monitor?.cancel()
+        monitor = nil
+        if useReview, let onReview {
+            end(nil)
+            let review = VoiceReview(text: kept, choices: [], spaced: spaced)
+            onReview(PendingVoiceReview(review: review, destination: outlet))
+            return
+        }
+        let ok = outlet.insert(kept)
+        end(ok ? nil : String(localized: "未能输入文字，请再说一次。"))
+    }
+
+    @objc private func retryTapped() {
+        guard phase == .recovery else { return }
+        monitor?.cancel()
+        monitor = nil
+        destination = nil
+        recoveryDraft = nil
+        recoverySpaced = false
+        recoveryReviewing = false
+        start(locked: true)
+    }
+
+    @objc private func dismissRecoveryTapped() {
+        guard phase == .recovery else { return }
+        end(nil)
+    }
+
     private func end(_ message: String?) {
         takeID = UUID()
         preview?.stop()
         preview = nil
         draft = nil
+        recoveryDraft = nil
         change?.cancel()
         monitor?.cancel()
         worker?.cancel()

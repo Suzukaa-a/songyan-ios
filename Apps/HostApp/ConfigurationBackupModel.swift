@@ -380,9 +380,7 @@ final class ConfigurationBackupModel: NSObject, ObservableObject {
             await SchemeImportCenter.shared.refresh()
             await DictionaryImportCenter.shared.refresh()
             await KeyboardSelectionCenter.shared.refresh()
-            await FuzzyPinyinCenter.shared.refresh()
             await TypoCorrectionCenter.shared.refresh()
-            await PredictionCenter.shared.refresh()
             await LuaComponentsCenter.shared.refresh()
             NotificationCenter.default.post(name: .keyboardAppearanceChanged, object: nil)
             notice =

@@ -135,6 +135,11 @@ char* rb_copy_highlighted_spelling(uintptr_t session_id);
 char* rb_copy_highlighted_syllables_json(uintptr_t session_id);
 /* Read-only absolute candidate pronunciations. NULL = unproven; free() JSON {paths:[[...]],complete:bool}. */
 char* rb_copy_candidate_syllables_json(uintptr_t session_id, int index);
+/* Batched read-only absolute candidate pronunciations for [from_index, from_index + count).
+ * Returns a malloc'd JSON array of `count` entries, each either {"complete":bool,"paths":[[...]]}
+ * or null when provenance is unproven or the index is out of range. NULL on invalid bounds
+ * (from_index < 0, count <= 0, count > 1024) or missing session/composition. Caller owns result. */
+char* rb_copy_candidate_syllables_range_json(uintptr_t session_id, int from_index, int count);
 
 /* Runtime display context for the ACTIVE schema, as JSON:
  *   {"capability": { ...keyboard_adapter... } | null,
@@ -495,6 +500,9 @@ int rb_last_deploy_state(const rb_engine* engine);
 int rb_lm_load_model(const char* sylm_path);
 void rb_lm_unload_model(void);
 int rb_lm_is_loaded(void);
+/* Why the last load ended as it did; read it before the next load or unload. 0 loaded,
+ * 1 unreadable, 2 damaged or incompatible, 3 out of memory. */
+int rb_lm_last_model_status(void);
 void rb_lm_set_enabled(int enabled);
 void rb_lm_set_prediction_enabled(int enabled);
 void rb_lm_set_pending_keys(int pending_keys);
@@ -503,6 +511,7 @@ void rb_lm_pause_for_dictation(void);
 void rb_lm_trim_memory(void);
 int rb_lm_load_grammar(const char* sygr_path);
 void rb_lm_unload_grammar(void);
+int rb_lm_last_grammar_status(void);
 
 /* ---- SongyanIME (native C++20 two-stage decoder middleware) -------------- */
 

@@ -382,6 +382,16 @@ struct AmbiguityMain {
                 let zhtState = engine.state()
                 let zhtPage = (try? engine.readCandidatePage(fromIndex: 0, count: 16, includeReadings: true)) ?? []
                 let tradGuo = zhtPage.first(where: { $0.text == "國" })
+                // Readings come back for the whole page at once; each must belong to its own candidate.
+                check(
+                    !zhtPage.isEmpty
+                        && zhtPage.indices.allSatisfy { index in
+                            let one = try? engine.readCandidatePage(fromIndex: index, count: 1, includeReadings: true)
+                            return one?.first?.text == zhtPage[index].text
+                                && one?.first?.readingPaths == zhtPage[index].readingPaths
+                                && one?.first?.readingsComplete == zhtPage[index].readingsComplete
+                        },
+                    "a page of readings matches the candidates read one by one")
                 check(
                     tradGuo != nil,
                     "t9 zht 486 produces Traditional 國 (got \(zhtPage.map(\.text)))")

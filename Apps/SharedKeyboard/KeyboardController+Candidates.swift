@@ -196,6 +196,54 @@ extension KeyboardController {
     public func nextPage() { session.nextPage() }
     public func previousPage() { session.previousPage() }
 
+    /// Whether a letter key may type at its press: only into a composition that is already open, at its
+    /// end, with an engine that can take the letter back exactly.
+    public func typesOnPress(_ action: KeyAction) -> Bool {
+        guard !retired, inputUnavailableReason == nil, glideFinishInFlightCount == 0,
+            case .code(let value) = action, value.count == 1, let code = value.first,
+            ("a"..."z").contains(code) || (layout == .phone9 && ("2"..."9").contains(code)),
+            !isEnglishMode, !session.shiftState.isActive
+        else { return false }
+        let shown = session.snapshot
+        guard shown.isComposing, inputLengthWithPending > 0, !shown.isAsciiMode,
+            shown.preeditCaretByte == shown.preedit.utf8.count,
+            ambiguityPicker.phase != .locked
+        else { return false }
+        // Backspace right after a letter is known to restore the composition only for Songyan's own
+        // schemes: others may commit by themselves when a code is full. librime also reopens an earlier
+        // choice when Backspace reaches it, so there nothing may be chosen yet.
+        return (session.engine as? RimeBackend)?.isNativeImeMiddlewareActive == true
+            || (selectedSchemaID.hasPrefix("songyan_") && shown.preeditSelStart == 0)
+    }
+
+    /// Runs `type`, the action of a letter key that is still down, and remembers the input it gives.
+    public func typeOnPress(_ type: () -> Void) {
+        pressedInputLength = inputLengthWithPending + 1
+        type()
+    }
+
+    /// Takes the letter of `typeOnPress` back, unless the composition has changed since.
+    public func takeBackPress() {
+        guard let typed = pressedInputLength else { return }
+        pressedInputLength = nil
+        guard !retired else { return }
+        cancelTier3Trigger()
+        if inputLengthWithPending == typed, session.removeLastPendingCode() { return }
+        session.settlePendingCodes()
+        guard session.snapshot.isComposing, session.snapshot.rawInput.count == typed else { return }
+        if let backend = session.engine as? RimeBackend, backend.isNativeImeMiddlewareActive {
+            _ = backend.bindUserActionToDisplayedNativeGeneration()
+        }
+        session.deleteInComposition()
+    }
+
+    /// Length of the raw input once the queued keys have run.
+    private var inputLengthWithPending: Int {
+        session.pendingCodes.reduce(session.snapshot.rawInput.count) {
+            $0 + ($1 == EngineCodeKeyToken.backspace ? -1 : $1.count)
+        }
+    }
+
     /// Backspace (may be called repeatedly by UI long-press; idempotent):
     ///  - Compact-layout reading filter/composition lock: first undoes the latest choice (there is no separate undo button);
     ///  - English direct input: always delegates to the host to delete committed characters;

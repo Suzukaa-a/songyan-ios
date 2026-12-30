@@ -96,23 +96,38 @@ tracked() {
   git -C "${ROOT}" ls-files -z -- "$@" ':!:Packages/*/Vendored/**'
 }
 
-# FuzzyPinyinState.swift is a template with production code spliced in by its
-# test, so it does not parse on its own.
 swift_sources() {
-  tracked 'Apps/*.swift' 'Packages/*.swift' 'Tools/*.swift' 'Tests/*.swift' \
-    ':!:Tests/IOS/Fixtures/FuzzyPinyinState.swift'
+  tracked 'Apps/*.swift' 'Packages/*.swift' 'Tools/*.swift' 'Tests/*.swift'
 }
 
-# Prefer an installed ruff; otherwise run it through uv or pipx.
+# Pin Ruff so local and CI runs enforce the same lint rules.
+RUFF_VERSION="0.17.6"
+
+# Prefer an installed ruff matching RUFF_VERSION; otherwise run the pinned
+# version through uvx or pipx.
 run_ruff() {
+  local installed_version=""
   if command -v ruff >/dev/null 2>&1; then
-    ruff "$@"
-  elif command -v uvx >/dev/null 2>&1; then
-    uvx ruff "$@"
+    installed_version="$(ruff --version 2>/dev/null | awk 'NR == 1 { print $2 }')"
+    if [[ "${installed_version}" == "${RUFF_VERSION}" ]]; then
+      ruff "$@"
+      return
+    fi
+  fi
+
+  if command -v uvx >/dev/null 2>&1; then
+    uvx "ruff==${RUFF_VERSION}" "$@"
   elif command -v pipx >/dev/null 2>&1; then
-    pipx run ruff "$@"
+    pipx run "ruff==${RUFF_VERSION}" "$@"
+  elif [[ -n "${installed_version}" ]]; then
+    printf 'warning: ruff %s is installed (pinned %s); install ruff==%s, uv, or pipx.\n' \
+      "${installed_version}" "${RUFF_VERSION}" "${RUFF_VERSION}" >&2
+    if [[ -n "${CI:-}" ]]; then
+      return 1
+    fi
+    ruff "$@"
   else
-    missing_tool ruff
+    missing_tool "ruff==${RUFF_VERSION}"
   fi
 }
 

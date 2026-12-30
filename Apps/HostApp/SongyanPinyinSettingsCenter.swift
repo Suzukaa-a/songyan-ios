@@ -726,7 +726,8 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
     }
 
     static func downloadConfirmationMessage(for pending: PendingTierDownload) -> String {
-        let names = pending.missingFiles.map { friendlyModelName(for: $0.fileName) }.joined(separator: "、")
+        let names = InterfacePunctuation.list(
+            pending.missingFiles.map { friendlyModelName(for: $0.fileName) })
         let sizeText = ByteCountFormatter.string(fromByteCount: pending.totalApproxBytes, countStyle: .file)
         return String(localized: "切换到「\(tierTitle(pending.tier))」需要下载\(names)（约 \(sizeText)），是否现在下载？")
     }

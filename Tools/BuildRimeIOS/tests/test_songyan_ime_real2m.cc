@@ -240,6 +240,28 @@ void CheckSpacesWhileTyping(SyImeEngine* eng) {
   }
 }
 
+// A lone initial before full spellings stands for a word of its own. The reading
+// without it can score higher but must not take the first place.
+void CheckOpeningInitial(SyImeEngine* eng) {
+  struct Input { const char* keys; const char* text; const char* preedit; };
+  for (auto input : {Input{"hyongdeya", "好用的呀", "h yong de ya"},
+                     Input{"hchideya", "好吃的呀", "h chi de ya"},
+                     Input{"tbuzhidao", "他不知道", "t bu zhi dao"},
+                     Input{"mguanxi", "没关系", "m guan xi"},
+                     Input{"dbuqi", "对不起", "d bu qi"},
+                     Input{"smeshihou", "什么时候", "s me shi hou"},
+                     Input{"nnihao", "你好", "nni hao"},
+                     Input{"hzongguo", "中国", "hzong guo"}}) {
+    auto fast = TypeAndFastSnap(eng, input.keys);
+    SyImeSnapshot ranked{};
+    assert(syime_rescore_if_current(eng, fast.generation, 0, 24, &ranked) == 1);
+    assert(FindCand(ranked, input.text) == 0);
+    assert(std::string_view(ranked.preedit) == input.preedit);
+    syime_snapshot_free(&ranked);
+    syime_snapshot_free(&fast);
+  }
+}
+
 void CheckKeypadRepairsWithoutModel(SyImeEngine* eng, RimeSessionId sid) {
   assert(syime_bind_rime_session(eng, sid, 1));
   auto choices = TypeAndFastSnap(eng, "68394");
@@ -1077,6 +1099,7 @@ int main() {
 
     assert(syime_bind_rime_session(eng, static_cast<uintptr_t>(sid), /*is_t9=*/0) == 1);
     if (fs::exists(res_dir + "/dicts/songyan_spelling.syki")) CheckSpacesWhileTyping(eng);
+    CheckOpeningInitial(eng);
     if (fs::exists(prebuilt_dir + "/songyan_pinyin.reverse.bin")) {
       auto suggestions = [&](const char* text, int start, int end) {
         char* raw = syime_copy_voice_choices_json(eng, sid, text, start, end, 8);

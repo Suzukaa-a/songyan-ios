@@ -191,6 +191,7 @@ public final class KeyboardController: ObservableObject {
     /// typed past is skipped instead of holding the engine for the next key's decode.
     let liveAmbiguityRead = EngineQueryStamp<UUID>()
     let liveCompositionRevision = EngineQueryStamp<Int>()
+    let liveEnglishQueryID = EngineQueryStamp<UInt64>()
     var ambiguityDebounceTask: Task<Void, Never>?
     /// On-demand Tier-3 typing-pause debounce (100 ms after settled composing input).
     var tier3DebounceTask: Task<Void, Never>?
@@ -199,6 +200,8 @@ public final class KeyboardController: ObservableObject {
     /// Tracks whether the most recent composing edit was a backspace so rapid-backspace LM skips
     /// are flushed after a brief pause even when on-demand Tier-3 is off.
     var lastActionWasBackspace = false
+    /// Length of the raw input with a letter typed at its press, while the finger may still take it back.
+    var pressedInputLength: Int?
 
     // MARK: Post-key completion coalescing state (see KeyboardController+Readings.swift)
 
@@ -395,6 +398,7 @@ public final class KeyboardController: ObservableObject {
     /// Last engine prediction texts the ABC row was built from.
     var englishEnginePredictionTexts: [String] = []
     var englishQueryTask: Task<Void, Never>?
+    var englishQueryGeneration: UInt64 = 0
     var englishProbeSchemaID: String?
     /// The schema ABC queries: the first one the source scheme mounts (or the scheme
     /// itself) that really completes a common English prefix. None = fail closed.
@@ -589,6 +593,8 @@ public final class KeyboardController: ObservableObject {
     public var onCommit: ((String) -> Void)?
     /// True means dispatched to a live outlet, not document acceptance.
     public var onDispatchCommit: ((String) -> Bool)?
+    /// Runs an operation whose commits must reach the document as one insertion, in order.
+    public var onJoinCommits: ((() -> Bool) -> Bool)?
     /// Callback when backspace is pressed with an empty composition (the host deletes an already-committed character).
     public var onRequestDeleteBackward: (() -> Void)?
     public var onReadDocumentContext: (() -> String?)?
@@ -809,6 +815,8 @@ public final class KeyboardController: ObservableObject {
         retired = true
         deferredRailSelection = nil
         englishQueryTask?.cancel()
+        englishQueryTask = nil
+        advanceEnglishQueryID()
         glideGeneration &+= 1
         cancelLiveGlidePreview(revertRimePreview: false)
         glideFinishTask?.cancel()
@@ -829,6 +837,7 @@ public final class KeyboardController: ObservableObject {
         session.retire()
         onCommit = nil
         onDispatchCommit = nil
+        onJoinCommits = nil
         onRequestDeleteBackward = nil
         onReadDocumentContext = nil
         onReplaceLiteralSuffix = nil
@@ -854,7 +863,7 @@ public final class KeyboardController: ObservableObject {
     /// Key-cap action dispatch: the globe key and layout cycling go to the host/upper layer; space/return/backspace follow IME
     /// semantics; digit/symbol keys (`.literal`) go through the common direct-insert entry `insertLiteral`.
     public func handle(_ action: KeyAction) {
-        guard !retired else { return }
+        guard !retired, action != .dictation else { return }
         if glideFinishInFlightCount > 0, action != .switchKeyboard, action != .cycleLayout {
             cancelLiveGlidePreview()
             let expectedGen = glideGeneration
@@ -888,7 +897,7 @@ public final class KeyboardController: ObservableObject {
         guard !retired else { return }
         if let backend = session.engine as? RimeBackend, backend.isNativeImeMiddlewareActive {
             switch action {
-            case .code, .literal, .letterVariant, .switchKeyboard, .cycleLayout:
+            case .code, .literal, .letterVariant, .switchKeyboard, .cycleLayout, .dictation:
                 // Also stops a running rescore: these keys wait for the queued codes to settle.
                 backend.bumpNativeImeGenerationHint()
             case .backspace, .space, .enter:
@@ -907,7 +916,7 @@ public final class KeyboardController: ObservableObject {
             switch action {
             case .code, .literal, .letterVariant, .space, .enter, .backspace:
                 KeyboardPerformanceTrace.beginKeyToHost()
-            case .switchKeyboard, .cycleLayout: break
+            case .switchKeyboard, .cycleLayout, .dictation: break
             }
         #endif
         let endStallWatch = KeyboardStallReport.begin(Self.actionKind(of: action))
@@ -929,13 +938,15 @@ public final class KeyboardController: ObservableObject {
         // first types the space the glide left pending.
         switch action {
         case .backspace, .code, .literal, .letterVariant: break
-        case .switchKeyboard, .cycleLayout, .space, .enter: settleGlideEnglishCommit()
+        case .switchKeyboard, .cycleLayout, .dictation, .space, .enter: settleGlideEnglishCommit()
         }
         switch action {
         case .switchKeyboard:
             onRequestSwitchKeyboard?()
         case .cycleLayout:
             cycleLayout()
+        case .dictation:
+            break
         case .literal(let text):
             insertLiteralKey(text)
         case .space:
@@ -1039,6 +1050,7 @@ public final class KeyboardController: ObservableObject {
         switch action {
         case .switchKeyboard: return "switchKeyboard"
         case .cycleLayout: return "cycleLayout"
+        case .dictation: return "dictation"
         case .literal: return "literal"
         case .space: return "space"
         case .enter: return "enter"

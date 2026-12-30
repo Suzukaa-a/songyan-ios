@@ -165,7 +165,7 @@ extension KeyboardPanelView {
             : (key.longPress ?? []).enumerated().map { index, option in
                 KeyCap(
                     id: "\(id)-ui-option-\(index)", title: option.label,
-                    subtitle: nil, action: .cycleLayout)
+                    subtitle: nil, action: keyAction(option.action))
             }
         let dispatch: (KeyCap) -> Void = { cap in
             if let action = actionMap[cap.id] {
@@ -182,11 +182,11 @@ extension KeyboardPanelView {
                 customTitle: customTitle, subtitle: key.secondaryLabel,
                 tap: { keyFeedbackAfterEffect { controller.handleShiftTap() } },
                 doubleTap: { keyFeedbackAfterEffect { controller.handleShiftDoubleTap() } })
-        } else if key.action.type == .clearInput {
+        } else if key.action.type == .clearInput || key.action.type == .voice {
             AlternateCharacterKey(
                 cap: KeyCap(
                     id: "\(id)-ui", title: definitionUIActionTitle(key),
-                    subtitle: key.secondaryLabel, action: .cycleLayout),
+                    subtitle: key.secondaryLabel, action: keyAction(key.action)),
                 alternates: alternates,
                 longPressDelay: keyLongPressDelay,
                 layoutPicker: languageKeepsMenu,
@@ -194,7 +194,7 @@ extension KeyboardPanelView {
                 onSelect: dispatch
             )
             .accessibilityLabel(definitionUIActionAccessibility(key))
-            .disabled(!controller.snapshot.isComposing)
+            .disabled(controller.snapshot.isComposing == (key.action.type == .voice))
         } else {
             AlternateCharacterKey(
                 cap: KeyCap(
@@ -350,7 +350,8 @@ extension KeyboardPanelView {
                 return nil
             }
             return (
-                KeyCap(id: "\(id)-ui-option-\(index)", title: option.label, action: .cycleLayout), option.action
+                KeyCap(id: "\(id)-ui-option-\(index)", title: option.label, action: keyAction(option.action)),
+                option.action
             )
         }
         // The known phone9 first key cycles punctuation while idle and separates syllables while
@@ -619,7 +620,7 @@ extension KeyboardPanelView {
             guard includeControlOptions else { return nil }
             return KeyCap(
                 id: "\(id)-ui-option-\(index)", title: option.label,
-                action: .cycleLayout)
+                action: keyAction(option.action))
         }
     }
 

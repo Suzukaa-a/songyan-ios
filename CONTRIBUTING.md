@@ -6,7 +6,7 @@ Thanks for helping. Songyan (松烟) is an iOS keyboard built on the RIME engine
 
 - macOS with full Xcode 27 or later (select it with `xcode-select` or `DEVELOPER_DIR`).
 - Python 3.11 or later; the gates and helper scripts use only the standard library.
-- For `make lint`: `shellcheck` (`brew install shellcheck`) and `ruff` (used directly, or through `uvx` or `pipx` when installed). `swift-format` ships with Xcode.
+- For `make lint`: `shellcheck` (`brew install shellcheck`) and pinned `ruff` (used directly when the version matches `RUFF_VERSION` in [Tools/CI/ci.sh](Tools/CI/ci.sh), or through `uvx` or `pipx`). `swift-format` ships with Xcode.
 - To run on a device under your own Apple team, create the git-ignored `Config/Local.xcconfig` and override any of `SONGYAN_BUNDLE_ID`, `SONGYAN_APP_GROUP` and `DEVELOPMENT_TEAM` from [Config/Identity.xcconfig](Config/Identity.xcconfig).
 - The app runs on iOS 17.0 and later. The engine ships only an arm64 simulator slice, so the simulator needs an Apple silicon Mac. The prebuilt engine (`Packages/RimeBridge/Vendored/RimeKit.xcframework`) is committed, so building the app never compiles librime.
 - To rebuild the engine: `Tools/BuildRime` (macOS) and `Tools/BuildRimeIOS` (iOS slices) build librime and its plugins from the sources pinned in `Tools/BuildRime/VERSIONS.env`; `Tools/BuildRimeIOS/scripts/43-build-rimekit.py` builds the XCFramework and `Tools/BuildRimeIOS/scripts/export-rimekit.py` installs it and records its checksums.
@@ -57,8 +57,8 @@ If you cannot run a gate, say so in the pull request and list what remains unver
 
 ## Interface text
 
-- The interface lives in the String Catalogs under [Resources](Resources) and in each package that shows user-visible text, with Simplified Chinese as the source language. Every key also has Traditional Chinese (`zh-Hant`) and Japanese (`ja`) values marked translated. [test_string_catalogs.py](Tests/ProjectStructure/test_string_catalogs.py) checks that coverage, the format placeholders, that Japanese is not the Simplified text left unchanged, and that no new raw Chinese literal appears in production Swift outside a SwiftUI `Text`.
-- `zh-Hant` values are never authored by hand: change `zh-Hans` and run [gen_zh_hant_strings.py](Tools/Localization/gen_zh_hant_strings.py). It converts with the pinned OpenCC 1.1.9 `s2twp` data and the shared Taiwan wording table in [zh-Hant-overrides.json](Tools/Localization/zh-Hant-overrides.json); `--check` compares the committed catalogs. Japanese is written by hand. `make structure` runs the catalog gate.
+- The interface lives in the String Catalogs under [Resources](Resources) and in each package that shows user-visible text, with Simplified Chinese as the source language. Every key also has Traditional Chinese (`zh-Hant`), Japanese (`ja`), and English (`en`) values marked translated. [test_string_catalogs.py](Tests/ProjectStructure/test_string_catalogs.py) checks that coverage, the format placeholders, that Japanese and English are not the Simplified text left unchanged, and that no new raw Chinese literal appears in production Swift outside a SwiftUI `Text`.
+- `zh-Hant` values are never authored by hand: change `zh-Hans` and run [gen_zh_hant_strings.py](Tools/Localization/gen_zh_hant_strings.py). It converts with the pinned OpenCC 1.1.9 `s2twp` data and the shared Taiwan wording table in [zh-Hant-overrides.json](Tools/Localization/zh-Hant-overrides.json); `--check` compares the committed catalogs. Japanese and English are written by hand. `make structure` runs the catalog gate.
 
 ## Code style
 

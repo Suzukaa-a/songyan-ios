@@ -1,10 +1,26 @@
 import CSongyanVoice
 import Foundation
 
-public enum VoiceError: Error, Sendable {
+/// Typed ASR runtime error codes matching native `SYM_*` status values.
+public enum AsrErrorCode: Int32, Error, Sendable, Equatable, CaseIterable {
+    case invalid = -1
+    case io = -2
+    case format = -3
+    case limit = -4
+    case noAudio = -5
+    case memory = -6
+    case cancelled = -7
+
+    public init(status: Int32) {
+        self = AsrErrorCode(rawValue: status) ?? .invalid
+    }
+}
+
+public enum VoiceError: Error, Sendable, Equatable {
     case unavailable
     case invalidAudio
     case recognitionFailed
+    case engine(AsrErrorCode)
 }
 
 public struct VoiceModel: Sendable, Equatable {
@@ -59,10 +75,13 @@ public struct VoiceStore: Sendable {
         do {
             try await unpack(folder)
             let hasEditor = fm.fileExists(atPath: folder.appendingPathComponent("voice.sypost").path)
-            guard let test = sy_voice_open(folder.path, hasEditor ? 1 : 0, 0, 0, nil) else {
+            guard let test = sy_voice_open(folder.path, hasEditor ? 1 : 0, 0, 0, 0, nil, nil) else {
                 throw VoiceError.unavailable
             }
-            sy_voice_close(test)
+            defer { sy_voice_close(test) }
+            if hasEditor && sy_voice_has_editor(test) == 0 {
+                throw VoiceError.unavailable
+            }
             try Task.checkCancellation()
             try Data(id.utf8).write(to: selection, options: .atomic)
             if let old { try? fm.removeItem(at: old.folder) }

@@ -153,6 +153,26 @@ bool MatchesFullSpelling(std::string_view raw, const ImeCandidate& c, InputMode 
   return MatchesSpelledKeys(raw, c.syllable_ids, mode);
 }
 
+// A reading without the opening initial may outscore every reading with it, but
+// the first choice should still spell each key. Leave the shorter one right after.
+void PreferOpeningInitial(std::string_view raw, size_t width, std::vector<ImeCandidate>& ranked) {
+  if (!width || ranked.empty() || ranked.front().syllable_ids.empty()) return;
+  const auto head = [](const ImeCandidate& c) {
+    return SyllableSpelling(InputMode::kPinyin26, c.syllable_ids.front());
+  };
+  const auto rest = raw.substr(width);
+  const auto first = head(ranked.front());
+  if (first[0] != rest[0]) return;
+  // Two swapped keys, such as `hz` for `zh`, use both of them.
+  if (first.size() > 1 && first[1] == raw[0] && !rest.starts_with(first)) return;
+  const auto kept = std::find_if(ranked.begin() + 1, ranked.end(), [&](const ImeCandidate& c) {
+    return c.syllable_ids.size() > 1 && head(c).starts_with(raw.substr(0, width)) &&
+           MatchesSpelledKeys(rest, {c.syllable_ids.begin() + 1, c.syllable_ids.end()},
+                              InputMode::kPinyin26);
+  });
+  if (kept != ranked.end()) std::rotate(ranked.begin(), kept, kept + 1);
+}
+
 void MergeUserAndDictEntries(const std::vector<LexiconEntry>& user_hits,
                              const std::vector<LexiconEntry>& dict_hits,
                              size_t syl_len,
@@ -2004,7 +2024,8 @@ void ImeEngine::DecodeViterbiAndCsw() {
               // Live trailing consonant: let abbrev completion handle it (`duoc` -> `多次`).
             } else {
               const bool is_graze =
-                  !is_dup && ((p > 0 && is_nb(lower_raw[p], lower_raw[p - 1])) ||
+                  !is_dup && (!lattice_.opening_initial || p > lattice_.opening_initial) &&
+                  ((p > 0 && is_nb(lower_raw[p], lower_raw[p - 1])) ||
                               (p + 1 < n && is_nb(lower_raw[p], lower_raw[p + 1])));
               buf.assign(lower_raw, 0, p);
               buf.append(lower_raw, p + 1, std::string::npos);
@@ -2420,6 +2441,8 @@ void ImeEngine::DecodeViterbiAndCsw() {
     }
   }
 
+  PreferOpeningInitial(raw_input_, lattice_.opening_initial, full_span_cands);
+
   // Page-1 ordering (aligned with standard Chinese IME / librime):
   //   - For 1-2 syllable inputs (`wocao`, `bian`, `danshi`, `xianzai`, `zhege`): emit ALL
   //     full-span candidates (up to 12) BEFORE shorter-span single chars / prefix words so
@@ -2823,7 +2846,8 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
       else if (short_word || mixed_pairs) search = SpellingSearch::kWord;
       else if (exact_letters) search = SpellingSearch::kSentenceWithExact;
       extend_fuzzy = fuzzy_sentence && (!top || (!top->is_exact_word && !top->is_csw));
-      if ((config_.enable_typo || initials) && locks_.empty())
+      // The index only holds full spellings, so it would drop a lone initial again.
+      if ((config_.enable_typo || initials) && locks_.empty() && !lattice_.opening_initial)
         matches = lexicon_->LookupSpellings(raw_input_, context,
                                             {generation_, expected_generation}, search);
       if (CurrentGeneration() != expected_generation) return false;
@@ -3438,6 +3462,8 @@ bool ImeEngine::ApplyNeuralRescoring(uint64_t expected_generation) {
     RevisitSentence(batch, slots, {generation_, expected_generation});
     if (CurrentGeneration() != expected_generation) return false;
   }
+
+  PreferOpeningInitial(raw_input_, lattice_.opening_initial, batch);
 
   // Prefixes and special triggers stay in their original slots. No visible
   // state changes until both passes have finished for the same generation.

@@ -19,8 +19,39 @@ extension AlternateCharacterKey.CharacterButton {
     /// here can reach their preference writes.
     func holdDelayElapsed() {
         holdTimer = nil
+        // Alone in the list, dictation needs no choosing: the same hold already speaks.
+        if !layoutPicker, alternates.count == 1, alternates[0].action == .dictation {
+            _ = beginDictation(held: true)
+            return
+        }
         if !opensOnDefaultAlternate { didHold = true }
         showAlternates()
+    }
+
+    /// Hands this touch to the toolbar's microphone. False leaves the key an ordinary press, so while
+    /// a composition is open a long press still types the key itself. While a recovery card is shown,
+    /// the press is consumed so lifting the finger does not type a letter and discard the draft.
+    func beginDictation(held: Bool) -> Bool {
+        guard let voiceKey else { return false }
+        if voiceKey.remote.isRecovering {
+            cancelPress()
+            consumed = true
+            return true
+        }
+        switch voiceKey.press(at: lastLocation, held: held) {
+        case .refused: return false
+        case .held:
+            keyPreview?.hide(for: self, immediately: true)
+            keyPreview = nil
+            KeyRollover.release(self)
+            dictating = true
+            didHold = true
+            return true
+        case .handsFree:
+            cancelPress()
+            consumed = true
+            return true
+        }
     }
 
     /// The popup release uses the one pure policy
@@ -66,6 +97,11 @@ extension AlternateCharacterKey.CharacterButton {
     }
 
     @objc func cancelPress() {
+        if dictating {
+            dictating = false
+            voiceKey?.remote.cancel()
+        }
+        takeBackLetter()
         resetFlickVisual()
         holdTimer?.invalidate()
         holdTimer = nil
@@ -114,6 +150,7 @@ extension AlternateCharacterKey.CharacterButton {
         let keyFrame = convert(bounds, to: host)
         let safe = host.bounds.insetBy(dx: 6, dy: 6)
         guard safe.width >= 48, safe.height >= 48 else { return }
+        takeBackLetter()
         // Keep the fifth choice (four keyboards plus tools) visible above the
         // language key on a standard-height keyboard. Larger lists still scroll;
         // each option retains its 44-point touch target.

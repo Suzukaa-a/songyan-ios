@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sync the speech decoder and optional punctuation editor used by VoiceKit.
-# Usage: Tools/CI/scripts/sync-voice-runtime.sh [--check] /path/to/songyan-lm /path/to/songyan-asr
+# Usage: Tools/CI/scripts/sync-voice-runtime.sh [--check] /path/to/songyan-asr
 set -euo pipefail
 
 check=false
@@ -9,8 +9,7 @@ if [[ ${1:-} == --check ]]; then
     shift
 fi
 
-speech=${1:?missing songyan-lm path}/runtime
-editor=${2:?missing songyan-asr path}/runtime
+source=${1:?missing songyan-asr path}/runtime
 dest=$(cd "$(dirname "$0")/../../.." && pwd)/Packages/VoiceKit/Sources/CSongyanVoice
 
 sync_sources() {
@@ -32,7 +31,7 @@ sync_sources() {
 }
 
 sync_sources "$dest/speech" \
-    "$speech"/include/{songyan_dictation,songyan_inference,songyan_speech}.h \
-    "$speech"/src/{ctc_prefix,english_numerals,mobile_conformer,mobile_features,quantized,speech_internal,speech_routing,speech_utf8}.h \
-    "$speech"/src/{mobile_aed,mobile_audio,mobile_dictation,mobile_transcription,sylm_engine}.cc
-sync_sources "$dest/editor" "$editor/include/songyan_asr.h" "$editor/src/syasr_engine.cc"
+    "$source"/include/{songyan_dictation,songyan_inference,songyan_speech}.h \
+    "$source"/src/{ctc_prefix,english_numerals,mobile_conformer,mobile_features,quantized,speech_internal,speech_routing,speech_utf8}.h \
+    "$source"/src/{mobile_aed,mobile_audio,mobile_dictation,mobile_transcription,sylm_engine}.cc
+sync_sources "$dest/editor" "$source/include/songyan_asr.h" "$source/src/syasr_engine.cc"

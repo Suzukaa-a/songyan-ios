@@ -212,6 +212,66 @@ final class KeypadReadingEngine: EngineBackend, @unchecked Sendable {
     func shutdown() {}
 }
 
+/// Configurable fake engine for exercising English typo fallback hops on EngineOpQueue.
+final class TypoProbeEngine: EngineBackend, @unchecked Sendable {
+    let kind: EngineBackendKind = .demoSimulator("controller-regression")
+    var statusSummary: String { "fixture" }
+    var state = EngineSnapshot()
+    private let lock = NSLock()
+    var exactResponses: [String: [String]] = [:]
+    var bucketResponses: [String: [String]] = [:]
+    var pauseOnQueryIndex: Int?
+    var queryReleaseGate: DispatchSemaphore?
+    var perQueryDelaySeconds: TimeInterval = 0
+    private var pausedAtQuery = false
+    private var recordedPrefixes: [String] = []
+
+    var prefixes: [String] { lock.withLock { recordedPrefixes } }
+    var queryCount: Int { lock.withLock { recordedPrefixes.count } }
+    var queryPaused: Bool { lock.withLock { pausedAtQuery } }
+
+    func setup(sharedDirectory: URL, userDirectory: URL) throws {}
+    func selectSchema(_ schemaID: String) throws { state.schemaID = schemaID }
+    func processKey(_ keyValue: String) throws -> EngineSnapshot { state }
+    func selectCandidate(_ index: Int) throws -> EngineSnapshot { state }
+    func nextPage() throws -> EngineSnapshot { state }
+    func previousPage() throws -> EngineSnapshot { state }
+    func currentSnapshot() -> EngineSnapshot { state }
+    func wordCompletionSchemas(sourceSchemaID: String) throws -> [String] { ["english"] }
+    func wordCompletions(prefix: String, schemaID: String, limit: Int) throws -> [String]? {
+        if prefix == "th" {
+            let custom = lock.withLock { exactResponses["th"] }
+            if custom == nil { return ["the", "this"] }
+        }
+        let (shouldPause, releaseGate, delay, response):
+            (
+                Bool, DispatchSemaphore?, TimeInterval, [String]
+            ) = lock.withLock {
+                recordedPrefixes.append(prefix)
+                let idx = recordedPrefixes.count
+                let pause = pauseOnQueryIndex == idx
+                if pause { pausedAtQuery = true }
+                let result: [String]
+                if let exact = exactResponses[prefix] {
+                    result = exact
+                } else if limit == EnglishTypoSuggestions.prefixBucketLimit, let bucket = bucketResponses[prefix] {
+                    result = bucket
+                } else {
+                    result = []
+                }
+                return (pause, queryReleaseGate, perQueryDelaySeconds, result)
+            }
+        if shouldPause, let releaseGate {
+            precondition(releaseGate.wait(timeout: .now() + 5) == .success, "timed out waiting for release gate")
+        }
+        if delay > 0 {
+            Thread.sleep(forTimeInterval: delay)
+        }
+        return response
+    }
+    func shutdown() {}
+}
+
 /// Commits exactly the candidate text the front end renders at that index. ProbeEngine answers
 /// every selection with a synthetic "c<index>", so it cannot show whether a stale tap commits a
 /// word the user never saw.
@@ -310,6 +370,31 @@ final class SelectionEngine: EngineBackend {
 
 /// Holds code-key work until the test runs it: a deterministic stand-in for the production
 /// engine queue, so a first key is provably still decoding while the next action is handled.
+/// Appends letters and deletes the last one, like the engine at the end of a composition.
+final class LetterEngine: EngineBackend {
+    let kind: EngineBackendKind = .demoSimulator("controller-regression")
+    var statusSummary: String { "fixture" }
+    private(set) var input = ""
+    var caretAtEnd = true
+    private var schemaID = "songyan_quanpin"
+    func setup(sharedDirectory: URL, userDirectory: URL) throws {}
+    func selectSchema(_ schemaID: String) throws { self.schemaID = schemaID }
+    func processKey(_ keyValue: String) throws -> EngineSnapshot {
+        if keyValue == "\u{08}" { input = String(input.dropLast()) } else { input += keyValue }
+        return currentSnapshot()
+    }
+    func selectCandidate(_ index: Int) throws -> EngineSnapshot { currentSnapshot() }
+    func nextPage() throws -> EngineSnapshot { currentSnapshot() }
+    func previousPage() throws -> EngineSnapshot { currentSnapshot() }
+    func currentSnapshot() -> EngineSnapshot {
+        var state = EngineSnapshot(preedit: input, rawInput: input, isComposing: !input.isEmpty)
+        state.schemaID = schemaID
+        state.preeditCaretByte = caretAtEnd ? input.utf8.count : 0
+        return state
+    }
+    func shutdown() {}
+}
+
 final class ManualQueue: EngineWorkQueue {
     private(set) var queued: [@Sendable () -> Void] = []
     func async(_ work: @escaping @Sendable () -> Void) { queued.append(work) }
@@ -887,6 +972,218 @@ final class ManualQueue: EngineWorkQueue {
         controller.retire()
     }
 
+    @MainActor static func englishTypoCooperativeHopsAndInterleaving() async {
+        let engine = TypoProbeEngine()
+        engine.state.schemaID = "source"
+        engine.perQueryDelaySeconds = 0.002
+        let controller = KeyboardController(engine: engine)
+        controller.onDispatchCommit = { _ in true }
+        controller.setInputMode(.english)
+        await eventually("typo probe capability check did not finish") {
+            controller.englishSuggestionsSupported == true
+        }
+
+        // Baseline: a single uninterruptible 30-query block on EngineOpQueue.
+        final class WaitMetrics: @unchecked Sendable {
+            private let lock = NSLock()
+            private var monolithicWait: TimeInterval = 0
+            private var cooperativeWait: TimeInterval = 0
+            private var queriesAtInteractive = 0
+
+            func setMonolithicWait(_ value: TimeInterval) {
+                lock.withLock { monolithicWait = value }
+            }
+
+            func recordCooperative(queries: Int, wait: TimeInterval) {
+                lock.withLock {
+                    queriesAtInteractive = queries
+                    cooperativeWait = wait
+                }
+            }
+
+            func snapshot() -> (queries: Int, cooperativeWait: TimeInterval, monolithicWait: TimeInterval) {
+                lock.withLock { (queriesAtInteractive, cooperativeWait, monolithicWait) }
+            }
+        }
+        let metrics = WaitMetrics()
+        await withCheckedContinuation { (baselineStarted: CheckedContinuation<Void, Never>) in
+            EngineOpQueue.enqueue {
+                baselineStarted.resume()
+                for _ in 0..<29 {
+                    Thread.sleep(forTimeInterval: 0.002)
+                }
+            }
+        }
+        let monolithicStart = CFAbsoluteTimeGetCurrent()
+        await withCheckedContinuation { (baselineDone: CheckedContinuation<Void, Never>) in
+            EngineOpQueue.enqueue {
+                metrics.setMonolithicWait(CFAbsoluteTimeGetCurrent() - monolithicStart)
+                baselineDone.resume()
+            }
+        }
+
+        // Cooperative hops: pause on query #2 (first exact-edit probe in hop 1),
+        // schedule an interactive EngineOpQueue.enqueue task, then release.
+        let releaseGate = DispatchSemaphore(value: 0)
+        engine.pauseOnQueryIndex = 2
+        engine.queryReleaseGate = releaseGate
+        for ch in "zxqvwk" {
+            controller.handle(.code(String(ch)))
+        }
+        await eventually("typo probe hop never started") { engine.queryPaused }
+
+        let cooperativeStart = CFAbsoluteTimeGetCurrent()
+        await withCheckedContinuation { (interactiveDone: CheckedContinuation<Void, Never>) in
+            EngineOpQueue.enqueue {
+                metrics.recordCooperative(
+                    queries: engine.queryCount,
+                    wait: CFAbsoluteTimeGetCurrent() - cooperativeStart)
+                interactiveDone.resume()
+            }
+            releaseGate.signal()
+        }
+
+        let measured = metrics.snapshot()
+        precondition(
+            measured.queries <= 3,
+            "interactive task waited behind \(measured.queries) queries instead of interleaving between hops"
+        )
+        precondition(
+            measured.cooperativeWait < measured.monolithicWait,
+            "cooperative wait \(measured.cooperativeWait)s was not faster than monolithic \(measured.monolithicWait)s"
+        )
+        let expectedTotal = 1 + EnglishTypoSuggestions.exactEditProbes(for: "zxqvwk").count + 1
+        await eventually("cooperative typo hops did not complete") { engine.queryCount == expectedTotal }
+        controller.retire()
+    }
+
+    @MainActor static func englishTypoMidBatchCancellation() async {
+        // 1. Superseding keystroke aborts remaining hops before the next probe runs.
+        do {
+            let engine = TypoProbeEngine()
+            engine.state.schemaID = "source"
+            engine.exactResponses["zxqvwka"] = ["zxqvwka"]
+            let controller = KeyboardController(engine: engine)
+            controller.onDispatchCommit = { _ in true }
+            controller.setInputMode(.english)
+            await eventually("capability probe did not finish") { controller.englishSuggestionsSupported == true }
+            let releaseGate = DispatchSemaphore(value: 0)
+            engine.pauseOnQueryIndex = 2
+            engine.queryReleaseGate = releaseGate
+            for ch in "zxqvwk" {
+                controller.handle(.code(String(ch)))
+            }
+            await eventually("first typo probe did not start") { engine.queryPaused }
+            controller.handle(.code("a"))
+            releaseGate.signal()
+            await eventually("replacement word did not publish") {
+                controller.englishSuggestions == ["zxqvwka"]
+            }
+            precondition(
+                engine.queryCount == 3 && engine.prefixes.last == "zxqvwka",
+                "superseding keystroke must abort remaining typo probes: \(engine.prefixes)")
+            controller.retire()
+        }
+
+        // 2. Switching to Chinese mode (releaseWordSession) aborts remaining hops immediately.
+        do {
+            let engine = TypoProbeEngine()
+            engine.state.schemaID = "source"
+            let controller = KeyboardController(engine: engine)
+            controller.onDispatchCommit = { _ in true }
+            controller.setInputMode(.english)
+            await eventually("capability probe did not finish") { controller.englishSuggestionsSupported == true }
+            let releaseGate = DispatchSemaphore(value: 0)
+            engine.pauseOnQueryIndex = 2
+            engine.queryReleaseGate = releaseGate
+            for ch in "zxqvwk" {
+                controller.handle(.code(String(ch)))
+            }
+            await eventually("first typo probe did not start") { engine.queryPaused }
+            controller.setInputMode(.chinese)
+            releaseGate.signal()
+            try? await EngineOpQueue.async {}
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            precondition(
+                engine.queryCount == 2,
+                "mode switch must abort remaining typo probes before the next probe runs: \(engine.prefixes)")
+            controller.retire()
+        }
+
+        // 3. resetEnglishWord aborts remaining hops immediately.
+        do {
+            let engine = TypoProbeEngine()
+            engine.state.schemaID = "source"
+            let controller = KeyboardController(engine: engine)
+            controller.onDispatchCommit = { _ in true }
+            controller.setInputMode(.english)
+            await eventually("capability probe did not finish") { controller.englishSuggestionsSupported == true }
+            let releaseGate = DispatchSemaphore(value: 0)
+            engine.pauseOnQueryIndex = 2
+            engine.queryReleaseGate = releaseGate
+            for ch in "zxqvwk" {
+                controller.handle(.code(String(ch)))
+            }
+            await eventually("first typo probe did not start") { engine.queryPaused }
+            controller.resetEnglishWord()
+            releaseGate.signal()
+            try? await EngineOpQueue.async {}
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            precondition(
+                engine.queryCount == 2,
+                "resetEnglishWord must abort remaining typo probes before the next probe runs: \(engine.prefixes)")
+            controller.retire()
+        }
+    }
+
+    @MainActor static func englishTypoSuggestionsPreservedInSingleUpdate() async {
+        let engine = TypoProbeEngine()
+        engine.state.schemaID = "source"
+        engine.exactResponses["because"] = ["because"]
+        engine.exactResponses["world"] = ["world"]
+        engine.bucketResponses["hel"] = ["hezo", "hello", "healed", "hell"]
+        let controller = KeyboardController(engine: engine)
+        controller.onDispatchCommit = { _ in true }
+        controller.setInputMode(.english)
+        await eventually("capability probe did not finish") { controller.englishSuggestionsSupported == true }
+
+        // Pause mid-fallback on "helo" to confirm no partial intermediate suggestions publish.
+        let releaseGate = DispatchSemaphore(value: 0)
+        engine.pauseOnQueryIndex = 2
+        engine.queryReleaseGate = releaseGate
+        for ch in "helo" {
+            controller.handle(.code(String(ch)))
+        }
+        await eventually("first typo probe for helo did not start") { engine.queryPaused }
+        precondition(
+            controller.englishSuggestions.isEmpty,
+            "partial intermediate typo results must not publish while hops are running")
+        releaseGate.signal()
+        await eventually("bucket typo repairs did not publish") {
+            controller.englishSuggestions == ["helo", "hell", "hello"]
+        }
+
+        engine.pauseOnQueryIndex = nil
+        engine.queryReleaseGate = nil
+        controller.resetEnglishWord()
+        for ch in "becuase" {
+            controller.handle(.code(String(ch)))
+        }
+        await eventually("transposition typo repair did not publish") {
+            controller.englishSuggestions == ["becuase", "because"]
+        }
+
+        controller.resetEnglishWord()
+        controller.handle(.literal("W"))
+        for ch in "prld" {
+            controller.handle(.code(String(ch)))
+        }
+        await eventually("capitalized neighbor typo repair did not publish") {
+            controller.englishSuggestions == ["Wprld", "World"]
+        }
+        controller.retire()
+    }
+
     @MainActor static func predictionPaging() async {
         let engine = ProbeEngine()
         engine.state = EngineSnapshot(
@@ -1000,6 +1297,59 @@ final class ManualQueue: EngineWorkQueue {
             browsedDocument == "three",
             "a read-only append keeps the same revision, so the older sink must still select: \(browsedDocument)")
         browsed.retire()
+    }
+
+    /// A letter typed at its press leaves the composition exactly as it was when the press turns into
+    /// another gesture, whether the engine has seen the letter yet or not.
+    @MainActor static func lettersTypedAtThePress() async {
+        // Phase 0 takes the letter back before the queue ran it, phase 1 while its result is on the way
+        // to the main thread, phase 2 after it landed.
+        for phase in 0...2 {
+            let engine = LetterEngine()
+            let controller = KeyboardController(engine: engine)
+            precondition(controller.selectedSchemaID.hasPrefix("songyan_"), "fixture must run a Songyan scheme")
+            let queue = ManualQueue()
+            controller.session.codeKeyQueue = queue
+            precondition(!controller.typesOnPress(.code("n")), "the first letter waits for the release")
+            controller.handle(.code("n"))
+            controller.session.settlePendingCodes()
+            precondition(controller.typesOnPress(.code("i")), "a letter joins the open composition at the press")
+            precondition(!controller.typesOnPress(.literal("1")), "only letters type at the press")
+            controller.typeOnPress { controller.handle(.code("i")) }
+            if phase > 0 { queue.runAll() }
+            if phase > 1 { await eventually("the letter did not land") { controller.snapshot.rawInput == "ni" } }
+            controller.takeBackPress()
+            controller.takeBackPress()
+            queue.runAll()
+            await eventually("phase \(phase) left \(engine.input)") {
+                controller.snapshot.rawInput == "n" && controller.session.pendingCodes.isEmpty
+            }
+            precondition(engine.input == "n", "phase \(phase) left \(engine.input)")
+
+            // A letter typed right behind a queued Backspace is still the one taken back.
+            controller.handle(.code("i"))
+            controller.session.settlePendingCodes()
+            controller.handle(.backspace)
+            controller.typeOnPress { controller.handle(.code("h")) }
+            controller.takeBackPress()
+            queue.runAll()
+            await eventually("after a backspace: \(engine.input)") {
+                engine.input == "n" && controller.session.pendingCodes.isEmpty
+            }
+
+            // A composition that changed meanwhile keeps what it holds.
+            controller.typeOnPress { controller.handle(.code("i")) }
+            controller.handle(.code("h"))
+            controller.takeBackPress()
+            controller.session.settlePendingCodes()
+            precondition(engine.input == "nih", "a later letter must not be deleted: \(engine.input)")
+
+            engine.caretAtEnd = false
+            controller.session.refresh()
+            precondition(!controller.typesOnPress(.code("a")), "a letter inside the composition waits")
+            controller.retire()
+            queue.runAll()
+        }
     }
 
     @MainActor static func candidateSinkDuringDecode() async {
@@ -1360,9 +1710,13 @@ final class ManualQueue: EngineWorkQueue {
         t9DigitLongPressIsLiteralNotCode()
         await probeWhileTyping()
         await probeAfterLeavingABC()
+        await englishTypoCooperativeHopsAndInterleaving()
+        await englishTypoMidBatchCancellation()
+        await englishTypoSuggestionsPreservedInSingleUpdate()
         await predictionPaging()
         await staleCandidateSink()
         await candidateSinkDuringDecode()
+        await lettersTypedAtThePress()
         await firstKeyDeferred()
         await markedEchoIsNotCommittedContext()
         changingPrivacyClearsInput()

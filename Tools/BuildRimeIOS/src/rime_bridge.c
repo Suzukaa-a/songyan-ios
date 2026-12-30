@@ -699,7 +699,7 @@ int rb_lm_last_model_status(void) {
 #ifdef RB_WITH_SONGYAN_LM
   return (int)sylm_rime_last_model_status();
 #else
-  return RB_LM_LOAD_NOT_CONFIGURED;
+  return 0;
 #endif
 }
 
@@ -784,7 +784,7 @@ int rb_lm_last_grammar_status(void) {
 #ifdef RB_WITH_SONGYAN_LM
   return (int)sylm_rime_last_grammar_status();
 #else
-  return RB_LM_LOAD_NOT_CONFIGURED;
+  return 0;
 #endif
 }
 

@@ -135,6 +135,11 @@ char* rb_copy_highlighted_spelling(uintptr_t session_id);
 char* rb_copy_highlighted_syllables_json(uintptr_t session_id);
 /* Read-only absolute candidate pronunciations. NULL = unproven; free() JSON {paths:[[...]],complete:bool}. */
 char* rb_copy_candidate_syllables_json(uintptr_t session_id, int index);
+/* Batched read-only absolute candidate pronunciations for [from_index, from_index + count).
+ * Returns a malloc'd JSON array of `count` entries, each either {"complete":bool,"paths":[[...]]}
+ * or null when provenance is unproven or the index is out of range. NULL on invalid bounds
+ * (from_index < 0, count <= 0, count > 1024) or missing session/composition. Caller owns result. */
+char* rb_copy_candidate_syllables_range_json(uintptr_t session_id, int from_index, int count);
 
 /* Runtime display context for the ACTIVE schema, as JSON:
  *   {"capability": { ...keyboard_adapter... } | null,
@@ -491,18 +496,12 @@ int rb_last_deploy_state(const rb_engine* engine);
 
 /* ---- SongyanLM (.sylm) and Songyan Grammar (.sygr) ---- */
 
-#define RB_LM_LOAD_OK 0
-#define RB_LM_LOAD_NOT_CONFIGURED 1
-#define RB_LM_LOAD_FILE_NOT_FOUND 2
-#define RB_LM_LOAD_IO_OR_MMAP_FAILED 3
-#define RB_LM_LOAD_INVALID_HEADER_OR_CORRUPT 4
-#define RB_LM_LOAD_UNSUPPORTED_VERSION 5
-#define RB_LM_LOAD_OUT_OF_MEMORY 6
-
 /* All rb_lm_* calls must be serialized on the engine queue. */
 int rb_lm_load_model(const char* sylm_path);
 void rb_lm_unload_model(void);
 int rb_lm_is_loaded(void);
+/* Why the last load ended as it did; read it before the next load or unload. 0 loaded,
+ * 1 unreadable, 2 damaged or incompatible, 3 out of memory. */
 int rb_lm_last_model_status(void);
 void rb_lm_set_enabled(int enabled);
 void rb_lm_set_prediction_enabled(int enabled);

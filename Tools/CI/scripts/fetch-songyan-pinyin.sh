@@ -4,7 +4,7 @@
 #
 # Usage: Tools/CI/scripts/fetch-songyan-pinyin.sh [--refresh]
 #   The cached archive is reused only while it matches the latest release's SHA256SUMS.txt.
-#   When the checksum cannot be fetched, a valid cached archive is used with a warning.
+#   When the checksum cannot be fetched, a valid cached archive is used with a warning; CI fails.
 # Env:
 #   SONGYAN_PINYIN_ZIP   Optional local zip path to use instead of downloading.
 #   SONGYAN_PINYIN_URL   Override download URL (default: latest GitHub Release asset).
@@ -67,6 +67,10 @@ EXPECTED_SHA=""
 if [[ -z "${SONGYAN_PINYIN_URL:-}" ]]; then
   EXPECTED_SHA="$(curl --fail --location --silent --retry 2 --connect-timeout 10 --max-time 30 \
     "${DEFAULT_URL%/*}/SHA256SUMS.txt" | awk '$2 ~ /songyan-pinyin\.zip$/ {print $1; exit}' || true)"
+fi
+if [[ -n "${CI:-}" && -z "${SONGYAN_PINYIN_URL:-}" && -z "${EXPECTED_SHA}" ]]; then
+  echo "[fetch-songyan-pinyin] could not fetch the published checksum; refusing an unverified archive" >&2
+  exit 1
 fi
 
 sha256_of() { shasum -a 256 "$1" | awk '{print $1}'; }

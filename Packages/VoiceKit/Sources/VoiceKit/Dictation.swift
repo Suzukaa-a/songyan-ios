@@ -6,6 +6,11 @@ public enum Dictation {
     public static let sampleRate = 16_000
     public typealias Recording = AsyncThrowingStream<Data, Error>
 
+    /// Whether dictated text keeps its closing punctuation. The values are the runtime's own.
+    public enum Ending: Int, CaseIterable, Sendable {
+        case off, long, on
+    }
+
     /// Each recording has its own preview. Stop it on release so the last
     /// microphone packets and final pass need not wait for a speculative pass.
     public final class Preview: Sendable {
@@ -65,15 +70,18 @@ public enum Dictation {
     /// Starts opening the model on touch-down. The capture source starts producing
     /// mono PCM16 only after the hold is confirmed and stops before finishing.
     public static func recognize(
-        from store: VoiceStore, polish: Bool, spaced: Bool = false, audio: Recording, preview: Preview? = nil,
-        collectChoices: Bool
+        from store: VoiceStore, polish: Bool, spaced: Bool = false, ending: Ending = .on, audio: Recording,
+        preview: Preview? = nil, collectChoices: Bool
     ) async throws -> VoiceReview {
         try Task.checkCancellation()
-        guard let model = store.current(),
+        guard let model = store.current() else { throw VoiceError.unavailable }
+        var openStatus: Int32 = 0
+        guard
             let engine = sy_voice_open(
-                model.folder.path, model.hasEditor && polish ? 1 : 0, spaced ? 1 : 0,
-                Bundle.main.bundleURL.pathExtension == "appex" ? 1 : 0, { _ in Task.isCancelled ? 1 : 0 })
-        else { throw VoiceError.unavailable }
+                model.folder.path, model.hasEditor && polish ? 1 : 0, spaced ? 1 : 0, Int32(ending.rawValue),
+                Bundle.main.bundleURL.pathExtension == "appex" ? 1 : 0, { _ in Task.isCancelled ? 1 : 0 },
+                &openStatus)
+        else { throw VoiceError.engine(AsrErrorCode(status: openStatus)) }
         defer { sy_voice_close(engine) }
         if collectChoices { sy_voice_enable_review(engine) }
 
@@ -81,11 +89,11 @@ public enum Dictation {
         var consumedBytes = 0
         for try await chunk in audio {
             try Task.checkCancellation()
-            let ok = chunk.withUnsafeBytes { bytes in
+            let appendStatus = chunk.withUnsafeBytes { bytes in
                 sy_voice_append(engine, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
             }
             try Task.checkCancellation()
-            guard ok != 0 else { throw VoiceError.invalidAudio }
+            guard appendStatus == 0 else { throw VoiceError.engine(AsrErrorCode(status: appendStatus)) }
             consumedBytes += chunk.count
             if let preview, let text = preview.read(engine, consumedBytes: consumedBytes, into: &bytes) {
                 try Task.checkCancellation()
@@ -96,9 +104,9 @@ public enum Dictation {
         guard store.current() == model else { throw VoiceError.unavailable }
         let count = sy_voice_finish(engine, &bytes, bytes.count)
         try Task.checkCancellation()
-        guard count >= 0,
-            let result = String(bytes: bytes.prefix(Int(count)).map { UInt8(bitPattern: $0) }, encoding: .utf8)
-        else { throw VoiceError.recognitionFailed }
+        if count < 0 { throw VoiceError.engine(AsrErrorCode(status: count)) }
+        guard let result = String(bytes: bytes.prefix(Int(count)).map { UInt8(bitPattern: $0) }, encoding: .utf8)
+        else { throw VoiceError.engine(.format) }
         let text = result.trimmingCharacters(in: .whitespacesAndNewlines)
         var choices: [VoiceReview.Choice] = []
         if collectChoices, !text.isEmpty {

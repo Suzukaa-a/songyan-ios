@@ -46,6 +46,8 @@ struct AlternateCharacterKey: UIViewRepresentable {
     @Environment(\.keyboardInputLanguage) private var inputLanguage
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.keyboardPopupSurface) private var popupSurface
+    @Environment(\.voiceKey) private var voiceKey
+    @Environment(\.keyboardPressTyping) private var pressTyping
     let cap: KeyCap
     let alternates: [KeyCap]
     var longPressDelay: TimeInterval = 0.35
@@ -98,6 +100,8 @@ struct AlternateCharacterKey: UIViewRepresentable {
         let button = CharacterButton(frame: .zero)
         button.appearance = appearance
         button.popupSurface = popupSurface
+        button.voiceKey = voiceKey
+        button.pressTyping = pressTyping
         button.hostLifetime = hostLifetime
         button.accessibilityIdentifier = accessibilityID
         button.configure(
@@ -118,6 +122,8 @@ struct AlternateCharacterKey: UIViewRepresentable {
 
     func updateUIView(_ button: CharacterButton, context: Context) {
         button.appearance = appearance
+        button.voiceKey = voiceKey
+        button.pressTyping = pressTyping
         button.popupSurface = popupSurface
         button.hostLifetime = hostLifetime
         button.accessibilityIdentifier = accessibilityID
@@ -170,6 +176,12 @@ struct AlternateCharacterKey: UIViewRepresentable {
         var layoutCheckmarks: [Int: UIImageView] = [:]
         var scrollTimer: CADisplayLink?
         weak var popupSurface: UIView?
+        var voiceKey: VoiceKey?
+        var pressTyping: KeyboardPressTyping?
+        /// The key's letter was typed at the press; any gesture that types something else takes it back.
+        private var typedOnPress = false
+        /// The toolbar's microphone has this touch until it ends.
+        var dictating = false
         var popupHostSize = CGSize.zero
         weak var popupHost: UIView?
         /// A popup *cell* index (blind-drag space), not an alternate index.
@@ -507,9 +519,9 @@ struct AlternateCharacterKey: UIViewRepresentable {
             if letterGroup.count > 1 {
                 accessibilityLabel = letterGroup.joined(separator: " ")
                 let described = zip(letterGroup, groupHints).compactMap { letter, hint in
-                    hint.map { "\(letter)：\($0)" }
+                    hint.map { InterfacePunctuation.labeled(letter, $0) }
                 }
-                accessibilityValue = described.isEmpty ? nil : described.joined(separator: "，")
+                accessibilityValue = described.isEmpty ? nil : InterfacePunctuation.clauses(described)
                 if !self.letterSwipe.isEmpty, alternates.isEmpty, accessibilityHintOverride == nil {
                     accessibilityHint = String(localized: "向左或向右滑动可输入对应的字母，也可使用辅助功能操作")
                 }
@@ -943,10 +955,17 @@ struct AlternateCharacterKey: UIViewRepresentable {
         func commitRolloverPress() {
             guard popup == nil, !didHold, !didSwipeUp, !didLetterSwipe, !slidOff,
                 isHighlighted, joinsRollover, let cap
-            else { return }
+            else {
+                // Its letter has to go now: after the second finger's key it would no longer be the last.
+                takeBackLetter()
+                return
+            }
             let origin = touchLocalOrigin
+            let typed = typedOnPress
+            typedOnPress = false
             cancelPress()
             consumed = true
+            if typed { return }
             recordTouchOffset(for: cap, at: origin)
             onSelect?(cap)
         }
@@ -959,6 +978,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
             lastLocation = touch.location(in: window)
             layoutHoldOrigin = lastLocation
             touchOrigin = lastLocation
+            if cap?.action == .dictation, beginDictation(held: false) { return true }
             letterTracker = letterSwipe.isEmpty ? nil : LetterSwipeTracker(letterCount: letterSwipe.count)
             if joinsRollover { KeyRollover.hold(self) }
             showKeyPreviewIfNeeded()
@@ -970,11 +990,36 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 holdTimer = timer
                 RunLoop.main.add(timer, forMode: .common)
             }
+            typeOnPress()
             return true
+        }
+
+        /// While something is being typed, a letter acts on the press: waiting for the release adds the
+        /// whole time the finger rests on the key to every letter. The first letter still waits, because
+        /// a hold or a flick on an idle keyboard types a digit and the letter would flash in the field.
+        /// So do a key whose hold is dictation and VoiceOver, which has no press of its own.
+        private func typeOnPress() {
+            guard let cap, let pressTyping, !layoutPicker, !UIAccessibility.isVoiceOverRunning,
+                !(alternates.count == 1 && alternates[0].action == .dictation),
+                pressTyping.isAllowed(cap.action)
+            else { return }
+            recordTouchOffset(for: cap, at: touchLocalOrigin)
+            typedOnPress = true
+            pressTyping.onType { onSelect?(cap) }
+        }
+
+        func takeBackLetter() {
+            guard typedOnPress else { return }
+            typedOnPress = false
+            pressTyping?.onTakeBack()
         }
 
         override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
             lastLocation = touch.location(in: window)
+            if dictating {
+                voiceKey?.remote.move(to: lastLocation)
+                return true
+            }
             if slidOff || consumed { return true }
             // A merged key picks a letter sideways and flicks vertically, whichever way the finger
             // first goes clearly: a swipe that locked ignores vertical travel, and a flick past the
@@ -1047,6 +1092,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 keyPreview?.hide(for: self, immediately: true)
                 keyPreview = nil
                 KeyRollover.release(self)
+                takeBackLetter()
                 isHighlighted = false
                 slidOff = true
             }
@@ -1066,7 +1112,12 @@ struct AlternateCharacterKey: UIViewRepresentable {
 
         override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
             let selected: KeyCap?
-            if consumed {
+            if dictating {
+                dictating = false
+                voiceKey?.remote.release(at: touch?.location(in: window))
+                cancelPress()
+                return
+            } else if consumed {
                 consumed = false
                 cancelPress()
                 return
@@ -1148,6 +1199,12 @@ struct AlternateCharacterKey: UIViewRepresentable {
             // Record the touch-down point (matching rollover and Android) so lift drift toward the
             // next key does not skew the spatial typo model.
             let localPt = touchLocalOrigin
+            if typedOnPress, popup == nil, let selected, selected == cap {
+                // The press typed this key's own letter, and the release confirms it.
+                typedOnPress = false
+                cancelPress()
+                return
+            }
             let recordable = (popup == nil && !didSwipeUp && !didLetterSwipe && !slidOff && !exitedDownward)
             cancelPress()
             if let selected {
@@ -1378,6 +1435,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 holdTimer?.invalidate()
                 holdTimer = nil
                 KeyRollover.release(self)
+                takeBackLetter()
             }
             if changed {
                 swipeChoice = tracker.choice

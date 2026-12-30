@@ -432,6 +432,19 @@ extension EnvironmentValues {
     }
 }
 
+/// Lets a letter key type at its press instead of its release (`KeyboardController.typesOnPress`).
+struct KeyboardPressTyping {
+    let isAllowed: @MainActor (KeyAction) -> Bool
+    /// Runs the key's own action as a letter that can still be taken back.
+    let onType: @MainActor (() -> Void) -> Void
+    /// The press became another gesture: its letter goes before anything else is typed.
+    let onTakeBack: @MainActor () -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var keyboardPressTyping: KeyboardPressTyping? = nil
+}
+
 /// Holding Delete and sliding left marks text to delete on release; off by default.
 public enum KeyboardDeleteSwipePreferences {
     public static let key = "keyboard.deleteSwipeSelect.v1"

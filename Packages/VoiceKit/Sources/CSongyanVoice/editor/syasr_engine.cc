@@ -1058,8 +1058,10 @@ class ThreadPool {
     task_fn_ = &fn;
     task_total_ = total;
     remaining_.store(n_threads_ - 1, std::memory_order_release);
-    gen_.fetch_add(1, std::memory_order_release);
-    if (sleeping_.load(std::memory_order_acquire) > 0) {
+    // Paired with the seq_cst operations of a worker going to sleep: either this sees the sleeper or the
+    // worker sees the new generation. Release and acquire alone allow neither, and the worker sleeps on.
+    gen_.fetch_add(1, std::memory_order_seq_cst);
+    if (sleeping_.load(std::memory_order_seq_cst) > 0) {
       std::lock_guard<std::mutex> lk(mu_);
       cv_start_.notify_all();
     }
@@ -1095,8 +1097,8 @@ class ThreadPool {
       }
       if (cur == seen_gen) {
         std::unique_lock<std::mutex> lk(mu_);
-        sleeping_.fetch_add(1, std::memory_order_acq_rel);
-        cv_start_.wait(lk, [this, seen_gen]() { return gen_.load(std::memory_order_acquire) != seen_gen; });
+        sleeping_.fetch_add(1, std::memory_order_seq_cst);
+        cv_start_.wait(lk, [this, seen_gen]() { return gen_.load(std::memory_order_seq_cst) != seen_gen; });
         sleeping_.fetch_sub(1, std::memory_order_acq_rel);
         cur = gen_.load(std::memory_order_acquire);
       }
@@ -6383,6 +6385,40 @@ std::string format_dictation(std::string_view input, bool spaced) {
   return out;
 }
 
+// Length of text without its closing punctuation. The point of U.S. or a.m. is part of the word.
+size_t without_ending(std::string_view s) {
+  static constexpr std::string_view marks[] = {"。", "，", "？", "！", "：", "；", "、", "…", "．",
+                                               ".", ",", "?", "!", ":", ";", " "};
+  for (;;) {
+    const auto mark = std::find_if(std::begin(marks), std::end(marks), [&](auto m) { return s.ends_with(m); });
+    if (mark == std::end(marks)) return s.size();
+    if (*mark == ".") {
+      const auto word = s.substr(0, s.size()-1);
+      if (word.size() > 2 && ascii_letter(word.back()) && word[word.size()-2] == '.' &&
+          ascii_letter(word[word.size()-3]))
+        return s.size();
+    }
+    s.remove_suffix(mark->size());
+  }
+}
+
+// Chinese characters and words, the way a reader counts how long a message is.
+size_t count_words(std::string_view s) {
+  size_t count = 0;
+  for (size_t i = 0; i < s.size();) {
+    if (han_lead(s, i)) {
+      ++count;
+      i += (uint8_t(s[i]) >= 0xf0) ? 4 : 3;
+    } else if (ascii_letter(s[i]) || ascii_digit(s[i])) {
+      ++count;
+      while (i < s.size() && (ascii_letter(s[i]) || ascii_digit(s[i]) || s[i] == '\'' || s[i] == '.')) ++i;
+    } else {
+      ++i;
+    }
+  }
+  return count;
+}
+
 std::string run_sypost_on_ids(
     const syasr_model& model,
     const syasr_postproc* pp,
@@ -6446,6 +6482,16 @@ size_t syasr_postproc_apply(
 
 size_t syasr_format_dictation(const char* input_utf8, int spaced, char* out_utf8, size_t out_cap) {
   return write_out_string(input_utf8 ? format_dictation(input_utf8, spaced != 0) : std::string(), out_utf8, out_cap);
+}
+
+size_t syasr_trim_ending(char* text_utf8, size_t length, int ending) {
+  if (!text_utf8 || ending == SYASR_ENDING_ON) return length;
+  constexpr size_t kShortMessage = 15;
+  const std::string_view text(text_utf8, length);
+  if (ending == SYASR_ENDING_LONG && count_words(text) > kShortMessage) return length;
+  const size_t kept = without_ending(text);
+  if (kept < length) text_utf8[kept] = 0;
+  return kept;
 }
 
 size_t syasr_session_get_last_token_conf(

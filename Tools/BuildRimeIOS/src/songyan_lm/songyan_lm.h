@@ -18,12 +18,9 @@ extern "C" {
 #define SYLM_LOAD_STATUS_DEFINED
 typedef enum sylm_load_status {
   SYLM_LOAD_OK = 0,
-  SYLM_LOAD_NOT_CONFIGURED = 1,
-  SYLM_LOAD_FILE_NOT_FOUND = 2,
-  SYLM_LOAD_IO_OR_MMAP_FAILED = 3,
-  SYLM_LOAD_INVALID_HEADER_OR_CORRUPT = 4,
-  SYLM_LOAD_UNSUPPORTED_VERSION = 5,
-  SYLM_LOAD_OUT_OF_MEMORY = 6,
+  SYLM_LOAD_UNREADABLE = 1,
+  SYLM_LOAD_CORRUPT_OR_INCOMPATIBLE = 2,
+  SYLM_LOAD_OUT_OF_MEMORY = 3,
 } sylm_load_status_t;
 #endif
 
@@ -40,7 +37,7 @@ typedef struct sylm_hypothesis {
   float score;
 } sylm_hypothesis_t;
 
-/* Load an INT8 .sylm model via read-only mmap (by path or open POSIX fd). Returns NULL on error. */
+/* Load an INT8/INT4 .sylm model via read-only mmap (by path or open POSIX fd). Returns NULL on error. */
 SYLM_API sylm_model_t* sylm_model_load_mmap(const char* path);
 SYLM_API sylm_model_t* sylm_model_load_mmap_ex(const char* path, sylm_load_status_t* out_status);
 SYLM_API sylm_model_t* sylm_model_load_fd(int fd);

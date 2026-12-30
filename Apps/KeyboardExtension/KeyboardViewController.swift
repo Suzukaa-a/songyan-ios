@@ -165,6 +165,9 @@ class KeyboardViewController: UIInputViewController {
     /// as typed text. Such a mark waits in `deferredMarked` for the next turn.
     var hostTextFinalizedThisTurn = false
     var deferredMarked: MarkedComposition?
+    /// Commits held by `joinCommits`, and the composition that belongs after them.
+    var joinedCommit: String?
+    var joinedMarked: MarkedComposition?
     var proxyContext: ProxyDocumentContext {
         ProxyDocumentContext(
             before: textDocumentProxy.documentContextBeforeInput,

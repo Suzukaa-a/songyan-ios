@@ -193,8 +193,7 @@ public struct AppearanceDocument: Codable, Equatable, Identifiable, Sendable {
         }
         guard let declared = source["formatVersion"] as? Int, supportedFormatVersions.contains(declared) else {
             throw AppearanceError(
-                String(
-                    format: String(localized: "appearance.error.unsupportedVersion", bundle: .module), "1、2"))
+                String(localized: "appearance.error.unsupportedVersion", bundle: .module))
         }
         // Known fields are kept, unknown fields rejected; nested content is validated by each package's strict decoding.
         var payload: [String: Any] = [:]

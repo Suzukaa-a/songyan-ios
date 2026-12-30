@@ -74,6 +74,27 @@ final class LuaComponentsCenter: ObservableObject {
         return schemas.isEmpty ? nil : SourceRow(packageID: packageID, name: name, schemas: schemas)
     }
 
+    private struct PublishedSnapshot: Sendable {
+        let packageID: String
+        let revision: String
+        let keyboard: PublishedKeyboard?
+    }
+
+    nonisolated private static func publishedSnapshot(
+        from snapshot: KeyboardRecipeStore.Snapshot?
+    ) -> PublishedSnapshot? {
+        guard let snapshot else { return nil }
+        let activation = snapshot.activation
+        guard case .userScheme = activation.kind,
+            let packageID = activation.packageID,
+            let schemaID = activation.selectedSchemaID ?? activation.requiredSchemaIDs.first
+        else { return nil }
+        let keyboard = activation.selectedLayout.map {
+            PublishedKeyboard(schemaID: schemaID, layout: $0, board: activation.selectedBoard)
+        }
+        return PublishedSnapshot(packageID: packageID, revision: activation.revision, keyboard: keyboard)
+    }
+
     // MARK: - Apply
 
     func setEnabled(_ enabled: Bool, component: LuaComponents.Component, schema: SchemaRow, source: SourceRow) {
@@ -87,14 +108,14 @@ final class LuaComponentsCenter: ObservableObject {
             defer { working = false }
             do {
                 let published = try await KeyboardResourceReadQueue.async {
-                    PredictionCenter.context(from: try KeyboardRecipeStore.snapshot(selectedOnly: true))
+                    Self.publishedSnapshot(from: try KeyboardRecipeStore.snapshot(selectedOnly: true))
                 }
                 let imports = SchemeImportCenter.shared
-                let outcome = try await imports.applyLuaComponents(
+                let previousRevision = try await imports.applyLuaComponents(
                     packageID: source.packageID, schemaID: schema.id,
                     baseline: schema.state.baseline, disabled: disabled)
                 if let published, published.packageID == source.packageID,
-                    outcome.previousRevision == published.revision,
+                    previousRevision == published.revision,
                     let keyboard = published.keyboard
                 {
                     _ = try await imports.performAddKeyboard(packageID: source.packageID, keyboard: keyboard)
@@ -119,13 +140,13 @@ extension SchemeImportCenter {
     func applyLuaComponents(
         packageID: String, schemaID: String, baseline: [String: [String]],
         disabled: Set<String>
-    ) async throws -> PredictionOutcome {
+    ) async throws -> String {
         let result = try await applyManagedPatch(
             packageID: packageID, message: String(localized: "正在保存…"),
             plan: { context in
                 guard !LuaComponents.userOwnsSetting(customYAML: context.snapshot.files[schemaID + ".custom.yaml"])
                 else {
-                    throw RecipeInstallError.invalidResource(String(localized: "此输入方式的Lua 功能由方案配置决定"))
+                    throw RecipeInstallError.invalidResource(String(localized: "此输入方式的 Lua 功能由方案配置决定"))
                 }
                 let recipe = try LuaComponents.make(schemaID: schemaID, baseline: baseline, disabled: disabled)
                 return ManagedPatchPlan(recipe: recipe, change: ())
@@ -147,7 +168,7 @@ extension SchemeImportCenter {
                     throw RecipeInstallError.deployment(String(localized: "Lua 功能配置读取不一致：输入方式「\(schemaID)」"))
                 }
             })
-        return PredictionOutcome(changed: true, previousRevision: result.previousRevision)
+        return result.previousRevision
     }
 }
 
@@ -158,7 +179,7 @@ struct LuaComponentsView: View {
     var body: some View {
         List {
             if center.sources.isEmpty {
-                Text(center.loading ? String(localized: "正在读取…") : String(localized: "已安装的输入方案未包含Lua 功能。"))
+                Text(center.loading ? String(localized: "正在读取…") : String(localized: "已安装的输入方案未包含 Lua 功能。"))
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if center.working {

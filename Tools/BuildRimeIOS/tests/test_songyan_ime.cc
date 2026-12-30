@@ -1584,6 +1584,34 @@ void Test22_RepairedRowKeepsTheTypedSyllables() {
   std::printf("[PASS] Test22_RepairedRowKeepsTheTypedSyllables\n");
 }
 
+void Test23_OpeningInitialStaysInTheReading() {
+  auto lex = std::make_shared<InMemoryImeLexicon>();
+  const auto mode = InputMode::kPinyin26;
+  lex->AddWord(mode, {"hao"}, "好", -4.f);
+  lex->AddWord(mode, {"zhong"}, "中", -4.f);
+  lex->AddWord(mode, {"guo"}, "国", -4.f);
+  lex->AddWord(mode, {"zhong", "guo"}, "中国", -2.f);
+  lex->AddWord(mode, {"yong"}, "用", -1.f);
+  lex->AddWord(mode, {"de"}, "的", -1.f);
+  lex->AddWord(mode, {"ya"}, "呀", -1.f);
+  ImeEngine eng(lex);
+  assert(eng.ConfigureForSchema("songyan_pinyin", false));
+  assert(eng.InputString("hyongdeya"));
+  auto s = eng.GetSnapshot(0, 8);
+  assert(FindCand(s, "好用的呀") == 0 && FindCand(s, "用的呀") == 1);
+  assert(s.preedit == "h yong de ya");
+  // A repeated key and two swapped keys are still slips.
+  eng.Clear();
+  assert(eng.InputString("yyongdeya"));
+  s = eng.GetSnapshot(0, 8);
+  assert(FindCand(s, "用的呀") == 0);
+  eng.Clear();
+  assert(eng.InputString("hzongguo"));
+  s = eng.GetSnapshot(0, 8);
+  assert(FindCand(s, "中国") == 0);
+  std::printf("[PASS] Test23_OpeningInitialStaysInTheReading\n");
+}
+
 }  // namespace
 
 int main() {
@@ -1614,6 +1642,7 @@ int main() {
   Test20_ExactPinyinWordEnding();
   Test21_RepeatedHomophoneChoice();
   Test22_RepairedRowKeepsTheTypedSyllables();
+  Test23_OpeningInitialStaysInTheReading();
   std::printf("ALL SONGYAN_IME TESTS PASSED.\n");
   return 0;
 }
