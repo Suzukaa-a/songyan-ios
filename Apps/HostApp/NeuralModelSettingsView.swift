@@ -124,10 +124,11 @@ struct NeuralModelSettingsView: View {
                     }
                     .disabled(busy)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button(String(localized: "删除"), role: .destructive) {
+                        Button(String(localized: "删除")) {
                             guard !busy else { return }
                             pendingDeleteModel = model
                         }
+                        .tint(.red)
                         .disabled(busy)
                     }
                 }
@@ -196,12 +197,8 @@ struct NeuralModelSettingsView: View {
             Button(String(localized: "取消"), role: .cancel) {
                 pendingDeleteModel = nil
             }
-        } message: { model in
-            if settings.activeModel == model.name {
-                Text("删除后会从本机永久移除该模型文件，并关闭当前正在使用的语言模型。")
-            } else {
-                Text("删除后会从本机永久移除该模型文件，无法恢复。")
-            }
+        } message: { _ in
+            Text("模型文件会被删除；如果正在使用，打字时会停用它。")
         }
         .fileImporter(
             isPresented: $showingImporter,
