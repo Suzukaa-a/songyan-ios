@@ -768,7 +768,8 @@ struct GrammarModelManagementView: View {
         let allBoundPaths = Set(boundPathsBySchema.values)
 
         func inspectFile(at relativePath: String) -> (exists: Bool, valid: Bool) {
-            let fileURL = grammarDirs
+            let fileURL =
+                grammarDirs
                 .map { $0.appendingPathComponent(relativePath) }
                 .first { FileManager.default.fileExists(atPath: $0.path) }
             guard let fileURL else { return (false, false) }
