@@ -113,4 +113,40 @@ final class LocalQuickContentTests: XCTestCase {
         }
         XCTAssertEqual(try LocalQuickContentStore(directory: url).read().phrases.count, 20)
     }
+
+    func testPhraseMatchesFullPinyinAndInitialsWithoutShortcut() {
+        let phrase = CommonPhrase(text: "稍后回复你")
+        XCTAssertTrue(phrase.matches(""))
+        XCTAssertTrue(phrase.matches("稍后"))
+        XCTAssertTrue(phrase.matches("shaohou"))
+        XCTAssertTrue(phrase.matches("huifu"))
+        XCTAssertTrue(phrase.matches("shhf"))
+        XCTAssertTrue(phrase.matches("shhfn"))
+        XCTAssertTrue(phrase.matches("ＳＨＡＯＨＯＵ"))
+        XCTAssertTrue(phrase.matches("ＳＨＨＦ"))
+        XCTAssertFalse(phrase.matches("xyz"))
+    }
+
+    func testPhraseMatchesMixedChineseDigitsPunctuationAndShortcut() {
+        let address = CommonPhrase(text: "稍后把地址发给你：北京市朝阳区建国路88号")
+        XCTAssertTrue(address.matches("shaohou"))
+        XCTAssertTrue(address.matches("jianguolu88"))
+        XCTAssertTrue(address.matches("jgl88"))
+        XCTAssertTrue(address.matches("88"))
+        XCTAssertFalse(address.matches("99"))
+
+        let phone = CommonPhrase(text: "联系电话：138-0013-8000", shortcut: "dh")
+        XCTAssertTrue(phone.matches("138"))
+        XCTAssertTrue(phone.matches("138-0013"))
+        XCTAssertTrue(phone.matches("lxdh"))
+        XCTAssertTrue(phone.matches("lianxidianhua"))
+        XCTAssertTrue(phone.matches("dh"))
+        XCTAssertTrue(phone.matches("ＤＨ"))
+
+        let email = CommonPhrase(text: "我的邮箱：alice@example.com")
+        XCTAssertTrue(email.matches("@"))
+        XCTAssertTrue(email.matches("alice@"))
+        XCTAssertTrue(email.matches("wdyx"))
+        XCTAssertTrue(email.matches("youxiang"))
+    }
 }

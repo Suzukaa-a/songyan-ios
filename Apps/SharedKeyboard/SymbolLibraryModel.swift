@@ -8,6 +8,12 @@ import QuickContentKit
 /// Search state is independent of the Chinese composition: this model holds no controller/session reference.
 @MainActor
 public final class SymbolLibraryModel: ObservableObject {
+    /// Active page of the 3-row internal search keypad.
+    public enum SearchKeypadMode: Equatable, Sendable {
+        case letters
+        case numeric
+    }
+
     /// Query key (the exact interface for a host-injected external search action; the internal keyboard uses it too).
     public enum SearchKey: Equatable, Sendable {
         /// Appends characters (may be several; whitespace and newlines are dropped). Chinese can be injected too; matching is by name.
@@ -34,6 +40,8 @@ public final class SymbolLibraryModel: ObservableObject {
     @Published public private(set) var selectedCategory: String?
     /// Whether the internal ASCII query keyboard is shown (inside the panel only, not a resident bottom key).
     @Published public private(set) var searchKeyboardVisible = false
+    /// Active mode of the internal search keypad (resets to letters when search closes).
+    @Published public private(set) var searchKeypadMode: SearchKeypadMode = .letters
 
     @Published public private(set) var storeDirectory: URL?
     @Published public private(set) var isLoading = true
@@ -152,13 +160,20 @@ public final class SymbolLibraryModel: ObservableObject {
         }
     }
 
+    /// Switches the internal search keypad between lowercase letters and digits/punctuation.
+    public func toggleSearchKeypadMode() {
+        searchKeypadMode = searchKeypadMode == .letters ? .numeric : .letters
+    }
+
     /// Entered from a panel search action: opens the internal query keyboard.
     public func beginSearch() { searchKeyboardVisible = true }
 
-    /// Leaves search: clears the query buffer and hides the query keyboard (back to category browsing; the composition is untouched).
+    /// Leaves search: clears the query buffer, hides the query keyboard, and restores the letter
+    /// keypad mode (back to category browsing; the composition is untouched).
     public func endSearch() {
         query = ""
         searchKeyboardVisible = false
+        searchKeypadMode = .letters
     }
 
     public var isSearching: Bool { !query.isEmpty }

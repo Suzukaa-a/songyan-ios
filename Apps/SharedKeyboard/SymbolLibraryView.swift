@@ -294,7 +294,7 @@ public struct SymbolLibraryView: View {
 
     private var queryPlaceholder: String {
         if !model.query.isEmpty { return model.query }
-        if section == "phrases" { return String(localized: "输入搜索词") }
+        if section == "phrases" { return String(localized: "输入拼音、数字或搜索词") }
         return String(localized: "输入拼音或名称，例如 jiantou")
     }
 
@@ -543,25 +543,36 @@ public struct SymbolLibraryView: View {
 
     // MARK: Internal ASCII query keyboard (appears inside the panel, not a resident bottom key)
 
-    private static let keypadRows: [[String]] = [
+    private static let letterKeypadRows: [[String]] = [
         ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
         ["a", "s", "d", "f", "g", "h", "j", "k", "l"],
         ["z", "x", "c", "v", "b", "n", "m"],
     ]
 
+    private static let numericKeypadRows: [[String]] = [
+        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+        ["-", "/", ":", "@"],
+        ["#", "+", ".", "_"],
+    ]
+
     private func searchKeypad(keypadKeyHeight: CGFloat) -> some View {
-        VStack(spacing: 4) {
-            ForEach(Array(Self.keypadRows.enumerated()), id: \.offset) { index, row in
+        let isLetters = model.searchKeypadMode == .letters
+        let rows = isLetters ? Self.letterKeypadRows : Self.numericKeypadRows
+        return VStack(spacing: 4) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                 HStack(spacing: 4) {
                     if index == 2 {
-                        keypadKey(title: nil, symbol: "trash", width: 52, height: keypadKeyHeight) {
-                            model.searchKey(.clear)
+                        keypadKey(
+                            title: isLetters ? "123" : "abc", symbol: nil, width: 52, height: keypadKeyHeight
+                        ) {
+                            model.toggleSearchKeypadMode()
                         }
-                        .accessibilityLabel(String(localized: "清空查询"))
+                        .accessibilityIdentifier("quickContent.keypadMode")
+                        .accessibilityLabel(isLetters ? String(localized: "数字符号页") : String(localized: "字母页"))
                     }
-                    ForEach(row, id: \.self) { letter in
-                        keypadKey(title: letter, symbol: nil, width: nil, height: keypadKeyHeight) {
-                            model.searchKey(.character(letter))
+                    ForEach(row, id: \.self) { key in
+                        keypadKey(title: key, symbol: nil, width: nil, height: keypadKeyHeight) {
+                            model.searchKey(.character(key))
                         }
                     }
                     if index == 2 {
@@ -587,8 +598,14 @@ public struct SymbolLibraryView: View {
                     Image(systemName: symbol)
                         .font(appearance.font(min(appearance.controlIconSize, height * 0.54)))
                 } else if let title {
+                    let size =
+                        width == nil
+                        ? min(appearance.skin.typography.keySize, height * 0.56)
+                        : min(appearance.controlTextSize, height * 0.50)
                     Text(title)
-                        .font(appearance.font(min(appearance.skin.typography.keySize, height * 0.56)))
+                        .font(appearance.font(size))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
             }
             .frame(

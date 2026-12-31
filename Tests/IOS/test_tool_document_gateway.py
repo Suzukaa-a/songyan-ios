@@ -34,6 +34,7 @@ protocol ToolPanelDriving: AnyObject {
     var writeBlock: ToolWriteBlock? { get }
     var undoWindow: Double? { get }
     var lastToolTitle: String? { get }
+    var hasFullAccess: Bool { get }
     func run(_ identity: ToolIdentity)
     func chooseResult(_ index: Int)
     func retry()

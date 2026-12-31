@@ -123,22 +123,32 @@ struct ToolPanelPresentation: Equatable, Sendable {
     let message: ToolPanelMessage?
     let resultRows: [ToolPanelResultRow]
     let actions: [ToolPanelAction]
+    let canCopy: Bool
     let showsToolList: Bool
     let isBusy: Bool
 
+    /// Text shown under the Copy row when clipboard writes require Full Access; nil when Copy can run.
+    var copyUnavailableText: String? {
+        canCopy ? nil : Self.copyRequiresFullAccessText
+    }
+
+    static var copyRequiresFullAccessText: String {
+        String(localized: "需在「设置」>「通用」>「键盘」中允许松烟完全访问")
+    }
+
     static func make(
         phase: ToolPhase, preview: ToolPreview?, writeBlock: ToolWriteBlock?, now: Double,
-        undoWindow: Double?, lastToolTitle: String? = nil
+        undoWindow: Double?, lastToolTitle: String? = nil, canCopy: Bool = true
     ) -> ToolPanelPresentation {
         switch phase {
         case .idle:
             return ToolPanelPresentation(
                 status: .tools, toolTitle: nil, message: nil, resultRows: [], actions: [],
-                showsToolList: true, isBusy: false)
+                canCopy: canCopy, showsToolList: true, isBusy: false)
         case .running:
             return ToolPanelPresentation(
                 status: .running, toolTitle: lastToolTitle, message: nil, resultRows: [],
-                actions: [.cancel], showsToolList: false, isBusy: true)
+                actions: [.cancel], canCopy: canCopy, showsToolList: false, isBusy: true)
         case .previewing(let preview):
             // iOS refuses to insert while text is selected, so a selection run offers no Insert.
             let rows = preview.results.enumerated().map { index, text in
@@ -148,11 +158,11 @@ struct ToolPanelPresentation: Equatable, Sendable {
                 status: .preview, toolTitle: preview.identity.title,
                 message: writeBlock.map(message(forWriteBlock:)), resultRows: rows,
                 actions: preview.input.scope == .selection ? [.copy, .replace] : [.copy, .replace, .insert],
-                showsToolList: false, isBusy: false)
+                canCopy: canCopy, showsToolList: false, isBusy: false)
         case .writing:
             return ToolPanelPresentation(
                 status: .writing, toolTitle: preview?.identity.title ?? lastToolTitle, message: nil,
-                resultRows: [], actions: [], showsToolList: false, isBusy: true)
+                resultRows: [], actions: [], canCopy: canCopy, showsToolList: false, isBusy: true)
         case .wrote(let wrote):
             let windowOpen = undoWindow.map { now - wrote.writtenAt <= $0 } ?? true
             let message: ToolPanelMessage? =
@@ -160,15 +170,17 @@ struct ToolPanelPresentation: Equatable, Sendable {
                 ?? (wrote.source == .changed ? .sourceChanged : (windowOpen ? nil : .undoExpired))
             return ToolPanelPresentation(
                 status: .wrote, toolTitle: lastToolTitle, message: message, resultRows: [],
-                actions: windowOpen ? [.undo] : [], showsToolList: false, isBusy: false)
+                actions: windowOpen ? [.undo] : [], canCopy: canCopy, showsToolList: false,
+                isBusy: false)
         case .undoing:
             return ToolPanelPresentation(
                 status: .undoing, toolTitle: lastToolTitle, message: nil, resultRows: [],
-                actions: [], showsToolList: false, isBusy: true)
+                actions: [], canCopy: canCopy, showsToolList: false, isBusy: true)
         case .failed(let failure):
             return ToolPanelPresentation(
                 status: .failed, toolTitle: lastToolTitle, message: message(forFailure: failure),
-                resultRows: [], actions: [.retry], showsToolList: false, isBusy: false)
+                resultRows: [], actions: [.retry], canCopy: canCopy, showsToolList: false,
+                isBusy: false)
         }
     }
 

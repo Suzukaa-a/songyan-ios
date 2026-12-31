@@ -190,31 +190,38 @@ enum ConfigurationDependencyRestorer {
         center.busy = true
         defer { center.busy = false }
         let suppliedModels = models
+        guard let initialInstalled = try await manager.activeInstallation() else {
+            throw failure(String(localized: "输入方案还没装好，请稍后重试。"))
+        }
+        let expectedGeneration = initialInstalled.installation.generation
+        let sources = try await SchemeImportCenter.readInstalledSources(resources: initialInstalled.resourceURL)
+        var invocations: [(DeclarativeRecipe, RecipePlanReceipt)] = []
+        var ordinaryDownloads: [String: Data] = [:]
+        for receipt in scheme.recipes {
+            // Source expressions already replay their ordered recipes during acquisition.
+            // App-generated patches are captured as effective customizations below.
+            guard !receipt.recipePath.hasPrefix("source-repositories/"),
+                !receipt.recipePath.hasPrefix("configuration-"),
+                let bytes = sources.files[receipt.recipePath]
+            else { continue }
+            let recipe = try DeclarativeRecipe(path: receipt.recipePath, source: bytes)
+            guard !recipe.installPatterns.isEmpty else { continue }
+            for resource in recipe.downloads where !RecipeResourceBudget.isModel(resource.path) {
+                ordinaryDownloads[resource.path] = try await RecipePackageManager.fetchHTTPBytes(
+                    resource.url, maximumBytes: RecipeResourceBudget.sourceFile)
+            }
+            invocations.append((recipe, receipt))
+        }
+        let restoredInvocations = invocations
+        let restoredDownloads = ordinaryDownloads
+        try Task.checkCancellation()
         try await EngineOwnershipCoordinator.shared.withExclusive {
-            guard let installed = try await manager.activeInstallation() else {
+            guard let installed = try await manager.activeInstallation(),
+                installed.installation.generation == expectedGeneration
+            else {
                 throw failure(String(localized: "输入方案还没装好，请稍后重试。"))
             }
             let snapshot = try await centerSnapshot(installed)
-            let sources = try await SchemeImportCenter.readInstalledSources(resources: installed.resourceURL)
-            var invocations: [(DeclarativeRecipe, RecipePlanReceipt)] = []
-            var ordinaryDownloads: [String: Data] = [:]
-            for receipt in scheme.recipes {
-                // Source expressions already replay their ordered recipes during acquisition.
-                // App-generated patches are captured as effective customizations below.
-                guard !receipt.recipePath.hasPrefix("source-repositories/"),
-                    !receipt.recipePath.hasPrefix("configuration-"),
-                    let bytes = sources.files[receipt.recipePath]
-                else { continue }
-                let recipe = try DeclarativeRecipe(path: receipt.recipePath, source: bytes)
-                guard !recipe.installPatterns.isEmpty else { continue }
-                for resource in recipe.downloads where !RecipeResourceBudget.isModel(resource.path) {
-                    ordinaryDownloads[resource.path] = try await RecipePackageManager.fetchHTTPBytes(
-                        resource.url, maximumBytes: RecipeResourceBudget.sourceFile)
-                }
-                invocations.append((recipe, receipt))
-            }
-            let restoredInvocations = invocations
-            let restoredDownloads = ordinaryDownloads
             let plan = try await Task.detached {
                 var files = snapshot.files.filter { !$0.key.hasSuffix(".custom.yaml") }
                 files.merge(scheme.customizations) { _, saved in saved }
@@ -224,7 +231,7 @@ enum ConfigurationDependencyRestorer {
                 var plan = try DeclarativeRecipePlan(
                     recipe: begin, packageReference: "configuration-restore", selectedRecipe: "configuration-start",
                     arguments: [], packageFiles: sources.files.filter { $0.key != begin.path }, existingFiles: files,
-                    sourceRevision: scheme.revision, expectedGeneration: installed.installation.generation,
+                    sourceRevision: scheme.revision, expectedGeneration: expectedGeneration,
                     packageFileResources: sources.fileResources.merging(suppliedModels) { _, saved in saved },
                     existingFileResources: resourceFiles, userCustomBaseline: snapshot.userCustomFiles,
                     sharedOpenCCDirectory: Bundle.main.url(
@@ -283,21 +290,17 @@ enum ConfigurationDependencyRestorer {
     }
 
     static func resolveModels(
-        _ records: [ConfigurationBackupDependencies.Model], available: [String: RecipeFileResource],
-        download: ((URL) async throws -> RecipeFileResource)? = nil
+        _ records: [ConfigurationBackupDependencies.Model], available: [String: RecipeFileResource]
     ) async throws -> [String: RecipeFileResource] {
         var result = available
         for model in records {
             if let file = result[model.path], file.sha256 == model.sha256, file.size == model.bytes { continue }
-            guard let url = model.url else { throw failure(String(localized: "\(model.path) 没有下载地址，请重新添加这个模型后重试。")) }
-            let file: RecipeFileResource
-            if let download {
-                file = try await download(url)
-            } else {
-                file = try await RecipeFileResource.download(
-                    from: url, directory: SchemeImportCenter.modelStagingDirectory,
-                    maximumBytes: RecipeResourceBudget.modelFile)
+            guard let url = model.url else {
+                throw failure(String(localized: "\(model.path) 没有下载地址，请重新添加这个模型后重试。"))
             }
+            let file = try await RecipeFileResource.download(
+                from: url, directory: SchemeImportCenter.modelStagingDirectory,
+                maximumBytes: RecipeResourceBudget.modelFile)
             guard file.sha256 == model.sha256, file.size == model.bytes else {
                 throw failure(String(localized: "\(model.path) 下载到的文件和备份里的不同，没有使用。"))
             }

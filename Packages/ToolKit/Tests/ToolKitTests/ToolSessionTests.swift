@@ -590,6 +590,15 @@ final class ToolSessionTests: XCTestCase {
         XCTAssertEqual(session.copy(), "OUT")
         XCTAssertEqual(session.phase, .idle)
     }
+
+    func testCopyWhenNotPermittedPreservesPreview() {
+        var (session, _) = startedSession()
+        XCTAssertNil(session.copy(permitted: false))
+        guard case .previewing(let preview) = session.phase else {
+            return XCTFail("preview must remain intact when copy is not permitted")
+        }
+        XCTAssertEqual(preview.selectedText, "OUT")
+    }
 }
 
 extension ToolEffect {
