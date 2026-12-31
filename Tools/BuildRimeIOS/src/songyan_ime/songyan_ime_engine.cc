@@ -22,6 +22,7 @@ constexpr size_t kMaxPhraseSyllables = 8;  // Maximum length of an imported hotw
 constexpr size_t kMaxChainsPerPos = 512;
 constexpr size_t kT9WholeWordSyllables = 4;
 constexpr size_t kMaxEnglishSpanLen = 18;
+static_assert(kMaxEnglishSpanLen < 31, "exact_reach_mask requires kMaxEnglishSpanLen < 31");
 constexpr size_t kRescoreTopK = 20;
 constexpr size_t kPrimaryBudget = 6;
 constexpr float kT9NameMargin = 6.f;
@@ -748,6 +749,31 @@ void OfferAcronym(const IImeLexicon& lexicon, InputMode mode, std::string_view r
 
 }  // namespace
 
+uint32_t ExactCjkReachMask(const SyllableLattice& lattice,
+                           std::string_view raw_input,
+                           size_t pos,
+                           size_t max_len) {
+  if (pos >= raw_input.size() || max_len == 0) return 1u;
+  const size_t limit = std::min<size_t>({max_len, raw_input.size() - pos, 30u});
+  uint32_t mask = 1u;
+  for (size_t off = 0; off < limit; ++off) {
+    if ((mask & (1u << off)) == 0) continue;
+    const size_t p = pos + off;
+    if (raw_input[p] == '\'') {
+      mask |= (1u << (off + 1));
+      continue;
+    }
+    if (p >= lattice.edges.size()) continue;
+    for (const auto& e : lattice.edges[p]) {
+      if (!e.is_exact) continue;
+      if (e.end <= pos + limit) {
+        mask |= (1u << (e.end - pos));
+      }
+    }
+  }
+  return mask;
+}
+
 ImeEngine::ImeEngine(std::shared_ptr<IImeLexicon> lexicon,
                      std::shared_ptr<IImeScorer> scorer)
     : lexicon_(std::move(lexicon)), scorer_(std::move(scorer)) {}
@@ -1186,29 +1212,6 @@ void ImeEngine::DecodeViterbiAndCsw() {
     return p;
   };
 
-  // Returns true if `[start, end)` can be completely segmented by exact CJK edges.
-  auto is_covered_by_exact_cjk = [&](size_t start, size_t end) -> bool {
-    if (start >= end || end > n) return false;
-    const size_t span = end - start;
-    std::vector<bool> reach(span + 1, false);
-    reach[0] = true;
-    for (size_t off = 0; off < span; ++off) {
-      if (!reach[off]) continue;
-      const size_t p = start + off;
-      if (raw_input_[p] == '\'') {
-        reach[off + 1] = true;
-        continue;
-      }
-      for (const auto& e : lattice_.edges[p]) {
-        if (!e.is_exact) continue;
-        if (e.end <= end) {
-          reach[e.end - start] = true;
-        }
-      }
-    }
-    return reach[span];
-  };
-
   // Enumerate bounded syllable chains starting at `start_pos` in BFS order so
   // exact, lowest-penalty syllables are always expanded before abbrev/fuzzy edges.
   auto collect_chains = [&](size_t start_pos) {
@@ -1525,6 +1528,8 @@ void ImeEngine::DecodeViterbiAndCsw() {
           is_dp && (n % 2 == 0) && !lattice_.strict_can_reach_end.empty() &&
           lattice_.strict_can_reach_end[0];
       const size_t max_en = std::min(kMaxEnglishSpanLen, n - pos);
+      const uint32_t exact_reach_mask =
+          is_t9 ? 0u : ExactCjkReachMask(lattice_, raw_input_, pos, max_en);
       for (size_t len = 2; len <= max_en; ++len) {
         if (raw_input_[pos + len - 1] == '\'') break;
         if (span_touches_lock(pos, pos + len)) break;
@@ -1535,7 +1540,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
         // On T9, never allow 2-digit English collisions (`43` -> `he/if/ID`) to hijack Chinese.
         if (is_t9 && len < 3) continue;
         // Mid-sentence 2-letter English (`id`, `ip`, `ui`, `os`, `ok`, `pr`, `db`) is allowed
-        // ONLY when it does NOT collide with any exact CJK syllable (`!is_covered_by_exact_cjk`)
+        // ONLY when it does NOT collide with any exact CJK syllable (`(exact_reach_mask & (1u << len)) == 0`)
         // or when explicitly capitalized (`AI`, `Go`).
         bool slice_has_upper = false;
         for (char c : slice) {
@@ -1548,9 +1553,11 @@ void ImeEngine::DecodeViterbiAndCsw() {
             !is_t9 && !lattice_.strict_can_reach_end.empty() && lattice_.strict_can_reach_end[0];
         const bool is_single_syl =
             !is_t9 && (LookupSyllableId(config_.mode, slice) != kInvalidSyllableId);
+        const bool covered_by_exact_cjk =
+            !is_t9 && ((exact_reach_mask & (1u << len)) != 0);
         const bool collides_with_syl =
             !is_t9 && !slice_has_upper &&
-            (is_single_syl || (len <= 8 && is_covered_by_exact_cjk(pos, pos + len)));
+            (is_single_syl || (len <= 8 && covered_by_exact_cjk));
         if (!is_full_input && len == 2 && (collides_with_syl || is_dp)) continue;
         // Block mid-sentence lowercase single-syllable English fragments (`men` in `women` ->
         // `我men`) when the entire input is already exact lowercase Chinese.
@@ -1559,13 +1566,6 @@ void ImeEngine::DecodeViterbiAndCsw() {
         }
         // On Double Pinyin, avoid hijacking valid DP key pairs (`woxlquiffj` -> `quiff`).
         if (is_dp && !is_full_input && clean_dp_input && len < 6) continue;
-
-        // Disable predictive English prefix completions (`ca`->`can/car/cap`, `wo`->`won/woo`,
-        // `nishi`->`Nishinomiya`) whenever the full lowercase input is a valid CJK/Double-Pinyin parse
-        // (`dp[n]` may still be populated at a later `pos`, so never gate on `!dp[n].empty()` at `pos == 0`).
-        const bool exact_only =
-            !is_full_input || (full_input_is_exact_cjk && !slice_has_upper);
-        lexicon_->LookupEnglish(slice, is_t9, exact_only, 3, en_hits);
 
         // Collision-audited 2-letter ALL-CAPS CSW acronym table aligned with songyan-pinyin's
         // 12-entry EXACT2 list plus `ID`/`IP` (zero Mandarin syllable or high-freq 2-initial
@@ -1577,33 +1577,43 @@ void ImeEngine::DecodeViterbiAndCsw() {
             {"vm", "VM"}, {"uv", "UV"}, {"id", "ID"}, {"ip", "IP"},
         };
         const char* audited_exact2_display = nullptr;
+        char low2[3] = {'\0', '\0', '\0'};
         if (!is_t9 && !is_dp && !is_full_input && len == 2 && !collides_with_syl) {
-          char low2[3] = {
-              static_cast<char>((slice[0] >= 'A' && slice[0] <= 'Z') ? slice[0] + 32 : slice[0]),
-              static_cast<char>((slice[1] >= 'A' && slice[1] <= 'Z') ? slice[1] + 32 : slice[1]),
-              '\0'};
+          low2[0] =
+              static_cast<char>((slice[0] >= 'A' && slice[0] <= 'Z') ? slice[0] + 32 : slice[0]);
+          low2[1] =
+              static_cast<char>((slice[1] >= 'A' && slice[1] <= 'Z') ? slice[1] + 32 : slice[1]);
           for (const auto& kv : kExact2Acronyms) {
             if (low2[0] == kv.first[0] && low2[1] == kv.first[1]) {
               audited_exact2_display = kv.second;
               break;
             }
           }
-          if (audited_exact2_display) {
-            bool has_upper2 = false;
-            for (const auto& eh : en_hits) {
-              if (eh.text.size() == 2 && eh.text[0] >= 'A' && eh.text[0] <= 'Z' &&
-                  eh.text[1] >= 'A' && eh.text[1] <= 'Z') {
-                has_upper2 = true;
-                break;
-              }
-            }
-            if (!has_upper2) {
-              en_hits.push_back({audited_exact2_display, low2, -6.20f, true});
-            }
-          } else if (!slice_has_upper) {
+          if (!audited_exact2_display && !slice_has_upper) {
             // Do not let unaudited 2-letter lowercase entries (`cd`, `pm`, `pc`, `js`, `db`)
             // hijack Mandarin 2-initial abbreviations mid-sentence (`woqucd`, `zhegepm`, `zhegejs`).
-            en_hits.clear();
+            continue;
+          }
+        }
+
+        // Disable predictive English prefix completions (`ca`->`can/car/cap`, `wo`->`won/woo`,
+        // `nishi`->`Nishinomiya`) whenever the full lowercase input is a valid CJK/Double-Pinyin parse
+        // (`dp[n]` may still be populated at a later `pos`, so never gate on `!dp[n].empty()` at `pos == 0`).
+        const bool exact_only =
+            !is_full_input || (full_input_is_exact_cjk && !slice_has_upper);
+        lexicon_->LookupEnglish(slice, is_t9, exact_only, 3, en_hits);
+
+        if (audited_exact2_display) {
+          bool has_upper2 = false;
+          for (const auto& eh : en_hits) {
+            if (eh.text.size() == 2 && eh.text[0] >= 'A' && eh.text[0] <= 'Z' &&
+                eh.text[1] >= 'A' && eh.text[1] <= 'Z') {
+              has_upper2 = true;
+              break;
+            }
+          }
+          if (!has_upper2) {
+            en_hits.push_back({audited_exact2_display, low2, -6.20f, true});
           }
         }
 
@@ -1615,7 +1625,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
         float en_typo_pen = 0.0f;
         if (en_hits.empty() && !is_t9 && !is_dp && config_.enable_typo && len >= 5 && len <= 14 &&
             !collides_with_syl && !lattice_.strict_can_reach_end.empty() &&
-            !lattice_.strict_can_reach_end[0] && !is_covered_by_exact_cjk(pos, pos + len) &&
+            !lattice_.strict_can_reach_end[0] && !covered_by_exact_cjk &&
             (nxt_pos == n || lattice_.strict_can_reach_end[nxt_pos])) {
           std::string low_en(len, '\0');
           for (size_t k = 0; k < len; ++k) {

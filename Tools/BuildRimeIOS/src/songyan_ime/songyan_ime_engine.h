@@ -112,6 +112,13 @@ struct ImeSnapshot {
   size_t total_loaded = 0;
 };
 
+// Precomputes exact CJK reachability for offsets [0, min(max_len, 30)] from `pos`.
+// Bit `k` is set iff `[pos, pos + k)` can be completely segmented by exact CJK edges.
+uint32_t ExactCjkReachMask(const SyllableLattice& lattice,
+                           std::string_view raw_input,
+                           size_t pos,
+                           size_t max_len);
+
 class ImeEngine {
  public:
   explicit ImeEngine(std::shared_ptr<IImeLexicon> lexicon,

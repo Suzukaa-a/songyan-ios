@@ -1208,11 +1208,40 @@ void Test15_FailClosedThirdPartySchemaBypass() {
   std::printf("[PASS] Test15_FailClosedThirdPartySchemaBypass\n");
 }
 
+std::shared_ptr<InMemoryImeLexicon> BuildCSWTypoLexicon() {
+  auto lex = BuildRichLexicon();
+  const InputMode cmn = InputMode::kPinyin26;
+  lex->AddWord(cmn, {"yao"}, "要", -1.0f);
+  lex->AddWord(cmn, {"ye"}, "也", -0.9f);
+  lex->AddWord(cmn, {"men"}, "们", -0.8f);
+  lex->AddWord(cmn, {"wo", "men"}, "我们", -0.7f);
+  lex->AddWord(cmn, {"zhe"}, "这", -0.9f);
+  lex->AddWord(cmn, {"zhang", "hao"}, "账号", -1.1f);
+  lex->AddWord(cmn, {"zhang"}, "账", -1.5f);
+  lex->AddWord(cmn, {"sha"}, "啥", -1.5f);
+  lex->AddWord(cmn, {"zhen"}, "真", -1.0f);
+  lex->AddWord(cmn, {"de"}, "的", -0.4f);
+  lex->AddWord(cmn, {"zhen", "de"}, "真的", -0.9f);
+  lex->AddWord(cmn, {"ma"}, "吗", -0.7f);
+  lex->AddWord(cmn, {"you"}, "有", -0.8f);
+  lex->AddEnglishWord("Docker", -1.5f);
+  lex->AddEnglishWord("Instagram", -1.6f);
+  lex->AddEnglishWord("YouTube", -1.5f);
+  lex->AddEnglishWord("Google", -1.5f);
+  lex->AddEnglishWord("iPhone", -1.5f);
+  lex->AddEnglishWord("Claude", -1.6f);
+  lex->AddEnglishWord("Twitter", -1.6f);
+  lex->AddEnglishWord("cloud", -1.8f);
+  lex->AddEnglishWord("test", -1.8f);
+  lex->AddEnglishWord("js", -1.5f);
+  return lex;
+}
+
 // -----------------------------------------------------------------------------
 // Test 16: Multi-Mode Keystroke Decode Latency Benchmark (p50/p95/p99 < 3.0 ms)
 // -----------------------------------------------------------------------------
 void Test16_MultiModeLatencyBenchmark() {
-  auto lex = BuildRichLexicon();
+  auto lex = BuildCSWTypoLexicon();
   ImeEngine eng(lex);
 
   struct BenchSuite {
@@ -1236,6 +1265,8 @@ void Test16_MultiModeLatencyBenchmark() {
        {"hoenggong", "neisikzofaanmei", "ngodeijamcaa", "keoihaihoenggong"}},
       {"OneBreathCSW(All)", "songyan_pinyin", false,
        {"woyonggithubkandocker", "zhegebugzenmexiu", "wo'yong'github"}},
+      {"BrokenCSWTypo", "songyan_pinyin", false,
+       {"niyoutbuezhanghaoshisha", "zhegeiphnoeshizhendema", "womengoolgecloudtest"}},
   };
 
   for (const auto& suite : suites) {
@@ -1612,6 +1643,117 @@ void Test23_OpeningInitialStaysInTheReading() {
   std::printf("[PASS] Test23_OpeningInitialStaysInTheReading\n");
 }
 
+// -----------------------------------------------------------------------------
+// Test 24: ExactCjkReachMask Equivalence Against Reference DP
+// -----------------------------------------------------------------------------
+void Test24_ExactCjkReachMaskEquivalence() {
+  const std::vector<std::string> cases = {
+      "wo'yong'github",
+      "xi'an'ni'hao",
+      "'ni'hao'",
+      "bangongshi",
+      "jintiantianqibucuo",
+      "niyoutbuezhanghaoshisha",
+      "zhegeiphnoeshizhendema",
+      "woyonggithubkandocker",
+      "niyeyongcluadema",
+      "womengoolgecloudtest",
+  };
+  for (const auto& input : cases) {
+    FrontendOptions fopts;
+    fopts.mode = InputMode::kPinyin26;
+    fopts.enable_typo = true;
+    fopts.enable_abbrev = true;
+    const SyllableLattice lat = BuildSyllableLattice(input, fopts, {}, {});
+    const size_t n = input.size();
+    auto ref_is_covered = [&](size_t start, size_t end) -> bool {
+      if (start >= end || end > n) return false;
+      const size_t span = end - start;
+      std::vector<bool> reach(span + 1, false);
+      reach[0] = true;
+      for (size_t off = 0; off < span; ++off) {
+        if (!reach[off]) continue;
+        const size_t p = start + off;
+        if (input[p] == '\'') {
+          reach[off + 1] = true;
+          continue;
+        }
+        for (const auto& e : lat.edges[p]) {
+          if (!e.is_exact) continue;
+          if (e.end <= end) reach[e.end - start] = true;
+        }
+      }
+      return reach[span];
+    };
+    for (size_t pos = 0; pos < n; ++pos) {
+      const size_t max_en = std::min<size_t>(18, n - pos);
+      const uint32_t mask = ExactCjkReachMask(lat, input, pos, max_en);
+      assert((mask & 1u) != 0);
+      for (size_t len = 1; len <= max_en; ++len) {
+        const bool got = (mask & (1u << len)) != 0;
+        const bool expected = ref_is_covered(pos, pos + len);
+        assert(got == expected);
+      }
+    }
+  }
+  std::printf("[PASS] Test24_ExactCjkReachMaskEquivalence\n");
+}
+
+// -----------------------------------------------------------------------------
+// Test 25: Key-by-Key Typing Matches One-Shot Decode (Including Misspelt English)
+// -----------------------------------------------------------------------------
+void Test25_KeyByKeyMatchesOneShotDecode() {
+  auto lex = BuildCSWTypoLexicon();
+  ImeEngine eng_incremental(lex);
+  ImeEngine eng_oneshot(lex);
+  assert(eng_incremental.ConfigureForSchema("songyan_pinyin", false));
+  assert(eng_oneshot.ConfigureForSchema("songyan_pinyin", false));
+
+  struct ParityCase {
+    const char* input;
+    const char* expected_top1;  // nullptr if only checking key-by-key == one-shot.
+  };
+  const ParityCase cases[] = {
+      {"zhegedockryaoye", "这个Docker要也"},
+      {"niyoutbuezhanghaoshisha", "你YouTube账号是啥"},
+      {"niyoutubzhanghaoshisha", "你YouTube账号是啥"},
+      {"nigoolgezhanghaoshisha", "你Google账号是啥"},
+      {"zhegeiphnoeshizhendema", "这个iPhone是真的吗"},
+      {"niyeyongcluadema", "你也用Claude吗"},
+      {"niinstgramzhanghaoshisha", "你Instagram账号是啥"},
+      {"wodeid", "我的ID"},
+      {"zhegejs", "这个机是"},
+      {"womengoolgecloudtest", nullptr},
+      {"woyonggithubkandocker", nullptr},
+  };
+
+  for (const auto& tc : cases) {
+    eng_incremental.Clear();
+    for (const char* p = tc.input; *p != '\0'; ++p) {
+      assert(eng_incremental.InputKey(*p));
+      (void)eng_incremental.GetSnapshotFast(0, 16);
+    }
+    const auto inc_snap = eng_incremental.GetSnapshotFast(0, 16);
+
+    eng_oneshot.Clear();
+    assert(eng_oneshot.InputString(tc.input));
+    const auto one_snap = eng_oneshot.GetSnapshotFast(0, 16);
+
+    assert(!one_snap.candidates.empty());
+    if (tc.expected_top1 != nullptr) {
+      assert(one_snap.candidates[0].text == tc.expected_top1);
+      assert(inc_snap.candidates[0].text == tc.expected_top1);
+    }
+    assert(inc_snap.candidates.size() == one_snap.candidates.size());
+    for (size_t i = 0; i < one_snap.candidates.size(); ++i) {
+      assert(inc_snap.candidates[i].text == one_snap.candidates[i].text);
+      assert(inc_snap.candidates[i].canonical_text == one_snap.candidates[i].canonical_text);
+      assert(std::fabs(inc_snap.candidates[i].score - one_snap.candidates[i].score) < 1e-5f);
+    }
+  }
+  std::printf("[PASS] Test25_KeyByKeyMatchesOneShotDecode\n");
+}
+
 }  // namespace
 
 int main() {
@@ -1643,6 +1785,8 @@ int main() {
   Test21_RepeatedHomophoneChoice();
   Test22_RepairedRowKeepsTheTypedSyllables();
   Test23_OpeningInitialStaysInTheReading();
+  Test24_ExactCjkReachMaskEquivalence();
+  Test25_KeyByKeyMatchesOneShotDecode();
   std::printf("ALL SONGYAN_IME TESTS PASSED.\n");
   return 0;
 }
