@@ -21,6 +21,9 @@ import Foundation
 import Combine
 """ + read + """
     func install(unpack: @Sendable (URL) async throws -> Void) async throws -> VoiceModel { fatalError() }
+    func prepareStaging() throws -> URL { staging }
+    func discardStaging() throws { try? FileManager.default.removeItem(at: staging) }
+    func promoteStaging() throws -> VoiceModel { fatalError() }
 """ + remove + """
 enum VoicePackageArchive {
     static func unpack(_ url: URL, into: URL) throws { fatalError() }
@@ -31,9 +34,19 @@ struct VoiceDownloadProgress: Sendable {
 }
 enum VoiceModelDownloader {
     enum Failure: Error { case insufficientStorage(needed: Int64) }
-    static func download(into: URL, onProgress: @escaping @Sendable (VoiceDownloadProgress) -> Void) async throws {
-        fatalError()
+}
+final class VoiceModelDownloadCoordinator: Sendable {
+    static let shared = VoiceModelDownloadCoordinator()
+    enum Event: Sendable {
+        case progress(VoiceDownloadProgress)
+        case readyToPromote
+        case failed(Error)
     }
+    static func isCurrentNetworkExpensive() async -> Bool { false }
+    func configure(stagingDirectory: URL, onEvent: @escaping @Sendable (Event) -> Void) {}
+    func reconnect() async {}
+    func start(in stagingDirectory: URL, allowExpensiveNetwork: Bool = false) async throws {}
+    func cancel() {}
 }
 enum VoicePreferences {
     static let enabled = "enabled", polish = "polish"
@@ -84,6 +97,80 @@ enum VoicePreferences {
     static func main() async throws { try await check() }
 }
 """, prefix="voice-settings", library=True)
+
+    def test_late_progress_after_cancel_is_ignored_while_relaunch_progress_is_accepted(self):
+        view = (ROOT / "Apps/HostApp/VoiceInputSettingsView.swift").read_text(encoding="utf-8")
+        store = (ROOT / "Packages/VoiceKit/Sources/VoiceKit/VoiceStore.swift").read_text(encoding="utf-8")
+        settings = section(view, "@MainActor", "struct VoiceInputSettingsView:")
+        read = section(store, "public struct VoiceModel:", "    /// The host is the only writer.")
+        remove = store[store.index("    public func remove()"):]
+        run_swift("""
+import Foundation
+import Combine
+import os
+""" + read + """
+    func install(unpack: @Sendable (URL) async throws -> Void) async throws -> VoiceModel { fatalError() }
+    func prepareStaging() throws -> URL { staging }
+    func discardStaging() throws { try? FileManager.default.removeItem(at: staging) }
+    func promoteStaging() throws -> VoiceModel { fatalError() }
+""" + remove + """
+enum VoicePackageArchive {
+    static func unpack(_ url: URL, into: URL) throws { fatalError() }
+}
+struct VoiceDownloadProgress: Sendable, Equatable {
+    let downloadedBytes: Int64
+    let totalBytes: Int64
+}
+enum VoiceModelDownloader {
+    enum Failure: Error { case insufficientStorage(needed: Int64) }
+}
+final class VoiceModelDownloadCoordinator: Sendable {
+    static let shared = VoiceModelDownloadCoordinator()
+    enum Event: Sendable {
+        case progress(VoiceDownloadProgress)
+        case readyToPromote
+        case failed(Error)
+    }
+    private let handler = OSAllocatedUnfairLock<(@Sendable (Event) -> Void)?>(initialState: nil)
+    static func isCurrentNetworkExpensive() async -> Bool { false }
+    func configure(stagingDirectory: URL, onEvent: @escaping @Sendable (Event) -> Void) {
+        handler.withLock { $0 = onEvent }
+    }
+    func reconnect() async {}
+    func start(in stagingDirectory: URL, allowExpensiveNetwork: Bool = false) async throws {}
+    func cancel() {}
+    func emit(_ event: Event) { handler.withLock { $0 }?(event) }
+}
+enum VoicePreferences {
+    static let enabled = "enabled", polish = "polish"
+    static let suite = UUID().uuidString
+    static let defaults = UserDefaults(suiteName: suite)!
+    static var isEnabled: Bool { defaults.bool(forKey: enabled) }
+    static let store: VoiceStore? = VoiceStore(container: URL(fileURLWithPath: CommandLine.arguments[1]))
+}
+""" + settings + """
+@MainActor func check() async throws {
+    defer { VoicePreferences.defaults.removePersistentDomain(forName: VoicePreferences.suite) }
+    let screen = VoiceSettings()
+    screen.connectBackgroundSession()
+    // First progress event after relaunch is accepted.
+    let first = VoiceDownloadProgress(downloadedBytes: 50, totalBytes: 100)
+    VoiceModelDownloadCoordinator.shared.emit(.progress(first))
+    try await Task.sleep(nanoseconds: 50_000_000)
+    precondition(screen.busy && screen.progress == first, "Relaunch progress should be accepted")
+    // Queue a progress event right before cancelling; it must not re-enable busy after cancel.
+    let late = VoiceDownloadProgress(downloadedBytes: 60, totalBytes: 100)
+    VoiceModelDownloadCoordinator.shared.emit(.progress(late))
+    screen.cancelDownload()
+    precondition(!screen.busy && screen.progress == nil)
+    try await Task.sleep(nanoseconds: 50_000_000)
+    precondition(!screen.busy && screen.progress == nil, "Late progress after cancel must be ignored")
+}
+""", """
+@main struct Check {
+    static func main() async throws { try await check() }
+}
+""", prefix="voice-cancel-progress", library=True)
 
     def test_voiceover_names_the_replacement_button_before_the_first_press(self):
         source = (ROOT / "Apps/SharedKeyboard/KeyboardDictation.swift").read_text(encoding="utf-8")

@@ -19,6 +19,7 @@ public struct VoiceStore: Sendable {
         root = container.appendingPathComponent("VoiceModels", isDirectory: true)
     }
 
+    public var staging: URL { root.appendingPathComponent("staging", isDirectory: true) }
     private var selection: URL { root.appendingPathComponent("selected") }
 
     public func current() -> VoiceModel? {
@@ -36,7 +37,9 @@ public struct VoiceStore: Sendable {
     /// serialized host actions below call it, so nothing else is being written.
     private func removeLeftovers() {
         let fm = FileManager.default
-        let kept = Set([selection.lastPathComponent, current()?.folder.lastPathComponent].compactMap { $0 })
+        let kept = Set(
+            [selection.lastPathComponent, staging.lastPathComponent, current()?.folder.lastPathComponent]
+                .compactMap { $0 })
         for item in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         where !kept.contains(item.lastPathComponent) {
             try? fm.removeItem(at: item)
@@ -46,11 +49,7 @@ public struct VoiceStore: Sendable {
     /// The host is the only writer. A failed import must leave open keyboard sessions usable.
     public func install(unpack: @Sendable (URL) async throws -> Void) async throws -> VoiceModel {
         let fm = FileManager.default
-        try fm.createDirectory(at: root, withIntermediateDirectories: true)
-        var url = root
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try url.setResourceValues(values)
+        try ensureDirectory(root)
         removeLeftovers()
         let old = current()
         let id = UUID().uuidString
@@ -59,10 +58,7 @@ public struct VoiceStore: Sendable {
         do {
             try await unpack(folder)
             let hasEditor = fm.fileExists(atPath: folder.appendingPathComponent("voice.sypost").path)
-            guard let test = sy_voice_open(folder.path, hasEditor ? 1 : 0, 0, 0, 0, nil) else {
-                throw VoiceError.unavailable
-            }
-            sy_voice_close(test)
+            guard Self.probeModel(at: folder, hasEditor: hasEditor) else { throw VoiceError.unavailable }
             try Task.checkCancellation()
             try Data(id.utf8).write(to: selection, options: .atomic)
             if let old { try? fm.removeItem(at: old.folder) }
@@ -71,6 +67,59 @@ public struct VoiceStore: Sendable {
             try? fm.removeItem(at: folder)
             throw error
         }
+    }
+
+    public func prepareStaging() throws -> URL {
+        try ensureDirectory(root)
+        removeLeftovers()
+        try discardStaging()
+        try ensureDirectory(staging)
+        return staging
+    }
+
+    public func discardStaging() throws {
+        if FileManager.default.fileExists(atPath: staging.path) {
+            try FileManager.default.removeItem(at: staging)
+        }
+    }
+
+    public func promoteStaging() throws -> VoiceModel { try promoteStaging(validate: Self.probeModel) }
+
+    internal func promoteStaging(validate: (URL, Bool) -> Bool) throws -> VoiceModel {
+        let fm = FileManager.default
+        try ensureDirectory(root)
+        guard fm.fileExists(atPath: staging.path) else { throw VoiceError.unavailable }
+        let hasEditor = fm.fileExists(atPath: staging.appendingPathComponent("voice.sypost").path)
+        guard validate(staging, hasEditor) else {
+            try? fm.removeItem(at: staging)
+            throw VoiceError.unavailable
+        }
+        let old = current()
+        let id = UUID().uuidString
+        let folder = root.appendingPathComponent(id, isDirectory: true)
+        try fm.moveItem(at: staging, to: folder)
+        do {
+            try Data(id.utf8).write(to: selection, options: .atomic)
+        } catch {
+            try? fm.moveItem(at: folder, to: staging)
+            throw error
+        }
+        if let old { try? fm.removeItem(at: old.folder) }
+        return VoiceModel(folder: folder, hasEditor: hasEditor)
+    }
+
+    private func ensureDirectory(_ directory: URL) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var url = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try url.setResourceValues(values)
+    }
+
+    private static func probeModel(at folder: URL, hasEditor: Bool) -> Bool {
+        guard let test = sy_voice_open(folder.path, hasEditor ? 1 : 0, 0, 0, 0, nil) else { return false }
+        sy_voice_close(test)
+        return true
     }
 
     public func remove() throws {

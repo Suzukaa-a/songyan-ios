@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 import VoiceKit
 
 @MainActor
-private final class VoiceSettings: ObservableObject {
+final class VoiceSettings: ObservableObject {
     static let shared = VoiceSettings()
     @Published private(set) var model: VoiceModel?
     @Published private(set) var license = ""
@@ -17,20 +17,140 @@ private final class VoiceSettings: ObservableObject {
     @Published var picking = false
     @Published var error: String?
     private var activeTask: Task<Void, Never>?
+    private var connected = false
+    private var promoting = false
+    private var cancelled = false
+    private var downloadAttempt = 0
+
+    #if canImport(UIKit)
+        private var prepareTaskID = UIBackgroundTaskIdentifier.invalid
+        private var promoteTaskID = UIBackgroundTaskIdentifier.invalid
+
+        private func endTask(_ id: inout UIBackgroundTaskIdentifier) {
+            guard id != .invalid else { return }
+            let current = id
+            id = .invalid
+            UIApplication.shared.endBackgroundTask(current)
+        }
+
+        private func beginPrepareTask() {
+            endTask(&prepareTaskID)
+            prepareTaskID = UIApplication.shared.beginBackgroundTask(withName: "PrepareVoiceModelDownload") {
+                [weak self] in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.endTask(&self.prepareTaskID)
+                }
+            }
+        }
+
+        private func beginPromoteTask() {
+            endTask(&promoteTaskID)
+            promoteTaskID = UIApplication.shared.beginBackgroundTask(withName: "PromoteVoiceModelDownload") {
+                [weak self] in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.endTask(&self.promoteTaskID)
+                }
+            }
+        }
+    #endif
 
     enum Change: Sendable {
         case reload, enable, download, install(URL), remove
     }
 
-    func cancelDownload() {
-        activeTask?.cancel()
+    func connectBackgroundSession() {
+        guard !connected, let store = VoicePreferences.store else { return }
+        connected = true
+        let coordinator = VoiceModelDownloadCoordinator.shared
+        coordinator.configure(stagingDirectory: store.staging) { [weak self] event in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.handle(event) }
+            }
+        }
+        Task { await coordinator.reconnect() }
     }
 
-    /// iOS suspends the transfer with the app, so the screen must not lock during a download.
-    private func keepAwake(_ value: Bool) {
+    func cancelDownload() {
+        downloadAttempt &+= 1
+        cancelled = true
+        activeTask?.cancel()
+        activeTask = nil
         #if canImport(UIKit)
-            UIApplication.shared.isIdleTimerDisabled = value
+            endTask(&prepareTaskID)
         #endif
+        VoiceModelDownloadCoordinator.shared.cancel()
+        if let store = VoicePreferences.store { try? store.discardStaging() }
+        busy = false
+        progress = nil
+    }
+
+    private func handle(_ event: VoiceModelDownloadCoordinator.Event) {
+        guard !cancelled else { return }
+        switch event {
+        case .progress(let value):
+            busy = true
+            progress = value
+        case .readyToPromote:
+            promoteDownloadedModel()
+        case .failed(let failure):
+            if let store = VoicePreferences.store { try? store.discardStaging() }
+            busy = false
+            progress = nil
+            reportDownloadError(failure)
+        }
+    }
+
+    private func promoteDownloadedModel() {
+        guard !promoting, let store = VoicePreferences.store else { return }
+        promoting = true
+        busy = true
+        progress = nil
+        #if canImport(UIKit)
+            beginPromoteTask()
+        #endif
+        Task {
+            defer {
+                #if canImport(UIKit)
+                    endTask(&promoteTaskID)
+                #endif
+                promoting = false
+                if progress == nil { busy = false }
+            }
+            do {
+                let (current, terms) = try await Task.detached(priority: .userInitiated) {
+                    if FileManager.default.fileExists(atPath: store.staging.path) { _ = try store.promoteStaging() }
+                    return Self.loadInstalled(from: store)
+                }.value
+                model = current
+                license = terms
+                if current != nil { VoicePreferences.defaults.set(true, forKey: VoicePreferences.enabled) }
+                if current?.hasEditor != true { VoicePreferences.defaults.set(false, forKey: VoicePreferences.polish) }
+            } catch {
+                self.error = String(localized: "语音模型下载失败，请检查网络后重试。")
+            }
+        }
+    }
+
+    private func reportDownloadError(_ failure: Error) {
+        if case VoiceModelDownloader.Failure.insufficientStorage(let needed) = failure {
+            let size = ByteCountFormatter.string(fromByteCount: needed, countStyle: .file)
+            error = String(localized: "存储空间不足，请先腾出约 \(size)，再试一次。")
+        } else if (failure as NSError).code == NSFileWriteOutOfSpaceError {
+            error = String(localized: "存储空间不足，请先腾出空间，再试一次。")
+        } else {
+            error = String(localized: "语音模型下载失败，请检查网络后重试。")
+        }
+    }
+
+    private nonisolated static func loadInstalled(from store: VoiceStore) -> (VoiceModel?, String) {
+        let model = store.current()
+        let license = ["NOTICE", "MODEL_LICENSE", "LICENSE"].compactMap { name -> String? in
+            guard let file = model?.folder.appendingPathComponent(name) else { return nil }
+            return try? String(contentsOf: file, encoding: .utf8)
+        }.joined(separator: "\n\n")
+        return (model, license)
     }
 
     func apply(_ change: Change) {
@@ -40,44 +160,29 @@ private final class VoiceSettings: ObservableObject {
             error = String(localized: "无法读取语音模型，请重新打开松烟。")
             return
         }
-        busy = true
         if case .download = change {
-            progress = VoiceDownloadProgress(downloadedBytes: 0, totalBytes: 0)
-            keepAwake(true)
+            startDownload(in: store)
+            return
         }
+        busy = true
         activeTask = Task {
             defer {
-                busy = false
-                if progress != nil { keepAwake(false) }
-                progress = nil
+                if progress == nil { busy = false }
                 activeTask = nil
             }
             do {
                 let work = Task.detached(priority: .userInitiated) {
                     switch change {
-                    case .download:
-                        _ = try await store.install { folder in
-                            try await VoiceModelDownloader.download(into: folder) { progress in
-                                Task { @MainActor in
-                                    if self.progress != nil { self.progress = progress }
-                                }
-                            }
-                        }
                     case .install(let url):
                         let scoped = url.startAccessingSecurityScopedResource()
                         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                         _ = try await store.install { try VoicePackageArchive.unpack(url, into: $0) }
                     case .remove:
                         try store.remove()
-                    case .reload, .enable:
+                    case .reload, .enable, .download:
                         break
                     }
-                    let model = store.current()
-                    let license = ["NOTICE", "MODEL_LICENSE", "LICENSE"].compactMap { name -> String? in
-                        guard let file = model?.folder.appendingPathComponent(name) else { return nil }
-                        return try? String(contentsOf: file, encoding: .utf8)
-                    }.joined(separator: "\n\n")
-                    return (model, license)
+                    return Self.loadInstalled(from: store)
                 }
                 let (current, terms) = try await withTaskCancellationHandler {
                     try await work.value
@@ -87,7 +192,7 @@ private final class VoiceSettings: ObservableObject {
                 model = current
                 license = terms
                 switch change {
-                case .enable, .download, .install:
+                case .enable, .install:
                     guard current != nil else {
                         offering = true
                         return
@@ -101,23 +206,63 @@ private final class VoiceSettings: ObservableObject {
                         VoicePreferences.defaults.set(false, forKey: VoicePreferences.enabled)
                         error = String(localized: "找不到语音模型，请重新下载或导入。")
                     }
+                case .download:
+                    break
                 }
                 if current?.hasEditor != true { VoicePreferences.defaults.set(false, forKey: VoicePreferences.polish) }
             } catch is CancellationError {
                 return
-            } catch VoiceModelDownloader.Failure.insufficientStorage(let needed) {
-                let size = ByteCountFormatter.string(fromByteCount: needed, countStyle: .file)
-                error = String(localized: "存储空间不足，请先腾出约 \(size)，再试一次。")
             } catch {
                 if case .remove = change {
                     self.error = String(localized: "未能删除语音模型，请重试。")
                 } else if (error as NSError).code == NSFileWriteOutOfSpaceError {
                     self.error = String(localized: "存储空间不足，请先腾出空间，再试一次。")
-                } else if case .download = change {
-                    self.error = String(localized: "语音模型下载失败，请检查网络后重试。")
                 } else {
                     self.error = String(localized: "导入失败，请选择完整的语音模型 ZIP 文件。")
                 }
+            }
+        }
+    }
+
+    private func startDownload(in store: VoiceStore) {
+        connectBackgroundSession()
+        downloadAttempt &+= 1
+        let attempt = downloadAttempt
+        cancelled = false
+        busy = true
+        progress = VoiceDownloadProgress(downloadedBytes: 0, totalBytes: 0)
+        #if canImport(UIKit)
+            beginPrepareTask()
+        #endif
+        activeTask = Task {
+            defer {
+                if downloadAttempt == attempt {
+                    #if canImport(UIKit)
+                        endTask(&prepareTaskID)
+                    #endif
+                    activeTask = nil
+                }
+            }
+            do {
+                let allowExpensive = await VoiceModelDownloadCoordinator.isCurrentNetworkExpensive()
+                let work = Task.detached(priority: .userInitiated) {
+                    try await VoiceModelDownloadCoordinator.shared.start(
+                        in: store.prepareStaging(), allowExpensiveNetwork: allowExpensive)
+                }
+                try await withTaskCancellationHandler {
+                    try await work.value
+                } onCancel: {
+                    work.cancel()
+                }
+            } catch is CancellationError {
+                guard downloadAttempt == attempt else { return }
+                try? store.discardStaging()
+                (busy, progress) = (false, nil)
+            } catch {
+                guard downloadAttempt == attempt else { return }
+                try? store.discardStaging()
+                (busy, progress) = (false, nil)
+                reportDownloadError(error)
             }
         }
     }

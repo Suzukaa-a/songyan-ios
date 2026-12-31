@@ -3,10 +3,11 @@ import ZIPFoundation
 
 /// The files of the voice model, shared by the download and the package import.
 enum VoicePackageFormat {
+    static let acousticModel = "mandarin.syad"
     static let editor = "voice.sypost"
-    static let requiredModelFiles: Set<String> = ["mandarin.syad", "voice.syav"]
+    static let requiredModelFiles: Set<String> = [acousticModel, "voice.syav"]
     static let modelLimits: [String: Int64] = [
-        "mandarin.syad": Int64(RecipeResourceBudget.voiceModelFile), "voice.syav": 4 << 20, editor: 32 << 20,
+        acousticModel: Int64(RecipeResourceBudget.voiceModelFile), "voice.syav": 4 << 20, editor: 32 << 20,
     ]
 
     /// Only standalone editors have their own vocabulary.

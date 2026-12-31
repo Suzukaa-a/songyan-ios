@@ -1,6 +1,8 @@
 import CandidateKit
 import KeyboardCore
+import PackageManager
 import SwiftUI
+import UIKit
 
 #if DEBUG
     import Darwin
@@ -10,7 +12,6 @@ import SwiftUI
     import RimeBridge
     import ScriptAddonKit
     import SkinKit
-    import UIKit
 #endif
 
 /// Host app preference keys (shared via AppStorage), persisted in the HostApp sandbox UserDefaults.
@@ -20,8 +21,24 @@ enum HostAppKeys {
     static let developerOptionsEnabled = "app.songyan.settings.developerOptions"
 }
 
+final class HostAppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        guard identifier == VoiceModelDownloadCoordinator.backgroundSessionIdentifier else {
+            completionHandler()
+            return
+        }
+        VoiceSettings.shared.connectBackgroundSession()
+        nonisolated(unsafe) let done = completionHandler
+        VoiceModelDownloadCoordinator.shared.handleBackgroundSessionEvents { done() }
+    }
+}
+
 @main
 struct HostApp: App {
+    @UIApplicationDelegateAdaptor(HostAppDelegate.self) private var appDelegate
 
     init() {
         // Candidate renderer registration (source-level extension point; the default renderer is the production rendering path).
@@ -37,6 +54,9 @@ struct HostApp: App {
         }
         ConfigurationBackupModel.registerBackgroundTask()
         HotwordsSyncCenter.registerBackgroundTask()
+        Task { @MainActor in
+            VoiceSettings.shared.connectBackgroundSession()
+        }
         #if DEBUG
             DebugProbe.reportEnvironment(role: "hostApp")
             S0Probe.hostDidLaunch()
