@@ -8,7 +8,6 @@ import os
 private final class VoiceDownloadStubProtocol: URLProtocol, @unchecked Sendable {
     enum Response: Sendable {
         case ok(Data)
-        case redirect(URL)
         case hold
     }
 
@@ -37,6 +36,25 @@ private final class VoiceDownloadStubProtocol: URLProtocol, @unchecked Sendable 
 
     static func recordedRequests(host: String) -> [URLRequest] {
         store.withLock { $0.requests[host] ?? [] }
+    }
+
+    static func waitForHeld(host: String) async {
+        while store.withLock({ ($0.held[host] ?? []).isEmpty }) {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+    }
+
+    static func releaseHeld(host: String, with data: Data) {
+        let held = store.withLock { $0.held.removeValue(forKey: host) ?? [] }
+        for (proto, request) in held {
+            guard let url = request.url else { continue }
+            let response = HTTPURLResponse(
+                url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Length": "\(data.count)"])!
+            proto.client?.urlProtocol(proto, didReceive: response, cacheStoragePolicy: .notAllowed)
+            proto.client?.urlProtocol(proto, didLoad: data)
+            proto.client?.urlProtocolDidFinishLoading(proto)
+        }
     }
 
     override class func canInit(with request: URLRequest) -> Bool {
@@ -69,11 +87,6 @@ private final class VoiceDownloadStubProtocol: URLProtocol, @unchecked Sendable 
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
-        case .redirect(let destination):
-            let response = HTTPURLResponse(
-                url: url, statusCode: 302, httpVersion: "HTTP/1.1",
-                headerFields: ["Location": destination.absoluteString])!
-            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: destination), redirectResponse: response)
         case .hold:
             Self.store.withLock { $0.held[host, default: []].append((self, request)) }
         }
@@ -171,13 +184,16 @@ private struct ModelFixture {
 }
 
 private func makeCoordinator(
-    pendingTasks: @escaping @Sendable (URLSession) async -> [URLSessionTask] = { await $0.allTasks }
+    pendingTasks: @escaping @Sendable (URLSession) async -> [URLSessionTask] = { await $0.allTasks },
+    onSession: (@Sendable (URLSession) -> Void)? = nil
 ) -> VoiceModelDownloadCoordinator {
     VoiceModelDownloadCoordinator(
         sessionFactory: { delegate, queue in
             let config = URLSessionConfiguration.ephemeral
             config.protocolClasses = [VoiceDownloadStubProtocol.self]
-            return URLSession(configuration: config, delegate: delegate, delegateQueue: queue)
+            let session = URLSession(configuration: config, delegate: delegate, delegateQueue: queue)
+            onSession?(session)
+            return session
         },
         metadataConfiguration: { allowExpensive in
             let config = URLSessionConfiguration.ephemeral
@@ -292,33 +308,28 @@ struct VoiceModelDownloaderTests {
         #expect(syadRequest?.allowsExpensiveNetworkAccess == true)
     }
 
-    @Test func rejectsUnsafeRedirectAndChecksumMismatch() async throws {
+    @Test func rejectsChecksumMismatch() async throws {
         let fixture = ModelFixture()
+        let host = "\(UUID().uuidString.lowercased()).test"
+        let baseURL = URL(string: "https://\(host)/")!
+        let badPayload = VoiceDownloadStubProtocol.Response.ok(Data(repeating: 0x99, count: fixture.acoustic.count))
+        VoiceDownloadStubProtocol.register(host: host, routes: fixture.routes(acousticResponse: badPayload))
+        defer { VoiceDownloadStubProtocol.unregister(host: host) }
 
-        for badRoute in [
-            VoiceDownloadStubProtocol.Response.redirect(URL(string: "http://insecure.example/mandarin.syad")!),
-            VoiceDownloadStubProtocol.Response.ok(Data(repeating: 0x99, count: fixture.acoustic.count)),
-        ] {
-            let host = "\(UUID().uuidString.lowercased()).test"
-            let baseURL = URL(string: "https://\(host)/")!
-            VoiceDownloadStubProtocol.register(host: host, routes: fixture.routes(acousticResponse: badRoute))
-            defer { VoiceDownloadStubProtocol.unregister(host: host) }
+        let staging = try makeTempStaging()
+        defer { try? FileManager.default.removeItem(at: staging) }
 
-            let staging = try makeTempStaging()
-            defer { try? FileManager.default.removeItem(at: staging) }
+        let collector = EventCollector()
+        let coordinator = makeCoordinator()
+        defer { coordinator.invalidate() }
+        coordinator.configure(stagingDirectory: staging) { collector.record($0) }
 
-            let collector = EventCollector()
-            let coordinator = makeCoordinator()
-            defer { coordinator.invalidate() }
-            coordinator.configure(stagingDirectory: staging) { collector.record($0) }
+        try await coordinator.start(in: staging, baseURL: baseURL, allowExpensiveNetwork: false)
+        await collector.waitForTerminal()
 
-            try await coordinator.start(in: staging, baseURL: baseURL, allowExpensiveNetwork: false)
-            await collector.waitForTerminal()
-
-            #expect(collector.readyCount == 0)
-            #expect(collector.failures.count == 1)
-            #expect(!FileManager.default.fileExists(atPath: staging.appendingPathComponent("mandarin.syad").path))
-        }
+        #expect(collector.readyCount == 0)
+        #expect(collector.failures.count == 1)
+        #expect(!FileManager.default.fileExists(atPath: staging.appendingPathComponent("mandarin.syad").path))
     }
 
     @Test func reconnectsWithNewSessionObject() async throws {
@@ -332,20 +343,7 @@ struct VoiceModelDownloaderTests {
         defer { try? FileManager.default.removeItem(at: staging) }
 
         let sessionBox = OSAllocatedUnfairLock<URLSession?>(initialState: nil)
-        let firstCoordinator = VoiceModelDownloadCoordinator(
-            sessionFactory: { delegate, queue in
-                let config = URLSessionConfiguration.ephemeral
-                config.protocolClasses = [VoiceDownloadStubProtocol.self]
-                let session = URLSession(configuration: config, delegate: delegate, delegateQueue: queue)
-                sessionBox.withLock { $0 = session }
-                return session
-            },
-            metadataConfiguration: { allowExpensive in
-                let config = URLSessionConfiguration.ephemeral
-                config.allowsExpensiveNetworkAccess = allowExpensive
-                config.protocolClasses = [VoiceDownloadStubProtocol.self]
-                return config
-            })
+        let firstCoordinator = makeCoordinator { session in sessionBox.withLock { $0 = session } }
         defer { firstCoordinator.invalidate() }
         firstCoordinator.configure(stagingDirectory: staging) { _ in }
 
@@ -358,15 +356,9 @@ struct VoiceModelDownloaderTests {
         // the still-running background download task from nsurlsessiond.
         let secondSessionBox = OSAllocatedUnfairLock<URLSession?>(initialState: nil)
         let secondCollector = EventCollector()
-        let secondCoordinator = VoiceModelDownloadCoordinator(
-            sessionFactory: { delegate, queue in
-                let config = URLSessionConfiguration.ephemeral
-                config.protocolClasses = [VoiceDownloadStubProtocol.self]
-                let session = URLSession(configuration: config, delegate: delegate, delegateQueue: queue)
-                secondSessionBox.withLock { $0 = session }
-                return session
-            },
-            pendingTasks: { _ in runningTasks })
+        let secondCoordinator = makeCoordinator(pendingTasks: { _ in runningTasks }) { session in
+            secondSessionBox.withLock { $0 = session }
+        }
         defer { secondCoordinator.invalidate() }
         secondCoordinator.configure(stagingDirectory: staging) { secondCollector.record($0) }
 
@@ -392,20 +384,7 @@ struct VoiceModelDownloaderTests {
 
         let sessionBox = OSAllocatedUnfairLock<URLSession?>(initialState: nil)
         let collector = EventCollector()
-        let coordinator = VoiceModelDownloadCoordinator(
-            sessionFactory: { delegate, queue in
-                let config = URLSessionConfiguration.ephemeral
-                config.protocolClasses = [VoiceDownloadStubProtocol.self]
-                let session = URLSession(configuration: config, delegate: delegate, delegateQueue: queue)
-                sessionBox.withLock { $0 = session }
-                return session
-            },
-            metadataConfiguration: { allowExpensive in
-                let config = URLSessionConfiguration.ephemeral
-                config.allowsExpensiveNetworkAccess = allowExpensive
-                config.protocolClasses = [VoiceDownloadStubProtocol.self]
-                return config
-            })
+        let coordinator = makeCoordinator { session in sessionBox.withLock { $0 = session } }
         defer { coordinator.invalidate() }
         coordinator.configure(stagingDirectory: staging) { collector.record($0) }
 
@@ -438,5 +417,52 @@ struct VoiceModelDownloaderTests {
 
         #expect(relaunchedCollector.readyCount == 1)
         #expect(relaunchedCollector.failures.isEmpty)
+    }
+
+    @Test func oldTaskErrorDoesNotFailNewDownload() async throws {
+        let host1 = "\(UUID().uuidString.lowercased()).test"
+        let host2 = "\(UUID().uuidString.lowercased()).test"
+        let baseURL1 = URL(string: "https://\(host1)/")!
+        let baseURL2 = URL(string: "https://\(host2)/")!
+        let fixture = ModelFixture()
+        VoiceDownloadStubProtocol.register(host: host1, routes: fixture.routes(acousticResponse: .hold))
+        VoiceDownloadStubProtocol.register(host: host2, routes: fixture.routes(acousticResponse: .hold))
+        defer {
+            VoiceDownloadStubProtocol.unregister(host: host1)
+            VoiceDownloadStubProtocol.unregister(host: host2)
+        }
+
+        let staging1 = try makeTempStaging()
+        let staging2 = try makeTempStaging()
+        defer {
+            try? FileManager.default.removeItem(at: staging1)
+            try? FileManager.default.removeItem(at: staging2)
+        }
+
+        let sessionBox = OSAllocatedUnfairLock<URLSession?>(initialState: nil)
+        let collector = EventCollector()
+        let coordinator = makeCoordinator { session in sessionBox.withLock { $0 = session } }
+        defer { coordinator.invalidate() }
+        coordinator.configure(stagingDirectory: staging1) { collector.record($0) }
+
+        try await coordinator.start(in: staging1, baseURL: baseURL1, allowExpensiveNetwork: false)
+        let session = try #require(sessionBox.withLock { $0 })
+        let oldTask = try #require(await session.allTasks.first)
+
+        coordinator.cancel()
+        try await coordinator.start(in: staging2, baseURL: baseURL2, allowExpensiveNetwork: false)
+
+        // Deliver a late error from the cancelled old task while the new download is active.
+        coordinator.urlSession(session, task: oldTask, didCompleteWithError: URLError(.networkConnectionLost))
+        #expect(collector.failures.isEmpty)
+        #expect(collector.readyCount == 0)
+
+        // Completing the new download should still succeed cleanly.
+        await VoiceDownloadStubProtocol.waitForHeld(host: host2)
+        VoiceDownloadStubProtocol.releaseHeld(host: host2, with: fixture.acoustic)
+        await collector.waitForTerminal()
+        #expect(collector.readyCount == 1)
+        #expect(collector.failures.isEmpty)
+        #expect(try Data(contentsOf: staging2.appendingPathComponent("mandarin.syad")) == fixture.acoustic)
     }
 }

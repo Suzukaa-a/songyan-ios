@@ -123,6 +123,9 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
         var onEvent: (@Sendable (Event) -> Void)?
         var activeTask: URLSessionDownloadTask?
         var backgroundCompletionHandler: (@Sendable () -> Void)?
+        var ignoredTaskIDs: Set<Int> = []
+        var startAttempt = 0
+        var preparing = false
         var cancelled = false
         var readyReported = false
         var failedReported = false
@@ -189,11 +192,7 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
         }
     }
 
-    public func handleBackgroundSessionEvents(identifier: String, completionHandler: @escaping @Sendable () -> Void) {
-        guard identifier == Self.backgroundSessionIdentifier else {
-            DispatchQueue.main.async { completionHandler() }
-            return
-        }
+    public func handleBackgroundSessionEvents(completionHandler: @escaping @Sendable () -> Void) {
         state.withLock { $0.backgroundCompletionHandler = completionHandler }
         _ = ensureSession()
     }
@@ -202,16 +201,25 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
         in stagingDirectory: URL, baseURL: URL = VoiceModelDownloader.defaultBaseURL,
         allowExpensiveNetwork: Bool = false
     ) async throws {
-        state.withLock { state -> URLSessionDownloadTask? in
+        let (prior, attempt) = state.withLock { state -> (URLSessionDownloadTask?, Int) in
             let prior = state.activeTask
+            if let prior { state.ignoredTaskIDs.insert(prior.taskIdentifier) }
             state.activeTask = nil
             state.stagingDirectory = stagingDirectory
+            state.startAttempt &+= 1
+            state.preparing = true
             state.cancelled = false
             state.readyReported = false
             state.failedReported = false
             state.lastReportedBytes = -1
-            return prior
-        }?.cancel()
+            return (prior, state.startAttempt)
+        }
+        prior?.cancel()
+        defer {
+            state.withLock { state in
+                if state.startAttempt == attempt { state.preparing = false }
+            }
+        }
 
         let transport = HTTPSResourceTransport(configuration: metadataConfiguration(allowExpensiveNetwork))
         defer { transport.invalidate() }
@@ -261,10 +269,12 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
         let task = ensureSession().downloadTask(with: request)
         task.taskDescription = TaskMeta(bytes: largeSpec.bytes, sha256: largeSpec.sha256, smallBytes: completed).encoded
         guard state.withLock({ state -> Bool in
-            guard !state.cancelled else { return false }
+            guard !state.cancelled, state.startAttempt == attempt else { return false }
             state.activeTask = task
+            state.preparing = false
             return true
         }) else {
+            state.withLock { $0.ignoredTaskIDs.insert(task.taskIdentifier) }
             task.cancel()
             throw CancellationError()
         }
@@ -277,7 +287,9 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
         where task.state == .running || task.state == .suspended {
             guard let meta = TaskMeta(description: task.taskDescription) else { continue }
             if state.withLock({ state -> Bool in
-                guard !state.cancelled, !state.readyReported else { return false }
+                guard !state.cancelled, !state.readyReported, !state.preparing,
+                    !state.ignoredTaskIDs.contains(task.taskIdentifier)
+                else { return false }
                 state.activeTask = task
                 return true
             }) {
@@ -291,14 +303,17 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
             .appendingPathComponent(VoicePackageFormat.acousticModel),
             FileManager.default.fileExists(atPath: finished.path)
         {
-            emitReadyOnce()
+            emitReadyOnce(for: nil)
         }
     }
 
     public func cancel() {
         state.withLock { state -> URLSessionDownloadTask? in
-            (state.cancelled, state.readyReported, state.failedReported) = (true, false, false)
             let active = state.activeTask
+            if let active { state.ignoredTaskIDs.insert(active.taskIdentifier) }
+            state.startAttempt &+= 1
+            state.preparing = false
+            (state.cancelled, state.readyReported, state.failedReported) = (true, false, false)
             state.activeTask = nil
             return active
         }?.cancel()
@@ -334,55 +349,50 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
         handler?(.progress(VoiceDownloadProgress(downloadedBytes: downloaded, totalBytes: total)))
     }
 
-    private func emitReadyOnce() {
+    private static func isCurrentTask(_ task: URLSessionTask, in state: State) -> Bool {
+        guard !state.cancelled, !state.preparing, !state.ignoredTaskIDs.contains(task.taskIdentifier) else {
+            return false
+        }
+        if let active = state.activeTask { return active === task }
+        return true
+    }
+
+    private func emitReadyOnce(for task: URLSessionTask?) {
         state.withLock { state -> (@Sendable (Event) -> Void)? in
-            guard !state.cancelled, !state.readyReported else { return nil }
+            guard !state.cancelled, !state.preparing, !state.readyReported else { return nil }
+            if let task, !Self.isCurrentTask(task, in: state) { return nil }
             (state.readyReported, state.activeTask) = (true, nil)
             return state.onEvent
         }?(.readyToPromote)
     }
 
-    private func emitFailureOnce(_ error: Error) {
+    private func emitFailureOnce(_ error: Error, for task: URLSessionTask) {
         state.withLock { state -> (@Sendable (Event) -> Void)? in
-            guard !state.cancelled, !state.readyReported, !state.failedReported else { return nil }
+            guard Self.isCurrentTask(task, in: state), !state.readyReported, !state.failedReported else { return nil }
             (state.failedReported, state.activeTask) = (true, nil)
             return state.onEvent
         }?(.failed(error))
     }
 
     public func urlSession(
-        _ session: URLSession, task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        guard let url = request.url, (try? HTTPSResourceReader.validate(url)) != nil else {
-            emitFailureOnce(RecipeInstallError.invalidResource(PackageText.string("download.error.unsafeRedirect")))
-            task.cancel()
-            completionHandler(nil)
-            return
-        }
-        var forwarded = request
-        if let original = task.originalRequest {
-            forwarded.allowsExpensiveNetworkAccess = original.allowsExpensiveNetworkAccess
-        }
-        completionHandler(forwarded)
-    }
-
-    public func urlSession(
         _ session: URLSession, downloadTask: URLSessionDownloadTask,
         didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
     ) {
-        guard let meta = TaskMeta(description: downloadTask.taskDescription) else { return }
+        guard state.withLock({ Self.isCurrentTask(downloadTask, in: $0) }),
+            let meta = TaskMeta(description: downloadTask.taskDescription)
+        else { return }
         reportProgress(downloaded: meta.smallBytes + totalBytesWritten, total: meta.smallBytes + meta.bytes)
     }
 
     public func urlSession(
         _ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL
     ) {
-        let (ignored, stagingDirectory) = state.withLock { ($0.cancelled || $0.readyReported, $0.stagingDirectory) }
-        guard !ignored else { return }
+        let (allowed, stagingDirectory) = state.withLock { state -> (Bool, URL?) in
+            (Self.isCurrentTask(downloadTask, in: state) && !state.readyReported, state.stagingDirectory)
+        }
+        guard allowed else { return }
         guard let meta = TaskMeta(description: downloadTask.taskDescription), let stagingDirectory else {
-            emitFailureOnce(VoiceModelDownloader.Failure.invalidManifest)
+            emitFailureOnce(VoiceModelDownloader.Failure.invalidManifest, for: downloadTask)
             return
         }
         do {
@@ -393,21 +403,28 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
             let checked = try RecipeFileResource.reference(
                 at: location, maximumBytes: Int(meta.bytes), expectedSHA256: meta.sha256)
             guard Int64(checked.size) == meta.bytes else { throw VoiceModelDownloader.Failure.sizeMismatch }
+            guard state.withLock({ Self.isCurrentTask(downloadTask, in: $0) && !$0.readyReported }) else { return }
             let destination = stagingDirectory.appendingPathComponent(VoicePackageFormat.acousticModel)
             if FileManager.default.fileExists(atPath: destination.path) {
                 try FileManager.default.removeItem(at: destination)
             }
             try FileManager.default.moveItem(at: location, to: destination)
             reportProgress(downloaded: meta.smallBytes + meta.bytes, total: meta.smallBytes + meta.bytes, force: true)
-            emitReadyOnce()
+            emitReadyOnce(for: downloadTask)
         } catch {
-            emitFailureOnce(error)
+            emitFailureOnce(error, for: downloadTask)
         }
     }
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        state.withLock { if $0.activeTask === task { $0.activeTask = nil } }
-        if let error { emitFailureOnce(error) }
+        let handler = state.withLock { state -> (@Sendable (Event) -> Void)? in
+            guard Self.isCurrentTask(task, in: state) else { return nil }
+            if state.activeTask === task { state.activeTask = nil }
+            guard error != nil, !state.readyReported, !state.failedReported else { return nil }
+            state.failedReported = true
+            return state.onEvent
+        }
+        if let error { handler?(.failed(error)) }
     }
 
     public func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {

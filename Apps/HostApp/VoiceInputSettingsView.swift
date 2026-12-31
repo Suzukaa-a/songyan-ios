@@ -19,20 +19,39 @@ final class VoiceSettings: ObservableObject {
     private var activeTask: Task<Void, Never>?
     private var connected = false
     private var promoting = false
+    private var cancelled = false
+    private var downloadAttempt = 0
 
     #if canImport(UIKit)
         private var prepareTaskID = UIBackgroundTaskIdentifier.invalid
+        private var promoteTaskID = UIBackgroundTaskIdentifier.invalid
 
-        private func setPrepareTask(active: Bool) {
-            if prepareTaskID != .invalid {
-                let id = prepareTaskID
-                prepareTaskID = .invalid
-                UIApplication.shared.endBackgroundTask(id)
-            }
-            guard active else { return }
+        private func endTask(_ id: inout UIBackgroundTaskIdentifier) {
+            guard id != .invalid else { return }
+            let current = id
+            id = .invalid
+            UIApplication.shared.endBackgroundTask(current)
+        }
+
+        private func beginPrepareTask() {
+            endTask(&prepareTaskID)
             prepareTaskID = UIApplication.shared.beginBackgroundTask(withName: "PrepareVoiceModelDownload") {
                 [weak self] in
-                Task { @MainActor in self?.setPrepareTask(active: false) }
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.endTask(&self.prepareTaskID)
+                }
+            }
+        }
+
+        private func beginPromoteTask() {
+            endTask(&promoteTaskID)
+            promoteTaskID = UIApplication.shared.beginBackgroundTask(withName: "PromoteVoiceModelDownload") {
+                [weak self] in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.endTask(&self.promoteTaskID)
+                }
             }
         }
     #endif
@@ -46,13 +65,21 @@ final class VoiceSettings: ObservableObject {
         connected = true
         let coordinator = VoiceModelDownloadCoordinator.shared
         coordinator.configure(stagingDirectory: store.staging) { [weak self] event in
-            Task { @MainActor in self?.handle(event) }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.handle(event) }
+            }
         }
         Task { await coordinator.reconnect() }
     }
 
     func cancelDownload() {
+        downloadAttempt &+= 1
+        cancelled = true
         activeTask?.cancel()
+        activeTask = nil
+        #if canImport(UIKit)
+            endTask(&prepareTaskID)
+        #endif
         VoiceModelDownloadCoordinator.shared.cancel()
         if let store = VoicePreferences.store { try? store.discardStaging() }
         busy = false
@@ -60,6 +87,7 @@ final class VoiceSettings: ObservableObject {
     }
 
     private func handle(_ event: VoiceModelDownloadCoordinator.Event) {
+        guard !cancelled else { return }
         switch event {
         case .progress(let value):
             busy = true
@@ -79,8 +107,14 @@ final class VoiceSettings: ObservableObject {
         promoting = true
         busy = true
         progress = nil
+        #if canImport(UIKit)
+            beginPromoteTask()
+        #endif
         Task {
             defer {
+                #if canImport(UIKit)
+                    endTask(&promoteTaskID)
+                #endif
                 promoting = false
                 if progress == nil { busy = false }
             }
@@ -192,17 +226,22 @@ final class VoiceSettings: ObservableObject {
 
     private func startDownload(in store: VoiceStore) {
         connectBackgroundSession()
+        downloadAttempt &+= 1
+        let attempt = downloadAttempt
+        cancelled = false
         busy = true
         progress = VoiceDownloadProgress(downloadedBytes: 0, totalBytes: 0)
         #if canImport(UIKit)
-            setPrepareTask(active: true)
+            beginPrepareTask()
         #endif
         activeTask = Task {
             defer {
-                #if canImport(UIKit)
-                    setPrepareTask(active: false)
-                #endif
-                activeTask = nil
+                if downloadAttempt == attempt {
+                    #if canImport(UIKit)
+                        endTask(&prepareTaskID)
+                    #endif
+                    activeTask = nil
+                }
             }
             do {
                 let allowExpensive = await VoiceModelDownloadCoordinator.isCurrentNetworkExpensive()
@@ -212,9 +251,11 @@ final class VoiceSettings: ObservableObject {
                 }
                 try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
             } catch is CancellationError {
+                guard downloadAttempt == attempt else { return }
                 try? store.discardStaging()
                 (busy, progress) = (false, nil)
             } catch {
+                guard downloadAttempt == attempt else { return }
                 try? store.discardStaging()
                 (busy, progress) = (false, nil)
                 reportDownloadError(error)
@@ -342,7 +383,7 @@ struct VoiceInputSettingsView: View {
                 } else {
                     if settings.model == nil {
                         Button {
-                            settings.offering = true
+                            settings.apply(.download)
                         } label: {
                             Label(String(localized: "下载语音模型（约 694 MB）"), systemImage: "icloud.and.arrow.down")
                         }

@@ -32,7 +32,7 @@ final class HostAppDelegate: NSObject, UIApplicationDelegate {
         }
         VoiceSettings.shared.connectBackgroundSession()
         nonisolated(unsafe) let done = completionHandler
-        VoiceModelDownloadCoordinator.shared.handleBackgroundSessionEvents(identifier: identifier) { done() }
+        VoiceModelDownloadCoordinator.shared.handleBackgroundSessionEvents { done() }
     }
 }
 
