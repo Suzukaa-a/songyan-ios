@@ -78,6 +78,9 @@
                         return nil
                     }
                     return self.toolDocumentGateway(limits: configuration.limits)
+                },
+                hasFullAccess: { [weak self] in
+                    self?.pollFullAccess ?? false
                 })
         }
     }

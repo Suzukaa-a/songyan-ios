@@ -10,6 +10,7 @@ protocol ToolPanelDriving: AnyObject {
     var writeBlock: ToolWriteBlock? { get }
     var undoWindow: Double? { get }
     var lastToolTitle: String? { get }
+    var hasFullAccess: Bool { get }
     func run(_ identity: ToolIdentity)
     func chooseResult(_ index: Int)
     func retry()
@@ -181,6 +182,38 @@ struct Probe {
             check(driver.entries.count == 2, "entriesListed")
             let audioEntry = driver.entries.first { $0.identity.id == "audio" }
             check(audioEntry?.isAvailable == false, "missingCapabilityEntryUnavailable")
+        }
+
+        // 5. Copy is gated on Full Access and preserves preview when disabled.
+        let copyFlag = CancelFlag()
+        let copyTool = SlowTool(
+            id: "fast", title: "Fast", delay: 0, results: ["copied-text"], flag: copyFlag)
+        let copyProxy = StrictProxy()
+        let copyGateway = ToolDocumentGateway(
+            proxy: copyProxy, sessionID: UUID().uuidString, limits: limits)
+        var fullAccess = false
+        let copyDriver = ToolPanelDriver(
+            configuration: ToolConfiguration(
+                provider: FakeProvider(tools: [copyTool]), limits: limits),
+            gateway: { copyGateway },
+            hasFullAccess: { fullAccess })
+        copyDriver.run(copyTool.identity)
+        await sleep(0.05)
+        await MainActor.run {
+            check(copyDriver.hasFullAccess == false, "driverReportsFullAccessOff")
+            check(copyDriver.preview?.selectedText == "copied-text", "copySetupHasPreview")
+            check(copyDriver.copy() == nil, "copyBlockedWithoutFullAccess")
+            check(
+                copyDriver.preview?.selectedText == "copied-text",
+                "copyBlockedPreservesPreview",
+                String(describing: copyDriver.phase))
+            fullAccess = true
+            check(copyDriver.hasFullAccess == true, "driverReportsFullAccessOn")
+            check(copyDriver.copy() == "copied-text", "copySucceedsWithFullAccess")
+            check(
+                copyDriver.phase == .idle, "copyResetsPreviewWithFullAccess",
+                String(describing: copyDriver.phase))
+            check(copyDriver.preview == nil, "copyClearsPreviewWithFullAccess")
         }
 
         if failures.isEmpty {

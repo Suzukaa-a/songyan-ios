@@ -96,7 +96,7 @@ final class ToolDocumentGateway {
     func tick(now: Double) -> ToolEffect { session.tick(now: now) }
     func cancel() -> ToolEffect { session.cancel() }
     func chooseResult(_ index: Int) -> Bool { session.chooseResult(index) }
-    func copy() -> String? { session.copy() }
+    func copy(permitted: Bool = true) -> String? { session.copy(permitted: permitted) }
     func dismiss() -> ToolDismissOutcome { session.dismiss() }
 
     // MARK: - Write-back
@@ -270,6 +270,7 @@ struct ToolConfiguration {
 final class ToolPanelDriver: ToolPanelDriving {
     private let configuration: ToolConfiguration
     private let gateway: @MainActor () -> ToolDocumentGateway?
+    private let fullAccess: @MainActor () -> Bool
     private let clock: () -> Double
     private var task: Task<Void, Never>?
     private var timeoutTask: Task<Void, Never>?
@@ -283,10 +284,12 @@ final class ToolPanelDriver: ToolPanelDriving {
     init(
         configuration: ToolConfiguration,
         gateway: @escaping @MainActor () -> ToolDocumentGateway?,
+        hasFullAccess: @escaping @MainActor () -> Bool = { true },
         clock: @escaping () -> Double = { Date.timeIntervalSinceReferenceDate }
     ) {
         self.configuration = configuration
         self.gateway = gateway
+        self.fullAccess = hasFullAccess
         self.clock = clock
     }
 
@@ -303,6 +306,7 @@ final class ToolPanelDriver: ToolPanelDriving {
     var preview: ToolPreview? { gateway()?.preview }
     var writeBlock: ToolWriteBlock? { gateway()?.writeBlock }
     var undoWindow: Double? { configuration.limits.undoWindow }
+    var hasFullAccess: Bool { fullAccess() }
 
     func run(_ identity: ToolIdentity) {
         guard let tool = configuration.provider.tools.first(where: { $0.identity == identity }),
@@ -334,7 +338,8 @@ final class ToolPanelDriver: ToolPanelDriving {
     }
 
     func copy() -> String? {
-        let text = gateway()?.copy()
+        guard hasFullAccess else { return nil }
+        let text = gateway()?.copy(permitted: true)
         notify()
         return text
     }

@@ -508,6 +508,7 @@ class KeyboardViewController: UIInputViewController {
         if hostingController == nil { installPanelHost() }
         // Each `hasFullAccess` read is a TCC IPC on the main thread; read once per appearance.
         let fullAccess = hasFullAccess
+        pollFullAccess = fullAccess
         // Re-read the Host app's script store off-main; only rebuilds on a real change.
         refreshScriptToolRuntimeIfNeeded(isFullAccess: fullAccess)
         adoptPresentationShell()
