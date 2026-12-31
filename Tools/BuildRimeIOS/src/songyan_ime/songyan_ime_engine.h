@@ -6,6 +6,7 @@
 #ifndef SONGYAN_IME_ENGINE_H_
 #define SONGYAN_IME_ENGINE_H_
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -112,6 +113,13 @@ struct ImeSnapshot {
   size_t total_loaded = 0;
 };
 
+// Precomputes exact CJK reachability for offsets [0, min(max_len, 30)] from `pos`.
+// Bit `k` is set iff `[pos, pos + k)` can be completely segmented by exact CJK edges.
+uint32_t ExactCjkReachMask(const SyllableLattice& lattice,
+                           std::string_view raw_input,
+                           size_t pos,
+                           size_t max_len);
+
 class ImeEngine {
  public:
   explicit ImeEngine(std::shared_ptr<IImeLexicon> lexicon,
@@ -187,7 +195,8 @@ class ImeEngine {
   void TrimContext(size_t limit);
   void EnsureDecodedFast();
   void EnsureHomophonesLoaded(size_t target_count);
-  void DecodeViterbiAndCsw();
+  bool DecodeViterbiAndCsw();
+  void ClearEnTypoCache();
   void RevisitSentence(std::vector<ImeCandidate>& batch, std::vector<size_t>& slots,
                        const ImeGeneration& generation);
   bool ApplyNeuralRescoring(uint64_t expected_generation);
@@ -225,6 +234,15 @@ class ImeEngine {
   std::vector<HomophoneSource> homophone_sources_;
   std::string preedit_;
   std::vector<RailOption> rail_options_;
+
+  static constexpr size_t kEnTypoCacheSize = 128;
+  struct EnTypoCacheEntry {
+    bool valid = false;
+    std::string key;
+    EnglishEntry best;
+    float penalty = 0.0f;
+  };
+  std::array<EnTypoCacheEntry, kEnTypoCacheSize> en_typo_cache_{};
 };
 
 }  // namespace songyan::ime

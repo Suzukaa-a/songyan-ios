@@ -22,6 +22,10 @@ constexpr size_t kMaxPhraseSyllables = 8;  // Maximum length of an imported hotw
 constexpr size_t kMaxChainsPerPos = 512;
 constexpr size_t kT9WholeWordSyllables = 4;
 constexpr size_t kMaxEnglishSpanLen = 18;
+static_assert(kMaxEnglishSpanLen < 31, "exact_reach_mask requires kMaxEnglishSpanLen < 31");
+constexpr size_t kMaxEnTypoProbesPerDecode = 84;
+constexpr size_t kMaxEnTypoFastProbesPerPos = 16;
+constexpr size_t kMaxEnTypoInsProbesPerDecode = 16;
 constexpr size_t kRescoreTopK = 20;
 constexpr size_t kPrimaryBudget = 6;
 constexpr float kT9NameMargin = 6.f;
@@ -68,6 +72,15 @@ struct SylChain {
 
 bool HasAsciiUpper(std::string_view text) {
   return std::any_of(text.begin(), text.end(), [](char c) { return c >= 'A' && c <= 'Z'; });
+}
+
+uint32_t HashSpanKey(std::string_view key) {
+  uint32_t h = 2166136261u;
+  for (unsigned char c : key) {
+    h ^= c;
+    h *= 16777619u;
+  }
+  return h;
 }
 
 // Only the Latin spelling may differ. Both sides of the word must still
@@ -748,6 +761,31 @@ void OfferAcronym(const IImeLexicon& lexicon, InputMode mode, std::string_view r
 
 }  // namespace
 
+uint32_t ExactCjkReachMask(const SyllableLattice& lattice,
+                           std::string_view raw_input,
+                           size_t pos,
+                           size_t max_len) {
+  if (pos >= raw_input.size() || max_len == 0) return 1u;
+  const size_t limit = std::min<size_t>({max_len, raw_input.size() - pos, 30u});
+  uint32_t mask = 1u;
+  for (size_t off = 0; off < limit; ++off) {
+    if ((mask & (1u << off)) == 0) continue;
+    const size_t p = pos + off;
+    if (raw_input[p] == '\'') {
+      mask |= (1u << (off + 1));
+      continue;
+    }
+    if (p >= lattice.edges.size()) continue;
+    for (const auto& e : lattice.edges[p]) {
+      if (!e.is_exact) continue;
+      if (e.end <= pos + limit) {
+        mask |= (1u << (e.end - pos));
+      }
+    }
+  }
+  return mask;
+}
+
 ImeEngine::ImeEngine(std::shared_ptr<IImeLexicon> lexicon,
                      std::shared_ptr<IImeScorer> scorer)
     : lexicon_(std::move(lexicon)), scorer_(std::move(scorer)) {}
@@ -944,6 +982,15 @@ bool ImeEngine::Backspace() {
   return false;
 }
 
+void ImeEngine::ClearEnTypoCache() {
+  for (auto& entry : en_typo_cache_) {
+    entry.valid = false;
+    entry.key.clear();
+    entry.best = {};
+    entry.penalty = 0.0f;
+  }
+}
+
 void ImeEngine::Clear() {
   raw_input_.clear();
   cursor_pos_ = 0;
@@ -951,6 +998,7 @@ void ImeEngine::Clear() {
   confirmed_.clear();
   locks_.clear();
   last_commit_text_.clear();
+  ClearEnTypoCache();
   InvalidateDecode();
 }
 
@@ -994,7 +1042,7 @@ void ImeEngine::ClearLocks() {
   InvalidateDecode();
 }
 
-void ImeEngine::DecodeViterbiAndCsw() {
+bool ImeEngine::DecodeViterbiAndCsw() {
   has_initial_word_ = false;
   phrase_page_loaded_ = false;
   primary_candidates_.clear();
@@ -1004,7 +1052,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
   const size_t n = raw_input_.size();
   if (n == 0 || !lexicon_) {
     lattice_ = {};
-    return;
+    return true;
   }
 
   // Optional custom_phrase.txt exact matches (highest priority on exact code match).
@@ -1045,7 +1093,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
     amount.score = 1.0f;
     amount.is_special = true;
     push_unique_cand(std::move(amount));
-    return;
+    return true;
   }
 
   FrontendOptions fopts;
@@ -1186,28 +1234,22 @@ void ImeEngine::DecodeViterbiAndCsw() {
     return p;
   };
 
-  // Returns true if `[start, end)` can be completely segmented by exact CJK edges.
-  auto is_covered_by_exact_cjk = [&](size_t start, size_t end) -> bool {
-    if (start >= end || end > n) return false;
-    const size_t span = end - start;
-    std::vector<bool> reach(span + 1, false);
-    reach[0] = true;
-    for (size_t off = 0; off < span; ++off) {
-      if (!reach[off]) continue;
-      const size_t p = start + off;
-      if (raw_input_[p] == '\'') {
-        reach[off + 1] = true;
-        continue;
-      }
-      for (const auto& e : lattice_.edges[p]) {
-        if (!e.is_exact) continue;
-        if (e.end <= end) {
-          reach[e.end - start] = true;
-        }
-      }
+  size_t en_typo_probes_used = 0;
+  size_t en_typo_ins_probes_used = 0;
+  // Track positions reachable from 0 by exact CJK edges or exact non-typo English spans
+  // so 1-edit English typo recovery is not wasted on mid-syllable abbrev/skip positions.
+  std::vector<uint8_t> exact_from_start(n + 1, 0);
+  exact_from_start[0] = 1;
+  for (size_t p = 0; p < n; ++p) {
+    if (!exact_from_start[p]) continue;
+    if (raw_input_[p] == '\'') {
+      exact_from_start[p + 1] = 1;
+      continue;
     }
-    return reach[span];
-  };
+    for (const auto& e : lattice_.edges[p]) {
+      if (e.is_exact && e.end <= n) exact_from_start[e.end] = 1;
+    }
+  }
 
   // Enumerate bounded syllable chains starting at `start_pos` in BFS order so
   // exact, lowest-penalty syllables are always expanded before abbrev/fuzzy edges.
@@ -1525,6 +1567,16 @@ void ImeEngine::DecodeViterbiAndCsw() {
           is_dp && (n % 2 == 0) && !lattice_.strict_can_reach_end.empty() &&
           lattice_.strict_can_reach_end[0];
       const size_t max_en = std::min(kMaxEnglishSpanLen, n - pos);
+      const uint32_t exact_reach_mask =
+          is_t9 ? 0u : ExactCjkReachMask(lattice_, raw_input_, pos, max_en);
+      const size_t en_beam_lim = std::min<size_t>(dp[pos].size(), 4);
+      float best_en_prev_with_boundary = -1e9f;
+      for (size_t bi = 0; bi < en_beam_lim; ++bi) {
+        const float bpen = (dp[pos][bi].word_count > 0) ? kWordBoundaryPenalty : 0.0f;
+        best_en_prev_with_boundary =
+            std::max(best_en_prev_with_boundary, dp[pos][bi].score + bpen);
+      }
+      size_t pos_fast_typo_probes_used = 0;
       for (size_t len = 2; len <= max_en; ++len) {
         if (raw_input_[pos + len - 1] == '\'') break;
         if (span_touches_lock(pos, pos + len)) break;
@@ -1535,7 +1587,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
         // On T9, never allow 2-digit English collisions (`43` -> `he/if/ID`) to hijack Chinese.
         if (is_t9 && len < 3) continue;
         // Mid-sentence 2-letter English (`id`, `ip`, `ui`, `os`, `ok`, `pr`, `db`) is allowed
-        // ONLY when it does NOT collide with any exact CJK syllable (`!is_covered_by_exact_cjk`)
+        // ONLY when it does NOT collide with any exact CJK syllable (`(exact_reach_mask & (1u << len)) == 0`)
         // or when explicitly capitalized (`AI`, `Go`).
         bool slice_has_upper = false;
         for (char c : slice) {
@@ -1548,9 +1600,11 @@ void ImeEngine::DecodeViterbiAndCsw() {
             !is_t9 && !lattice_.strict_can_reach_end.empty() && lattice_.strict_can_reach_end[0];
         const bool is_single_syl =
             !is_t9 && (LookupSyllableId(config_.mode, slice) != kInvalidSyllableId);
+        const bool covered_by_exact_cjk =
+            !is_t9 && ((exact_reach_mask & (1u << len)) != 0);
         const bool collides_with_syl =
             !is_t9 && !slice_has_upper &&
-            (is_single_syl || (len <= 8 && is_covered_by_exact_cjk(pos, pos + len)));
+            (is_single_syl || (len <= 8 && covered_by_exact_cjk));
         if (!is_full_input && len == 2 && (collides_with_syl || is_dp)) continue;
         // Block mid-sentence lowercase single-syllable English fragments (`men` in `women` ->
         // `我men`) when the entire input is already exact lowercase Chinese.
@@ -1563,10 +1617,24 @@ void ImeEngine::DecodeViterbiAndCsw() {
         // Disable predictive English prefix completions (`ca`->`can/car/cap`, `wo`->`won/woo`,
         // `nishi`->`Nishinomiya`) whenever the full lowercase input is a valid CJK/Double-Pinyin parse
         // (`dp[n]` may still be populated at a later `pos`, so never gate on `!dp[n].empty()` at `pos == 0`).
-        const bool exact_only =
-            !is_full_input || (full_input_is_exact_cjk && !slice_has_upper);
-        lexicon_->LookupEnglish(slice, is_t9, exact_only, 3, en_hits);
-
+        const size_t nxt_pos = skip_sep(pos + len);
+        const bool can_be_typo_span =
+            !is_t9 && !is_dp && config_.enable_typo && len >= 5 && len <= 14 &&
+            !collides_with_syl && !lattice_.strict_can_reach_end.empty() &&
+            !lattice_.strict_can_reach_end[0] && !covered_by_exact_cjk &&
+            exact_from_start[pos] &&
+            (nxt_pos == n || lattice_.strict_can_reach_end[nxt_pos]);
+        // Prune dominated non-acronym English spans when no English word (log_prob <= 0.0f)
+        // can beat the existing beam floor at `nxt_pos`.
+        if (!is_t9 && !is_full_input && len > 2 && floor[nxt_pos] > -1e8f) {
+          const float max_span_bonus =
+              collides_with_syl
+                  ? kCswShortPenalty
+                  : ((len >= 4 ? (0.45f * static_cast<float>(len - 2)) : 0.0f) + kCswBridgeBonus);
+          if (best_en_prev_with_boundary + 0.0f + max_span_bonus <= floor[nxt_pos]) {
+            continue;
+          }
+        }
         // Collision-audited 2-letter ALL-CAPS CSW acronym table aligned with songyan-pinyin's
         // 12-entry EXACT2 list plus `ID`/`IP` (zero Mandarin syllable or high-freq 2-initial
         // 简拼 collisions; high-freq 简拼 pairs like `js`/`pm`/`db`/`cd`/`hr`/`pc` are excluded
@@ -1577,124 +1645,209 @@ void ImeEngine::DecodeViterbiAndCsw() {
             {"vm", "VM"}, {"uv", "UV"}, {"id", "ID"}, {"ip", "IP"},
         };
         const char* audited_exact2_display = nullptr;
+        char low2[3] = {'\0', '\0', '\0'};
         if (!is_t9 && !is_dp && !is_full_input && len == 2 && !collides_with_syl) {
-          char low2[3] = {
-              static_cast<char>((slice[0] >= 'A' && slice[0] <= 'Z') ? slice[0] + 32 : slice[0]),
-              static_cast<char>((slice[1] >= 'A' && slice[1] <= 'Z') ? slice[1] + 32 : slice[1]),
-              '\0'};
+          low2[0] =
+              static_cast<char>((slice[0] >= 'A' && slice[0] <= 'Z') ? slice[0] + 32 : slice[0]);
+          low2[1] =
+              static_cast<char>((slice[1] >= 'A' && slice[1] <= 'Z') ? slice[1] + 32 : slice[1]);
           for (const auto& kv : kExact2Acronyms) {
             if (low2[0] == kv.first[0] && low2[1] == kv.first[1]) {
               audited_exact2_display = kv.second;
               break;
             }
           }
-          if (audited_exact2_display) {
-            bool has_upper2 = false;
-            for (const auto& eh : en_hits) {
-              if (eh.text.size() == 2 && eh.text[0] >= 'A' && eh.text[0] <= 'Z' &&
-                  eh.text[1] >= 'A' && eh.text[1] <= 'Z') {
-                has_upper2 = true;
-                break;
-              }
-            }
-            if (!has_upper2) {
-              en_hits.push_back({audited_exact2_display, low2, -6.20f, true});
-            }
-          } else if (!slice_has_upper) {
+          if (!audited_exact2_display && !slice_has_upper) {
             // Do not let unaudited 2-letter lowercase entries (`cd`, `pm`, `pc`, `js`, `db`)
             // hijack Mandarin 2-initial abbreviations mid-sentence (`woqucd`, `zhegepm`, `zhegejs`).
-            en_hits.clear();
+            continue;
           }
         }
 
-        const size_t nxt_pos = skip_sep(pos + len);
+        const bool exact_only =
+            !is_full_input || (full_input_is_exact_cjk && !slice_has_upper);
+        lexicon_->LookupEnglish(slice, is_t9, exact_only, 3, en_hits);
+
+        if (audited_exact2_display) {
+          bool has_upper2 = false;
+          for (const auto& eh : en_hits) {
+            if (eh.text.size() == 2 && eh.text[0] >= 'A' && eh.text[0] <= 'Z' &&
+                eh.text[1] >= 'A' && eh.text[1] <= 'Z') {
+              has_upper2 = true;
+              break;
+            }
+          }
+          if (!has_upper2) {
+            en_hits.push_back({audited_exact2_display, low2, -6.20f, true});
+          }
+        }
+
         // Bounded 1-edit typo recovery for high-frequency English/CSW words (`len >= 5`,
         // e.g. `niyoutubzhanghaoshisha`, `niyoutbuezhanghaoshisha`, `nigoolgezhanghaoshisha`,
         // `zhegeiphnoeshizhendema`, `niyeyongcluadema`) ONLY on broken 26-key non-CJK islands.
         bool en_is_typo_repaired = false;
         float en_typo_pen = 0.0f;
-        if (en_hits.empty() && !is_t9 && !is_dp && config_.enable_typo && len >= 5 && len <= 14 &&
-            !collides_with_syl && !lattice_.strict_can_reach_end.empty() &&
-            !lattice_.strict_can_reach_end[0] && !is_covered_by_exact_cjk(pos, pos + len) &&
-            (nxt_pos == n || lattice_.strict_can_reach_end[nxt_pos])) {
-          std::string low_en(len, '\0');
-          for (size_t k = 0; k < len; ++k) {
-            char c = slice[k];
-            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-            low_en[k] = c;
-          }
-          std::vector<EnglishEntry> tmp_en;
-          EnglishEntry best_rep{};
-          float best_rep_score = -1e9f;
-          float best_rep_pen = 0.0f;
-          auto consider_rep = [&](const std::string& cand, float pen, float min_lp) {
-            lexicon_->LookupEnglish(cand, false, /*exact_only=*/true, 2, tmp_en);
-            for (const auto& e : tmp_en) {
-              if (e.log_prob < min_lp) continue;
-              const float sc = e.log_prob - pen;
-              if (sc > best_rep_score) {
-                best_rep_score = sc;
-                best_rep = e;
-                best_rep_pen = pen;
+        if (en_hits.empty() && can_be_typo_span) {
+          // Prune dominated typo spans before entering 1-edit recovery.
+          const float typo_span_bonus =
+              (0.45f * static_cast<float>(len - 2)) + kCswBridgeBonus;
+          const float typo_upper_bound =
+              best_en_prev_with_boundary + 0.0f + typo_span_bonus - 1.50f;
+          if (typo_upper_bound > floor[nxt_pos]) {
+            if (CurrentGeneration() != decoded_generation_) return false;
+            std::string low_en(len, '\0');
+            for (size_t k = 0; k < len; ++k) {
+              char c = slice[k];
+              if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+              low_en[k] = c;
+            }
+            const size_t cache_slot = HashSpanKey(low_en) & (kEnTypoCacheSize - 1);
+            auto& cache_entry = en_typo_cache_[cache_slot];
+            if (cache_entry.valid && cache_entry.key == low_en) {
+              if (!cache_entry.best.text.empty()) {
+                en_hits.push_back(cache_entry.best);
+                en_is_typo_repaired = true;
+                en_typo_pen = cache_entry.penalty;
+              }
+            } else if (en_typo_probes_used < kMaxEnTypoProbesPerDecode &&
+                       pos_fast_typo_probes_used < kMaxEnTypoFastProbesPerPos) {
+              std::vector<EnglishEntry> tmp_en;
+              EnglishEntry best_rep{};
+              float best_rep_score = -1e9f;
+              float best_rep_pen = 0.0f;
+              bool budget_truncated = false;
+              bool gen_aborted = false;
+              const size_t pos_fast_limit =
+                  (pos_fast_typo_probes_used == 0)
+                      ? std::max(kMaxEnTypoFastProbesPerPos, 2 * len)
+                      : kMaxEnTypoFastProbesPerPos;
+              auto consider_rep = [&](const std::string& cand, float pen, float min_lp,
+                                      bool is_ins) {
+                if (en_typo_probes_used >= kMaxEnTypoProbesPerDecode ||
+                    (is_ins ? (en_typo_ins_probes_used >= kMaxEnTypoInsProbesPerDecode)
+                            : (pos_fast_typo_probes_used >= pos_fast_limit))) {
+                  budget_truncated = true;
+                  return false;
+                }
+                ++en_typo_probes_used;
+                if (is_ins) {
+                  ++en_typo_ins_probes_used;
+                } else {
+                  ++pos_fast_typo_probes_used;
+                }
+                lexicon_->LookupEnglish(cand, false, /*exact_only=*/true, 2, tmp_en);
+                if (CurrentGeneration() != decoded_generation_) {
+                  gen_aborted = true;
+                  return false;
+                }
+                for (const auto& e : tmp_en) {
+                  if (e.log_prob < min_lp) continue;
+                  const float sc = e.log_prob - pen;
+                  if (sc > best_rep_score) {
+                    best_rep_score = sc;
+                    best_rep = e;
+                    best_rep_pen = pen;
+                  }
+                }
+                return true;
+              };
+              std::string eb;
+              eb.reserve(len + 2);
+              // 1. Adjacent transposition (`youtbue`->`youtube`, `goolge`->`google`, `iphnoe`->`iphone`).
+              for (size_t k = 0; k + 1 < len && !gen_aborted && !budget_truncated; ++k) {
+                if (low_en[k] == low_en[k + 1]) continue;
+                eb = low_en;
+                std::swap(eb[k], eb[k + 1]);
+                consider_rep(eb, 1.80f, -6.8f, false);
+              }
+              // 2. Accidental duplicate deletion (`yooutube`->`youtube`, `gooogle`->`google`).
+              for (size_t k = 1; k < len && !gen_aborted && !budget_truncated; ++k) {
+                if (low_en[k] != low_en[k - 1]) continue;
+                if (k >= 2 && low_en[k] == low_en[k - 2]) continue;
+                eb.assign(low_en, 0, k);
+                eb.append(low_en, k + 1, std::string::npos);
+                consider_rep(eb, 1.50f, -6.8f, false);
+              }
+              if (gen_aborted) return false;
+              // Stop early when a transposition or duplicate deletion already achieves a
+              // high-confidence score that later higher-penalty insertions cannot beat.
+              if (!budget_truncated && best_rep_score < -3.40f) {
+                // 3. Trailing 1-char omission via Prism prefix (`youtub`->`youtube`, `instagra`->`instagram`).
+                if (en_typo_probes_used >= kMaxEnTypoProbesPerDecode ||
+                    pos_fast_typo_probes_used >= pos_fast_limit) {
+                  budget_truncated = true;
+                } else {
+                  ++en_typo_probes_used;
+                  ++pos_fast_typo_probes_used;
+                  lexicon_->LookupEnglish(low_en, false, /*exact_only=*/false, 4, tmp_en);
+                  if (CurrentGeneration() != decoded_generation_) return false;
+                  for (const auto& e : tmp_en) {
+                    if (e.lower.size() == len + 1 && e.log_prob >= -7.7f) {
+                      // Prefix lookup already subtracted 1.2f, so undo 1.2f and apply clean 1.95f typo pen.
+                      const float raw_lp = e.log_prob + 1.2f;
+                      if (raw_lp < -6.5f) continue;
+                      const float sc = raw_lp - 1.95f;
+                      if (sc > best_rep_score) {
+                        best_rep_score = sc;
+                        best_rep = e;
+                        best_rep.log_prob = raw_lp;
+                        best_rep_pen = 1.95f;
+                      }
+                    }
+                  }
+                }
+                // 4a. Internal double-letter omission (`twiter`->`twitter`, `gogle`->`google`).
+                for (size_t k = 1; k < len && !gen_aborted && !budget_truncated; ++k) {
+                  if (k >= 2 && low_en[k - 1] == low_en[k - 2]) continue;
+                  eb.assign(low_en, 0, k);
+                  eb.push_back(low_en[k - 1]);
+                  eb.append(low_en, k, std::string::npos);
+                  consider_rep(eb, 1.90f, -6.9f, false);
+                }
+                if (gen_aborted) return false;
+                // 4b. Internal vowel/h omission (`yotube`->`youtube`, `ipone`->`iphone`).
+                if (!budget_truncated && best_rep_score < -3.55f && len <= 7) {
+                  static constexpr char kEnInsChars[] = {'a', 'e', 'i', 'o', 'u', 'h'};
+                  for (size_t k = 1; k < len && !gen_aborted && !budget_truncated; ++k) {
+                    for (char ch : kEnInsChars) {
+                      if (ch == low_en[k - 1] || ch == low_en[k]) continue;
+                      eb.assign(low_en, 0, k);
+                      eb.push_back(ch);
+                      eb.append(low_en, k, std::string::npos);
+                      if (!consider_rep(eb, 2.05f, -6.6f, true)) break;
+                    }
+                  }
+                }
+              }
+              if (gen_aborted) return false;
+              if (!budget_truncated) {
+                cache_entry.valid = true;
+                cache_entry.key = std::move(low_en);
+                cache_entry.best = best_rep;
+                cache_entry.penalty = best_rep_pen;
+              }
+              if (!best_rep.text.empty()) {
+                en_hits.push_back(std::move(best_rep));
+                en_is_typo_repaired = true;
+                en_typo_pen = best_rep_pen;
               }
             }
-          };
-          std::string eb;
-          eb.reserve(len + 2);
-          // 1. Adjacent transposition (`youtbue`->`youtube`, `goolge`->`google`, `iphnoe`->`iphone`).
-          for (size_t k = 0; k + 1 < len; ++k) {
-            if (low_en[k] == low_en[k + 1]) continue;
-            eb = low_en;
-            std::swap(eb[k], eb[k + 1]);
-            consider_rep(eb, 1.80f, -6.8f);
-          }
-          // 2. Accidental duplicate deletion (`yooutube`->`youtube`, `gooogle`->`google`).
-          for (size_t k = 1; k < len; ++k) {
-            if (low_en[k] != low_en[k - 1]) continue;
-            eb.assign(low_en, 0, k);
-            eb.append(low_en, k + 1, std::string::npos);
-            consider_rep(eb, 1.50f, -6.8f);
-          }
-          // 3. Trailing 1-char omission via Prism prefix (`youtub`->`youtube`, `instagra`->`instagram`).
-          lexicon_->LookupEnglish(low_en, false, /*exact_only=*/false, 4, tmp_en);
-          for (const auto& e : tmp_en) {
-            if (e.lower.size() == len + 1 && e.log_prob >= -7.7f) {
-              // Prefix lookup already subtracted 1.2f, so undo 1.2f and apply clean 1.95f typo pen.
-              const float raw_lp = e.log_prob + 1.2f;
-              if (raw_lp < -6.5f) continue;
-              const float sc = raw_lp - 1.95f;
-              if (sc > best_rep_score) {
-                best_rep_score = sc;
-                best_rep = e;
-                best_rep.log_prob = raw_lp;
-                best_rep_pen = 1.95f;
-              }
-            }
-          }
-          // 4. Internal double-letter or vowel/h omission (`twiter`->`twitter`, `gogle`->`google`,
-          //    `yotube`->`youtube`, `ipone`->`iphone`).
-          static constexpr char kEnInsChars[] = {'a', 'e', 'i', 'o', 'u', 'h'};
-          for (size_t k = 1; k < len; ++k) {
-            // Double letter (`gogle` -> `google`, `twiter` -> `twitter`).
-            eb.assign(low_en, 0, k);
-            eb.push_back(low_en[k - 1]);
-            eb.append(low_en, k, std::string::npos);
-            consider_rep(eb, 1.90f, -6.9f);
-            for (char ch : kEnInsChars) {
-              if (ch == low_en[k - 1]) continue;
-              eb.assign(low_en, 0, k);
-              eb.push_back(ch);
-              eb.append(low_en, k, std::string::npos);
-              consider_rep(eb, 2.05f, -6.6f);
-            }
-          }
-          if (!best_rep.text.empty()) {
-            en_hits.push_back(std::move(best_rep));
-            en_is_typo_repaired = true;
-            en_typo_pen = best_rep_pen;
           }
         }
         if (en_hits.empty()) continue;
+        if (!en_is_typo_repaired && len >= 3 && exact_from_start[pos] && nxt_pos <= n) {
+          exact_from_start[nxt_pos] = 1;
+          for (size_t p = nxt_pos; p < n; ++p) {
+            if (!exact_from_start[p]) continue;
+            if (raw_input_[p] == '\'') {
+              exact_from_start[p + 1] = 1;
+              continue;
+            }
+            for (const auto& e : lattice_.edges[p]) {
+              if (e.is_exact && e.end <= n) exact_from_start[e.end] = 1;
+            }
+          }
+        }
 
         for (const auto& en : en_hits) {
           float span_bonus = 0.0f;
@@ -2587,6 +2740,7 @@ void ImeEngine::DecodeViterbiAndCsw() {
     }
     InsertSpellingAlternatives(primary_candidates_, alternatives, n, 5, true);
   }
+  return true;
 }
 
 // The first pass can prune a word before its last syllable. Reconsider one
@@ -3727,10 +3881,13 @@ void ImeEngine::RefreshPreeditAndRail() {
 
 void ImeEngine::EnsureDecodedFast() {
   if (!dirty_) return;
-  dirty_ = false;
   lm_rescored_ = false;
   decoded_generation_ = CurrentGeneration();
-  DecodeViterbiAndCsw();
+  if (!DecodeViterbiAndCsw()) {
+    dirty_ = true;
+    return;
+  }
+  dirty_ = false;
   if (!scorer_) OfferT9Names();
   RefreshPreeditAndRail();
 }
