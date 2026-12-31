@@ -6,7 +6,7 @@
 
 - 内置「松烟拼音」，支持全拼、双拼（小鹤、自然码、微软）和粤拼。
 - 「松烟拼音设置」：调整智能模型、上屏联想预测、简繁、表情和标点，也可以打开「粤语词库」。
-- 「语音输入」支持离线听写。打开「离线识别」下载模型（约 694 MB），再按住工具栏的麦克风说话；松开结束，上滑保持听写，下滑取消。
+- 「语音输入」支持离线听写。打开「离线识别」下载模型（约 694 MB，可在后台下载），再按住工具栏的麦克风说话；松开结束，上滑保持听写，下滑取消。
 - 听写后可以直接上屏，也可以「先校对」：容易听错的词会高亮，轻点就能改选。
 - 「中英文之间加空格」（默认关闭）：听写时在英文两侧各加一个空格。
 - 「句末标点」：听写结果的句末标点可以选「关」「仅长句」或「开」，默认「仅长句」。
@@ -71,7 +71,7 @@
 
 - Songyan Pinyin is built in, with full pinyin, double pinyin (Xiaohe, Ziranma and Microsoft) and Jyutping.
 - Songyan Pinyin settings: adjust the smart model, next-word prediction, script, emoji and punctuation, or turn on the Cantonese lexicon.
-- Offline dictation in Voice Input. Turn on Offline recognition to download the model (about 694 MB), then hold the toolbar microphone to speak. Release to finish, slide up to keep recording, or slide down to cancel.
+- Offline dictation in Voice Input. Turn on Offline recognition to download the model (about 694 MB, also in the background), then hold the toolbar microphone to speak. Release to finish, slide up to keep recording, or slide down to cancel.
 - Insert dictation immediately or review it first. Uncertain words are highlighted; tap one to pick another.
 - Space around English (off by default): put a space on each side of English words in Chinese dictation.
 - Closing punctuation: keep it off, for long sentences only (the default), or on in dictation.
