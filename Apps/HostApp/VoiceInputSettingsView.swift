@@ -22,7 +22,7 @@ final class VoiceSettings: ObservableObject {
     private var backgroundConnected = false
 
     enum Change: Sendable {
-        case reload, enable, download, install(URL), remove
+        case reload, enable, download(allowExpensiveNetwork: Bool), install(URL), remove
     }
 
     func connectBackgroundSession() {
@@ -141,13 +141,14 @@ final class VoiceSettings: ObservableObject {
             error = String(localized: "无法读取语音模型，请重新打开松烟。")
             return
         }
-        if case .download = change {
+        if case .download(let allowExpensiveNetwork) = change {
             connectBackgroundSession()
             do {
                 let staging = try store.prepareStaging()
                 busy = true
                 progress = stagedProgress ?? VoiceDownloadProgress(downloadedBytes: 0, totalBytes: 0)
-                VoiceModelDownloadCoordinator.shared.startOrResume(in: staging)
+                VoiceModelDownloadCoordinator.shared.startOrResume(
+                    in: staging, allowExpensiveNetwork: allowExpensiveNetwork)
             } catch {
                 busy = false
                 progress = nil
@@ -385,7 +386,7 @@ struct VoiceInputSettingsView: View {
                         }
                         .padding(.vertical, 4)
                         Button {
-                            settings.apply(.download)
+                            settings.offering = true
                         } label: {
                             Label(String(localized: "继续下载"), systemImage: "play.fill")
                         }
@@ -446,14 +447,26 @@ struct VoiceInputSettingsView: View {
             checkMicrophone(asking: false)
         }
         .confirmationDialog(
-            String(localized: "还没有语音模型"), isPresented: $settings.offering, titleVisibility: .visible
+            settings.stagedProgress != nil
+                ? String(localized: "继续下载语音模型") : String(localized: "还没有语音模型"),
+            isPresented: $settings.offering, titleVisibility: .visible
         ) {
-            Button(
-                settings.stagedProgress != nil
-                    ? String(localized: "继续下载")
-                    : String(localized: "下载（约 694 MB）")
-            ) { settings.apply(.download) }
-            Button(String(localized: "从文件导入")) { settings.picking = true }
+            if settings.stagedProgress != nil {
+                Button(String(localized: "仅用 Wi-Fi 继续下载")) {
+                    settings.apply(.download(allowExpensiveNetwork: false))
+                }
+                Button(String(localized: "使用流量继续下载")) {
+                    settings.apply(.download(allowExpensiveNetwork: true))
+                }
+            } else {
+                Button(String(localized: "仅用 Wi-Fi 下载")) {
+                    settings.apply(.download(allowExpensiveNetwork: false))
+                }
+                Button(String(localized: "使用流量下载")) {
+                    settings.apply(.download(allowExpensiveNetwork: true))
+                }
+                Button(String(localized: "从文件导入")) { settings.picking = true }
+            }
         } message: {
             Text(String(localized: "下载时建议连接 Wi-Fi。"))
         }

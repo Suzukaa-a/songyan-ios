@@ -105,6 +105,7 @@ public struct VoiceStore: Sendable {
         }
         let hasEditor = fm.fileExists(atPath: staging.appendingPathComponent("voice.sypost").path)
         guard validate(staging, hasEditor) else {
+            try? fm.removeItem(at: staging)
             throw VoiceError.unavailable
         }
         let old = current()
@@ -117,6 +118,7 @@ public struct VoiceStore: Sendable {
             try? fm.moveItem(at: folder, to: staging)
             throw error
         }
+        try? fm.removeItem(at: folder.appendingPathComponent(".voice-staging", isDirectory: true))
         if let old { try? fm.removeItem(at: old.folder) }
         return VoiceModel(folder: folder, hasEditor: hasEditor)
     }

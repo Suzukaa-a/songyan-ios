@@ -34,9 +34,6 @@ struct VoiceDownloadProgress: Sendable {
 }
 enum VoiceModelDownloader {
     enum Failure: Error { case insufficientStorage(needed: Int64) }
-    static func download(into: URL, onProgress: @escaping @Sendable (VoiceDownloadProgress) -> Void) async throws {
-        fatalError()
-    }
 }
 final class VoiceModelDownloadCoordinator: Sendable {
     static let shared = VoiceModelDownloadCoordinator()
@@ -50,7 +47,7 @@ final class VoiceModelDownloadCoordinator: Sendable {
     static func stagedProgress(in stagingDirectory: URL) -> VoiceDownloadProgress? { nil }
     func configure(stagingDirectory: URL, onEvent: @escaping @Sendable (Event) -> Void) {}
     func reconnectPendingTasks() async {}
-    func startOrResume(in stagingDirectory: URL) {}
+    func startOrResume(in stagingDirectory: URL, allowExpensiveNetwork: Bool = false) {}
     func pause() {}
     func cancel(discardStaging: Bool) {}
 }

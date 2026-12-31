@@ -28,34 +28,24 @@ public struct VoiceManifestFile: Sendable, Equatable {
     }
 }
 
-/// Manages persistent staging state for resumable voice model downloads inside `VoiceModels/staging`.
-/// Only verified files are placed at the root of `directory`; in-flight metadata, temporary files,
-/// and `NSURLSessionDownloadTaskResumeData` live under `.voice-staging/` and are removed before promotion.
+/// Manages staging files inside `VoiceModels/staging`.
+/// Verified model files, `MODEL_LICENSE`, and `NOTICE` live at `directory` root; staging metadata
+/// and `mandarin.syad` resume data live under `.voice-staging/` until `VoiceStore.promoteStaging()`
+/// removes `.voice-staging/` after promotion succeeds.
 struct VoiceDownloadStaging: Sendable {
-    struct MetadataState: Codable, Sendable, Equatable {
-        var baseURL: String
-        var verifiedSHA256: [String: String]
-        var resumeBytes: [String: Int64]
-
-        init(baseURL: String, verifiedSHA256: [String: String] = [:], resumeBytes: [String: Int64] = [:]) {
-            self.baseURL = baseURL
-            self.verifiedSHA256 = verifiedSHA256
-            self.resumeBytes = resumeBytes
-        }
-    }
-
     let directory: URL
 
-    var manifestURL: URL { directory.appendingPathComponent("manifest.json") }
     var metadataDirectory: URL { directory.appendingPathComponent(".voice-staging", isDirectory: true) }
-    var stateURL: URL { metadataDirectory.appendingPathComponent("state.json") }
-    var resumeDirectory: URL { metadataDirectory.appendingPathComponent("resume", isDirectory: true) }
+    var manifestURL: URL { metadataDirectory.appendingPathComponent("manifest.json") }
+    var resumeDataURL: URL {
+        metadataDirectory.appendingPathComponent("\(VoicePackageFormat.acousticModel).resume")
+    }
+    var allowExpensiveMarkerURL: URL { metadataDirectory.appendingPathComponent("allow-expensive") }
     var tempDirectory: URL { metadataDirectory.appendingPathComponent("tmp", isDirectory: true) }
 
     func ensureDirectories() throws {
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        try fm.createDirectory(at: resumeDirectory, withIntermediateDirectories: true)
         try fm.createDirectory(at: tempDirectory, withIntermediateDirectories: true)
         var url = directory
         var values = URLResourceValues()
@@ -63,109 +53,91 @@ struct VoiceDownloadStaging: Sendable {
         try? url.setResourceValues(values)
     }
 
+    func discardContents() throws {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: directory.path) {
+            for item in try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
+                try fm.removeItem(at: item)
+            }
+        }
+        try ensureDirectories()
+    }
+
+    func discardAll() throws {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: directory.path) else { return }
+        try fm.removeItem(at: directory)
+    }
+
     func loadManifest() -> [VoiceManifestFile]? {
         guard let data = try? Data(contentsOf: manifestURL) else { return nil }
         return try? VoiceModelDownloader.parseManifest(data)
     }
 
-    func saveManifest(_ data: Data, baseURL: URL) throws {
+    var allowsExpensiveNetwork: Bool {
+        FileManager.default.fileExists(atPath: allowExpensiveMarkerURL.path)
+    }
+
+    func saveManifest(_ data: Data, allowExpensiveNetwork: Bool) throws {
         try ensureDirectories()
         try data.write(to: manifestURL, options: .atomic)
-        var state = loadState() ?? MetadataState(baseURL: baseURL.absoluteString)
-        state.baseURL = baseURL.absoluteString
-        try saveState(state)
+        let fm = FileManager.default
+        if allowExpensiveNetwork {
+            try Data().write(to: allowExpensiveMarkerURL, options: .atomic)
+        } else if fm.fileExists(atPath: allowExpensiveMarkerURL.path) {
+            try fm.removeItem(at: allowExpensiveMarkerURL)
+        }
     }
 
-    func loadState() -> MetadataState? {
-        guard let data = try? Data(contentsOf: stateURL) else { return nil }
-        return try? JSONDecoder().decode(MetadataState.self, from: data)
-    }
-
-    func saveState(_ state: MetadataState) throws {
-        try ensureDirectories()
-        let data = try JSONEncoder().encode(state)
-        try data.write(to: stateURL, options: .atomic)
-    }
-
-    func resumeDataURL(for fileName: String) -> URL {
-        resumeDirectory.appendingPathComponent("\(fileName).resume")
-    }
-
-    func loadResumeData(for fileName: String) -> Data? {
-        let url = resumeDataURL(for: fileName)
-        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return nil }
+    func loadResumeData() -> Data? {
+        guard let data = try? Data(contentsOf: resumeDataURL), !data.isEmpty else { return nil }
         return data
     }
 
-    func saveResumeData(_ data: Data, for fileName: String, receivedBytes: Int64, baseURL: URL) throws {
+    func saveResumeData(_ data: Data) throws {
         guard !data.isEmpty else { return }
         try ensureDirectories()
-        try data.write(to: resumeDataURL(for: fileName), options: .atomic)
-        var state = loadState() ?? MetadataState(baseURL: baseURL.absoluteString)
-        state.resumeBytes[fileName] = max(receivedBytes, state.resumeBytes[fileName] ?? 0)
-        try saveState(state)
+        try data.write(to: resumeDataURL, options: .atomic)
     }
 
-    func removeResumeData(for fileName: String) {
-        try? FileManager.default.removeItem(at: resumeDataURL(for: fileName))
-        if var state = loadState(), state.resumeBytes.removeValue(forKey: fileName) != nil {
-            try? saveState(state)
-        }
+    func removeResumeData() {
+        try? FileManager.default.removeItem(at: resumeDataURL)
     }
 
-    func markVerified(_ spec: VoiceManifestFile, baseURL: URL) throws {
-        try? FileManager.default.removeItem(at: resumeDataURL(for: spec.name))
-        var state = loadState() ?? MetadataState(baseURL: baseURL.absoluteString)
-        state.verifiedSHA256[spec.name] = spec.sha256
-        state.resumeBytes.removeValue(forKey: spec.name)
-        try saveState(state)
+    /// Reads resumed byte count directly from `NSURLSessionDownloadTaskResumeData` so progress
+    /// remains accurate after a cold relaunch when in-memory counters start at 0.
+    static func resumeBytes(from resumeData: Data, fallback: Int64 = 0) -> Int64 {
+        if let plist = try? PropertyListSerialization.propertyList(from: resumeData, format: nil) as? [String: Any],
+            let number = plist["NSURLSessionResumeBytesReceived"] as? NSNumber,
+            number.int64Value > 0
+        {
+            return number.int64Value
+        }
+        return max(fallback, 0)
     }
 
-    func verifiedFileNames(
-        from manifest: [VoiceManifestFile],
-        verifyUnrecordedHashes: Bool,
-        baseURL: URL
-    ) -> Set<String> {
-        let fm = FileManager.default
-        var state = loadState() ?? MetadataState(baseURL: baseURL.absoluteString)
-        var stateChanged = false
-        var verified = Set<String>()
-        for spec in manifest {
-            let fileURL = directory.appendingPathComponent(spec.name)
-            guard fm.fileExists(atPath: fileURL.path),
-                let attrs = try? fm.attributesOfItem(atPath: fileURL.path),
-                let size = attrs[.size] as? NSNumber,
-                size.int64Value == spec.bytes
-            else {
-                continue
-            }
-            if state.verifiedSHA256[spec.name] == spec.sha256 {
-                verified.insert(spec.name)
-                continue
-            }
-            guard verifyUnrecordedHashes else {
-                verified.insert(spec.name)
-                continue
-            }
-            let validHash =
-                (try? RecipeFileResource.reference(
-                    at: fileURL, maximumBytes: Int(spec.bytes), expectedSHA256: spec.sha256)) != nil
-            let validEditor =
-                spec.name != VoicePackageFormat.editor
-                || ((try? VoicePackageFormat.isSupportedEditor(fileURL)) ?? false)
-            if validHash && validEditor {
-                state.verifiedSHA256[spec.name] = spec.sha256
-                state.resumeBytes.removeValue(forKey: spec.name)
-                stateChanged = true
-                verified.insert(spec.name)
-            } else {
-                try? fm.removeItem(at: fileURL)
-            }
+    func hasMatchingSize(_ spec: VoiceManifestFile) -> Bool {
+        let url = directory.appendingPathComponent(spec.name)
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+            let size = attrs[.size] as? NSNumber
+        else { return false }
+        return size.int64Value == spec.bytes
+    }
+
+    func isVerified(_ spec: VoiceManifestFile) -> Bool {
+        guard hasMatchingSize(spec) else { return false }
+        let url = directory.appendingPathComponent(spec.name)
+        let validHash =
+            (try? RecipeFileResource.reference(
+                at: url, maximumBytes: Int(spec.bytes), expectedSHA256: spec.sha256)) != nil
+        let validEditor =
+            spec.name != VoicePackageFormat.editor
+            || ((try? VoicePackageFormat.isSupportedEditor(url)) ?? false)
+        if validHash && validEditor {
+            return true
         }
-        if stateChanged {
-            try? saveState(state)
-        }
-        return verified
+        try? FileManager.default.removeItem(at: url)
+        return false
     }
 
     func hasLicenseFiles() -> Bool {
@@ -178,40 +150,22 @@ struct VoiceDownloadStaging: Sendable {
         guard let files = manifest ?? loadManifest() else { return nil }
         let total = files.reduce(Int64(0)) { $0 + $1.bytes }
         guard total > 0 else { return nil }
-        let state = loadState()
-        let baseURL = state.flatMap { URL(string: $0.baseURL) } ?? VoiceModelDownloader.defaultBaseURL
-        let verified = verifiedFileNames(from: files, verifyUnrecordedHashes: false, baseURL: baseURL)
         var downloaded: Int64 = 0
         for spec in files {
-            if verified.contains(spec.name) {
+            if hasMatchingSize(spec) {
                 downloaded += spec.bytes
-            } else if loadResumeData(for: spec.name) != nil {
-                let saved = state?.resumeBytes[spec.name] ?? 0
-                downloaded += min(max(saved, 0), spec.bytes)
+            } else if spec.name == VoicePackageFormat.acousticModel, let resumeData = loadResumeData() {
+                downloaded += min(Self.resumeBytes(from: resumeData), spec.bytes)
             }
         }
         return VoiceDownloadProgress(downloadedBytes: min(downloaded, total), totalBytes: total)
     }
-
-    func cleanMetadataForPromotion() throws {
-        let fm = FileManager.default
-        if fm.fileExists(atPath: metadataDirectory.path) {
-            try fm.removeItem(at: metadataDirectory)
-        }
-        if fm.fileExists(atPath: manifestURL.path) {
-            try fm.removeItem(at: manifestURL)
-        }
-    }
-
-    func discardAll() throws {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: directory.path) else { return }
-        try fm.removeItem(at: directory)
-    }
 }
 
-/// Coordinates resumable background `URLSession` voice model downloads using a session-level
-/// `URLSessionDownloadDelegate`. Host App only; never invoke from the keyboard extension.
+/// Coordinates voice model downloads: manifest, license, and small files download in the foreground
+/// via `HTTPSResourceTransport` / `RecipeFileResource.download`, while only the 682 MB
+/// `mandarin.syad` runs on a background `URLSession` with persisted resume data.
+/// Host App only; never invoke from the keyboard extension.
 public final class VoiceModelDownloadCoordinator: Sendable {
     public static let backgroundSessionIdentifier = "app.songyan.ime.voice-model-download"
     public static let shared = VoiceModelDownloadCoordinator()
@@ -241,15 +195,14 @@ public final class VoiceModelDownloadCoordinator: Sendable {
         var onEvent: (@Sendable (Event) -> Void)?
         var backgroundCompletionHandler: (@Sendable () -> Void)?
         var manifest: [VoiceManifestFile] = []
-        var verifiedBytes: Int64 = 0
+        var smallFilesBytes: Int64 = 0
         var totalBytes: Int64 = 0
         var lastReportedBytes: Int64 = -1
         var activeTask: URLSessionDownloadTask?
-        var activeSpec: VoiceManifestFile?
         var activeStartedFromResumeData = false
-        var activeLastReceivedBytes: Int64 = 0
+        var activeAllowExpensiveNetwork = false
         var taskProblem: String?
-        var downloadedFiles: [Int: URL] = [:]
+        var downloadedFile: URL?
         var prepareTask: Task<Void, Never>?
         var preparing = false
         var pausing = false
@@ -283,13 +236,10 @@ public final class VoiceModelDownloadCoordinator: Sendable {
         self.delegateQueue = queue
     }
 
-    /// Reads any resumable staged progress on disk without starting a network session.
     public static func stagedProgress(in stagingDirectory: URL) -> VoiceDownloadProgress? {
         VoiceDownloadStaging(directory: stagingDirectory).stagedProgress()
     }
 
-    /// Configures the staging directory and event callback, instantiating the background session
-    /// so pending tasks from an earlier launch reconnect immediately.
     public func configure(
         stagingDirectory: URL,
         baseURL: URL = VoiceModelDownloader.defaultBaseURL,
@@ -303,7 +253,6 @@ public final class VoiceModelDownloadCoordinator: Sendable {
         _ = ensureSession()
     }
 
-    /// Stores the system background URLSession completion handler and ensures the session is active.
     public func handleBackgroundSessionEvents(
         identifier: String,
         completionHandler: @escaping @Sendable () -> Void
@@ -316,65 +265,56 @@ public final class VoiceModelDownloadCoordinator: Sendable {
         _ = ensureSession()
     }
 
-    /// Reconnects any in-flight background download task after app launch, or reports staged progress.
+    /// Reconnects an in-flight `mandarin.syad` background task after relaunch, promotes if all
+    /// staged files are already complete, or reports paused progress on disk.
     public func reconnectPendingTasks() async {
         let session = ensureSession()
         let tasks = await session.allTasks
-        let stagingDirectory = state.withLock { $0.stagingDirectory }
-        guard let stagingDirectory else { return }
+        guard let stagingDirectory = state.withLock({ $0.stagingDirectory }) else { return }
         let staging = VoiceDownloadStaging(directory: stagingDirectory)
-        let baseURL = state.withLock { $0.baseURL }
+        guard let manifest = staging.loadManifest() else { return }
+        let total = manifest.reduce(Int64(0)) { $0 + $1.bytes }
+        let smallBytes = manifest
+            .filter { $0.name != VoicePackageFormat.acousticModel && staging.hasMatchingSize($0) }
+            .reduce(Int64(0)) { $0 + $1.bytes }
 
         if let downloadTask = tasks.compactMap({ $0 as? URLSessionDownloadTask }).first(where: {
             $0.state == .running || $0.state == .suspended
-        }), let manifest = staging.loadManifest() {
-            let taskName = downloadTask.taskDescription ?? downloadTask.originalRequest?.url?.lastPathComponent
-            let spec = manifest.first { $0.name == taskName }
-            let verified = staging.verifiedFileNames(
-                from: manifest, verifyUnrecordedHashes: false, baseURL: baseURL)
-            let verifiedBytes = manifest.filter { verified.contains($0.name) }.reduce(Int64(0)) { $0 + $1.bytes }
-            let total = manifest.reduce(Int64(0)) { $0 + $1.bytes }
-            let received = max(downloadTask.countOfBytesReceived, 0)
+        }) {
+            let resumeSaved = staging.loadResumeData().map { VoiceDownloadStaging.resumeBytes(from: $0) } ?? 0
+            let received = max(downloadTask.countOfBytesReceived, resumeSaved)
             state.withLock {
                 $0.manifest = manifest
-                $0.verifiedBytes = verifiedBytes
+                $0.smallFilesBytes = smallBytes
                 $0.totalBytes = total
                 $0.activeTask = downloadTask
-                $0.activeSpec = spec
-                $0.activeLastReceivedBytes = received
+                $0.activeAllowExpensiveNetwork = staging.allowsExpensiveNetwork
                 $0.pausing = false
                 $0.discarding = false
             }
-            let current = min(verifiedBytes + received, total)
+            let current = min(smallBytes + received, total)
             emit(.progress(VoiceDownloadProgress(downloadedBytes: current, totalBytes: total)))
             return
         }
 
-        guard let manifest = staging.loadManifest() else { return }
-        let verified = staging.verifiedFileNames(from: manifest, verifyUnrecordedHashes: false, baseURL: baseURL)
-        if verified.count == manifest.count && staging.hasLicenseFiles() {
-            do {
-                try staging.cleanMetadataForPromotion()
-                emit(.readyToPromote)
-            } catch {
-                emit(.failed(error))
-            }
+        if manifest.allSatisfy({ staging.hasMatchingSize($0) }) && staging.hasLicenseFiles() {
+            emit(.readyToPromote)
         } else if let progress = staging.stagedProgress(manifest: manifest) {
             emit(.paused(progress))
         }
     }
 
-    /// Starts a new download or resumes an interrupted one using persisted staging files and resume data.
+    /// Starts or resumes a download. Always fetches `manifest.json` and discards staging if the
+    /// upstream model changed. Disallows expensive networks unless `allowExpensiveNetwork` is true.
     public func startOrResume(
         in stagingDirectory: URL,
-        baseURL: URL = VoiceModelDownloader.defaultBaseURL
+        baseURL: URL = VoiceModelDownloader.defaultBaseURL,
+        allowExpensiveNetwork: Bool = false
     ) {
         let shouldStart = state.withLock { state -> Bool in
             state.stagingDirectory = stagingDirectory
             state.baseURL = baseURL
-            if state.preparing || state.activeTask != nil {
-                return false
-            }
+            guard !state.preparing && state.activeTask == nil else { return false }
             state.preparing = true
             state.pausing = false
             state.discarding = false
@@ -385,39 +325,40 @@ public final class VoiceModelDownloadCoordinator: Sendable {
 
         let task = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
-            await self.prepareAndStart(in: stagingDirectory, baseURL: baseURL)
+            await self.prepareAndStart(
+                in: stagingDirectory, baseURL: baseURL, allowExpensiveNetwork: allowExpensiveNetwork)
         }
         state.withLock { $0.prepareTask = task }
     }
 
-    /// Pauses an active transfer by producing resume data and preserving all staged files.
+    /// Pauses an active transfer, preserving staged files and `mandarin.syad` resume data.
     public func pause() {
-        let (activeTask, activeSpec, prepareTask, stagingDirectory, baseURL, lastReceived) = state.withLock { state in
+        let snapshot = state.withLock { state -> (Bool, URLSessionDownloadTask?, Task<Void, Never>?, URL?) in
+            guard state.preparing || state.activeTask != nil else { return (false, nil, nil, nil) }
             state.pausing = true
-            let info = (
-                state.activeTask, state.activeSpec, state.prepareTask, state.stagingDirectory, state.baseURL,
-                state.activeLastReceivedBytes
-            )
+            let info = (true, state.activeTask, state.prepareTask, state.stagingDirectory)
             state.prepareTask = nil
             state.preparing = false
             return info
         }
-        prepareTask?.cancel()
-        if let activeTask {
-            activeTask.cancel { [weak self] resumeData in
-                guard let self, let resumeData, !resumeData.isEmpty, let stagingDirectory, let activeSpec else {
-                    return
-                }
-                let staging = VoiceDownloadStaging(directory: stagingDirectory)
-                try? staging.saveResumeData(
-                    resumeData, for: activeSpec.name, receivedBytes: lastReceived, baseURL: baseURL)
+        guard snapshot.0 else { return }
+        snapshot.2?.cancel()
+        if let activeTask = snapshot.1 {
+            let stagingDirectory = snapshot.3
+            activeTask.cancel { resumeData in
+                guard let resumeData, !resumeData.isEmpty, let stagingDirectory else { return }
+                try? VoiceDownloadStaging(directory: stagingDirectory).saveResumeData(resumeData)
             }
-        } else if let stagingDirectory, let progress = Self.stagedProgress(in: stagingDirectory) {
+        } else if let stagingDirectory = snapshot.3,
+            let progress = Self.stagedProgress(in: stagingDirectory),
+            progress.totalBytes > 0
+        {
             emit(.paused(progress))
+        } else {
+            emit(.cancelled(discarded: false))
         }
     }
 
-    /// Cancels the active transfer. Pass `discardStaging: true` to delete partial staged files.
     public func cancel(discardStaging: Bool) {
         guard discardStaging else {
             pause()
@@ -428,10 +369,9 @@ public final class VoiceModelDownloadCoordinator: Sendable {
             state.pausing = false
             let info = (state.activeTask, state.prepareTask, state.stagingDirectory)
             state.activeTask = nil
-            state.activeSpec = nil
             state.prepareTask = nil
             state.preparing = false
-            state.downloadedFiles.removeAll()
+            state.downloadedFile = nil
             return info
         }
         prepareTask?.cancel()
@@ -442,7 +382,6 @@ public final class VoiceModelDownloadCoordinator: Sendable {
         emit(.cancelled(discarded: true))
     }
 
-    /// Releases the underlying `URLSession` (for test teardown and one-shot calls).
     internal func invalidate() {
         let session = state.withLock { state -> URLSession? in
             let session = state.session
@@ -451,55 +390,29 @@ public final class VoiceModelDownloadCoordinator: Sendable {
             state.activeTask = nil
             state.prepareTask?.cancel()
             state.prepareTask = nil
+            state.preparing = false
             return session
         }
         session?.invalidateAndCancel()
     }
 
-    /// Runs a download to completion as an async throwing call (used by `VoiceModelDownloader.download` and tests).
-    internal func runToCompletion(
-        in stagingDirectory: URL,
-        baseURL: URL = VoiceModelDownloader.defaultBaseURL,
-        onProgress: @escaping @Sendable (VoiceDownloadProgress) -> Void
-    ) async throws {
-        let box = OSAllocatedUnfairLock<CheckedContinuation<Void, Error>?>(initialState: nil)
-        try await withTaskCancellationHandler(
-            operation: {
-                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                    box.withLock { $0 = continuation }
-                    self.configure(stagingDirectory: stagingDirectory, baseURL: baseURL) { event in
-                        switch event {
-                        case .progress(let progress):
-                            onProgress(progress)
-                        case .readyToPromote:
-                            box.withLock { cont in
-                                let current = cont
-                                cont = nil
-                                return current
-                            }?.resume()
-                        case .paused, .cancelled:
-                            box.withLock { cont in
-                                let current = cont
-                                cont = nil
-                                return current
-                            }?.resume(throwing: CancellationError())
-                        case .failed(let error):
-                            box.withLock { cont in
-                                let current = cont
-                                cont = nil
-                                return current
-                            }?.resume(throwing: error)
-                        }
-                    }
-                    self.startOrResume(in: stagingDirectory, baseURL: baseURL)
-                }
-            },
-            onCancel: {
-                self.pause()
-            })
+    /// Resets in-memory state while keeping the underlying `URLSession` alive for relaunch tests.
+    internal func simulateRelaunchResetForTesting() {
+        state.withLock {
+            $0.manifest = []
+            $0.smallFilesBytes = 0
+            $0.totalBytes = 0
+            $0.lastReportedBytes = -1
+            $0.activeTask = nil
+            $0.activeStartedFromResumeData = false
+            $0.taskProblem = nil
+            $0.preparing = false
+            $0.pausing = false
+            $0.discarding = false
+        }
     }
 
-    // MARK: - Internal transfer flow
+    // MARK: - Transfer flow
 
     private func ensureSession() -> URLSession {
         state.withLock { state in
@@ -518,31 +431,38 @@ public final class VoiceModelDownloadCoordinator: Sendable {
         handler?(event)
     }
 
-    private func prepareAndStart(in stagingDirectory: URL, baseURL: URL) async {
+    private func prepareAndStart(in stagingDirectory: URL, baseURL: URL, allowExpensiveNetwork: Bool) async {
         let staging = VoiceDownloadStaging(directory: stagingDirectory)
-        let transport = HTTPSResourceTransport(configuration: makeMetadataConfiguration())
+        let metadataConfig = makeMetadataConfiguration()
+        metadataConfig.allowsExpensiveNetworkAccess = allowExpensiveNetwork
+        let transport = HTTPSResourceTransport(configuration: metadataConfig)
         defer { transport.invalidate() }
 
         do {
             try staging.ensureDirectories()
-            let manifest: [VoiceManifestFile]
-            if let existing = staging.loadManifest() {
-                manifest = existing
-            } else {
-                let rawManifest = try await transport.read(
-                    baseURL.appendingPathComponent("manifest.json"),
-                    maximumBytes: VoiceModelDownloader.maxMetadataBytes)
-                manifest = try VoiceModelDownloader.parseManifest(rawManifest)
-                try staging.saveManifest(rawManifest, baseURL: baseURL)
-            }
-
+            let rawManifest = try await transport.read(
+                baseURL.appendingPathComponent("manifest.json"),
+                maximumBytes: VoiceModelDownloader.maxMetadataBytes)
+            let manifest = try VoiceModelDownloader.parseManifest(rawManifest)
             try Task.checkCancellation()
-            let verified = staging.verifiedFileNames(
-                from: manifest, verifyUnrecordedHashes: true, baseURL: baseURL)
-            let total = manifest.reduce(Int64(0)) { $0 + $1.bytes }
-            let verifiedBytes = manifest.filter { verified.contains($0.name) }.reduce(Int64(0)) { $0 + $1.bytes }
-            let remaining = max(total - verifiedBytes, 0)
 
+            let previousManifest = staging.loadManifest()
+            let previousAllowExpensive = staging.allowsExpensiveNetwork
+            if previousManifest != manifest {
+                try staging.discardContents()
+            }
+            try staging.saveManifest(rawManifest, allowExpensiveNetwork: allowExpensiveNetwork)
+
+            let total = manifest.reduce(Int64(0)) { $0 + $1.bytes }
+            let smallFiles = manifest.filter { $0.name != VoicePackageFormat.acousticModel }
+            let largeSpec = manifest.first { $0.name == VoicePackageFormat.acousticModel }
+            let verifiedSmall = Set(smallFiles.filter { staging.isVerified($0) }.map(\.name))
+            let largeAlreadyVerified = largeSpec.map { staging.isVerified($0) } ?? true
+
+            var completedBytes = smallFiles
+                .filter { verifiedSmall.contains($0.name) }
+                .reduce(Int64(0)) { $0 + $1.bytes }
+            let remaining = max(total - completedBytes - (largeAlreadyVerified ? (largeSpec?.bytes ?? 0) : 0), 0)
             let free = try stagingDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
                 .volumeAvailableCapacityForImportantUsage
             if let free, free < remaining + VoiceModelDownloader.spareBytes {
@@ -560,85 +480,117 @@ public final class VoiceModelDownloadCoordinator: Sendable {
                     to: stagingDirectory.appendingPathComponent("NOTICE"), options: .atomic)
             }
 
+            reportProgress(downloadedBytes: completedBytes, totalBytes: total, force: true)
+            for spec in smallFiles where !verifiedSmall.contains(spec.name) {
+                try Task.checkCancellation()
+                let base = completedBytes
+                let asset = try await RecipeFileResource.download(
+                    from: baseURL.appendingPathComponent(spec.name),
+                    directory: staging.tempDirectory,
+                    maximumBytes: Int(spec.bytes),
+                    expectedSHA256: spec.sha256,
+                    transport: transport
+                ) { [weak self] bytes in
+                    self?.reportProgress(downloadedBytes: min(base + bytes, total), totalBytes: total)
+                }
+                guard Int64(asset.size) == spec.bytes else { throw VoiceModelDownloader.Failure.sizeMismatch }
+                if spec.name == VoicePackageFormat.editor, try !VoicePackageFormat.isSupportedEditor(asset.url) {
+                    throw VoiceModelDownloader.Failure.unsupportedEditor
+                }
+                let target = stagingDirectory.appendingPathComponent(spec.name)
+                let fm = FileManager.default
+                if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
+                try fm.moveItem(at: asset.url, to: target)
+                completedBytes += spec.bytes
+            }
+
             try Task.checkCancellation()
             let aborted = state.withLock { state -> Bool in
                 state.preparing = false
                 state.prepareTask = nil
                 guard !state.pausing && !state.discarding else { return true }
                 state.manifest = manifest
-                state.verifiedBytes = verifiedBytes
+                state.smallFilesBytes = completedBytes
                 state.totalBytes = total
                 state.lastReportedBytes = -1
                 return false
             }
             guard !aborted else { return }
 
-            try enqueueNextFile(manifest: manifest, staging: staging, baseURL: baseURL)
+            guard let largeSpec, !largeAlreadyVerified else {
+                emit(.progress(VoiceDownloadProgress(downloadedBytes: total, totalBytes: total)))
+                emit(.readyToPromote)
+                return
+            }
+
+            let canReuseResume = previousManifest == manifest && previousAllowExpensive == allowExpensiveNetwork
+            if !canReuseResume { staging.removeResumeData() }
+            try enqueueLargeModel(
+                spec: largeSpec,
+                manifest: manifest,
+                smallFilesBytes: completedBytes,
+                totalBytes: total,
+                staging: staging,
+                baseURL: baseURL,
+                allowExpensiveNetwork: allowExpensiveNetwork,
+                forceFresh: !canReuseResume)
         } catch is CancellationError {
-            state.withLock {
-                $0.preparing = false
-                $0.prepareTask = nil
+            let alreadyNotified = state.withLock { state -> Bool in
+                state.preparing = false
+                state.prepareTask = nil
+                return state.pausing || state.discarding
             }
+            if !alreadyNotified { emit(.cancelled(discarded: false)) }
         } catch {
-            state.withLock {
-                $0.preparing = false
-                $0.prepareTask = nil
+            let alreadyNotified = state.withLock { state -> Bool in
+                state.preparing = false
+                state.prepareTask = nil
+                return state.pausing || state.discarding
             }
-            emit(.failed(error))
+            if !alreadyNotified { emit(.failed(error)) }
         }
     }
 
-    private func enqueueNextFile(
+    private func enqueueLargeModel(
+        spec: VoiceManifestFile,
         manifest: [VoiceManifestFile],
+        smallFilesBytes: Int64,
+        totalBytes: Int64,
         staging: VoiceDownloadStaging,
         baseURL: URL,
-        forceFreshForFile: String? = nil
+        allowExpensiveNetwork: Bool,
+        forceFresh: Bool = false
     ) throws {
-        let verified = staging.verifiedFileNames(
-            from: manifest, verifyUnrecordedHashes: false, baseURL: baseURL)
-        let total = manifest.reduce(Int64(0)) { $0 + $1.bytes }
-        let verifiedBytes = manifest.filter { verified.contains($0.name) }.reduce(Int64(0)) { $0 + $1.bytes }
-
-        guard let next = manifest.first(where: { !verified.contains($0.name) }) else {
-            state.withLock {
-                $0.verifiedBytes = total
-                $0.activeTask = nil
-                $0.activeSpec = nil
-            }
-            emit(.progress(VoiceDownloadProgress(downloadedBytes: total, totalBytes: total)))
-            try staging.cleanMetadataForPromotion()
-            emit(.readyToPromote)
-            return
-        }
-
-        let fileURL = baseURL.appendingPathComponent(next.name)
+        let fileURL = baseURL.appendingPathComponent(spec.name)
         try HTTPSResourceReader.validate(fileURL)
         let session = ensureSession()
-        let resumeData = forceFreshForFile == next.name ? nil : staging.loadResumeData(for: next.name)
+        let resumeData = forceFresh ? nil : staging.loadResumeData()
         let task: URLSessionDownloadTask
+        let savedBytes: Int64
         if let resumeData {
             task = session.downloadTask(withResumeData: resumeData)
+            savedBytes = VoiceDownloadStaging.resumeBytes(from: resumeData)
         } else {
-            let request = URLRequest(
-                url: fileURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
+            var request = URLRequest(url: fileURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
+            request.allowsExpensiveNetworkAccess = allowExpensiveNetwork
             task = session.downloadTask(with: request)
+            savedBytes = 0
         }
-        task.taskDescription = next.name
+        task.taskDescription = spec.name
 
-        let savedBytes = resumeData != nil ? (staging.loadState()?.resumeBytes[next.name] ?? 0) : 0
         state.withLock {
             $0.manifest = manifest
-            $0.verifiedBytes = verifiedBytes
-            $0.totalBytes = total
+            $0.smallFilesBytes = smallFilesBytes
+            $0.totalBytes = totalBytes
             $0.activeTask = task
-            $0.activeSpec = next
             $0.activeStartedFromResumeData = (resumeData != nil)
-            $0.activeLastReceivedBytes = savedBytes
+            $0.activeAllowExpensiveNetwork = allowExpensiveNetwork
             $0.taskProblem = nil
             $0.pausing = false
             $0.discarding = false
         }
-        reportProgress(downloadedBytes: min(verifiedBytes + savedBytes, total), totalBytes: total, force: true)
+        reportProgress(
+            downloadedBytes: min(smallFilesBytes + savedBytes, totalBytes), totalBytes: totalBytes, force: true)
         task.resume()
     }
 
@@ -658,7 +610,7 @@ public final class VoiceModelDownloadCoordinator: Sendable {
         }
     }
 
-    // MARK: - Delegate event handlers (invoked on serial delegateQueue)
+    // MARK: - Delegate handlers (serial delegateQueue)
 
     fileprivate func handleRedirect(
         task: URLSessionTask,
@@ -667,15 +619,15 @@ public final class VoiceModelDownloadCoordinator: Sendable {
     ) {
         guard let url = request.url, (try? HTTPSResourceReader.validate(url)) != nil else {
             state.withLock {
-                if $0.taskProblem == nil {
-                    $0.taskProblem = PackageText.string("download.error.unsafeRedirect")
-                }
+                if $0.taskProblem == nil { $0.taskProblem = PackageText.string("download.error.unsafeRedirect") }
             }
             task.cancel()
             completionHandler(nil)
             return
         }
-        completionHandler(request)
+        var forwarded = request
+        forwarded.allowsExpensiveNetworkAccess = state.withLock { $0.activeAllowExpensiveNetwork }
+        completionHandler(forwarded)
     }
 
     fileprivate func handleWriteData(
@@ -683,37 +635,31 @@ public final class VoiceModelDownloadCoordinator: Sendable {
         totalBytesWritten: Int64,
         totalBytesExpectedToWrite: Int64
     ) {
-        let info = state.withLock { state -> (spec: VoiceManifestFile?, verified: Int64, total: Int64) in
-            let spec = state.activeSpec ?? state.manifest.first { $0.name == downloadTask.taskDescription }
-            state.activeLastReceivedBytes = max(totalBytesWritten, 0)
-            return (spec, state.verifiedBytes, state.totalBytes)
+        let info = state.withLock { state -> (limit: Int64?, small: Int64, total: Int64) in
+            let spec = state.manifest.first { $0.name == VoicePackageFormat.acousticModel }
+            return (spec?.bytes, state.smallFilesBytes, state.totalBytes)
         }
-        if let spec = info.spec,
-            totalBytesWritten > spec.bytes || totalBytesExpectedToWrite > spec.bytes
-        {
+        if let limit = info.limit, totalBytesWritten > limit || totalBytesExpectedToWrite > limit {
             state.withLock {
-                if $0.taskProblem == nil {
-                    $0.taskProblem = PackageText.string("download.error.tooLarge")
-                }
+                if $0.taskProblem == nil { $0.taskProblem = PackageText.string("download.error.tooLarge") }
             }
             downloadTask.cancel()
             return
         }
         if info.total > 0 {
-            let current = min(info.verified + max(totalBytesWritten, 0), info.total)
+            let current = min(info.small + max(totalBytesWritten, 0), info.total)
             reportProgress(downloadedBytes: current, totalBytes: info.total)
         }
     }
 
-    fileprivate func handleFinishDownloading(downloadTask: URLSessionDownloadTask, location: URL) {
-        let stagingDirectory = state.withLock { $0.stagingDirectory }
-        guard let stagingDirectory else { return }
+    fileprivate func handleFinishDownloading(location: URL) {
+        guard let stagingDirectory = state.withLock({ $0.stagingDirectory }) else { return }
         let staging = VoiceDownloadStaging(directory: stagingDirectory)
         do {
             try staging.ensureDirectories()
             let destination = staging.tempDirectory.appendingPathComponent(UUID().uuidString + ".part")
             try FileManager.default.moveItem(at: location, to: destination)
-            state.withLock { $0.downloadedFiles[downloadTask.taskIdentifier] = destination }
+            state.withLock { $0.downloadedFile = destination }
         } catch {
             state.withLock {
                 if $0.taskProblem == nil {
@@ -725,54 +671,43 @@ public final class VoiceModelDownloadCoordinator: Sendable {
 
     fileprivate func handleComplete(task: URLSessionTask, error: Error?) {
         let snapshot = state.withLock { state in
-            let downloaded = state.downloadedFiles.removeValue(forKey: task.taskIdentifier)
+            let downloaded = state.downloadedFile
+            state.downloadedFile = nil
             let isCurrent = state.activeTask?.taskIdentifier == task.taskIdentifier
-            let spec =
-                (isCurrent ? state.activeSpec : nil)
-                ?? state.manifest.first { $0.name == task.taskDescription }
             let result = (
                 downloaded: downloaded,
-                spec: spec,
                 manifest: state.manifest,
+                smallFilesBytes: state.smallFilesBytes,
+                totalBytes: state.totalBytes,
                 stagingDirectory: state.stagingDirectory,
                 baseURL: state.baseURL,
                 problem: state.taskProblem,
                 pausing: state.pausing,
                 discarding: state.discarding,
                 startedFromResumeData: state.activeStartedFromResumeData,
-                lastReceived: state.activeLastReceivedBytes
+                allowExpensiveNetwork: state.activeAllowExpensiveNetwork
             )
             if isCurrent {
                 state.activeTask = nil
-                state.activeSpec = nil
                 state.taskProblem = nil
             }
             return result
         }
 
         defer {
-            if let downloaded = snapshot.downloaded {
-                try? FileManager.default.removeItem(at: downloaded)
-            }
+            if let downloaded = snapshot.downloaded { try? FileManager.default.removeItem(at: downloaded) }
         }
-
-        guard let stagingDirectory = snapshot.stagingDirectory else { return }
+        guard let stagingDirectory = snapshot.stagingDirectory, !snapshot.discarding else { return }
         let staging = VoiceDownloadStaging(directory: stagingDirectory)
-
-        if snapshot.discarding {
-            return
-        }
 
         if snapshot.pausing {
             if let nsError = error as NSError?,
                 let resumeData = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data,
-                !resumeData.isEmpty,
-                let spec = snapshot.spec
+                !resumeData.isEmpty
             {
-                try? staging.saveResumeData(
-                    resumeData, for: spec.name, receivedBytes: snapshot.lastReceived, baseURL: snapshot.baseURL)
+                try? staging.saveResumeData(resumeData)
             }
-            if let progress = staging.stagedProgress() {
+            if let progress = staging.stagedProgress(), progress.totalBytes > 0 {
                 emit(.paused(progress))
             } else {
                 emit(.cancelled(discarded: false))
@@ -781,35 +716,34 @@ public final class VoiceModelDownloadCoordinator: Sendable {
         }
 
         let manifest = snapshot.manifest.isEmpty ? (staging.loadManifest() ?? []) : snapshot.manifest
-        let spec =
-            snapshot.spec
-            ?? manifest.first {
-                $0.name == (task.taskDescription ?? task.originalRequest?.url?.lastPathComponent)
-            }
+        let spec = manifest.first { $0.name == VoicePackageFormat.acousticModel }
+        let totalBytes = snapshot.totalBytes > 0 ? snapshot.totalBytes : manifest.reduce(Int64(0)) { $0 + $1.bytes }
+        let smallBytes =
+            snapshot.totalBytes > 0
+            ? snapshot.smallFilesBytes
+            : manifest.filter { $0.name != VoicePackageFormat.acousticModel }.reduce(Int64(0)) { $0 + $1.bytes }
 
         if let problem = snapshot.problem {
-            if let spec { staging.removeResumeData(for: spec.name) }
+            staging.removeResumeData()
             emit(.failed(RecipeInstallError.invalidResource(problem)))
             return
         }
 
         if let error {
-            let nsError = error as NSError
-            if let resumeData = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data,
-                !resumeData.isEmpty,
-                let spec
+            if let resumeData = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data,
+                !resumeData.isEmpty
             {
-                try? staging.saveResumeData(
-                    resumeData, for: spec.name, receivedBytes: snapshot.lastReceived, baseURL: snapshot.baseURL)
+                try? staging.saveResumeData(resumeData)
                 emit(.failed(error))
                 return
             }
             if snapshot.startedFromResumeData, let spec, !manifest.isEmpty {
-                staging.removeResumeData(for: spec.name)
+                staging.removeResumeData()
                 do {
-                    try enqueueNextFile(
-                        manifest: manifest, staging: staging, baseURL: snapshot.baseURL,
-                        forceFreshForFile: spec.name)
+                    try enqueueLargeModel(
+                        spec: spec, manifest: manifest, smallFilesBytes: smallBytes, totalBytes: totalBytes,
+                        staging: staging, baseURL: snapshot.baseURL,
+                        allowExpensiveNetwork: snapshot.allowExpensiveNetwork, forceFresh: true)
                     return
                 } catch {
                     emit(.failed(error))
@@ -826,23 +760,19 @@ public final class VoiceModelDownloadCoordinator: Sendable {
         }
 
         do {
-            guard let http = task.response as? HTTPURLResponse else {
-                throw RecipeInstallError.http(0)
-            }
-            if let responseURL = http.url {
-                try HTTPSResourceReader.validate(responseURL)
-            } else {
+            guard let http = task.response as? HTTPURLResponse else { throw RecipeInstallError.http(0) }
+            guard let responseURL = http.url else {
                 throw RecipeInstallError.invalidResource(PackageText.string("download.error.unsafeRedirect"))
             }
-            if let currentURL = task.currentRequest?.url {
-                try HTTPSResourceReader.validate(currentURL)
-            }
+            try HTTPSResourceReader.validate(responseURL)
+            if let currentURL = task.currentRequest?.url { try HTTPSResourceReader.validate(currentURL) }
             guard (200...299).contains(http.statusCode) else {
                 if snapshot.startedFromResumeData && (http.statusCode == 416 || http.statusCode == 412) {
-                    staging.removeResumeData(for: spec.name)
-                    try enqueueNextFile(
-                        manifest: manifest, staging: staging, baseURL: snapshot.baseURL,
-                        forceFreshForFile: spec.name)
+                    staging.removeResumeData()
+                    try enqueueLargeModel(
+                        spec: spec, manifest: manifest, smallFilesBytes: smallBytes, totalBytes: totalBytes,
+                        staging: staging, baseURL: snapshot.baseURL,
+                        allowExpensiveNetwork: snapshot.allowExpensiveNetwork, forceFresh: true)
                     return
                 }
                 throw RecipeInstallError.http(http.statusCode)
@@ -850,40 +780,31 @@ public final class VoiceModelDownloadCoordinator: Sendable {
 
             let checked = try RecipeFileResource.reference(
                 at: downloaded, maximumBytes: Int(spec.bytes), expectedSHA256: spec.sha256)
-            guard Int64(checked.size) == spec.bytes else {
-                throw VoiceModelDownloader.Failure.sizeMismatch
-            }
-            if spec.name == VoicePackageFormat.editor, try !VoicePackageFormat.isSupportedEditor(downloaded) {
-                throw VoiceModelDownloader.Failure.unsupportedEditor
-            }
+            guard Int64(checked.size) == spec.bytes else { throw VoiceModelDownloader.Failure.sizeMismatch }
 
             let target = stagingDirectory.appendingPathComponent(spec.name)
             let fm = FileManager.default
-            if fm.fileExists(atPath: target.path) {
-                try fm.removeItem(at: target)
-            }
+            if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
             try fm.moveItem(at: downloaded, to: target)
-            try staging.markVerified(spec, baseURL: snapshot.baseURL)
+            staging.removeResumeData()
 
-            try enqueueNextFile(manifest: manifest, staging: staging, baseURL: snapshot.baseURL)
+            emit(.progress(VoiceDownloadProgress(downloadedBytes: totalBytes, totalBytes: totalBytes)))
+            emit(.readyToPromote)
         } catch {
-            staging.removeResumeData(for: spec.name)
+            staging.removeResumeData()
             emit(.failed(error))
         }
     }
 
     fileprivate func handleFinishBackgroundEvents() {
         let handler = state.withLock { state -> (@Sendable () -> Void)? in
-            let handler = state.backgroundCompletionHandler
+            let current = state.backgroundCompletionHandler
             state.backgroundCompletionHandler = nil
-            return handler
+            return current
         }
-        if let handler {
-            DispatchQueue.main.async { handler() }
-        }
+        if let handler { DispatchQueue.main.async { handler() } }
     }
 
-    /// Session-level delegate required for iOS background `URLSession` transfers.
     private final class SessionDelegate: NSObject, URLSessionDownloadDelegate, Sendable {
         private let ownerBox: OSAllocatedUnfairLock<WeakOwner>
 
@@ -931,7 +852,7 @@ public final class VoiceModelDownloadCoordinator: Sendable {
             downloadTask: URLSessionDownloadTask,
             didFinishDownloadingTo location: URL
         ) {
-            owner?.handleFinishDownloading(downloadTask: downloadTask, location: location)
+            owner?.handleFinishDownloading(location: location)
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
@@ -997,20 +918,5 @@ public enum VoiceModelDownloader {
             if $0.bytes != $1.bytes { return $0.bytes < $1.bytes }
             return $0.name < $1.name
         }
-    }
-
-    /// Downloads the files listed in `manifest.json` into `directory` via `VoiceModelDownloadCoordinator`
-    /// with persistent staging, HTTPS-only redirect guards, and SHA-256 verification.
-    /// Host App only; never call from the keyboard extension.
-    public static func download(
-        into directory: URL,
-        baseURL: URL = defaultBaseURL,
-        onProgress: @escaping @Sendable (VoiceDownloadProgress) -> Void
-    ) async throws {
-        let coordinator = VoiceModelDownloadCoordinator(
-            makeSessionConfiguration: { .ephemeral },
-            makeMetadataConfiguration: { .ephemeral })
-        defer { coordinator.invalidate() }
-        try await coordinator.runToCompletion(in: directory, baseURL: baseURL, onProgress: onProgress)
     }
 }
