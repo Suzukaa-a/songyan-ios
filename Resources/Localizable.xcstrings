@@ -53958,6 +53958,34 @@
         }
       }
     },
+    "需在「设置」>「通用」>「键盘」中允许松烟完全访问": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「設定」>「一般」>「キーボード」で松煙のフルアクセスを許可してください"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需在「设置」>「通用」>「键盘」中允许松烟完全访问"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需在「設定」>「通用」>「鍵盤」中允許松煙完整取用"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Allow Full Access for Songyan in Settings > General > Keyboard"
+          }
+        }
+      }
+    },
     "需在系统「设置」中添加并启用键盘扩展。": {
       "localizations": {
         "ja": {

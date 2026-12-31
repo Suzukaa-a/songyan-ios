@@ -15,6 +15,7 @@ protocol ToolPanelDriving: AnyObject {
     var undoWindow: Double? { get }
     /// Title of the addon the panel is currently about (running, writing, wrote or failed).
     var lastToolTitle: String? { get }
+    var hasFullAccess: Bool { get }
 
     func run(_ identity: ToolIdentity)
     func chooseResult(_ index: Int)
@@ -43,11 +44,13 @@ final class ToolPanelModel: ObservableObject {
     }
 
     var entries: [ToolPanelEntry] { driver.entries }
+    var hasFullAccess: Bool { driver.hasFullAccess }
 
     var presentation: ToolPanelPresentation {
         ToolPanelPresentation.make(
             phase: driver.phase, preview: driver.preview, writeBlock: driver.writeBlock,
-            now: clock(), undoWindow: driver.undoWindow, lastToolTitle: driver.lastToolTitle)
+            now: clock(), undoWindow: driver.undoWindow, lastToolTitle: driver.lastToolTitle,
+            canCopy: driver.hasFullAccess)
     }
 
     /// Called by the host adapter when a run, write or undo moves the session forward.
@@ -74,6 +77,7 @@ final class ToolPanelModel: ObservableObject {
     }
 
     func copy() -> String? {
+        guard hasFullAccess else { return nil }
         let text = driver.copy()
         refresh()
         return text
@@ -190,7 +194,7 @@ struct ToolPanelView: View {
                     ToolResultRowView(row: row) { model.chooseResult(row.index) }
                 }
             }
-            actionSection(presentation.actions)
+            actionSection(presentation.actions, presentation: presentation)
         case .wrote:
             if let message = presentation.message {
                 messageLine(message.text, icon: "info.circle")
@@ -201,29 +205,39 @@ struct ToolPanelView: View {
             actionSection(
                 presentation.actions
                     + (lastWrittenResult != nil && !presentation.actions.contains(.copy)
-                        ? [.copy] : []))
+                        ? [.copy] : []),
+                presentation: presentation)
         case .failed:
             if let message = presentation.message {
                 messageLine(message.text, icon: "info.circle")
             }
-            actionSection(presentation.actions)
+            actionSection(presentation.actions, presentation: presentation)
         case .running, .writing, .undoing:
             KeyboardToolsSection(title: String(localized: "状态")) {
                 busyRow(presentation.status)
             }
-            actionSection(presentation.actions)
+            actionSection(presentation.actions, presentation: presentation)
         }
     }
 
     @ViewBuilder
-    private func actionSection(_ actions: [ToolPanelAction]) -> some View {
-        let rows = actions.compactMap(actionRow)
+    private func actionSection(
+        _ actions: [ToolPanelAction], presentation: ToolPanelPresentation
+    ) -> some View {
+        let rows = actions.compactMap { actionRow($0, presentation: presentation) }
         if !rows.isEmpty {
             KeyboardToolsSection(title: String(localized: "操作")) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                     if index > 0 { KeyboardToolsSeparator() }
                     KeyboardToolsRow(
-                        icon: row.icon, title: row.title, action: row.action)
+                        icon: row.icon,
+                        title: row.title,
+                        detail: row.detail,
+                        detailLineLimit: 2,
+                        accessibilityValue: row.detail,
+                        action: row.action
+                    )
+                    .disabled(!row.isEnabled)
                 }
             }
         }
@@ -238,15 +252,40 @@ struct ToolPanelView: View {
     private struct ActionRow {
         let icon: String
         let title: String
+        let detail: String?
+        let isEnabled: Bool
         let action: () -> Void
+
+        init(
+            icon: String,
+            title: String,
+            detail: String? = nil,
+            isEnabled: Bool = true,
+            action: @escaping () -> Void
+        ) {
+            self.icon = icon
+            self.title = title
+            self.detail = detail
+            self.isEnabled = isEnabled
+            self.action = action
+        }
     }
 
-    private func actionRow(_ action: ToolPanelAction) -> ActionRow? {
+    private func actionRow(
+        _ action: ToolPanelAction, presentation: ToolPanelPresentation
+    ) -> ActionRow? {
         switch action {
         case .chooseResult:
             return nil
         case .copy:
-            return ActionRow(icon: "doc.on.doc", title: String(localized: "复制")) {
+            let canCopy = presentation.canCopy && model.hasFullAccess
+            return ActionRow(
+                icon: "doc.on.doc",
+                title: String(localized: "复制"),
+                detail: canCopy ? nil : presentation.copyUnavailableText,
+                isEnabled: canCopy
+            ) {
+                guard model.hasFullAccess else { return }
                 // A copy during preview consumes the result; after a write the session has no
                 // preview left, so fall back to the text the panel remembered when it wrote.
                 if let text = model.copy() ?? lastWrittenResult {
