@@ -879,160 +879,87 @@ public struct KeyboardPanelHost: View {
         isResizingHeight = false
     }
 
-    private func stepHeightPercent(_ delta: Int, announce: Bool) {
+    private func stepHeightPercent(_ delta: Int) {
         let next = min(
             max(storedHeightPercent + delta, KeyboardHeightPreset.minPercent),
             KeyboardHeightPreset.maxPercent)
         guard next != storedHeightPercent else { return }
         applyLiveHeightPercent(next)
-        if announce {
-            UIAccessibility.post(notification: .announcement, argument: "\(next)%")
-        }
     }
 
     private var heightResizeOverlay: some View {
         let accent = appearance.accentForeground
         let accentText = appearance.accentForegroundText
         let textColor = appearance.color("text")
-        let secondaryText = Color(uiColor: appearance.text(on: "panel", secondary: true))
         let keyColor = appearance.color("key")
-        let controlColor = appearance.color("control")
         let panelColor = appearance.color("panel")
-        let borderColor = appearance.color("border")
-        let canDecrease = storedHeightPercent > KeyboardHeightPreset.minPercent
-        let canIncrease = storedHeightPercent < KeyboardHeightPreset.maxPercent
         return GeometryReader { geo in
-            VStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    Button {
-                        cancelHeightResize()
-                    } label: {
-                        Text(String(localized: "取消"))
+            ZStack(alignment: .top) {
+                Color.black.opacity(0.28)
+                    .overlay {
+                        Text(String(localized: "上下拖动调整键盘高度"))
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(secondaryText)
-                            .padding(.horizontal, 10)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                            .foregroundStyle(textColor)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule().fill(keyColor.opacity(0.92))
+                            )
+                            .padding(.top, 22)
                     }
-                    .buttonStyle(.plain)
 
-                    Button {
+                HStack {
+                    Button(String(localized: "恢复默认")) {
                         applyLiveHeightPercent(KeyboardHeightPreset.defaultPercent)
                         UIAccessibility.post(
                             notification: .announcement,
                             argument: "\(KeyboardHeightPreset.defaultPercent)%")
-                    } label: {
-                        Text(String(localized: "恢复默认"))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(accent)
-                            .padding(.horizontal, 10)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
                     }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(textColor)
                     .buttonStyle(.plain)
 
-                    Spacer(minLength: 8)
+                    Spacer()
 
-                    Button {
-                        endHeightResize()
-                    } label: {
-                        Text(String(localized: "完成"))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(accentText)
-                            .padding(.horizontal, 16)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .background(Capsule().fill(accent))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 2)
-                .frame(minHeight: 48)
-                .background(panelColor)
-
-                Spacer(minLength: 4)
-
-                VStack(spacing: 8) {
-                    HStack(spacing: 12) {
-                        Button {
-                            stepHeightPercent(-5, announce: true)
-                        } label: {
-                            Image(systemName: "minus")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(textColor)
-                                .frame(width: 44, height: 44)
-                                .background(Circle().fill(controlColor))
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!canDecrease)
-                        .opacity(canDecrease ? 1 : 0.4)
-                        .accessibilityLabel(String(localized: "减小键盘高度"))
-
-                        VStack(spacing: 4) {
-                            Capsule()
-                                .fill(secondaryText.opacity(0.45))
-                                .frame(width: 28, height: 4)
-                                .accessibilityHidden(true)
-                            Text("\(storedHeightPercent)%")
-                                .font(.headline.weight(.bold))
-                                .monospacedDigit()
-                                .foregroundStyle(textColor)
-                        }
-                        .frame(minWidth: 64, minHeight: 44)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(String(localized: "键盘高度"))
-                        .accessibilityValue("\(storedHeightPercent)%")
-                        .accessibilityAdjustableAction { direction in
-                            switch direction {
-                            case .increment:
-                                stepHeightPercent(5, announce: false)
-                            case .decrement:
-                                stepHeightPercent(-5, announce: false)
-                            @unknown default:
-                                break
-                            }
-                        }
-
-                        Button {
-                            stepHeightPercent(5, announce: true)
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(textColor)
-                                .frame(width: 44, height: 44)
-                                .background(Circle().fill(controlColor))
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!canIncrease)
-                        .opacity(canIncrease ? 1 : 0.4)
-                        .accessibilityLabel(String(localized: "增大键盘高度"))
-                    }
-                    .padding(4)
-                    .background(
+                    VStack(spacing: 3) {
                         Capsule()
-                            .fill(keyColor)
-                            .overlay(Capsule().strokeBorder(borderColor.opacity(0.6), lineWidth: 1))
-                    )
+                            .fill(accent)
+                            .frame(width: 36, height: 4)
+                        Text("\(storedHeightPercent)%")
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(accent)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(String(localized: "键盘高度"))
+                    .accessibilityValue("\(storedHeightPercent)%")
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment:
+                            stepHeightPercent(5)
+                        case .decrement:
+                            stepHeightPercent(-5)
+                        @unknown default:
+                            break
+                        }
+                    }
 
-                    Text(String(localized: "上下拖动或轻点 - / + 调整高度"))
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(secondaryText)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 5)
-                        .background(
-                            Capsule()
-                                .fill(keyColor.opacity(0.92))
-                                .overlay(Capsule().strokeBorder(borderColor.opacity(0.4), lineWidth: 1))
-                        )
+                    Spacer()
+
+                    Button(String(localized: "完成")) {
+                        endHeightResize()
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(accentText)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(accent))
+                    .buttonStyle(.plain)
                 }
-
-                Spacer(minLength: 4)
+                .padding(.horizontal, 12)
+                .frame(height: 44)
+                .background(panelColor)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(panelColor.opacity(0.76))
             .overlay(
                 Rectangle()
                     .strokeBorder(accent, lineWidth: 2)

@@ -4,7 +4,6 @@
 
 ### 新增
 
-- 键盘高度调整浮层新增「取消」和 `-` / `+` 步进按钮，优化「完成」按钮对比度，并支持旁白焦点隔离与单手宽度无障碍调节。
 - 内置「松烟拼音」，支持全拼、双拼（小鹤、自然码、微软）和粤拼。
 - 「松烟拼音设置」：调整智能模型、上屏联想预测、简繁、表情和标点，也可以打开「粤语词库」。
 - 「语音输入」支持离线听写。打开「离线识别」下载模型（约 694 MB），再按住工具栏的麦克风说话；松开结束，上滑保持听写，下滑取消。
@@ -26,6 +25,7 @@
 
 ### 改进
 
+- 键盘高度调整浮层和单手模式宽度支持旁白按 5% 步进调节、焦点隔离和手势取消恢复原高度，并修复「完成」按钮对比度。
 - 语言模型或语法模型无法加载时，设置页会说明原因并提供重试、重新下载或重新导入。
 - 默认键盘换了新外观。
 - 键盘弹出更快，占用的内存更少。
@@ -87,6 +87,7 @@
 
 ### Improved
 
+- VoiceOver can adjust keyboard height and one-handed width in 5% steps, stays within the height-resize overlay, and restores the starting height on escape; also improved Done button contrast.
 - When a language or grammar model fails to load, Settings explains why and offers Retry, Download again, or Import again.
 - The default keyboard has a new look.
 - The keyboard opens faster and uses less memory.
