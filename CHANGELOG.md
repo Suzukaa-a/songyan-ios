@@ -25,9 +25,9 @@
 
 ### 改进
 
-- 键盘高度调整浮层和单手模式宽度支持旁白按 5% 步进调节、焦点隔离和手势取消恢复原高度，并修复「完成」按钮对比度。
+- 可以用旁白调整键盘高度和单手模式宽度。
 - 语言模型或语法模型无法加载时，设置页会说明原因并提供重试、重新下载或重新导入。
-- 删除语言模型前会先确认；左滑常用语和已导入的字体时不再一滑直接删除。
+- 删除语言模型前会先确认；常用语和已导入的字体不会一滑到底就删除。
 - 默认键盘换了新外观。
 - 键盘弹出更快，占用的内存更少。
 - 连续打字时，按下字母键就会显示，不用等松手。
@@ -90,9 +90,9 @@
 
 ### Improved
 
-- VoiceOver can adjust keyboard height and one-handed width in 5% steps, stays within the height-resize overlay, and restores the starting height on escape; also improved Done button contrast.
+- Adjust the keyboard height and one-handed width with VoiceOver.
 - When a language or grammar model fails to load, Settings explains why and offers Retry, Download again, or Import again.
-- Deleting a language model now asks for confirmation; swiping on a phrase or imported font no longer deletes it in one full swipe.
+- Deleting a language model asks first, and a full swipe no longer deletes a phrase or imported font.
 - The default keyboard has a new look.
 - The keyboard opens faster and uses less memory.
 - While you type a word, letters appear as soon as you press the key, not when you lift your finger.
