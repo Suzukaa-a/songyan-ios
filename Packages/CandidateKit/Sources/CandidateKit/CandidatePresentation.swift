@@ -184,6 +184,9 @@ public struct CandidateAreaContext {
     /// Expanded, the strip stays in place as the first row: these leading candidates are on it,
     /// and the list below starts after them.
     public var expandedSkips = 0
+    /// Accumulated candidates for continuous display: materialized once per context render with
+    /// comment stripping applied when `showsComments` is false.
+    public let displayEntries: [BrowserCandidate]
     public init(
         state: CandidatePresentationState, bar: CandidateBarDefinition,
         actions: CandidateAreaActionSink, typography: CandidateTypography,
@@ -207,6 +210,23 @@ public struct CandidateAreaContext {
         self.actions = actions
         self.typography = typography
         self.inputLanguage = inputLanguage
+        let source: [BrowserCandidate]
+        if let visibleEntries {
+            source = visibleEntries
+        } else if !browser.isEmpty {
+            source = browser.entries
+        } else {
+            source = state.candidates.map {
+                BrowserCandidate(pageIndex: state.pageIndex, pageLocalIndex: $0.index, candidate: $0)
+            }
+        }
+        // Every surface (strip, grid, list, side column) and every width estimate reads these entries,
+        // so dropping the comment here removes it from all of them at once.
+        if !showsComments, source.contains(where: { !$0.comment.isEmpty }) {
+            self.displayEntries = source.map { $0.withoutComment() }
+        } else {
+            self.displayEntries = source
+        }
     }
 }
 

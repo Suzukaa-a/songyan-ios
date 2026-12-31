@@ -192,3 +192,174 @@ public enum CandidateCollapsedFlow {
         return CandidateCollapsedLayout(cellWidths: widths, scrolls: total > available + fitEpsilon)
     }
 }
+
+extension CandidateCollapsedFlow {
+    /// Incremental cache for `CandidateCollapsedFlow.layout`: when new entries append to the tail
+    /// under an unchanged key and prefix, only the appended suffix is measured through
+    /// `intrinsicCellWidth` while reusing the running widest width and capped widths.
+    struct IncrementalCache: Sendable {
+        struct Key: Equatable, Sendable {
+            let generation: CandidateGeneration?
+            let availableWidth: CGFloat
+            let typography: CandidateTypography
+            let collapsed: CandidateBarDefinition.Collapsed
+            let fillsAvailableWidth: Bool
+            let showsComments: Bool
+            let isFiltered: Bool
+            let filteredLeadingEntryID: String?
+
+            init(
+                generation: CandidateGeneration?,
+                availableWidth: CGFloat,
+                typography: CandidateTypography,
+                collapsed: CandidateBarDefinition.Collapsed,
+                fillsAvailableWidth: Bool? = nil,
+                showsComments: Bool = true,
+                isFiltered: Bool = false,
+                filteredLeadingEntryID: String? = nil
+            ) {
+                self.generation = generation
+                self.availableWidth =
+                    availableWidth.isFinite ? max(0, availableWidth) : CGFloat.greatestFiniteMagnitude
+                self.typography = typography
+                self.collapsed = collapsed
+                self.fillsAvailableWidth = fillsAvailableWidth ?? collapsed.fillsAvailableWidth ?? true
+                self.showsComments = showsComments
+                self.isFiltered = isFiltered
+                self.filteredLeadingEntryID = filteredLeadingEntryID
+            }
+        }
+
+        private struct State: Sendable {
+            let key: Key
+            let spacing: CGFloat
+            let cap: CGFloat
+            var widest: CGFloat
+            var cappedWidths: [CGFloat]
+            var cappedWidthSum: CGFloat
+            var entryCount: Int
+            let firstEntry: BrowserCandidate
+            var lastEntry: BrowserCandidate
+            var lastLayout: CandidateCollapsedLayout
+        }
+
+        private var state: State?
+
+        init() {}
+
+        mutating func layout(
+            entries: [BrowserCandidate],
+            key: Key
+        ) -> CandidateCollapsedLayout {
+            layout(entries: entries, key: key) { entry in
+                CandidateCollapsedFlow.intrinsicCellWidth(
+                    text: entry.text, comment: entry.comment,
+                    selectionBadge: entry.selectionBadge, showsComment: key.showsComments,
+                    typography: key.typography, cellPaddingX: key.collapsed.cellPaddingX)
+            }
+        }
+
+        mutating func layout(
+            entries: [BrowserCandidate],
+            key: Key,
+            measure: (BrowserCandidate) -> CGFloat
+        ) -> CandidateCollapsedLayout {
+            let count = entries.count
+            guard count > 0 else {
+                state = nil
+                return CandidateCollapsedLayout(cellWidths: [], scrolls: false)
+            }
+            let first = entries[0]
+            let last = entries[count - 1]
+            let available = key.availableWidth
+
+            if var cached = state,
+                cached.key == key,
+                count >= cached.entryCount,
+                cached.firstEntry == first,
+                entries[cached.entryCount - 1] == cached.lastEntry
+            {
+                if count == cached.entryCount {
+                    return cached.lastLayout
+                }
+                state = nil
+                let cap = cached.cap
+                cached.cappedWidths.reserveCapacity(count)
+                for entry in entries[cached.entryCount..<count] {
+                    let value = measure(entry)
+                    if value > cached.widest { cached.widest = value }
+                    let capped =
+                        value.isFinite
+                        ? max(CandidateCollapsedFlow.minimumCellWidth, min(value, cap)) : cap
+                    cached.cappedWidths.append(capped)
+                    cached.cappedWidthSum += capped
+                }
+                cached.entryCount = count
+                cached.lastEntry = last
+                cached.lastLayout = Self.buildLayout(
+                    widest: cached.widest,
+                    cappedWidths: cached.cappedWidths,
+                    cappedWidthSum: cached.cappedWidthSum,
+                    spacing: cached.spacing,
+                    available: available,
+                    fillsAvailableWidth: key.fillsAvailableWidth)
+                state = cached
+                return cached.lastLayout
+            }
+
+            let spacing = key.collapsed.cellSpacing.isFinite ? max(0, CGFloat(key.collapsed.cellSpacing)) : 0
+            let cap = CandidateCollapsedFlow.maximumCellWidth(availableWidth: available)
+            var widest = CandidateCollapsedFlow.minimumCellWidth
+            var cappedWidths: [CGFloat] = []
+            cappedWidths.reserveCapacity(count)
+            var cappedWidthSum: CGFloat = 0
+            for (index, entry) in entries.enumerated() {
+                let value = measure(entry)
+                if index == 0 || value > widest { widest = value }
+                let capped =
+                    value.isFinite
+                    ? max(CandidateCollapsedFlow.minimumCellWidth, min(value, cap)) : cap
+                cappedWidths.append(capped)
+                cappedWidthSum += capped
+            }
+            let result = Self.buildLayout(
+                widest: widest,
+                cappedWidths: cappedWidths,
+                cappedWidthSum: cappedWidthSum,
+                spacing: spacing,
+                available: available,
+                fillsAvailableWidth: key.fillsAvailableWidth)
+            state = State(
+                key: key, spacing: spacing, cap: cap, widest: widest,
+                cappedWidths: cappedWidths, cappedWidthSum: cappedWidthSum,
+                entryCount: count, firstEntry: first, lastEntry: last,
+                lastLayout: result)
+            return result
+        }
+
+        private static func buildLayout(
+            widest: CGFloat,
+            cappedWidths: [CGFloat],
+            cappedWidthSum: CGFloat,
+            spacing: CGFloat,
+            available: CGFloat,
+            fillsAvailableWidth: Bool
+        ) -> CandidateCollapsedLayout {
+            let count = cappedWidths.count
+            let evenTotal = widest * CGFloat(count) + spacing * CGFloat(count - 1)
+            if fillsAvailableWidth, evenTotal.isFinite,
+                evenTotal <= available + CandidateCollapsedFlow.fitEpsilon
+            {
+                let uniform = (available - spacing * CGFloat(count - 1)) / CGFloat(count)
+                let even = max(widest, min(uniform, CandidateCollapsedFlow.maximumEvenCellWidth))
+                return CandidateCollapsedLayout(
+                    cellWidths: Array(repeating: even, count: count),
+                    scrolls: false)
+            }
+            let total = cappedWidthSum + spacing * CGFloat(count - 1)
+            return CandidateCollapsedLayout(
+                cellWidths: cappedWidths,
+                scrolls: total > available + CandidateCollapsedFlow.fitEpsilon)
+        }
+    }
+}

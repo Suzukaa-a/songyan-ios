@@ -219,3 +219,181 @@ public enum CandidateExpandedFlow {
         return rows
     }
 }
+
+extension CandidateExpandedFlow {
+    /// Incremental cache for `CandidateExpandedFlow.table`: when new entries append to the tail
+    /// under an unchanged key and prefix (with at least `firstPageSample` cached entries so column
+    /// widths are fixed), only the appended suffix is measured and packed from the trailing row.
+    struct IncrementalCache: Sendable {
+        struct Key: Equatable, Sendable {
+            let generation: CandidateGeneration?
+            let expandedSkips: Int
+            let availableWidth: CGFloat
+            let typography: CandidateTypography
+            let cellPaddingX: Double
+            let gap: CGFloat
+            let showsComments: Bool
+            let isFiltered: Bool
+            let filteredLeadingEntryID: String?
+
+            init(
+                generation: CandidateGeneration?,
+                expandedSkips: Int,
+                availableWidth: CGFloat,
+                typography: CandidateTypography,
+                cellPaddingX: Double,
+                gap: CGFloat = 0,
+                showsComments: Bool = true,
+                isFiltered: Bool = false,
+                filteredLeadingEntryID: String? = nil
+            ) {
+                self.generation = generation
+                self.expandedSkips = expandedSkips
+                self.availableWidth = availableWidth
+                self.typography = typography
+                self.cellPaddingX = cellPaddingX.isFinite ? max(0, cellPaddingX) : 0
+                self.gap = gap.isFinite ? max(0, gap) : 0
+                self.showsComments = showsComments
+                self.isFiltered = isFiltered
+                self.filteredLeadingEntryID = filteredLeadingEntryID
+            }
+        }
+
+        private struct State: Sendable {
+            let key: Key
+            let columns: Int
+            let unit: CGFloat
+            var entryCount: Int
+            let firstEntry: BrowserCandidate
+            var lastEntry: BrowserCandidate
+            var rows: [Row]
+            var trailingCells: [BrowserCandidate]
+            var trailingSpans: [Int]
+            var trailingSpanSum: Int
+        }
+
+        private var state: State?
+
+        init() {}
+
+        mutating func rows<C: RandomAccessCollection>(
+            entries: C,
+            key: Key
+        ) -> [Row] where C.Element == BrowserCandidate {
+            rows(entries: entries, key: key) { entry in
+                CandidateExpandedFlow.cellWidth(
+                    for: entry, typography: key.typography, cellPaddingX: key.cellPaddingX)
+            }
+        }
+
+        mutating func rows<C: RandomAccessCollection>(
+            entries: C,
+            key: Key,
+            measure: (BrowserCandidate) -> CGFloat
+        ) -> [Row] where C.Element == BrowserCandidate {
+            let count = entries.count
+            guard count > 0, key.availableWidth.isFinite, key.availableWidth > 0 else {
+                state = nil
+                return []
+            }
+            let gap = key.gap
+            let first = entries[entries.startIndex]
+            let last = entries[entries.index(entries.startIndex, offsetBy: count - 1)]
+
+            if var cached = state,
+                cached.key == key,
+                count >= cached.entryCount,
+                cached.firstEntry == first
+            {
+                let boundaryIndex = entries.index(entries.startIndex, offsetBy: cached.entryCount - 1)
+                if entries[boundaryIndex] == cached.lastEntry {
+                    if count == cached.entryCount {
+                        return cached.rows
+                    }
+                    if cached.entryCount >= CandidateExpandedFlow.firstPageSample {
+                        state = nil
+                        let columns = cached.columns
+                        let unit = cached.unit
+                        func width(_ span: Int) -> CGFloat {
+                            CGFloat(span) * unit + CGFloat(span - 1) * gap
+                        }
+                        if !cached.trailingCells.isEmpty {
+                            cached.rows.removeLast()
+                        }
+                        let suffixStart = entries.index(entries.startIndex, offsetBy: cached.entryCount)
+                        for entry in entries[suffixStart..<entries.endIndex] {
+                            let natural = measure(entry)
+                            let span = min(
+                                columns,
+                                max(1, Int(((natural + gap) / (unit + gap) - 0.001).rounded(.up))))
+                            if cached.trailingSpanSum + span > columns {
+                                cached.trailingSpans[cached.trailingSpans.count - 1] +=
+                                    columns - cached.trailingSpanSum
+                                cached.rows.append(
+                                    Row(
+                                        entries: cached.trailingCells,
+                                        widths: cached.trailingSpans.map(width)))
+                                cached.trailingCells.removeAll(keepingCapacity: true)
+                                cached.trailingSpans.removeAll(keepingCapacity: true)
+                                cached.trailingSpanSum = 0
+                            }
+                            cached.trailingCells.append(entry)
+                            cached.trailingSpans.append(span)
+                            cached.trailingSpanSum += span
+                        }
+                        if !cached.trailingCells.isEmpty {
+                            cached.rows.append(
+                                Row(
+                                    entries: cached.trailingCells,
+                                    widths: cached.trailingSpans.map(width)))
+                        }
+                        cached.entryCount = count
+                        cached.lastEntry = last
+                        state = cached
+                        return cached.rows
+                    }
+                }
+            }
+
+            var naturals: [CGFloat] = []
+            naturals.reserveCapacity(count)
+            for entry in entries {
+                naturals.append(measure(entry))
+            }
+            let sample = naturals.prefix(CandidateExpandedFlow.firstPageSample).sorted()
+            let target = max(CandidateExpandedFlow.minimumCellWidth, sample[(sample.count * 3) / 4])
+            let columns = max(1, Int(((key.availableWidth + gap) / (target + gap)).rounded(.down)))
+            let unit = max(1, (key.availableWidth - gap * CGFloat(columns - 1)) / CGFloat(columns))
+            func width(_ span: Int) -> CGFloat { CGFloat(span) * unit + CGFloat(span - 1) * gap }
+
+            var rows: [Row] = []
+            var trailingCells: [BrowserCandidate] = []
+            var trailingSpans: [Int] = []
+            var trailingSpanSum = 0
+            for (entry, natural) in zip(entries, naturals) {
+                let span = min(
+                    columns,
+                    max(1, Int(((natural + gap) / (unit + gap) - 0.001).rounded(.up))))
+                if trailingSpanSum + span > columns {
+                    trailingSpans[trailingSpans.count - 1] += columns - trailingSpanSum
+                    rows.append(Row(entries: trailingCells, widths: trailingSpans.map(width)))
+                    trailingCells.removeAll(keepingCapacity: true)
+                    trailingSpans.removeAll(keepingCapacity: true)
+                    trailingSpanSum = 0
+                }
+                trailingCells.append(entry)
+                trailingSpans.append(span)
+                trailingSpanSum += span
+            }
+            if !trailingCells.isEmpty {
+                rows.append(Row(entries: trailingCells, widths: trailingSpans.map(width)))
+            }
+            state = State(
+                key: key, columns: columns, unit: unit,
+                entryCount: count, firstEntry: first, lastEntry: last,
+                rows: rows, trailingCells: trailingCells,
+                trailingSpans: trailingSpans, trailingSpanSum: trailingSpanSum)
+            return rows
+        }
+    }
+}

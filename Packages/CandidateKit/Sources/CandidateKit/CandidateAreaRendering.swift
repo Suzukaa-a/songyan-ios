@@ -218,26 +218,14 @@ extension CandidateAreaContext {
 
     public var hasMoreEntries: Bool { visibleHasMore ?? browser.hasMore }
     var entryFrontier: Int? { visibleFrontier ?? browser.nextPageToLoad }
-    /// Accumulated candidates for continuous display: used when the host has fed `browser` (cross-page), otherwise falls back to the single-page snapshot.
+    /// The expanded list slice: what is not already on the strip above it.
+    var expandedEntrySlice: ArraySlice<BrowserCandidate> {
+        expandedSkips > 0 ? displayEntries.dropFirst(expandedSkips) : displayEntries[...]
+    }
+
     /// The expanded list: what is not already on the strip above it.
     var expandedEntries: [BrowserCandidate] {
-        expandedSkips > 0 ? Array(displayEntries.dropFirst(expandedSkips)) : displayEntries
-    }
-
-    public var displayEntries: [BrowserCandidate] {
-        let entries = sourceEntries
-        // Every surface (strip, grid, list, side column) and every width estimate reads these entries,
-        // so dropping the comment here removes it from all of them at once.
-        guard !showsComments, entries.contains(where: { !$0.comment.isEmpty }) else { return entries }
-        return entries.map { $0.withoutComment() }
-    }
-
-    private var sourceEntries: [BrowserCandidate] {
-        if let visibleEntries { return visibleEntries }
-        if !browser.isEmpty { return browser.entries }
-        return state.candidates.map {
-            BrowserCandidate(pageIndex: state.pageIndex, pageLocalIndex: $0.index, candidate: $0)
-        }
+        expandedSkips > 0 ? Array(expandedEntrySlice) : displayEntries
     }
 
     /// The select action carries real page ownership; the host commits by absolute index from it and never uses a concatenated position as an index.
@@ -305,19 +293,28 @@ private struct CandidateScrollReset: ViewModifier {
     }
 }
 
+/// Reference box keeping incremental layout cache state `@MainActor`-isolated inside SwiftUI `@State`
+/// without triggering view invalidation when updated during `body` evaluation.
+@MainActor
+private final class CandidateLayoutCacheBox<Value> {
+    var value: Value
+    init(_ value: Value) { self.value = value }
+}
+
 @available(macOS 14.0, iOS 17.0, *)
 private struct DefaultCollapsedCandidateBar: View {
     let context: CandidateAreaContext
     @Environment(\.candidateSkinToken) private var skin
+    @State private var layoutCache = CandidateLayoutCacheBox(CandidateCollapsedFlow.IncrementalCache())
 
     private var state: CandidatePresentationState { context.state }
     private var bar: CandidateBarDefinition { context.bar }
-    private var entries: [BrowserCandidate] { context.displayEntries }
 
     private var stripDefinition: CandidateBarDefinition.Collapsed { bar.collapsed }
     private var hitHeight: CGFloat { context.collapsedHitHeight }
 
     var body: some View {
+        let entries = context.displayEntries
         HStack(spacing: 0) {
             if context.visibleEntries == nil && context.browser.needsEarlier {
                 let retrying = context.browser.hasIncompleteEarlierPage
@@ -337,7 +334,7 @@ private struct DefaultCollapsedCandidateBar: View {
                     .padding(.horizontal, 8)
             } else if !entries.isEmpty {
                 GeometryReader { geometry in
-                    strip(width: geometry.size.width)
+                    strip(entries: entries, width: geometry.size.width)
                 }
             }
             // Scrolling loads naturally. A retry is shown only after an actual failed read.
@@ -367,15 +364,20 @@ private struct DefaultCollapsedCandidateBar: View {
     /// content is shorter than one screen or scrolled to the loaded tail it keeps appending until earlier and last pages are covered.
     /// The sentinel id includes the composition identity, so a new composition with the same frontier retriggers too; the last page removes it to avoid an onAppear loop.
     @ViewBuilder
-    private func strip(width: CGFloat) -> some View {
+    private func strip(entries: [BrowserCandidate], width: CGFloat) -> some View {
         let spacing = max(0, stripDefinition.cellSpacing)
         // Content has 2pt padding on each side (see `.padding(.horizontal, 2)` below), deducted from the available width.
         let available = max(0, width - 4)
-        let layout = CandidateCollapsedFlow.layout(
-            entries: entries, collapsed: stripDefinition,
-            typography: context.typography, availableWidth: available,
+        let cacheKey = CandidateCollapsedFlow.IncrementalCache.Key(
+            generation: context.browser.generation,
+            availableWidth: available,
+            typography: context.typography,
+            collapsed: stripDefinition,
             fillsAvailableWidth: stripDefinition.fillsAvailableWidth ?? true,
-            showsComments: context.showsCollapsedComments)
+            showsComments: context.showsComments && context.showsCollapsedComments,
+            isFiltered: context.visibleEntries != nil,
+            filteredLeadingEntryID: context.visibleEntries?.first?.id)
+        let layout = layoutCache.value.layout(entries: entries, key: cacheKey)
         // Candidate widths change as pages arrive; switching container types at
         // the overflow threshold remounts every cell and the load sentinel.
         let wholeCells =
@@ -736,7 +738,6 @@ private struct DefaultExpandedCandidates: View {
 
     private var state: CandidatePresentationState { context.state }
     private var bar: CandidateBarDefinition { context.bar }
-    private var entries: [BrowserCandidate] { context.expandedEntries }
 
     var body: some View {
         // The expanded area's width is decided by host geometry (the panel gives a fixed height); the outer GeometryReader
@@ -845,16 +846,29 @@ struct ExpandedCandidateRows: View {
     @Environment(\.candidateSkinToken) private var skin
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.displayScale) private var displayScale
+    @State private var tableCache = CandidateLayoutCacheBox(CandidateExpandedFlow.IncrementalCache())
+
+    init(
+        context: CandidateAreaContext,
+        availableWidth: CGFloat,
+        rowHeight: CGFloat,
+        minimumRows: Int = 0
+    ) {
+        self.context = context
+        self.availableWidth = availableWidth
+        self.rowHeight = rowHeight
+        self.minimumRows = minimumRows
+    }
 
     private var bar: CandidateBarDefinition { context.bar }
-    private var entries: [BrowserCandidate] { context.expandedEntries }
 
     var body: some View {
+        let entries = context.expandedEntrySlice
         Group {
             if bar.expanded.isAdaptive {
-                adaptiveContent(availableWidth: availableWidth, rowHeight: rowHeight)
+                adaptiveContent(entries: entries, availableWidth: availableWidth, rowHeight: rowHeight)
             } else {
-                fixedContent(rowHeight: rowHeight)
+                fixedContent(entries: entries, rowHeight: rowHeight)
             }
         }
     }
@@ -862,8 +876,8 @@ struct ExpandedCandidateRows: View {
     /// Tail read-only loading sentinel: at the end of the content; LazyVStack ensures onAppear fires only when scrolled near it;
     /// identity = composition identity + frontier, so on failure the frontier is unchanged, the sentinel id is stable and it does not retrigger without bound.
     @ViewBuilder
-    private var tailSentinel: some View {
-        if context.hasMoreEntries, !entries.isEmpty {
+    private func tailSentinel(hasEntries: Bool) -> some View {
+        if context.hasMoreEntries, hasEntries {
             Color.clear.frame(height: 1)
                 .task(
                     id: CandidateSentinelIdentity(
@@ -882,7 +896,7 @@ struct ExpandedCandidateRows: View {
     // MARK: Fixed columns (explicit user list / grid config; behavior unchanged)
 
     /// Grid mode uses a uniform column width (long words wrap instead of jumping to their own row); list mode has one per row and may wrap.
-    private var fixedRows: [[BrowserCandidate]] {
+    private func fixedRows(for entries: ArraySlice<BrowserCandidate>) -> [[BrowserCandidate]] {
         let columns = bar.expandedEffectiveColumns
         if bar.expanded.mode == .list || columns <= 1 {
             return entries.map { [$0] }
@@ -901,9 +915,9 @@ struct ExpandedCandidateRows: View {
     }
 
     @ViewBuilder
-    private func fixedContent(rowHeight: CGFloat) -> some View {
-        let rows = fixedRows
-        let prefetch = prefetchRow(rowCounts: rows.map(\.count))
+    private func fixedContent(entries: ArraySlice<BrowserCandidate>, rowHeight: CGFloat) -> some View {
+        let rows = fixedRows(for: entries)
+        let prefetch = prefetchRow(entryCount: entries.count, rowCounts: rows.map(\.count))
         LazyVStack(spacing: bar.expandedRowSpacing) {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                 LazyScrollItem {
@@ -911,13 +925,13 @@ struct ExpandedCandidateRows: View {
                 }
                 .modifier(CandidatePrefetch(context: context, isTrigger: index == prefetch, kind: .expandedTail))
             }
-            tailSentinel
+            tailSentinel(hasEntries: !entries.isEmpty)
         }
     }
 
     /// The row holding the entry that starts the next read.
-    private func prefetchRow(rowCounts: [Int]) -> Int? {
-        guard let target = context.prefetchIndex(entryCount: entries.count) else { return nil }
+    private func prefetchRow(entryCount: Int, rowCounts: [Int]) -> Int? {
+        guard let target = context.prefetchIndex(entryCount: entryCount) else { return nil }
         var seen = 0
         for (index, count) in rowCounts.enumerated() {
             seen += count
@@ -948,13 +962,25 @@ struct ExpandedCandidateRows: View {
     // MARK: Adaptive (default; flows by actual text width)
 
     @ViewBuilder
-    private func adaptiveContent(availableWidth: CGFloat, rowHeight: CGFloat) -> some View {
+    private func adaptiveContent(
+        entries: ArraySlice<BrowserCandidate>,
+        availableWidth: CGFloat,
+        rowHeight: CGFloat
+    ) -> some View {
         let columnGap = CGFloat(bar.expandedColumnSpacing)
         let rowGap = CGFloat(bar.expandedRowSpacing)
-        let rows = CandidateExpandedFlow.table(
-            entries: entries, typography: context.typography, cellPaddingX: bar.collapsed.cellPaddingX,
-            availableWidth: availableWidth, gap: columnGap)
-        let prefetch = prefetchRow(rowCounts: rows.map(\.entries.count))
+        let cacheKey = CandidateExpandedFlow.IncrementalCache.Key(
+            generation: context.browser.generation,
+            expandedSkips: context.expandedSkips,
+            availableWidth: availableWidth,
+            typography: context.typography,
+            cellPaddingX: bar.collapsed.cellPaddingX,
+            gap: columnGap,
+            showsComments: context.showsComments,
+            isFiltered: context.visibleEntries != nil,
+            filteredLeadingEntryID: context.visibleEntries?.first?.id)
+        let rows = tableCache.value.rows(entries: entries, key: cacheKey)
+        let prefetch = prefetchRow(entryCount: entries.count, rowCounts: rows.map(\.entries.count))
         // With nothing listed there is nothing to part: no empty ruled rows.
         let items = CandidateExpandedFlow.gridRows(rows, minimumRows: rows.isEmpty ? 0 : minimumRows)
         // Cells and rows keep the appearance's expanded spacing; hairlines run down the middle of it.
@@ -974,7 +1000,7 @@ struct ExpandedCandidateRows: View {
                 }
                 .modifier(CandidatePrefetch(context: context, isTrigger: item.id == prefetch, kind: .expandedTail))
             }
-            tailSentinel
+            tailSentinel(hasEntries: !entries.isEmpty)
         }
     }
 
