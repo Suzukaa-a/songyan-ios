@@ -645,7 +645,7 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                 let label = Self.friendlyModelName(for: file.fileName)
                 downloadStatusText = String(localized: "正在下载 \(label)…")
                 let previousBytes = completedApprox
-                let tempFile = try await ModelFileDownloader.download(
+                let tempFile = try await Self.downloadTierModel(
                     from: file.url,
                     maximumBytes: RecipeResourceBudget.modelFile
                 ) { [weak self] downloaded, expectedTotal in
@@ -1178,6 +1178,54 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
             return LoadedSnapshot(settings: parsed, userOwned: owned, cantoneseLexiconSupported: yueSupported)
         }.value
     }
+
+    nonisolated private static func downloadTierModel(
+        from url: URL,
+        maximumBytes: Int,
+        onProgress: @escaping @Sendable (Int64, Int64?) -> Void
+    ) async throws -> URL {
+        let stagingDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("songyan-model-transfer", isDirectory: true)
+        try FileManager.default.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+        let destination = stagingDir.appendingPathComponent(UUID().uuidString + ".download")
+        var succeeded = false
+        defer {
+            if !succeeded {
+                try? FileManager.default.removeItem(at: destination)
+            }
+        }
+        let response: URLResponse
+        do {
+            response = try await BoundedHTTPSDownloader.download(
+                from: url,
+                to: destination,
+                maximumBytes: maximumBytes,
+                progress: onProgress)
+        } catch let failure as BoundedHTTPSDownloader.Failure {
+            switch failure {
+            case .unsafeRedirect:
+                throw TierTransferError.redirectDowngrade
+            case .tooLarge:
+                throw TierTransferError.tooLarge
+            case .saveFailed(let detail):
+                throw NSError(
+                    domain: NSCocoaErrorDomain,
+                    code: NSFileWriteUnknownError,
+                    userInfo: [NSLocalizedDescriptionKey: detail])
+            case .incomplete:
+                throw URLError(.badServerResponse)
+            }
+        }
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw TierTransferError.httpStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        guard let finalURL = response.url, HTTPSResourceReader.isValidURL(finalURL) else {
+            throw TierTransferError.redirectDowngrade
+        }
+        succeeded = true
+        return destination
+    }
 }
 
 private enum TierTransferError: LocalizedError {
@@ -1192,161 +1240,6 @@ private enum TierTransferError: LocalizedError {
         case .redirectDowngrade: return String(localized: "下载链接被重定向到不安全的地址，已停止下载。")
         case .httpStatus(let code): return String(localized: "下载失败（状态码 \(code)），请重试。")
         case .tooLarge: return String(localized: "下载的文件超出大小限制。")
-        }
-    }
-}
-
-/// HTTPS-only streaming file downloader with progress and cancellation support for tier models.
-private final class ModelFileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    private let destination: URL
-    private let maximumBytes: Int
-    private let onProgress: @Sendable (Int64, Int64?) -> Void
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<URL, Error>?
-    private var task: URLSessionDownloadTask?
-    private var problem: Error?
-    private var cancelled = false
-    private var landed = false
-
-    private init(
-        destination: URL,
-        maximumBytes: Int,
-        onProgress: @escaping @Sendable (Int64, Int64?) -> Void
-    ) {
-        self.destination = destination
-        self.maximumBytes = maximumBytes
-        self.onProgress = onProgress
-    }
-
-    static func download(
-        from url: URL,
-        maximumBytes: Int,
-        onProgress: @escaping @Sendable (Int64, Int64?) -> Void
-    ) async throws -> URL {
-        let stagingDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("songyan-model-transfer", isDirectory: true)
-        try FileManager.default.createDirectory(at: stagingDir, withIntermediateDirectories: true)
-        let dest = stagingDir.appendingPathComponent(UUID().uuidString + ".download")
-        let delegate = ModelFileDownloader(destination: dest, maximumBytes: maximumBytes, onProgress: onProgress)
-        let config = URLSessionConfiguration.ephemeral
-        config.waitsForConnectivity = false
-        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let task = session.downloadTask(with: url)
-                delegate.start(task: task, continuation: continuation)
-            }
-        } onCancel: {
-            delegate.cancel()
-        }
-    }
-
-    private func start(task: URLSessionDownloadTask, continuation: CheckedContinuation<URL, Error>) {
-        lock.lock()
-        let alreadyCancelled = cancelled
-        self.task = task
-        self.continuation = continuation
-        lock.unlock()
-        if alreadyCancelled {
-            task.cancel()
-        } else {
-            task.resume()
-        }
-    }
-
-    private func cancel() {
-        lock.lock()
-        cancelled = true
-        let active = task
-        lock.unlock()
-        active?.cancel()
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        guard request.url?.scheme?.lowercased() == "https" else {
-            lock.lock()
-            problem = TierTransferError.redirectDowngrade
-            lock.unlock()
-            completionHandler(nil)
-            return
-        }
-        completionHandler(request)
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didWriteData bytesWritten: Int64,
-        totalBytesWritten: Int64,
-        totalBytesExpectedToWrite: Int64
-    ) {
-        if totalBytesWritten > Int64(maximumBytes) {
-            lock.lock()
-            problem = TierTransferError.tooLarge
-            lock.unlock()
-            downloadTask.cancel()
-            return
-        }
-        let total: Int64? = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : nil
-        onProgress(totalBytesWritten, total)
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didFinishDownloadingTo location: URL
-    ) {
-        if let http = downloadTask.response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            lock.lock()
-            problem = TierTransferError.httpStatus(http.statusCode)
-            lock.unlock()
-            return
-        }
-        do {
-            if FileManager.default.fileExists(atPath: destination.path) {
-                try FileManager.default.removeItem(at: destination)
-            }
-            try FileManager.default.moveItem(at: location, to: destination)
-            lock.lock()
-            landed = true
-            lock.unlock()
-        } catch {
-            lock.lock()
-            problem = error
-            lock.unlock()
-        }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        lock.lock()
-        let cont = continuation
-        continuation = nil
-        self.task = nil
-        let wasCancelled = cancelled
-        let recordedProblem = problem
-        let didLand = landed
-        lock.unlock()
-
-        if wasCancelled {
-            try? FileManager.default.removeItem(at: destination)
-            cont?.resume(throwing: CancellationError())
-        } else if let recordedProblem {
-            try? FileManager.default.removeItem(at: destination)
-            cont?.resume(throwing: recordedProblem)
-        } else if let error {
-            try? FileManager.default.removeItem(at: destination)
-            cont?.resume(throwing: error)
-        } else if didLand {
-            cont?.resume(returning: destination)
-        } else {
-            cont?.resume(throwing: URLError(.badServerResponse))
         }
     }
 }
