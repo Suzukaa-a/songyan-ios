@@ -53322,6 +53322,12 @@
     },
     "键盘高度": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyboard height"
+          }
+        },
         "ja": {
           "stringUnit": {
             "state": "translated",
@@ -53338,12 +53344,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "鍵盤高度"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keyboard height"
           }
         }
       }
@@ -55096,6 +55096,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "；恢復上一輸入方案失敗：%@；當前輸入方案為 %@，輸入功能已停用，請重試以恢復輸入"
+          }
+        }
+      }
+    },
+    "调整单手键盘宽度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resize one-handed width"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "片手モードの幅を調整"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调整单手键盘宽度"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "調整單手鍵盤寬度"
           }
         }
       }
