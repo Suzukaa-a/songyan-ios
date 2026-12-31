@@ -316,5 +316,19 @@ final class AccessProbe: @unchecked Sendable {
         await deferred.reload().value
         precondition(deferred.recents.map(\.text) == ["B", "A"] && sharedRecents.read() == ["B", "A"])
         print("PASS batched page uses preserve gesture ordering across clear and publish the saved MRU list")
+
+        precondition(deferred.searchKeypadMode == .letters)
+        deferred.beginSearch()
+        deferred.toggleSearchKeypadMode()
+        precondition(deferred.searchKeypadMode == .numeric)
+        deferred.searchKey(.character("138@"))
+        precondition(deferred.query == "138@")
+        deferred.toggleSearchKeypadMode()
+        precondition(deferred.searchKeypadMode == .letters)
+        deferred.toggleSearchKeypadMode()
+        precondition(deferred.searchKeypadMode == .numeric)
+        deferred.endSearch()
+        precondition(!deferred.searchKeyboardVisible && deferred.query.isEmpty && deferred.searchKeypadMode == .letters)
+        print("PASS search keypad mode toggles between letters and numeric and resets to letters on endSearch")
     }
 }

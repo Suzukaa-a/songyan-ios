@@ -49155,6 +49155,34 @@
         }
       }
     },
+    "输入拼音、数字或搜索词": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拼音・数字・ショートカットを入力"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入拼音、数字或搜索词"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入拼音、數字或搜尋詞"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter pinyin, numbers, or shortcut"
+          }
+        }
+      }
+    },
     "输入拼音或名称，例如 jiantou": {
       "localizations": {
         "ja": {
