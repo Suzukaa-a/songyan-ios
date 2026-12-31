@@ -863,7 +863,7 @@ public final class KeyboardController: ObservableObject {
     /// Key-cap action dispatch: the globe key and layout cycling go to the host/upper layer; space/return/backspace follow IME
     /// semantics; digit/symbol keys (`.literal`) go through the common direct-insert entry `insertLiteral`.
     public func handle(_ action: KeyAction) {
-        guard !retired, action != .dictation else { return }
+        guard !retired, action != .dictation, action != .moveCursor else { return }
         if glideFinishInFlightCount > 0, action != .switchKeyboard, action != .cycleLayout {
             cancelLiveGlidePreview()
             let expectedGen = glideGeneration
@@ -897,7 +897,7 @@ public final class KeyboardController: ObservableObject {
         guard !retired else { return }
         if let backend = session.engine as? RimeBackend, backend.isNativeImeMiddlewareActive {
             switch action {
-            case .code, .literal, .letterVariant, .switchKeyboard, .cycleLayout, .dictation:
+            case .code, .literal, .letterVariant, .switchKeyboard, .cycleLayout, .dictation, .moveCursor:
                 // Also stops a running rescore: these keys wait for the queued codes to settle.
                 backend.bumpNativeImeGenerationHint()
             case .backspace, .space, .enter:
@@ -916,7 +916,7 @@ public final class KeyboardController: ObservableObject {
             switch action {
             case .code, .literal, .letterVariant, .space, .enter, .backspace:
                 KeyboardPerformanceTrace.beginKeyToHost()
-            case .switchKeyboard, .cycleLayout, .dictation: break
+            case .switchKeyboard, .cycleLayout, .dictation, .moveCursor: break
             }
         #endif
         let endStallWatch = KeyboardStallReport.begin(Self.actionKind(of: action))
@@ -938,14 +938,14 @@ public final class KeyboardController: ObservableObject {
         // first types the space the glide left pending.
         switch action {
         case .backspace, .code, .literal, .letterVariant: break
-        case .switchKeyboard, .cycleLayout, .dictation, .space, .enter: settleGlideEnglishCommit()
+        case .switchKeyboard, .cycleLayout, .dictation, .moveCursor, .space, .enter: settleGlideEnglishCommit()
         }
         switch action {
         case .switchKeyboard:
             onRequestSwitchKeyboard?()
         case .cycleLayout:
             cycleLayout()
-        case .dictation:
+        case .dictation, .moveCursor:
             break
         case .literal(let text):
             insertLiteralKey(text)
@@ -1051,6 +1051,7 @@ public final class KeyboardController: ObservableObject {
         case .switchKeyboard: return "switchKeyboard"
         case .cycleLayout: return "cycleLayout"
         case .dictation: return "dictation"
+        case .moveCursor: return "moveCursor"
         case .literal: return "literal"
         case .space: return "space"
         case .enter: return "enter"

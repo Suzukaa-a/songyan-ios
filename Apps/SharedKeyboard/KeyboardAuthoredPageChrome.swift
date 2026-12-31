@@ -331,7 +331,7 @@ extension LayoutAction.Kind {
     var isPageUI: Bool {
         switch self {
         case .shift, .pageSwitch, .languageSwitch, .symbolLock, .symbolLibrary, .clearInput, .layoutPageSwitch,
-            .kana, .kanaModifier, .cursorLeft, .voice:
+            .kana, .kanaModifier, .cursorLeft, .voice, .moveCursor:
             return true
         default: return false
         }

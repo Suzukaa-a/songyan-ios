@@ -1099,6 +1099,26 @@
       "path": "Packages/ScriptAddonKit/Sources/ScriptAddonKit/ScriptAddonFailure.swift",
       "value": "这个脚本由更新版本的松烟保存。请先更新松烟。",
       "reason": "Localization key constant resolved by the Host app; not interface copy."
+    },
+    {
+      "path": "Packages/LayoutKit/Sources/LayoutKit/LayoutKeyFaceEditing.swift",
+      "value": "布局",
+      "reason": "Default long-press option name stored in the layout file."
+    },
+    {
+      "path": "Packages/LayoutKit/Sources/LayoutKit/LayoutKeyFaceEditing.swift",
+      "value": "中/英",
+      "reason": "Default long-press option name stored in the layout file."
+    },
+    {
+      "path": "Packages/LayoutKit/Sources/LayoutKit/LayoutKeyFaceEditing.swift",
+      "value": "小゛゜",
+      "reason": "Default long-press option name stored in the layout file."
+    },
+    {
+      "path": "Packages/LayoutKit/Sources/LayoutKit/LayoutKeyFaceEditing.swift",
+      "value": "光标",
+      "reason": "Default long-press option name stored in the layout file."
     }
   ]
 }

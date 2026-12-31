@@ -1171,6 +1171,10 @@ public struct KeyboardPanelView: View {
         )
         .environment(\.voiceKey, voiceKey)
         .environment(
+            \.keyboardCursorMovement,
+            allowsCursorMovement ? KeyboardCursorMovement(move: { controller.moveCursor(by: $0) }) : nil
+        )
+        .environment(
             \.keyboardPressTyping,
             KeyboardPressTyping(
                 isAllowed: { action in

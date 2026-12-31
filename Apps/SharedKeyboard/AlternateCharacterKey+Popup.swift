@@ -10,6 +10,12 @@ extension AlternateCharacterKey.CharacterButton {
     /// default alternate already selected.
     private var opensOnDefaultAlternate: Bool { !layoutPicker && !requiresExplicitAlternateSelection }
 
+    /// Alone in the list, dictation needs no choosing: the same hold already speaks.
+    var holdsOnlyDictation: Bool { alternates.count == 1 && alternates[0].action == .dictation && !holdsCursor }
+
+    /// One option replaces the key's preview bubble, except over a space bar, whose bubble would be as wide.
+    private var opensAsBubble: Bool { opensOnDefaultAlternate && alternates.count == 1 && cap?.action != .space }
+
     /// The hold delay elapsed. An ordinary key counts as held only once its
     /// popup has actually opened (`showAlternates` sets `didHold`): if the
     /// popup cannot open, the press stays a tap, so releasing on the key still
@@ -19,9 +25,12 @@ extension AlternateCharacterKey.CharacterButton {
     /// here can reach their preference writes.
     func holdDelayElapsed() {
         holdTimer = nil
-        // Alone in the list, dictation needs no choosing: the same hold already speaks.
-        if !layoutPicker, alternates.count == 1, alternates[0].action == .dictation {
+        if !layoutPicker, holdsOnlyDictation {
             _ = beginDictation(held: true)
+            return
+        }
+        if holdsCursor, alternates.isEmpty {
+            beginCursor()
             return
         }
         if !opensOnDefaultAlternate { didHold = true }
@@ -99,6 +108,26 @@ extension AlternateCharacterKey.CharacterButton {
         resetFlickVisual()
         holdTimer?.invalidate()
         holdTimer = nil
+        closePopup()
+        movingCursor = false
+        cursorHold = CursorHold()
+        fadeLabels(false)
+        // A released key keeps its callout for a moment, like the system keyboard;
+        // the next press takes the callout over at once.
+        keyPreview?.hide(for: self, immediately: false)
+        keyPreview = nil
+        didHold = false
+        didSwipeUp = false
+        slidOff = false
+        exitedUpward = false
+        exitedDownward = false
+        flickDirection = nil
+        resetLetterSwipe()
+        KeyRollover.release(self)
+        isHighlighted = false
+    }
+
+    func closePopup() {
         scrollTimer?.invalidate()
         scrollTimer = nil
         if let tap = popupTapRecognizer {
@@ -111,28 +140,16 @@ extension AlternateCharacterKey.CharacterButton {
         (popupHost as? KeyCalloutView)?.removeFromSuperview()
         popup?.removeFromSuperview()
         popup = nil
-        // A released key keeps its callout for a moment, like the system keyboard;
-        // the next press takes the callout over at once.
-        keyPreview?.hide(for: self, immediately: false)
-        keyPreview = nil
         popupLabels = []
         layoutCheckmarks = [:]
         cellAlternates = []
         popupHost = nil
         highlightedAlternate = nil
+        openingAlternate = nil
         explicitSelection = ExplicitAlternateSelection()
         dragGeometry = nil
         motionGuard = nil
         dragAnchor = nil
-        didHold = false
-        didSwipeUp = false
-        slidOff = false
-        exitedUpward = false
-        exitedDownward = false
-        flickDirection = nil
-        resetLetterSwipe()
-        KeyRollover.release(self)
-        isHighlighted = false
     }
 
     private func showAlternates() {
@@ -148,7 +165,7 @@ extension AlternateCharacterKey.CharacterButton {
         // Keep the fifth choice (four keyboards plus tools) visible above the
         // language key on a standard-height keyboard. Larger lists still scroll;
         // each option retains its 44-point touch target.
-        let singleBubble = opensOnDefaultAlternate && alternates.count == 1 ? keyPreviewFrame(in: host) : nil
+        let singleBubble = opensAsBubble ? keyPreviewFrame(in: host) : nil
         let rowHeight: CGFloat = singleBubble?.height ?? (layoutPicker ? 44 : 46)
         let font = appearance.uiFont(
             singleBubble != nil
@@ -187,11 +204,15 @@ extension AlternateCharacterKey.CharacterButton {
         // An ordinary popup grows from the key toward the screen centre, so its
         // first option sits right above the finger: left-half keys open to the
         // right, right-half keys mirror and open to the left.
-        let mirrored = !layoutPicker && keyFrame.midX > host.bounds.midX
+        // A space bar is much wider than its popup, which opens above the finger instead.
+        let isSpace = cap?.action == .space && !layoutPicker
+        let mirrored = !layoutPicker && !isSpace && keyFrame.midX > host.bounds.midX
         let preferredX =
             layoutPicker
             ? keyFrame.midX - width / 2
-            : (mirrored ? keyFrame.maxX - width : keyFrame.minX)
+            : (isSpace
+                ? host.convert(lastLocation, from: window).x - cellWidth / 2
+                : (mirrored ? keyFrame.maxX - width : keyFrame.minX))
         let x = min(max(preferredX, safe.minX), max(safe.minX, safe.maxX - width))
         cellAlternates = (0..<alternates.count).map { cell in
             let row = cell / columns, column = cell % columns
@@ -341,12 +362,14 @@ extension AlternateCharacterKey.CharacterButton {
             // `updateSelection` below keeps it through the dead zone), so a
             // stationary release commits exactly what is highlighted.
             highlightedAlternate = openingDefault
+            openingAlternate = openingDefault
             dragAnchor = openingDefault
             motionGuard = AlternateDragPicker.MotionGuard(origin: dragOrigin)
         }
         explicitSelection.begin(
             x: Double(lastLocation.x), y: Double(lastLocation.y),
             overlappingItem: popupItem(at: lastLocation))
+        if holdsCursor, cursorComesFirst { fadeLabels(true) }
         scroll.flashScrollIndicators()
         // Scrolls once per frame by the time elapsed, so the list glides instead of stepping.
         // Leaving the window cancels the press, which invalidates the link; a link that outlives
@@ -415,6 +438,7 @@ extension AlternateCharacterKey.CharacterButton {
         {
             return
         }
+        if holdsCursor, !cursorHold.isChoosing { return }
         // Past the top or bottom the list keeps moving; beside it nothing scrolls.
         guard point.x >= popup.bounds.minX, point.x <= popup.bounds.maxX else {
             updateSelection(at: lastLocation)
@@ -507,7 +531,10 @@ extension AlternateCharacterKey.CharacterButton {
     /// own feedback, so the last mapping must not add a second tick.
     func updateSelection(at point: CGPoint, emitHighlight: Bool = true) {
         let mapped: Int?
-        if let popup, let window, let geometry = liveDragGeometry(in: popup) {
+        if holdsCursor, !cursorHold.isChoosing {
+            // The finger is still on the key: its slide would be the cursor's, not a pick.
+            mapped = cursorComesFirst ? nil : openingAlternate
+        } else if let popup, let window, let geometry = liveDragGeometry(in: popup) {
             let local = popup.convert(point, from: window)
             let proposed = AlternateDragPicker.selection(
                 origin: dragOrigin, point: local,
@@ -558,7 +585,7 @@ extension AlternateCharacterKey.CharacterButton {
                 view.layer.borderWidth = 0
                 continue
             }
-            if opensOnDefaultAlternate, alternates.count == 1 {
+            if opensAsBubble {
                 view.backgroundColor = .clear
                 view.textColor = appearance.text(on: "key")
                 view.alpha = offset == index ? 1 : 0.45

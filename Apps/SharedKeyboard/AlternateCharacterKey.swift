@@ -48,6 +48,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
     @Environment(\.keyboardPopupSurface) private var popupSurface
     @Environment(\.voiceKey) private var voiceKey
     @Environment(\.keyboardPressTyping) private var pressTyping
+    @Environment(\.keyboardCursorMovement) private var cursorMovement
     let cap: KeyCap
     let alternates: [KeyCap]
     var longPressDelay: TimeInterval = 0.35
@@ -102,6 +103,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
         button.popupSurface = popupSurface
         button.voiceKey = voiceKey
         button.pressTyping = pressTyping
+        button.moveCursor = cursorMovement?.move
         button.hostLifetime = hostLifetime
         button.accessibilityIdentifier = accessibilityID
         button.configure(
@@ -124,6 +126,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
         button.appearance = appearance
         button.voiceKey = voiceKey
         button.pressTyping = pressTyping
+        button.moveCursor = cursorMovement?.move
         button.popupSurface = popupSurface
         button.hostLifetime = hostLifetime
         button.accessibilityIdentifier = accessibilityID
@@ -161,7 +164,24 @@ struct AlternateCharacterKey: UIViewRepresentable {
         let subtitle = UILabel()
         private let alternateHint = UILabel()
         var cap: KeyCap?
+        /// What the popup lists: the long-press options without the cursor's, which is a slide.
         var alternates: [KeyCap] = []
+        /// Moves the cursor by characters; nil where the keyboard has no field to move it in.
+        var moveCursor: (@MainActor (Int) -> Void)?
+        /// The options say that sliding the held key moves the cursor, and whether that comes first:
+        /// then the popup opens with nothing picked, and a still hold leaves the key as it was.
+        var listsCursor = false
+        var cursorComesFirst = false
+        var holdsCursor: Bool { listsCursor && moveCursor != nil }
+        /// Whether the slide of the open popup's press chooses an option or is the cursor's.
+        var cursorHold = CursorHold()
+        /// The finger moves the cursor until it lifts.
+        var movingCursor = false
+        /// The labels are faded for this press, as a hint that a slide moves the cursor.
+        var fadesLabels = false
+        private var cursorX: CGFloat = 0
+        /// The option a popup opens on, or would without the cursor in front of it.
+        var openingAlternate: Int?
         private var longPressDelay: TimeInterval = 0.35
         var onSelect: ((KeyCap) -> Void)?
         var holdTimer: Timer?
@@ -302,6 +322,9 @@ struct AlternateCharacterKey: UIViewRepresentable {
         private struct Configuration: Equatable {
             let cap: KeyCap
             let alternates: [KeyCap]
+            let movesCursor: Bool
+            let listsCursor: Bool
+            let cursorComesFirst: Bool
             let longPressDelay: TimeInterval
             let layoutPicker: Bool
             let phoneKey: Bool
@@ -448,13 +471,17 @@ struct AlternateCharacterKey: UIViewRepresentable {
         ) {
             // The action closure is cheap to swap and must always be the latest one.
             self.onSelect = onSelect
+            let options = alternates
+            let alternates = options.filter { $0.action != .moveCursor }
             let flick = Self.resolvedFlick(
                 cap: cap, alternates: alternates, flickConfigured: flickConfigured,
                 flickOptions: flickOptions, flickDigit: flickDigit, flickEligible: flickEligible,
                 layoutPicker: layoutPicker, phoneKey: phoneKey, phoneSideKey: phoneSideKey,
                 syllableHintBelow: syllableHintBelow)
             let next = Configuration(
-                cap: cap, alternates: alternates, longPressDelay: longPressDelay,
+                cap: cap, alternates: alternates, movesCursor: moveCursor != nil,
+                listsCursor: alternates.count < options.count,
+                cursorComesFirst: options.first?.action == .moveCursor, longPressDelay: longPressDelay,
                 layoutPicker: layoutPicker, phoneKey: phoneKey, phoneSideKey: phoneSideKey,
                 requiresExplicitAlternateSelection: requiresExplicitAlternateSelection,
                 showsKeyPreview: showsKeyPreview,
@@ -469,6 +496,9 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 appearance: appearance)
             guard next != configuration else { return }
             configuration = next
+            if movingCursor, moveCursor == nil { abandonPress() }
+            listsCursor = next.listsCursor
+            cursorComesFirst = next.cursorComesFirst
             // Cancel the press only when key identity/behavior changes; a re-render that changes only the title (e.g. Shift) must not swallow a key still held
             // (when typing quickly, the previous key's release consumes the one-shot Shift while the next is not yet released). Alternate changes cancel only while the candidate popup is open.
             if self.cap?.id != cap.id || self.cap?.action != cap.action || self.longPressDelay != longPressDelay
@@ -516,6 +546,13 @@ struct AlternateCharacterKey: UIViewRepresentable {
             accessibilityHint =
                 accessibilityHintOverride
                 ?? (alternates.isEmpty ? nil : String(localized: "长按并滑动选择副键，也可使用辅助功能操作"))
+            let adjustsCursor = holdsCursor || slidesFreely
+            accessibilityTraits = adjustsCursor ? [.keyboardKey, .adjustable] : .keyboardKey
+            if holdsCursor, accessibilityHintOverride == nil {
+                accessibilityHint =
+                    alternates.isEmpty
+                    ? String(localized: "长按后左右滑动移动光标") : String(localized: "长按后左右滑动移动光标，上滑选择其他选项。")
+            }
             if letterGroup.count > 1 {
                 accessibilityLabel = letterGroup.joined(separator: " ")
                 let described = zip(letterGroup, groupHints).compactMap { letter, hint in
@@ -937,7 +974,12 @@ struct AlternateCharacterKey: UIViewRepresentable {
 
         /// Return keeps press order like the character keys (a letter lifted before it would
         /// otherwise join the composition it was about to confirm), but a slide off it still cancels.
-        private var joinsRollover: Bool { typesCharacter || (cap?.action == .enter && !layoutPicker) }
+        private var joinsRollover: Bool {
+            typesCharacter || ((cap?.action == .enter || cap?.action == .space) && !layoutPicker)
+        }
+
+        /// A space bar moves the cursor on a sideways slide without a hold, whatever its options are.
+        private var slidesFreely: Bool { cap?.action == .space && moveCursor != nil }
 
         private var touchLocalOrigin: CGPoint = .zero
 
@@ -982,7 +1024,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
             letterTracker = letterSwipe.isEmpty ? nil : LetterSwipeTracker(letterCount: letterSwipe.count)
             if joinsRollover { KeyRollover.hold(self) }
             showKeyPreviewIfNeeded()
-            if layoutPicker || !alternates.isEmpty {
+            if layoutPicker || !alternates.isEmpty || holdsCursor {
                 // Main run loop timers fire on the main thread.
                 let timer = Timer(timeInterval: longPressDelay, repeats: false) { [weak self] _ in
                     MainActor.assumeIsolated { self?.holdDelayElapsed() }
@@ -1000,7 +1042,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
         /// So do a key whose hold is dictation and VoiceOver, which has no press of its own.
         private func typeOnPress() {
             guard let cap, let pressTyping, !layoutPicker, !UIAccessibility.isVoiceOverRunning,
-                !(alternates.count == 1 && alternates[0].action == .dictation),
+                !holdsOnlyDictation,
                 pressTyping.isAllowed(cap.action)
             else { return }
             recordTouchOffset(for: cap, at: touchLocalOrigin)
@@ -1021,6 +1063,26 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 return true
             }
             if slidOff || consumed { return true }
+            if movingCursor {
+                slideCursor()
+                return true
+            }
+            let dx = Double(lastLocation.x - touchOrigin.x)
+            if popup == nil, slidesFreely, abs(dx) >= KeyboardCursorDragPolicy.startDistance {
+                beginCursor()
+                return true
+            }
+            if popup != nil, holdsCursor {
+                let wasChoosing = cursorHold.isChoosing
+                if cursorHold.slidesCursor(dx: dx, rise: Double(touchOrigin.y - lastLocation.y)) {
+                    beginCursor()
+                    return true
+                }
+                if cursorHold.isChoosing != wasChoosing {
+                    highlightedAlternate = openingAlternate
+                    if cursorComesFirst { fadeLabels(!cursorHold.isChoosing) }
+                }
+            }
             // A merged key picks a letter sideways and flicks vertically, whichever way the finger
             // first goes clearly: a swipe that locked ignores vertical travel, and a flick past the
             // threshold ignores sideways travel until the finger comes back.
@@ -1099,6 +1161,38 @@ struct AlternateCharacterKey: UIViewRepresentable {
             return true
         }
 
+        /// From here the finger moves the cursor, wherever it slides.
+        func beginCursor() {
+            holdTimer?.invalidate()
+            holdTimer = nil
+            closePopup()
+            keyPreview?.hide(for: self, immediately: true)
+            keyPreview = nil
+            resetFlickVisual()
+            KeyRollover.release(self)
+            takeBackLetter()
+            didHold = true
+            movingCursor = true
+            cursorX = lastLocation.x
+            fadeLabels(true)
+        }
+
+        private func slideCursor() {
+            let step = CGFloat(KeyboardCursorDragPolicy.stepWidth)
+            let count = Int((lastLocation.x - cursorX) / step)
+            guard count != 0 else { return }
+            cursorX += CGFloat(count) * step
+            moveCursor?(count)
+        }
+
+        func fadeLabels(_ faded: Bool) {
+            guard faded != fadesLabels else { return }
+            fadesLabels = faded
+            if KeyLabelFade.shared.setDragging(faded, reduceMotion: UIAccessibility.isReduceMotionEnabled), faded {
+                KeyboardFeedbackService.shared.caretModeEntered()
+            }
+        }
+
         /// The enabled character key under a window point (gaps route through
         /// `FeedbackInputView.hitTest`); overlays and non-character keys yield nil.
         private func characterKey(at point: CGPoint) -> CharacterButton? {
@@ -1117,7 +1211,7 @@ struct AlternateCharacterKey: UIViewRepresentable {
                 voiceKey?.remote.release(at: touch?.location(in: window))
                 cancelPress()
                 return
-            } else if consumed {
+            } else if consumed || movingCursor {
                 consumed = false
                 cancelPress()
                 return
@@ -1131,7 +1225,12 @@ struct AlternateCharacterKey: UIViewRepresentable {
                     pinLayoutPicker()
                     return
                 }
-                selected = popupReleaseSelection(at: point, in: popup)
+                let picked = popupReleaseSelection(at: point, in: popup)
+                // As without options: a hold that neither moved the cursor nor chose is still a space.
+                let staysSpace =
+                    holdsCursor && cursorComesFirst && !cursorHold.isChoosing && cap?.action == .space
+                    && AlternateDragPicker.dropProgress(dragDrop(at: point)) < 1
+                selected = picked ?? (staysSpace ? cap : nil)
                 if selected == nil, !layoutPicker,
                     AlternateDragPicker.dropProgress(dragDrop(at: point)) >= 1,
                     !UIAccessibility.isReduceMotionEnabled,
@@ -1464,6 +1563,9 @@ struct AlternateCharacterKey: UIViewRepresentable {
             onSelect?(cap)
             return true
         }
+
+        override func accessibilityIncrement() { moveCursor?(1) }
+        override func accessibilityDecrement() { moveCursor?(-1) }
 
         private let labelFadeBinding = KeyLabelFadeBinding()
 

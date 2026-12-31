@@ -493,17 +493,14 @@ struct LayoutKeyFields: View {
             }
         }
         Section {
-            ForEach((key.longPress ?? []).indices, id: \.self) { index in
+            ForEach(key.holdOptions.indices, id: \.self) { index in
                 longPressOption(index)
             }
             Button(String(localized: "添加长按项")) {
-                let options =
-                    (key.longPress ?? []) + [
-                        LayoutOption(label: "。", action: LayoutAction(.literal, value: "。"))
-                    ]
-                update(key.settingLongPress(options))
+                update(
+                    key.settingHoldOptions(key.holdOptions + [LayoutOption(LayoutAction(.literal, value: "。"))]))
             }
-            .disabled((key.longPress?.count ?? 0) >= LayoutResourceBudget.alternatesPerKey)
+            .disabled(key.holdOptions.count >= LayoutResourceBudget.alternatesPerKey)
         } header: {
             Text("长按列表")
         } footer: {
@@ -515,12 +512,12 @@ struct LayoutKeyFields: View {
 
     /// One short line only where a long press had a native gesture: filling the list replaces it.
     private var longPressNote: String? {
-        let hasOptions = !(key.longPress ?? []).isEmpty
+        let options = key.holdOptions
+        let hasOptions = !options.isEmpty
+        if options.count > 1, options.contains(where: { $0.action.type == .moveCursor }) {
+            return String(localized: "长按后左右滑动移动光标，上滑选择其他选项。")
+        }
         switch key.action.type {
-        case .space:
-            return hasOptions
-                ? String(localized: "长按只弹这些选项，不再移动光标。")
-                : String(localized: "留空时，长按仍是移动光标。")
         case .globe:
             return hasOptions
                 ? String(localized: "长按只弹这些选项，不再打开系统键盘列表。")
@@ -529,6 +526,8 @@ struct LayoutKeyFields: View {
             return hasOptions
                 ? String(localized: "长按只弹这些选项，不再选择输入方式。")
                 : String(localized: "留空时，长按仍是选择输入方式。")
+        case .backspace:
+            return hasOptions ? String(localized: "长按只弹这些选项，不再连续删除。") : nil
         case .shift, .modeSwitch:
             return hasOptions ? String(localized: "长按只弹这些选项。") : nil
         default:
@@ -538,21 +537,24 @@ struct LayoutKeyFields: View {
 
     @ViewBuilder
     private func longPressOption(_ index: Int) -> some View {
-        let options = key.longPress ?? []
+        let options = key.holdOptions
         if options.indices.contains(index) {
             let option = options[index]
             VStack(alignment: .leading) {
-                TextField(
-                    String(localized: "长按项标题"),
-                    text: Binding(
-                        get: { option.label },
-                        set: { text in
-                            replaceOption(index, with: LayoutOption(label: text, action: option.action))
-                        })
-                )
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                // Moving the cursor is a slide, not an item of the popup, so its name shows nowhere.
+                if option.action.type != .moveCursor {
+                    TextField(
+                        String(localized: "长按项标题"),
+                        text: Binding(
+                            get: { option.label },
+                            set: { text in
+                                replaceOption(index, with: LayoutOption(label: text, action: option.action))
+                            })
+                    )
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
                 LayoutActionFields(
-                    action: option.action, allowsCode: allowsCode,
+                    action: option.action, allowsCode: allowsCode, allowsJump: allowsJump, isLongPress: true,
                     title: String(localized: "选中后")
                 ) { action in
                     replaceOption(index, with: option.settingAction(action))
@@ -564,23 +566,27 @@ struct LayoutKeyFields: View {
                     Button(String(localized: "移除"), role: .destructive) {
                         var updated = options
                         updated.remove(at: index)
-                        update(key.settingLongPress(updated.isEmpty ? nil : updated))
+                        update(key.settingHoldOptions(updated))
                     }
+                    // What the space bar does by itself can be changed, not left out.
+                    .disabled(key.hasNativeHold)
                 }.buttonStyle(.borderless)
             }
         }
     }
 
     private func replaceOption(_ index: Int, with option: LayoutOption) {
-        guard var options = key.longPress, options.indices.contains(index) else { return }
+        var options = key.holdOptions
+        guard options.indices.contains(index) else { return }
         options[index] = option
-        update(key.settingLongPress(options))
+        update(key.settingHoldOptions(options))
     }
 
     private func moveOption(_ index: Int, by offset: Int) {
-        guard var options = key.longPress, options.indices.contains(index + offset) else { return }
+        var options = key.holdOptions
+        guard options.indices.contains(index + offset) else { return }
         options.swapAt(index, index + offset)
-        update(key.settingLongPress(options))
+        update(key.settingHoldOptions(options))
     }
 }
 
@@ -589,6 +595,7 @@ private struct LayoutActionFields: View {
     var allowsCode = true
     var allowsFunctionActions = true
     var allowsJump = false
+    var isLongPress = false
     /// What the picker is called: a key does it on tap, a long-press option once chosen.
     var title = String(localized: "轻点后")
     /// A merged key types the codes it covers; what it sends follows from them.
@@ -598,7 +605,7 @@ private struct LayoutActionFields: View {
     private var kinds: [LayoutAction.Kind] {
         LayoutAction.Kind.editorChoices(
             allowsCode: allowsCode, allowsFunctionActions: allowsFunctionActions, allowsJump: allowsJump,
-            stored: action.type)
+            isLongPress: isLongPress, stored: action.type)
     }
 
     private func actionTitle(_ kind: LayoutAction.Kind) -> String {
@@ -618,6 +625,7 @@ private struct LayoutActionFields: View {
         case .symbolLibrary: return KeyLabelPolicy.symbolLibraryAccessibilityLabel()
         case .clearInput: return String(localized: "重输")
         case .voice: return String(localized: "语音输入")
+        case .moveCursor: return String(localized: "移动光标")
         // Kana gestures only come from the Japanese twelve-key board; the editor shows a stored
         // one when an edited copy is opened, it never offers them for an ordinary key.
         case .kana: return String(localized: "layout.action.kanaRow")

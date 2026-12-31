@@ -30,6 +30,7 @@
 - 键盘弹出更快，占用的内存更少。
 - 连续打字时，按下字母键就会显示，不用等松手。
 - 键盘高度可以在 50%–150% 之间连续调节，也可以直接在键盘上拖动。
+- 「键盘布局」的「长按列表」可以选择和轻点相同的动作，也可以设为「移动光标」；空格键加了其他选项后，仍能长按移动光标。
 - 单手模式可以拖动侧边空白调整宽度。
 - 长按语言切换键后，键盘菜单不会一松手就关闭。
 - 「我的键盘」里轻点切换、左滑移除，「添加键盘」可以一次添加多个。
@@ -90,6 +91,7 @@
 - The keyboard opens faster and uses less memory.
 - While you type a word, letters appear as soon as you press the key, not when you lift your finger.
 - Set the keyboard height anywhere from 50% to 150%, or drag it on the keyboard itself.
+- In Keyboard layouts, the Long-press menu offers the same actions as a tap, plus Move cursor. The space bar still moves the cursor when held after you add other options.
 - Drag the empty side area to resize the one-handed keyboard.
 - The keyboard menu stays open after you hold and release the language switch key.
 - In My Keyboards, tap to switch and swipe left to remove. Add keyboard can add several at once.

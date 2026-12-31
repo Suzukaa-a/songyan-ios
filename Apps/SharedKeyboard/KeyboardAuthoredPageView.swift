@@ -48,7 +48,7 @@ struct KeyboardAuthoredPageKey: View {
     }
 
     @ViewBuilder private var shiftFace: some View {
-        if (key.longPress ?? []).isEmpty {
+        if key.hasNativeHold {
             // Editor selection uses a release-time tap instead of Shift's runtime
             // touch-down and double-tap behavior; the native face retains its dimming.
             ShiftKey(
@@ -72,7 +72,7 @@ struct KeyboardAuthoredPageKey: View {
     }
 
     @ViewBuilder private var deleteFace: some View {
-        if (key.longPress ?? []).isEmpty {
+        if key.hasNativeHold {
             RepeatingDeleteKey(title: authorTitle, subtitle: subtitle) { repeating in
                 if let performNativeDelete = actions.performNativeDelete {
                     performNativeDelete(path, repeating)
@@ -87,7 +87,7 @@ struct KeyboardAuthoredPageKey: View {
 
     /// The native space bar owns its own cursor-pan session; a declared long press replaces it.
     @ViewBuilder private var spaceFace: some View {
-        if (key.longPress ?? []).isEmpty {
+        if key.hasNativeHold {
             CursorSpaceKey(
                 title: state.title(for: key), isComposing: state.isComposing,
                 layoutName: actions.spaceLayoutName,
@@ -101,7 +101,7 @@ struct KeyboardAuthoredPageKey: View {
 
     @ViewBuilder private var globeFace: some View {
         let handler = actions.systemKeyboardSwitch ?? editorSelectionHandler
-        if (key.longPress ?? []).isEmpty, let handler {
+        if key.hasNativeHold, let handler {
             NativeInputModeKey(
                 title: authorTitle, subtitle: subtitle,
                 handleEvent: handler,
@@ -237,7 +237,7 @@ struct KeyboardAuthoredPageKey: View {
 
     /// A language key with no authored long press keeps the native keyboard/tools menu.
     private var keepsNativeLanguageMenu: Bool {
-        key.action.type == .languageSwitch && (key.longPress ?? []).isEmpty
+        key.action.type == .languageSwitch && key.hasNativeHold
     }
 
     private var faceAlternates: [KeyCap] {
@@ -283,6 +283,7 @@ struct KeyboardAuthoredPageKey: View {
             // (the kana gestures reach the kana handler there), so the face only picks the tone.
             return .cycleLayout
         case .voice: return .dictation
+        case .moveCursor: return .moveCursor
         }
     }
 

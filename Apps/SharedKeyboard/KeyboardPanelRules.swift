@@ -198,7 +198,7 @@ enum KeyboardPanelRules {
             return KeyCap(
                 id: id,
                 title: letter && shiftActive() ? title.uppercased() : title,
-                subtitle: key.secondaryLabel ?? key.longPress?.first?.label, action: action)
+                subtitle: key.secondaryLabel ?? key.firstChoiceLabel, action: action)
         }
         let value = key.action.value ?? ""
         let letter = kind == .english && value.count == 1 && value.utf8.count == 1 && value.first?.isLetter == true
@@ -211,7 +211,7 @@ enum KeyboardPanelRules {
         let followsShift = letter || (key.titleMode != .custom && KeyCapShiftTitle.followsShift(action))
         return KeyCap(
             id: id, title: followsShift && shiftActive() ? key.label.uppercased() : key.label,
-            subtitle: key.secondaryLabel ?? key.longPress?.first?.label, action: action)
+            subtitle: key.secondaryLabel ?? key.firstChoiceLabel, action: action)
     }
 }
 
@@ -256,6 +256,7 @@ extension LayoutAction {
             .kana, .kanaModifier, .cursorLeft:
             return .cycleLayout
         case .voice: return .dictation
+        case .moveCursor: return .moveCursor
         }
     }
 }

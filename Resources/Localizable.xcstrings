@@ -40751,34 +40751,6 @@
         }
       }
     },
-    "留空时，长按仍是移动光标。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "空欄のときは、長押しでカーソルを移動します。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "留空时，长按仍是移动光标。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "留空時，長按仍是移動游標。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When blank, long-press still moves the cursor."
-          }
-        }
-      }
-    },
     "留空时，长按仍是系统键盘列表。": {
       "localizations": {
         "ja": {
@@ -55527,30 +55499,30 @@
         }
       }
     },
-    "长按只弹这些选项，不再移动光标。": {
+    "长按只弹这些选项，不再连续删除。": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "長押しではこの項目だけを表示し、カーソル移動は行いません。"
+            "value": "長押しではこの項目だけを表示し、連続削除は行いません。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "长按只弹这些选项，不再移动光标。"
+            "value": "长按只弹这些选项，不再连续删除。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "長按只彈這些選項，不再移動游標。"
+            "value": "長按只彈這些選項，不再連續刪除。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Long-press shows only these options instead of moving the cursor."
+            "value": "Long-press shows only these options instead of repeating the delete."
           }
         }
       }
@@ -55607,6 +55579,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hold and slide left or right to move cursor"
+          }
+        }
+      }
+    },
+    "长按后左右滑动移动光标，上滑选择其他选项。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長押しして左右にスライドするとカーソルが移動し、上にスライドするとほかの項目を選べます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长按后左右滑动移动光标，上滑选择其他选项。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長按後左右滑動移動游標，上滑選擇其他選項。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold and slide left or right to move the cursor, or up to choose another option."
           }
         }
       }

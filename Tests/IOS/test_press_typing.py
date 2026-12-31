@@ -1,4 +1,5 @@
-"""Letters type at the press inside a composition, and leave with any other gesture.
+"""Letters type at the press inside a composition, and leave with any other gesture; a held key moves the
+cursor and offers its options at once.
 
 Replays the production touch handlers of the letter key on macOS. Only UIKit's touch objects and
 the drawing around the handlers are doubles.
@@ -64,6 +65,7 @@ enum UIView {
 struct KeyboardFeedbackService {
     static let shared = Self()
     func alternateHighlightMoved() {}
+    func caretModeEntered() {}
 }
 @MainActor final class VoiceKey {
     let remote = Remote()
@@ -101,6 +103,13 @@ enum PendingTouchOffsets { static func record(letter: Character, dxPct: Int, dyP
     var popupTapRecognizer: Int?
     var layoutPickerPinned = false
     var popupLabels: [Int] = [], layoutCheckmarks: [Int: Int] = [:], cellAlternates: [Int] = []
+    var moveCursor: ((Int) -> Void)?
+    var listsCursor = false, cursorComesFirst = false, movingCursor = false, fadesLabels = false
+    var holdsCursor: Bool { listsCursor && moveCursor != nil }
+    var holdsOnlyDictation: Bool { false }
+    var cursorHold = CursorHold()
+    var cursorX: CGFloat = 0
+    var openingAlternate: Int?
     var highlightedAlternate: Int?, dragGeometry: Int?, motionGuard: Int?, dragAnchor: Int?
     var explicitSelection = ExplicitAlternateSelection()
 
@@ -110,14 +119,21 @@ enum PendingTouchOffsets { static func record(letter: Character, dxPct: Int, dyP
     func showKeyPreviewIfNeeded() {}
     func updateAppearance(in rect: CGRect) {}
     func pinLayoutPicker() {}
-    func updateSelection(at point: CGPoint, emitHighlight: Bool = true) {}
+    func updateSelection(at point: CGPoint, emitHighlight: Bool = true) {
+        if holdsCursor, !cursorHold.isChoosing { highlightedAlternate = cursorComesFirst ? nil : openingAlternate }
+    }
     func dragDrop(at point: CGPoint) -> Double { 0 }
     func beginDictation(held: Bool) -> Bool { false }
-    func popupReleaseSelection(at point: CGPoint, in popup: UIScrollView) -> KeyCap? { alternates.first }
+    func popupReleaseSelection(at point: CGPoint, in popup: UIScrollView) -> KeyCap? {
+        highlightedAlternate.map { alternates[$0] }
+    }
     func holdDelayElapsed() {
         takeBackLetter()
         didHold = true
         popup = UIScrollView()
+        openingAlternate = 0
+        highlightedAlternate = 0
+        updateSelection(at: lastLocation)
     }
 """
 
@@ -137,6 +153,7 @@ CHECKS = """
             key.onSelect = { [unowned self] cap in
                 switch cap.action {
                 case .code(let text), .literal(let text): typed += text
+                case .space: typed += " "
                 default: break
                 }
             }
@@ -159,6 +176,28 @@ CHECKS = """
     }
     func up(_ index: Int, dx: Double = 0, dy: Double = 0) {
         window.keys[index].endTracking(touch(index, dx: dx, dy: dy), with: nil)
+    }
+}
+
+/// A space bar whose long press lists "1", with moving the cursor before it or left out.
+@MainActor final class SpaceBoard {
+    let board = Board(["a"])
+    var moved = 0
+    var key: CharacterButton { board.window.keys[0] }
+    init(cursor: Bool, first: Bool = true) {
+        key.cap = KeyCap(id: "space", title: "空格", action: .space)
+        key.hasFlick = false
+        key.pressTyping = nil
+        key.listsCursor = cursor
+        key.cursorComesFirst = cursor && first
+        key.moveCursor = { [unowned self] in moved += $0 }
+    }
+    /// Touches the bar, holds it when `held`, follows `path` and lifts at its end.
+    func press(held: Bool = true, _ path: [(dx: Double, dy: Double)] = [(0, 0)]) {
+        board.down(0)
+        if held { key.holdDelayElapsed() }
+        for step in path { board.move(0, dx: step.dx, dy: step.dy) }
+        board.up(0, dx: path.last!.dx, dy: path.last!.dy)
     }
 }
 
@@ -236,6 +275,34 @@ CHECKS = """
         crossed.up(1)
         crossed.up(0, dy: 40)
         expect(crossed, "xb", "and nothing else")
+
+        let slid = SpaceBoard(cursor: true)
+        slid.press([(-14, 0), (-26, 0), (-38, 0)])
+        expect(slid.board, "x", "a slide on the held bar types nothing")
+        precondition(slid.moved == -2, "it moves the cursor: \\(slid.moved)")
+
+        let still = SpaceBoard(cursor: true)
+        still.press()
+        expect(still.board, "x ", "a hold that neither slides nor chooses is a space")
+
+        let rose = SpaceBoard(cursor: true)
+        rose.press([(0, -30), (40, -30)])
+        expect(rose.board, "x1", "a rise chooses, and a slide up there is not the cursor's")
+        precondition(rose.moved == 0)
+
+        let fell = SpaceBoard(cursor: true)
+        fell.press([(0, -30), (0, 0), (14, 0), (26, 0)])
+        expect(fell.board, "x", "back at the bar the finger may still move the cursor")
+        precondition(fell.moved == 1)
+
+        let second = SpaceBoard(cursor: true, first: false)
+        second.press()
+        expect(second.board, "x1", "an option in front of the cursor is picked by a still hold")
+
+        let free = SpaceBoard(cursor: false)
+        free.press(held: false, [(14, 0), (26, 0)])
+        expect(free.board, "x", "a slide without a hold types nothing")
+        precondition(free.moved == 1, "options do not take the bar's own slide away")
         print("press typing: ok")
     }
 }

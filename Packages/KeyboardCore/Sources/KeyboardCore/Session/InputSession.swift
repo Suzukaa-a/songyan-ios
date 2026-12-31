@@ -640,7 +640,7 @@ public final class InputSession {
                 insertLiteral("\n")
             case .backspace:
                 return  // an empty-composition backspace is deleted by the host text proxy; see KeyboardController
-            case .switchKeyboard, .cycleLayout, .dictation:
+            case .switchKeyboard, .cycleLayout, .dictation, .moveCursor:
                 return
             case .literal, .letterVariant:
                 return  // handled above
@@ -673,7 +673,7 @@ public final class InputSession {
                 apply(try engine.processKey("\u{08}"))
             case .enter:
                 apply(try engine.processKey("\n"))
-            case .switchKeyboard, .cycleLayout, .dictation:
+            case .switchKeyboard, .cycleLayout, .dictation, .moveCursor:
                 // Handled by the host/extension view layer (system input-method switch / layout
                 // cycle button); the engine has no matching key.
                 return

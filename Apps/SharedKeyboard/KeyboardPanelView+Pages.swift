@@ -450,7 +450,7 @@ extension KeyboardPanelView {
             performKana12LayoutAction(action)
         case .voice:
             voiceKey.toggle()
-        case .code:
+        case .code, .moveCursor:
             break
         }
     }
@@ -581,7 +581,7 @@ extension KeyboardPanelView {
         case .shift:
             keyFeedbackAfterEffect { controller.handleShiftTap() }
         case .pageSwitch, .languageSwitch, .symbolLock, .symbolLibrary, .clearInput, .layoutPageSwitch,
-            .voice:
+            .voice, .moveCursor:
             performAuthoredPageAction(action, isAlternate: isAlternate)
         case .modeSwitch:
             recordCategoryAction(.cycleLayout)

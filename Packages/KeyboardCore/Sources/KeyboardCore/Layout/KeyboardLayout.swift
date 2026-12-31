@@ -282,6 +282,8 @@ public enum KeyAction: Equatable, Sendable {
     case cycleLayout
     /// Holds the toolbar's microphone. The key view hands its touch over; nothing is typed.
     case dictation
+    /// Slides the cursor while the key is held. The key view follows the finger; nothing is typed.
+    case moveCursor
 
     public static func == (lhs: KeyAction, rhs: KeyAction) -> Bool {
         switch (lhs, rhs) {
@@ -289,7 +291,8 @@ public enum KeyAction: Equatable, Sendable {
         case let (.literal(a), .literal(b)): return a == b
         case let (.letterVariant(a), .letterVariant(b)): return a == b
         case (.space, .space), (.backspace, .backspace), (.enter, .enter),
-            (.switchKeyboard, .switchKeyboard), (.cycleLayout, .cycleLayout), (.dictation, .dictation):
+            (.switchKeyboard, .switchKeyboard), (.cycleLayout, .cycleLayout), (.dictation, .dictation),
+            (.moveCursor, .moveCursor):
             return true
         default: return false
         }

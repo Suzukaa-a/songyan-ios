@@ -642,8 +642,10 @@ struct KeyboardMainLayoutPreview: View {
     // MARK: Samples
 
     private var previewAlternates: [LayoutOption] {
-        inspected?.longPress
-            ?? definition.rows.flatMap(\.keys).first(where: { !($0.longPress ?? []).isEmpty })?.longPress ?? []
+        let options =
+            inspected?.longPress
+            ?? definition.rows.flatMap(\.keys).first(where: { $0.firstChoiceLabel != nil })?.longPress ?? []
+        return options.filter { $0.action.type != .moveCursor }
     }
 
     private var longPressSample: some View {

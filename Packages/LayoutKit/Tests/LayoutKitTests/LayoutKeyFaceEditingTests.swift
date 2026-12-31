@@ -86,6 +86,47 @@ final class LayoutKeyFaceEditingTests: XCTestCase {
         XCTAssertEqual(fresh.settingAction(.init(.voice)), LayoutOption(label: "语音", action: .init(.voice)))
         let named = LayoutOption(label: "句号", action: .init(.literal, value: "。"))
         XCTAssertEqual(named.settingAction(.init(.voice)).label, "句号")
-        XCTAssertEqual(fresh.settingAction(.init(.enter)).label, "。")
+        XCTAssertEqual(fresh.settingAction(.init(.enter)).label, "⏎")
+        XCTAssertEqual(fresh.settingAction(.init(.enter)).settingAction(.pageSwitch(.symbols)).label, "符号")
+    }
+
+    func testALongPressOffersEverythingATapDoesAndMovingTheCursor() {
+        func choices(longPress: Bool) -> [LayoutAction.Kind] {
+            LayoutAction.Kind.editorChoices(
+                allowsCode: true, allowsFunctionActions: true, allowsJump: true, isLongPress: longPress, stored: .code)
+        }
+        XCTAssertEqual(choices(longPress: true), choices(longPress: false) + [.moveCursor])
+        XCTAssertThrowsError(try LayoutAction(.moveCursor, value: "a").validate())
+    }
+
+    func testASpaceBarMovesTheCursorWhenHeldUntilItsOptionsSayOtherwise() throws {
+        let cursor = LayoutOption(LayoutAction(.moveCursor))
+        let stop = LayoutOption(LayoutAction(.literal, value: "。"))
+        let space = LayoutKey(label: "空格", action: .init(.space))
+        XCTAssertEqual(space.holdOptions, [cursor])
+        XCTAssertTrue(space.hasNativeHold)
+
+        let both = space.settingHoldOptions(space.holdOptions + [stop])
+        XCTAssertEqual(both.longPress, [cursor, stop])
+        XCTAssertFalse(both.hasNativeHold)
+        XCTAssertEqual(both.firstChoiceLabel, "。")
+        XCTAssertTrue(
+            String(decoding: try JSONEncoder().encode(both), as: UTF8.self).contains(#""type":"moveCursor""#))
+
+        XCTAssertNil(both.settingHoldOptions([cursor]).longPress)
+        XCTAssertTrue(space.settingLongPress([cursor]).hasNativeHold)
+        XCTAssertEqual(both.settingHoldOptions([stop]).holdOptions, [stop])
+        XCTAssertEqual(LayoutKey(label: "a", action: .init(.code, value: "a")).holdOptions, [])
+    }
+
+    func testAHeldKeySlideIsTheCursorsUntilTheFingerRises() {
+        var hold = CursorHold()
+        XCTAssertFalse(hold.slidesCursor(dx: 13, rise: 0))
+        XCTAssertTrue(hold.slidesCursor(dx: -14, rise: 5))
+        XCTAssertFalse(hold.slidesCursor(dx: 0, rise: 14))
+        XCTAssertTrue(hold.isChoosing)
+        XCTAssertFalse(hold.slidesCursor(dx: 60, rise: 30))
+        XCTAssertTrue(hold.slidesCursor(dx: 60, rise: 9))
+        XCTAssertFalse(hold.isChoosing)
     }
 }

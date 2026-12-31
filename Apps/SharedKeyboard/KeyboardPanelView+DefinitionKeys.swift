@@ -119,7 +119,7 @@ extension KeyboardPanelView {
         // Page-level UI actions never become an engine key action: a main layout key that carries
         // one (or an authored long-press option that does) goes through the UI dispatcher instead
         // of being silently mapped onto layout cycling.
-        let optionsContainUI = (key.longPress ?? []).contains { $0.action.type.isPageUI }
+        let optionsContainUI = !key.hasNativeHold && (key.longPress ?? []).contains { $0.action.type.isPageUI }
         // The known phone9 first key keeps its native cycle/separator behavior even when an authored
         // long press adds page UI actions; route it through the engine face with control-option
         // dispatch instead of the mixed UI face, which would lose cycling.
@@ -141,7 +141,7 @@ extension KeyboardPanelView {
                     performDefinitionFaceAction(action, alternate: true, onAction: onAction)
                 })
         } else if optionsContainUI
-            || ((key.action.type == .space || key.action.type == .globe) && !(key.longPress ?? []).isEmpty)
+            || ((key.action.type == .space || key.action.type == .globe) && !key.hasNativeHold)
         {
             // An authored long press replaces the native gesture even when every option is literal.
             definitionMixedUIActionKey(key, id: id, onAction: onAction)

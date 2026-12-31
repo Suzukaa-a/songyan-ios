@@ -67,11 +67,46 @@ public extension LayoutKey {
 }
 
 public extension LayoutOption {
-    /// An option that still shows the text it typed takes the dictation key's name with its action.
+    /// The option doing `action`, named after it.
+    init(_ action: LayoutAction) { self.init(label: Self.name(of: action), action: action) }
+
+    /// The option doing `action` instead; one still named after what it did takes the new name.
     func settingAction(_ action: LayoutAction) -> LayoutOption {
-        let named = action.type == .voice && (label.isEmpty || label == self.action.value)
-        return LayoutOption(
-            label: named ? KeyLabelPolicy.voiceTitle(script: .simplifiedChinese) : label, action: action)
+        guard label.isEmpty || label == Self.name(of: self.action) else {
+            return LayoutOption(label: label, action: action)
+        }
+        return LayoutOption(action)
+    }
+
+    /// Short enough for a popup cell, and Simplified Chinese like the other names stored in a layout.
+    private static func name(of action: LayoutAction) -> String {
+        switch action.type {
+        case .code, .literal, .kana: return action.value ?? ""
+        case .space: return KeyLabelPolicy.spaceTitle(script: .simplifiedChinese, isComposing: false)
+        case .backspace: return "⌫"
+        case .enter: return "⏎"
+        case .globe: return "🌐"
+        case .modeSwitch: return "布局"
+        case .shift: return "⇧"
+        case .pageSwitch: return pageName(action.pageSwitchTarget)
+        case .layoutPageSwitch: return pageName(action.layoutPageJump?.page)
+        case .languageSwitch: return "中/英"
+        case .symbolLock: return KeyLabelPolicy.symbolLockTitle(script: .simplifiedChinese)
+        case .symbolLibrary: return KeyLabelPolicy.symbolLibraryTitle(script: .simplifiedChinese)
+        case .clearInput: return KeyLabelPolicy.clearInputTitle(script: .simplifiedChinese)
+        case .kanaModifier: return "小゛゜"
+        case .cursorLeft: return "←"
+        case .voice: return KeyLabelPolicy.voiceTitle(script: .simplifiedChinese)
+        case .moveCursor: return "光标"
+        }
+    }
+
+    private static func pageName(_ page: LayoutAction.PageTarget?) -> String {
+        switch page {
+        case .letters: return "ABC"
+        case .symbols: return "符号"
+        case .numeric, nil: return "123"
+        }
     }
 }
 
@@ -82,9 +117,11 @@ public extension LayoutAction.PageJump {
 
 public extension LayoutAction.Kind {
     /// The kinds a key editor offers, in list order. A jump is a page key only, and `stored` stays
-    /// visible as the current choice even when it is not offered.
+    /// visible as the current choice even when it is not offered. A long-press option chooses from
+    /// everything a tap does, and moving the cursor, which takes a held finger.
     static func editorChoices(
-        allowsCode: Bool, allowsFunctionActions: Bool, allowsJump: Bool, stored: LayoutAction.Kind
+        allowsCode: Bool, allowsFunctionActions: Bool, allowsJump: Bool, isLongPress: Bool = false,
+        stored: LayoutAction.Kind
     ) -> [LayoutAction.Kind] {
         var kinds: [LayoutAction.Kind] = allowsCode ? [.code, .literal] : [.literal]
         if allowsFunctionActions {
@@ -94,6 +131,7 @@ public extension LayoutAction.Kind {
             ]
             if allowsJump { kinds.append(.layoutPageSwitch) }
         }
+        if isLongPress { kinds.append(.moveCursor) }
         if !kinds.contains(stored) { kinds.append(stored) }
         return kinds
     }

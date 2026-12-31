@@ -441,8 +441,15 @@ struct KeyboardPressTyping {
     let onTakeBack: @MainActor () -> Void
 }
 
+/// Moves the cursor of the field by characters, for a key whose hold or slide does that.
+struct KeyboardCursorMovement {
+    let move: @MainActor (Int) -> Void
+}
+
 extension EnvironmentValues {
     @Entry var keyboardPressTyping: KeyboardPressTyping? = nil
+    /// Nil without a field to move the cursor in, as in a preview.
+    @Entry var keyboardCursorMovement: KeyboardCursorMovement? = nil
 }
 
 /// Holding Delete and sliding left marks text to delete on release; off by default.

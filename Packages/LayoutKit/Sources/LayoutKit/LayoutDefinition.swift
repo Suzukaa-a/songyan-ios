@@ -24,6 +24,9 @@ public struct LayoutAction: Codable, Equatable, Sendable {
         /// Dictation: held as the key itself or as its only long-press option, it works like the
         /// toolbar's microphone. Chosen from a list of options, it starts a hands-free recording.
         case voice
+        /// Sliding along the held key moves the cursor. Only a long-press option means anything: a tap
+        /// has no slide. A kind of its own, so a decoder that predates it rejects the file.
+        case moveCursor
     }
 
     /// The only page a `.pageSwitch` key may open.
@@ -207,7 +210,7 @@ public struct LayoutAction: Codable, Equatable, Sendable {
                 throw LayoutError.invalid(String(localized: "layout.error.kanaRow", bundle: .module))
             }
         case .shift, .symbolLock, .symbolLibrary, .clearInput, .space, .backspace, .enter, .globe, .kanaModifier,
-            .cursorLeft, .voice:
+            .cursorLeft, .voice, .moveCursor:
             guard value == nil else {
                 throw LayoutError.invalid(
                     String(localized: "layout.error.functionKeyValue", bundle: .module))
@@ -285,6 +288,26 @@ public struct LayoutKey: Codable, Equatable, Sendable {
     public func settingAction(_ action: LayoutAction) -> LayoutKey { with { $0.action = action } }
 
     public func settingLongPress(_ options: [LayoutOption]?) -> LayoutKey { with { $0.longPress = options } }
+
+    /// What holding the key offers: its own options, or moving the cursor for a space bar without any.
+    public var holdOptions: [LayoutOption] {
+        guard (longPress ?? []).isEmpty, action.type == .space else { return longPress ?? [] }
+        return Self.spaceHold
+    }
+
+    /// Stores `options` as `holdOptions`; what the key does by itself is not written down.
+    public func settingHoldOptions(_ options: [LayoutOption]) -> LayoutKey {
+        let native = action.type == .space && options.map(\.action) == Self.spaceHold.map(\.action)
+        return settingLongPress(options.isEmpty || native ? nil : options)
+    }
+
+    /// Whether holding the key does what it does without any option of the author's.
+    public var hasNativeHold: Bool { settingHoldOptions(longPress ?? []).longPress == nil }
+
+    /// The first option a long press lists; moving the cursor is a slide, not an item of the list.
+    public var firstChoiceLabel: String? { longPress?.first { $0.action.type != .moveCursor }?.label }
+
+    private static let spaceHold = [LayoutOption(LayoutAction(.moveCursor))]
 
     public func settingCodes(_ codes: String?) -> LayoutKey { with { $0.codes = codes } }
 
