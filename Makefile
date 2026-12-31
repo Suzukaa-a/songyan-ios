@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-.PHONY: help fast test extended release structure lint format clean build-simulator build-device prune-scratch sim-stage sim-log sim-state sim-layout sim-probe sim-perf s0-probe s0-quickjs benchmark
+.PHONY: help fast test extended release structure lint format clean build-simulator build-device prune-scratch sim-stage sim-log sim-state sim-layout sim-probe sim-perf s0-probe s0-quickjs script-tests rimebridge-tests benchmark
 
 help:
 	@echo "Targets:"
@@ -22,6 +22,7 @@ help:
 	@echo "  s0-probe         Keyboard-extension S0 measurements (context lengths, Keychain, network, memory, in-extension QuickJS cost); S0_STEP=quickjs|device|device-log|serve|setup|launch|drive|fixture|collect|stop"
 	@echo "  s0-quickjs       QuickJS cold start, footprint and memory-limit sweep in a plain simulator process; --library-out builds the archive a probe build links"
 	@echo "  script-tests     Run the shared script contract and execution cases in an iOS simulator (XCTest)"
+	@echo "  rimebridge-tests Run the RimeBridge Swift package tests in an iOS simulator (XCTest)"
 	@echo "  benchmark        Release XCTest/XCUITest keyboard performance tests (DEBUG.md)"
 	@echo "  sim-perf         typing runs native performance tests; cold prints engine-ready timings (DEBUG.md)"
 	@echo "  prune-scratch    Remove .scratch entries older than 7 days"
@@ -87,6 +88,9 @@ s0-quickjs:
 
 script-tests:
 	Tools/CI/scripts/script-tests.sh
+
+rimebridge-tests:
+	Tools/CI/scripts/rimebridge-tests.sh
 
 benchmark:
 	Tools/CI/scripts/sim-benchmark.sh

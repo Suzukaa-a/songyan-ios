@@ -268,12 +268,14 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
 
         let task = ensureSession().downloadTask(with: request)
         task.taskDescription = TaskMeta(bytes: largeSpec.bytes, sha256: largeSpec.sha256, smallBytes: completed).encoded
-        guard state.withLock({ state -> Bool in
-            guard !state.cancelled, state.startAttempt == attempt else { return false }
-            state.activeTask = task
-            state.preparing = false
-            return true
-        }) else {
+        guard
+            state.withLock({ state -> Bool in
+                guard !state.cancelled, state.startAttempt == attempt else { return false }
+                state.activeTask = task
+                state.preparing = false
+                return true
+            })
+        else {
             state.withLock { $0.ignoredTaskIDs.insert(task.taskIdentifier) }
             task.cancel()
             throw CancellationError()
@@ -340,7 +342,8 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
         let step = max(total / 200, 1)
         let handler = state.withLock { state -> (@Sendable (Event) -> Void)? in
             guard !state.cancelled, !state.readyReported else { return nil }
-            let due = force || state.lastReportedBytes < 0 || downloaded >= state.lastReportedBytes + step
+            let due =
+                force || state.lastReportedBytes < 0 || downloaded >= state.lastReportedBytes + step
                 || downloaded == total || downloaded < state.lastReportedBytes
             guard due else { return nil }
             state.lastReportedBytes = downloaded

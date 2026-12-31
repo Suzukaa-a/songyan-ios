@@ -166,6 +166,43 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Simulator-backed RimeBridge SwiftPM tests run in parallel with package tests, probes, and
+  # script tests, reusing the vendored ios-arm64-simulator slice of RimeKit.xcframework.
+  rimebridge-tests:
+    name: RimeBridge Tests
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Restore RimeBridge test build caches
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .local/ci/rimebridge-tests
+          key: rimebridge-tests-v1-${{ runner.os }}-${{ runner.arch }}-xcode-27.1-${{ github.sha }}
+          restore-keys: |
+            rimebridge-tests-v1-${{ runner.os }}-${{ runner.arch }}-xcode-27.1-
+      - name: Run RimeBridgeTests in a simulator
+        run: Tools/CI/scripts/rimebridge-tests.sh
+      - name: Save RimeBridge test build caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .local/ci/rimebridge-tests
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Upload failed RimeBridge test logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rimebridge-test-logs
+          path: .local/ci/rimebridge-tests/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   build:
     name: Build (${{ matrix.configuration }}, ${{ matrix.platform }})
     runs-on: xcode-27

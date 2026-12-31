@@ -321,4 +321,50 @@ final class SongyanLMRuntimeTests: XCTestCase {
             )
         }
     }
+
+    func testGrammarManagementFailureActionMapping() {
+        let entry: (SongyanLMRuntime.ModelLoadStatus) -> SongyanLMRuntime.ModelLoadFailure = {
+            SongyanLMRuntime.ModelLoadFailure(
+                schemaID: "rime_ice",
+                modelName: "songyan_gram_12m.sygr",
+                status: $0
+            )
+        }
+        let cases:
+            [(
+                SongyanLMRuntime.ModelLoadFailure?,
+                Bool,
+                Bool,
+                SongyanLMRuntime.RecoveryAction?
+            )] = [
+                // Valid on-disk .sygr with no failure receipt -> no banner.
+                (nil, true, true, nil),
+                // Corrupted on-disk .sygr without receipt (e.g. Full Access off) -> re-import.
+                (nil, true, false, .importAgain),
+                // Recorded unreadable / OOM with valid file -> retry.
+                (entry(.unreadable), true, true, .retry),
+                (entry(.outOfMemory), true, true, .retry),
+                // Recorded unreadable / OOM when file was deleted or corrupted -> re-import.
+                (entry(.unreadable), false, false, .importAgain),
+                (entry(.outOfMemory), true, false, .importAgain),
+                // Recorded damaged/incompatible -> always re-import in grammar management view.
+                (entry(.damagedOrIncompatible), true, true, .importAgain),
+                (entry(.damagedOrIncompatible), false, false, .importAgain),
+            ]
+        for (receiptEntry, fileExists, fileValid, expected) in cases {
+            let status = SongyanLMRuntime.effectiveFailureStatus(
+                receiptEntry: receiptEntry,
+                fileExists: fileExists,
+                fileValid: fileValid
+            )
+            let action = status.flatMap {
+                SongyanLMRuntime.recoveryAction(status: $0, isManaged: false, fileExists: fileExists)
+            }
+            XCTAssertEqual(
+                action,
+                expected,
+                "receipt=\(String(describing: receiptEntry?.status)) exists=\(fileExists) valid=\(fileValid)"
+            )
+        }
+    }
 }

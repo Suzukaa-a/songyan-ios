@@ -1,6 +1,5 @@
 import CryptoKit
 import Foundation
-import os
 
 /// Disk budgets, not claims about the engine's resident memory. Models are never loaded as Data.
 public enum RecipeResourceBudget {
@@ -180,21 +179,21 @@ public struct RecipeFileResource: Sendable {
         var received: Int64 = 0
         var stalls = 0
         while true {
-            let delegate = ResourceDownloadDelegate(maximumBytes: maximumBytes, progress: progress)
+            let temporary = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString + ".model-download")
+            let downloader = BoundedHTTPSDownloadDelegate(
+                destination: temporary, maximumBytes: maximumBytes,
+                progress: { written, _ in progress(written) })
             do {
                 try Task.checkCancellation()
-                let (temporary, response) = try await transport.withTransferPermit {
+                let response = try await transport.withTransferPermit {
                     try Task.checkCancellation()
-                    return try await withTaskCancellationHandler(
-                        operation: {
-                            try await delegate.transfer(
-                                from: url,
-                                makeTask: { transport.makeDownloadTask(url: $0, resuming: resumeData) })
-                        }, onCancel: { delegate.cancel() })
+                    return try await downloader.transfer {
+                        transport.makeDownloadTask(url: url, resuming: resumeData)
+                    }
                 }
                 defer { try? FileManager.default.removeItem(at: temporary) }
                 try Task.checkCancellation()
-                if let failure = delegate.failure { throw RecipeInstallError.invalidResource(failure) }
                 guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
                     response.url?.scheme == "https"
                 else {
@@ -204,18 +203,36 @@ public struct RecipeFileResource: Sendable {
                     temporary, directory: directory, maximumBytes: maximumBytes, expectedSHA256: expectedSHA256)
                 try Task.checkCancellation()
                 return asset
-            } catch {
+            } catch let failure as BoundedHTTPSDownloader.Failure {
+                try? FileManager.default.removeItem(at: temporary)
                 if Task.isCancelled { throw CancellationError() }
-                if let failure = delegate.failure { throw RecipeInstallError.invalidResource(failure) }
+                throw Self.mapDownloadFailure(failure)
+            } catch {
+                try? FileManager.default.removeItem(at: temporary)
+                if Task.isCancelled { throw CancellationError() }
+                if let failure = downloader.failure { throw Self.mapDownloadFailure(failure) }
                 guard let next = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data else {
                     throw error
                 }
-                stalls = delegate.received > received ? 1 : stalls + 1
+                stalls = downloader.receivedBytes > received ? 1 : stalls + 1
                 guard stalls <= maximumStalls else { throw error }
-                received = max(received, delegate.received)
+                received = max(received, downloader.receivedBytes)
                 resumeData = next
                 try await Task.sleep(for: .seconds(stalls * stalls))
             }
+        }
+    }
+
+    private static func mapDownloadFailure(_ failure: BoundedHTTPSDownloader.Failure) -> RecipeInstallError {
+        switch failure {
+        case .unsafeRedirect:
+            return .invalidResource(PackageText.string("download.error.unsafeRedirect"))
+        case .tooLarge:
+            return .invalidResource(PackageText.string("download.error.tooLarge"))
+        case .saveFailed(let detail):
+            return .invalidResource(PackageText.format("download.error.saveFailed", detail))
+        case .incomplete:
+            return .invalidResource(PackageText.string("download.error.incomplete"))
         }
     }
 
@@ -276,110 +293,6 @@ private final class TemporaryResourceLease: Sendable {
     let url: URL
     init(_ url: URL) { self.url = url }
     deinit { try? FileManager.default.removeItem(at: url) }
-}
-
-private final class ResourceDownloadDelegate: NSObject, URLSessionDownloadDelegate, Sendable {
-    private let maximumBytes: Int
-    private let progress: @Sendable (Int64) -> Void
-    private struct State {
-        var problem: String?
-        var cancelled = false
-        var received: Int64 = 0
-        var task: URLSessionDownloadTask?
-        var continuation: CheckedContinuation<(URL, URLResponse), Error>?
-        var downloaded: TemporaryResourceLease?
-    }
-    private let state = OSAllocatedUnfairLock(initialState: State())
-    var failure: String? { state.withLock { $0.problem } }
-    /// Bytes on disk so far, counting those an earlier attempt left.
-    var received: Int64 { state.withLock { $0.received } }
-    init(maximumBytes: Int, progress: @escaping @Sendable (Int64) -> Void) {
-        self.maximumBytes = maximumBytes
-        self.progress = progress
-    }
-    private func fail(_ value: String) { state.withLock { $0.problem = value } }
-    func transfer(from url: URL, makeTask: (URL) -> URLSessionDownloadTask) async throws -> (URL, URLResponse) {
-        try await withCheckedThrowingContinuation { continuation in
-            // Unchecked only because `makeTask` is not @Sendable; it runs synchronously here.
-            let task = state.withLockUnchecked { state -> URLSessionDownloadTask? in
-                guard !state.cancelled else { return nil }
-                state.continuation = continuation
-                let task = makeTask(url)
-                // The session has no session-level delegate, so the per-task delegate carries
-                // cancellation and progress for this download only.
-                task.delegate = self
-                state.task = task
-                return task
-            }
-            guard let task else {
-                continuation.resume(throwing: CancellationError())
-                return
-            }
-            task.resume()
-        }
-    }
-    func cancel() {
-        let task = state.withLock { state in
-            state.cancelled = true
-            return state.task
-        }
-        task?.cancel()
-    }
-    func urlSession(
-        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        guard let url = request.url, (try? HTTPSResourceReader.validate(url)) != nil else {
-            fail(PackageText.string("download.error.unsafeRedirect"))
-            // Refusing the redirect alone leaves URLSession waiting for the original
-            // request until the timeout; cancel so the refusal completes immediately.
-            task.cancel()
-            completionHandler(nil)
-            return
-        }
-        completionHandler(request)
-    }
-    func urlSession(
-        _ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-        totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
-    ) {
-        if totalBytesWritten > Int64(maximumBytes) || totalBytesExpectedToWrite > Int64(maximumBytes) {
-            fail(PackageText.string("download.error.tooLarge"))
-            downloadTask.cancel()
-        }
-        state.withLock { $0.received = totalBytesWritten }
-        progress(totalBytesWritten)
-    }
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        // URLSession removes location as soon as this callback returns. Move only
-        // the completed transfer into a UUID-owned lease.
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".model-download")
-        let lease = TemporaryResourceLease(url)
-        do {
-            try FileManager.default.moveItem(at: location, to: url)
-            state.withLock { $0.downloaded = lease }
-        } catch { fail(PackageText.format("download.error.saveFailed", error.localizedDescription)) }
-    }
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        let (continuation, cancelled, problem, downloaded) = state.withLock { state in
-            let continuation = state.continuation
-            state.continuation = nil
-            state.task = nil
-            return (continuation, state.cancelled, state.problem, state.downloaded)
-        }
-        if cancelled {
-            continuation?.resume(throwing: CancellationError())
-        } else if let problem {
-            continuation?.resume(throwing: RecipeInstallError.invalidResource(problem))
-        } else if let error {
-            continuation?.resume(throwing: error)
-        } else if let downloaded, let response = task.response {
-            continuation?.resume(returning: (downloaded.url, response))
-        } else {
-            continuation?.resume(
-                throwing: RecipeInstallError.invalidResource(PackageText.string("download.error.incomplete")))
-        }
-    }
 }
 
 public struct RecipeWorkspaceSnapshot: Sendable {

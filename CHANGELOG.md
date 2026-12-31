@@ -25,7 +25,9 @@
 
 ### 改进
 
+- 可以用旁白调整键盘高度和单手模式宽度。
 - 语言模型或语法模型无法加载时，设置页会说明原因并提供重试、重新下载或重新导入。
+- 删除语言模型前会先确认；常用语和已导入的字体不会一滑到底就删除。
 - 默认键盘换了新外观。
 - 键盘弹出更快，占用的内存更少。
 - 连续打字时，按下字母键就会显示，不用等松手。
@@ -40,6 +42,7 @@
 - 英文模式查找拼写建议时，不再拖慢后面的按键。
 - 输入网址时，空格旁边有「.」和「/」。
 - 设置搜索可以找到「语音输入」「输入方案」和「脚本」。
+- 「快捷内容」里的常用语可以用拼音或首字母搜索。
 - 移除「在网页上编辑外观」。
 
 ### 修复
@@ -62,6 +65,7 @@
 - 繁体中文和日文界面里有些文字仍是简体中文。
 - 「快捷内容」的搜索结果会被键盘挡住。
 - 已安装的输入方案仍显示「下载」。
+- 没有允许完全访问时，脚本面板的「复制」会误报已复制。
 
 ### New
 
@@ -86,7 +90,9 @@
 
 ### Improved
 
+- Adjust the keyboard height and one-handed width with VoiceOver.
 - When a language or grammar model fails to load, Settings explains why and offers Retry, Download again, or Import again.
+- Deleting a language model asks first, and a full swipe no longer deletes a phrase or imported font.
 - The default keyboard has a new look.
 - The keyboard opens faster and uses less memory.
 - While you type a word, letters appear as soon as you press the key, not when you lift your finger.
@@ -101,6 +107,7 @@
 - Looking up spelling suggestions in English mode no longer delays the next key.
 - Web address fields have "." and "/" beside the space bar.
 - Settings search finds Voice input, Input Schemes and Scripts.
+- Search phrases in Quick Content by pinyin or initials.
 - Removed the web appearance editor.
 
 ### Fixed
@@ -123,6 +130,7 @@
 - Some text stayed in Simplified Chinese in the Traditional Chinese and Japanese interfaces.
 - The keyboard covered search results in Quick Content.
 - Installed input schemes still showed Download.
+- Without Full Access, Copy in the script panel reported success without copying.
 
 ## 0.2.0 (2026-11-20)
 

@@ -343,7 +343,7 @@ struct VoiceModelDownloaderTests {
         defer { try? FileManager.default.removeItem(at: staging) }
 
         let sessionBox = OSAllocatedUnfairLock<URLSession?>(initialState: nil)
-        let firstCoordinator = makeCoordinator { session in sessionBox.withLock { $0 = session } }
+        let firstCoordinator = makeCoordinator(onSession: { session in sessionBox.withLock { $0 = session } })
         defer { firstCoordinator.invalidate() }
         firstCoordinator.configure(stagingDirectory: staging) { _ in }
 
@@ -384,7 +384,7 @@ struct VoiceModelDownloaderTests {
 
         let sessionBox = OSAllocatedUnfairLock<URLSession?>(initialState: nil)
         let collector = EventCollector()
-        let coordinator = makeCoordinator { session in sessionBox.withLock { $0 = session } }
+        let coordinator = makeCoordinator(onSession: { session in sessionBox.withLock { $0 = session } })
         defer { coordinator.invalidate() }
         coordinator.configure(stagingDirectory: staging) { collector.record($0) }
 
@@ -441,7 +441,7 @@ struct VoiceModelDownloaderTests {
 
         let sessionBox = OSAllocatedUnfairLock<URLSession?>(initialState: nil)
         let collector = EventCollector()
-        let coordinator = makeCoordinator { session in sessionBox.withLock { $0 = session } }
+        let coordinator = makeCoordinator(onSession: { session in sessionBox.withLock { $0 = session } })
         defer { coordinator.invalidate() }
         coordinator.configure(stagingDirectory: staging1) { collector.record($0) }
 

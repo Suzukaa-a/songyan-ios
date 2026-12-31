@@ -426,7 +426,9 @@ struct QuickContentManagementView: View {
                     }
                 }
                 .accessibilityIdentifier("quickContent.editPhrase.\(phrase.id.uuidString)")
-                .swipeActions { Button(String(localized: "删除"), role: .destructive) { model.deletePhrase(phrase.id) } }
+                .swipeActions(allowsFullSwipe: false) {
+                    Button(String(localized: "删除"), role: .destructive) { model.deletePhrase(phrase.id) }
+                }
             }
             if model.content.phrases.isEmpty {
                 Text("还没有常用语").foregroundStyle(.secondary)

@@ -61,12 +61,14 @@ func note(_ message: ToolPanelMessage?) {
 }
 
 func present(
-    _ session: ToolSession, now: Double = 0, lastTitle: String? = nil
+    _ session: ToolSession, now: Double = 0, lastTitle: String? = nil, canCopy: Bool = true
 ) -> ToolPanelPresentation {
     let presentation = ToolPanelPresentation.make(
         phase: session.phase, preview: session.preview, writeBlock: session.writeBlock,
-        now: now, undoWindow: session.limits.undoWindow, lastToolTitle: lastTitle)
+        now: now, undoWindow: session.limits.undoWindow, lastToolTitle: lastTitle,
+        canCopy: canCopy)
     note(presentation.message)
+    if let text = presentation.copyUnavailableText { keys.insert(text) }
     return presentation
 }
 
@@ -224,6 +226,27 @@ do {
     check(!blocked.isAvailable, "blockedRowUnavailable")
     if let text = blocked.unavailableText { keys.insert(text) }
     check(blocked.unavailableText != nil, "blockedRowHasDetail")
+}
+
+// 11. Copy reflects Full Access state in both preview and wrote presentations.
+do {
+    var (session, token) = startedSession()
+    _ = session.complete(["甲"], token: token, now: 0)
+    let allowed = present(session, canCopy: true)
+    check(allowed.canCopy, "previewCanCopyWhenFullAccessOn")
+    check(allowed.copyUnavailableText == nil, "previewNoCopyDetailWhenFullAccessOn")
+    check(allowed.actions == [.copy, .replace, .insert], "previewActionsWithFullAccess")
+
+    let denied = present(session, canCopy: false)
+    check(!denied.canCopy, "previewCannotCopyWhenFullAccessOff")
+    check(denied.copyUnavailableText != nil, "previewCopyDetailWhenFullAccessOff")
+    check(denied.actions == [.copy, .replace, .insert], "previewKeepsCopyRowDisabled")
+
+    _ = session.replace(current: document(), now: 1)
+    check(session.writeSucceeded(at: 1), "wroteForCopyGate")
+    let expiredDenied = present(session, now: 60, lastTitle: "润色", canCopy: false)
+    check(!expiredDenied.canCopy, "expiredWroteCannotCopyWhenFullAccessOff")
+    check(expiredDenied.copyUnavailableText != nil, "expiredWroteCopyDetailWhenFullAccessOff")
 }
 
 for key in keys.sorted() { print("KEY:\(key)") }

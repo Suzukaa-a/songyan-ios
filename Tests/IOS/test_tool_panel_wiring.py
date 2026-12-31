@@ -87,6 +87,20 @@ class ToolPanelWiringTests(unittest.TestCase):
         tail = attach[attach.index("hostDocumentAttachPending = false"):]
         self.assertIn("reapplyToolPanelIfNeeded()", tail)
 
+    def test_full_access_gates_copy_via_cached_poll_flag(self):
+        controller = source(EXTENSION / "ToolDocumentController.swift")
+        self.assertIn("hasFullAccess: { [weak self] in", controller)
+        self.assertIn("self?.pollFullAccess ?? false", controller)
+        driver = source(EXTENSION / "ToolDocumentGateway.swift")
+        self.assertIn("var hasFullAccess: Bool { fullAccess() }", driver)
+        self.assertIn("guard hasFullAccess else { return nil }", driver)
+        view = source(EXTENSION / "ToolPanelView.swift")
+        self.assertIn("var hasFullAccess: Bool { get }", view)
+        self.assertIn("var hasFullAccess: Bool { driver.hasFullAccess }", view)
+        self.assertIn("canCopy: driver.hasFullAccess", view)
+        self.assertIn("guard model.hasFullAccess else { return }", view)
+        self.assertIn(".disabled(!row.isEnabled)", view)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -249,7 +249,11 @@ final class VoiceSettings: ObservableObject {
                     try await VoiceModelDownloadCoordinator.shared.start(
                         in: store.prepareStaging(), allowExpensiveNetwork: allowExpensive)
                 }
-                try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+                try await withTaskCancellationHandler {
+                    try await work.value
+                } onCancel: {
+                    work.cancel()
+                }
             } catch is CancellationError {
                 guard downloadAttempt == attempt else { return }
                 try? store.discardStaging()

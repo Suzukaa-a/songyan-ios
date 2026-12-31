@@ -304,9 +304,11 @@ public struct ToolSession: Sendable {
     }
 
     /// Confirms "copy": nothing is written and there is nothing to undo.
+    /// When the host cannot write to the clipboard (`permitted == false`), the
+    /// preview is preserved so the user can still replace or insert.
     @discardableResult
-    public mutating func copy() -> String? {
-        guard case .previewing(let preview) = phase else { return nil }
+    public mutating func copy(permitted: Bool = true) -> String? {
+        guard permitted, case .previewing(let preview) = phase else { return nil }
         let text = preview.selectedText
         resetRun()
         return text

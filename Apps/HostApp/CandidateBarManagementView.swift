@@ -228,7 +228,7 @@ struct DisplayFontsView: View {
                         }
                     }
                     .accessibilityElement(children: .combine)
-                    .swipeActions {
+                    .swipeActions(allowsFullSwipe: false) {
                         Button(String(localized: "删除字体"), role: .destructive) { delete(font) }
                     }
                 }
