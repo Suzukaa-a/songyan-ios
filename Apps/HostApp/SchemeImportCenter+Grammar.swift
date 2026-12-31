@@ -309,13 +309,13 @@ extension SchemeImportCenter {
                     guard context.snapshot.fileResources.keys.contains(where: { $0.lowercased() == path.lowercased() })
                     else { return nil }
                     let recipe = try GrammarModelRecipe.removalRecipe(modelPath: path, schemaIDs: targetSchemas)
-                    return ManagedPatchPlan(
+                    return ManagedPatchPlan<String>(
                         recipe: recipe,
                         removedResourcePaths: [path],
                         managedGrammar: !targetSchemas.isEmpty,
                         change: path)
                 },
-                verify: { _, _, _, _ in })
+                verify: { (_: RimeEngine, _: [String], _: RecipeDeployment, _: String) in })
             if let republishError = result.republishError {
                 HostLog.append("deleteGrammarModel republish failed: \(republishError.localizedDescription)")
             }
