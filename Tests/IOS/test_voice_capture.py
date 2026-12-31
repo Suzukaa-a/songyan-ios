@@ -21,6 +21,9 @@ import Foundation
 import Combine
 """ + read + """
     func install(unpack: @Sendable (URL) async throws -> Void) async throws -> VoiceModel { fatalError() }
+    func prepareStaging() throws -> URL { staging }
+    func discardStaging() throws { try? FileManager.default.removeItem(at: staging) }
+    func promoteStaging() throws -> VoiceModel { fatalError() }
 """ + remove + """
 enum VoicePackageArchive {
     static func unpack(_ url: URL, into: URL) throws { fatalError() }
@@ -34,6 +37,22 @@ enum VoiceModelDownloader {
     static func download(into: URL, onProgress: @escaping @Sendable (VoiceDownloadProgress) -> Void) async throws {
         fatalError()
     }
+}
+final class VoiceModelDownloadCoordinator: Sendable {
+    static let shared = VoiceModelDownloadCoordinator()
+    enum Event: Sendable {
+        case progress(VoiceDownloadProgress)
+        case readyToPromote
+        case paused(VoiceDownloadProgress)
+        case cancelled(discarded: Bool)
+        case failed(Error)
+    }
+    static func stagedProgress(in stagingDirectory: URL) -> VoiceDownloadProgress? { nil }
+    func configure(stagingDirectory: URL, onEvent: @escaping @Sendable (Event) -> Void) {}
+    func reconnectPendingTasks() async {}
+    func startOrResume(in stagingDirectory: URL) {}
+    func pause() {}
+    func cancel(discardStaging: Bool) {}
 }
 enum VoicePreferences {
     static let enabled = "enabled", polish = "polish"

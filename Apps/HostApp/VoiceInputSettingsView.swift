@@ -5,32 +5,133 @@ import UniformTypeIdentifiers
 import VoiceKit
 
 @MainActor
-private final class VoiceSettings: ObservableObject {
+final class VoiceSettings: ObservableObject {
     static let shared = VoiceSettings()
     @Published private(set) var model: VoiceModel?
     @Published private(set) var license = ""
     @Published private(set) var busy = false
     /// Set only while a model downloads.
     @Published private(set) var progress: VoiceDownloadProgress?
-    /// Turning voice input on without a model asks where to get one.
+    /// Set when resumable staged progress exists on disk.
+    @Published private(set) var stagedProgress: VoiceDownloadProgress?
+    /// Turning voice input on without a model or starting a download confirms Wi-Fi first.
     @Published var offering = false
     @Published var picking = false
     @Published var error: String?
     private var activeTask: Task<Void, Never>?
+    private var backgroundConnected = false
 
     enum Change: Sendable {
         case reload, enable, download, install(URL), remove
     }
 
-    func cancelDownload() {
-        activeTask?.cancel()
+    func connectBackgroundSession() {
+        guard !backgroundConnected, let store = VoicePreferences.store else { return }
+        backgroundConnected = true
+        VoiceModelDownloadCoordinator.shared.configure(stagingDirectory: store.staging) { [weak self] event in
+            Task { @MainActor in
+                self?.handleDownloadEvent(event)
+            }
+        }
+        Task {
+            await VoiceModelDownloadCoordinator.shared.reconnectPendingTasks()
+        }
     }
 
-    /// iOS suspends the transfer with the app, so the screen must not lock during a download.
-    private func keepAwake(_ value: Bool) {
-        #if canImport(UIKit)
-            UIApplication.shared.isIdleTimerDisabled = value
-        #endif
+    func pauseDownload() {
+        VoiceModelDownloadCoordinator.shared.pause()
+    }
+
+    func cancelDownload(discardStaging: Bool = true) {
+        activeTask?.cancel()
+        VoiceModelDownloadCoordinator.shared.cancel(discardStaging: discardStaging)
+    }
+
+    func discardStagedDownload() {
+        guard !busy, let store = VoicePreferences.store else { return }
+        try? store.discardStaging()
+        stagedProgress = nil
+    }
+
+    private func handleDownloadEvent(_ event: VoiceModelDownloadCoordinator.Event) {
+        switch event {
+        case .progress(let value):
+            busy = true
+            progress = value
+            stagedProgress = value
+        case .paused(let value):
+            busy = false
+            progress = nil
+            stagedProgress = value.totalBytes > 0 ? value : nil
+        case .cancelled(let discarded):
+            busy = false
+            progress = nil
+            if discarded {
+                stagedProgress = nil
+            } else if let store = VoicePreferences.store {
+                stagedProgress = VoiceModelDownloadCoordinator.stagedProgress(in: store.staging)
+            }
+        case .readyToPromote:
+            promoteStagedDownload()
+        case .failed(let failure):
+            busy = false
+            progress = nil
+            if let store = VoicePreferences.store {
+                stagedProgress = VoiceModelDownloadCoordinator.stagedProgress(in: store.staging)
+            }
+            if case VoiceModelDownloader.Failure.insufficientStorage(let needed) = failure {
+                let size = ByteCountFormatter.string(fromByteCount: needed, countStyle: .file)
+                error = String(localized: "存储空间不足，请先腾出约 \(size)，再试一次。")
+            } else if (failure as NSError).code == NSFileWriteOutOfSpaceError {
+                error = String(localized: "存储空间不足，请先腾出空间，再试一次。")
+            } else {
+                error = String(localized: "语音模型下载失败，请检查网络后重试。")
+            }
+        }
+    }
+
+    private func promoteStagedDownload() {
+        guard let store = VoicePreferences.store else {
+            busy = false
+            progress = nil
+            return
+        }
+        busy = true
+        progress = nil
+        activeTask = Task {
+            defer {
+                busy = false
+                activeTask = nil
+            }
+            do {
+                let work = Task.detached(priority: .userInitiated) {
+                    _ = try store.promoteStaging()
+                    let current = store.current()
+                    let terms = Self.readLicense(for: current)
+                    return (current, terms)
+                }
+                let (current, terms) = try await work.value
+                model = current
+                license = terms
+                stagedProgress = nil
+                if current != nil {
+                    VoicePreferences.defaults.set(true, forKey: VoicePreferences.enabled)
+                }
+                if current?.hasEditor != true {
+                    VoicePreferences.defaults.set(false, forKey: VoicePreferences.polish)
+                }
+            } catch {
+                stagedProgress = VoiceModelDownloadCoordinator.stagedProgress(in: store.staging)
+                self.error = String(localized: "语音模型下载失败，请检查网络后重试。")
+            }
+        }
+    }
+
+    private nonisolated static func readLicense(for model: VoiceModel?) -> String {
+        ["NOTICE", "MODEL_LICENSE", "LICENSE"].compactMap { name -> String? in
+            guard let file = model?.folder.appendingPathComponent(name) else { return nil }
+            return try? String(contentsOf: file, encoding: .utf8)
+        }.joined(separator: "\n\n")
     }
 
     func apply(_ change: Change) {
@@ -40,29 +141,35 @@ private final class VoiceSettings: ObservableObject {
             error = String(localized: "无法读取语音模型，请重新打开松烟。")
             return
         }
-        busy = true
         if case .download = change {
-            progress = VoiceDownloadProgress(downloadedBytes: 0, totalBytes: 0)
-            keepAwake(true)
+            connectBackgroundSession()
+            do {
+                let staging = try store.prepareStaging()
+                busy = true
+                progress = stagedProgress ?? VoiceDownloadProgress(downloadedBytes: 0, totalBytes: 0)
+                VoiceModelDownloadCoordinator.shared.startOrResume(in: staging)
+            } catch {
+                busy = false
+                progress = nil
+                if (error as NSError).code == NSFileWriteOutOfSpaceError {
+                    self.error = String(localized: "存储空间不足，请先腾出空间，再试一次。")
+                } else {
+                    self.error = String(localized: "语音模型下载失败，请检查网络后重试。")
+                }
+            }
+            return
         }
+        busy = true
         activeTask = Task {
             defer {
                 busy = false
-                if progress != nil { keepAwake(false) }
-                progress = nil
                 activeTask = nil
             }
             do {
                 let work = Task.detached(priority: .userInitiated) {
                     switch change {
                     case .download:
-                        _ = try await store.install { folder in
-                            try await VoiceModelDownloader.download(into: folder) { progress in
-                                Task { @MainActor in
-                                    if self.progress != nil { self.progress = progress }
-                                }
-                            }
-                        }
+                        break
                     case .install(let url):
                         let scoped = url.startAccessingSecurityScopedResource()
                         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -73,19 +180,18 @@ private final class VoiceSettings: ObservableObject {
                         break
                     }
                     let model = store.current()
-                    let license = ["NOTICE", "MODEL_LICENSE", "LICENSE"].compactMap { name -> String? in
-                        guard let file = model?.folder.appendingPathComponent(name) else { return nil }
-                        return try? String(contentsOf: file, encoding: .utf8)
-                    }.joined(separator: "\n\n")
-                    return (model, license)
+                    let license = Self.readLicense(for: model)
+                    let staged = VoiceModelDownloadCoordinator.stagedProgress(in: store.staging)
+                    return (model, license, staged)
                 }
-                let (current, terms) = try await withTaskCancellationHandler {
+                let (current, terms, staged) = try await withTaskCancellationHandler {
                     try await work.value
                 } onCancel: {
                     work.cancel()
                 }
                 model = current
                 license = terms
+                stagedProgress = staged
                 switch change {
                 case .enable, .download, .install:
                     guard current != nil else {
@@ -113,8 +219,6 @@ private final class VoiceSettings: ObservableObject {
                     self.error = String(localized: "未能删除语音模型，请重试。")
                 } else if (error as NSError).code == NSFileWriteOutOfSpaceError {
                     self.error = String(localized: "存储空间不足，请先腾出空间，再试一次。")
-                } else if case .download = change {
-                    self.error = String(localized: "语音模型下载失败，请检查网络后重试。")
                 } else {
                     self.error = String(localized: "导入失败，请选择完整的语音模型 ZIP 文件。")
                 }
@@ -133,9 +237,21 @@ struct VoiceInputSettingsView: View {
     @AppStorage(VoicePreferences.ending, store: VoicePreferences.defaults) private var ending =
         VoicePreferences.defaultEnding.rawValue
     @State private var deleting = false
+    @State private var cancellingDownload = false
     @State private var preview = ""
     @State private var microphoneDenied = false
     @Environment(\.openURL) private var openURL
+
+    private static func formattedProgressBytes(_ progress: VoiceDownloadProgress) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useMB]
+        formatter.countStyle = .file
+        formatter.includesUnit = true
+        formatter.isAdaptive = false
+        let downloaded = formatter.string(fromByteCount: progress.downloadedBytes)
+        let total = formatter.string(fromByteCount: progress.totalBytes)
+        return "\(downloaded) / \(total)"
+    }
 
     private var recognition: Binding<Bool> {
         Binding(
@@ -230,19 +346,55 @@ struct VoiceInputSettingsView: View {
                 if let progress = settings.progress, progress.totalBytes == 0 || progress.fraction < 1 {
                     VStack(alignment: .leading, spacing: 8) {
                         let percent = progress.fraction.formatted(.percent.precision(.fractionLength(0)))
-                        Text(String(localized: "正在下载语音模型… \(percent)"))
-                            .font(.subheadline)
-                            .monospacedDigit()
+                        HStack {
+                            Text(String(localized: "正在下载语音模型… \(percent)"))
+                                .font(.subheadline)
+                                .monospacedDigit()
+                            if progress.totalBytes > 0 {
+                                Spacer()
+                                Text(verbatim: Self.formattedProgressBytes(progress))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                        }
                         ProgressView(value: progress.fraction)
                     }
                     .padding(.vertical, 4)
-                    Button(String(localized: "取消下载"), role: .cancel) { settings.cancelDownload() }
+                    Button(String(localized: "暂停下载")) { settings.pauseDownload() }
+                    Button(String(localized: "取消下载"), role: .destructive) { cancellingDownload = true }
                 } else if settings.busy {
                     ProgressView(String(localized: "正在读取语音模型…"))
                 } else {
-                    if settings.model == nil {
+                    if let staged = settings.stagedProgress, staged.totalBytes > 0,
+                        staged.downloadedBytes < staged.totalBytes
+                    {
+                        VStack(alignment: .leading, spacing: 8) {
+                            let percent = staged.fraction.formatted(.percent.precision(.fractionLength(0)))
+                            HStack {
+                                Text(String(localized: "已暂停下载… \(percent)"))
+                                    .font(.subheadline)
+                                    .monospacedDigit()
+                                Spacer()
+                                Text(verbatim: Self.formattedProgressBytes(staged))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                            ProgressView(value: staged.fraction)
+                        }
+                        .padding(.vertical, 4)
                         Button {
                             settings.apply(.download)
+                        } label: {
+                            Label(String(localized: "继续下载"), systemImage: "play.fill")
+                        }
+                        Button(String(localized: "删除已下载文件"), role: .destructive) {
+                            settings.discardStagedDownload()
+                        }
+                    } else if settings.model == nil {
+                        Button {
+                            settings.offering = true
                         } label: {
                             Label(String(localized: "下载语音模型（约 694 MB）"), systemImage: "icloud.and.arrow.down")
                         }
@@ -285,6 +437,7 @@ struct VoiceInputSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             // The installed package can outlive the microphone preference.
+            settings.connectBackgroundSession()
             settings.apply(.reload)
             checkMicrophone(asking: false)
         }
@@ -295,10 +448,22 @@ struct VoiceInputSettingsView: View {
         .confirmationDialog(
             String(localized: "还没有语音模型"), isPresented: $settings.offering, titleVisibility: .visible
         ) {
-            Button(String(localized: "下载（约 694 MB）")) { settings.apply(.download) }
+            Button(
+                settings.stagedProgress != nil
+                    ? String(localized: "继续下载")
+                    : String(localized: "下载（约 694 MB）")
+            ) { settings.apply(.download) }
             Button(String(localized: "从文件导入")) { settings.picking = true }
         } message: {
             Text(String(localized: "下载时建议连接 Wi-Fi。"))
+        }
+        .confirmationDialog(
+            String(localized: "要取消下载吗？"), isPresented: $cancellingDownload, titleVisibility: .visible
+        ) {
+            Button(String(localized: "暂停并保留进度")) { settings.pauseDownload() }
+            Button(String(localized: "取消并删除已下载文件"), role: .destructive) {
+                settings.cancelDownload(discardStaging: true)
+            }
         }
         .fileImporter(isPresented: $settings.picking, allowedContentTypes: [.zip]) { result in
             switch result {
