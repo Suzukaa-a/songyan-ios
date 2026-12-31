@@ -96,14 +96,10 @@ final class VoiceStoreTests: XCTestCase {
         let staging = try store.prepareStaging()
         try Data("new-model".utf8).write(to: staging.appendingPathComponent("mandarin.syad"))
         try Data("new-editor".utf8).write(to: staging.appendingPathComponent("voice.sypost"))
-        let stagingMeta = staging.appendingPathComponent(".voice-staging", isDirectory: true)
-        try FileManager.default.createDirectory(at: stagingMeta, withIntermediateDirectories: true)
-        try Data("{}".utf8).write(to: stagingMeta.appendingPathComponent("manifest.json"))
 
         let promoted = try store.promoteStaging { folder, hasEditor in
             XCTAssertEqual(folder, staging)
             XCTAssertTrue(hasEditor)
-            XCTAssertTrue(FileManager.default.fileExists(atPath: stagingMeta.path))
             return true
         }
 
@@ -112,9 +108,6 @@ final class VoiceStoreTests: XCTestCase {
         XCTAssertTrue(promoted.hasEditor)
         XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: oldModel.folder.path))
-        XCTAssertFalse(
-            FileManager.default.fileExists(
-                atPath: promoted.folder.appendingPathComponent(".voice-staging", isDirectory: true).path))
         XCTAssertEqual(
             try Data(contentsOf: promoted.folder.appendingPathComponent("mandarin.syad")),
             Data("new-model".utf8))

@@ -21,14 +21,9 @@ enum HostAppKeys {
     static let developerOptionsEnabled = "app.songyan.settings.developerOptions"
 }
 
-private struct MainActorCallback: @unchecked Sendable {
-    let run: () -> Void
-}
-
 final class HostAppDelegate: NSObject, UIApplicationDelegate {
     func application(
-        _ application: UIApplication,
-        handleEventsForBackgroundURLSession identifier: String,
+        _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
         completionHandler: @escaping () -> Void
     ) {
         guard identifier == VoiceModelDownloadCoordinator.backgroundSessionIdentifier else {
@@ -36,10 +31,8 @@ final class HostAppDelegate: NSObject, UIApplicationDelegate {
             return
         }
         VoiceSettings.shared.connectBackgroundSession()
-        let callback = MainActorCallback(run: completionHandler)
-        VoiceModelDownloadCoordinator.shared.handleBackgroundSessionEvents(identifier: identifier) {
-            callback.run()
-        }
+        nonisolated(unsafe) let done = completionHandler
+        VoiceModelDownloadCoordinator.shared.handleBackgroundSessionEvents(identifier: identifier) { done() }
     }
 }
 

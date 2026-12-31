@@ -20,7 +20,6 @@ public struct VoiceStore: Sendable {
     }
 
     public var staging: URL { root.appendingPathComponent("staging", isDirectory: true) }
-
     private var selection: URL { root.appendingPathComponent("selected") }
 
     public func current() -> VoiceModel? {
@@ -36,7 +35,6 @@ public struct VoiceStore: Sendable {
 
     /// Deletes what an import, a download or a removal left when the app was killed. Only the
     /// serialized host actions below call it, so nothing else is being written.
-    /// Preserves the dedicated `staging` directory so resumable downloads survive interruptions.
     private func removeLeftovers() {
         let fm = FileManager.default
         let kept = Set(
@@ -51,7 +49,7 @@ public struct VoiceStore: Sendable {
     /// The host is the only writer. A failed import must leave open keyboard sessions usable.
     public func install(unpack: @Sendable (URL) async throws -> Void) async throws -> VoiceModel {
         let fm = FileManager.default
-        try ensureRootDirectory()
+        try ensureDirectory(root)
         removeLeftovers()
         let old = current()
         let id = UUID().uuidString
@@ -60,9 +58,7 @@ public struct VoiceStore: Sendable {
         do {
             try await unpack(folder)
             let hasEditor = fm.fileExists(atPath: folder.appendingPathComponent("voice.sypost").path)
-            guard Self.probeModel(at: folder, hasEditor: hasEditor) else {
-                throw VoiceError.unavailable
-            }
+            guard Self.probeModel(at: folder, hasEditor: hasEditor) else { throw VoiceError.unavailable }
             try Task.checkCancellation()
             try Data(id.utf8).write(to: selection, options: .atomic)
             if let old { try? fm.removeItem(at: old.folder) }
@@ -73,36 +69,26 @@ public struct VoiceStore: Sendable {
         }
     }
 
-    /// Creates and returns the persistent staging directory for resumable background downloads,
-    /// excluding both `VoiceModels` and `staging` from backups. Host App only.
     public func prepareStaging() throws -> URL {
-        let fm = FileManager.default
-        try ensureRootDirectory()
+        try ensureDirectory(root)
         removeLeftovers()
-        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
-        try excludeFromBackup(staging)
+        try discardStaging()
+        try ensureDirectory(staging)
         return staging
     }
 
-    /// Explicitly removes staged download files without affecting the currently selected model.
     public func discardStaging() throws {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: staging.path) else { return }
-        try fm.removeItem(at: staging)
+        if FileManager.default.fileExists(atPath: staging.path) {
+            try FileManager.default.removeItem(at: staging)
+        }
     }
 
-    /// Validates staged files with `sy_voice_open` and atomically promotes them to `selected`.
-    /// A failed probe leaves the existing installed model untouched. Host App only.
-    public func promoteStaging() throws -> VoiceModel {
-        try promoteStaging(validate: Self.probeModel)
-    }
+    public func promoteStaging() throws -> VoiceModel { try promoteStaging(validate: Self.probeModel) }
 
     internal func promoteStaging(validate: (URL, Bool) -> Bool) throws -> VoiceModel {
         let fm = FileManager.default
-        try ensureRootDirectory()
-        guard fm.fileExists(atPath: staging.path) else {
-            throw VoiceError.unavailable
-        }
+        try ensureDirectory(root)
+        guard fm.fileExists(atPath: staging.path) else { throw VoiceError.unavailable }
         let hasEditor = fm.fileExists(atPath: staging.appendingPathComponent("voice.sypost").path)
         guard validate(staging, hasEditor) else {
             try? fm.removeItem(at: staging)
@@ -118,17 +104,12 @@ public struct VoiceStore: Sendable {
             try? fm.moveItem(at: folder, to: staging)
             throw error
         }
-        try? fm.removeItem(at: folder.appendingPathComponent(".voice-staging", isDirectory: true))
         if let old { try? fm.removeItem(at: old.folder) }
         return VoiceModel(folder: folder, hasEditor: hasEditor)
     }
 
-    private func ensureRootDirectory() throws {
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        try excludeFromBackup(root)
-    }
-
-    private func excludeFromBackup(_ directory: URL) throws {
+    private func ensureDirectory(_ directory: URL) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var url = directory
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
@@ -136,9 +117,7 @@ public struct VoiceStore: Sendable {
     }
 
     private static func probeModel(at folder: URL, hasEditor: Bool) -> Bool {
-        guard let test = sy_voice_open(folder.path, hasEditor ? 1 : 0, 0, 0, 0, nil) else {
-            return false
-        }
+        guard let test = sy_voice_open(folder.path, hasEditor ? 1 : 0, 0, 0, 0, nil) else { return false }
         sy_voice_close(test)
         return true
     }

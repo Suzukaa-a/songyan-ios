@@ -40,16 +40,13 @@ final class VoiceModelDownloadCoordinator: Sendable {
     enum Event: Sendable {
         case progress(VoiceDownloadProgress)
         case readyToPromote
-        case paused(VoiceDownloadProgress)
-        case cancelled(discarded: Bool)
         case failed(Error)
     }
-    static func stagedProgress(in stagingDirectory: URL) -> VoiceDownloadProgress? { nil }
+    static func isCurrentNetworkExpensive() async -> Bool { false }
     func configure(stagingDirectory: URL, onEvent: @escaping @Sendable (Event) -> Void) {}
-    func reconnectPendingTasks() async {}
-    func startOrResume(in stagingDirectory: URL, allowExpensiveNetwork: Bool = false) {}
-    func pause() {}
-    func cancel(discardStaging: Bool) {}
+    func reconnect() async {}
+    func start(in stagingDirectory: URL, allowExpensiveNetwork: Bool = false) async throws {}
+    func cancel() {}
 }
 enum VoicePreferences {
     static let enabled = "enabled", polish = "polish"

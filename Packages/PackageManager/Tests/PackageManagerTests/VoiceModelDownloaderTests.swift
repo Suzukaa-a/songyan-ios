@@ -5,7 +5,196 @@ import os
 
 @testable import PackageManager
 
-@Suite(.serialized)
+private final class VoiceDownloadStubProtocol: URLProtocol, @unchecked Sendable {
+    enum Response: Sendable {
+        case ok(Data)
+        case redirect(URL)
+        case hold
+    }
+
+    private struct Store: @unchecked Sendable {
+        var routes: [String: [String: Response]] = [:]
+        var requests: [String: [URLRequest]] = [:]
+        var held: [String: [(VoiceDownloadStubProtocol, URLRequest)]] = [:]
+    }
+
+    private static let store = OSAllocatedUnfairLock(initialState: Store())
+
+    static func register(host: String, routes: [String: Response]) {
+        store.withLock { $0.routes[host] = routes }
+    }
+
+    static func unregister(host: String) {
+        let held = store.withLock { state -> [(VoiceDownloadStubProtocol, URLRequest)] in
+            state.routes.removeValue(forKey: host)
+            state.requests.removeValue(forKey: host)
+            return state.held.removeValue(forKey: host) ?? []
+        }
+        for (proto, _) in held {
+            proto.client?.urlProtocol(proto, didFailWithError: URLError(.cancelled))
+        }
+    }
+
+    static func recordedRequests(host: String) -> [URLRequest] {
+        store.withLock { $0.requests[host] ?? [] }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        guard let host = request.url?.host else { return false }
+        return store.withLock { $0.routes[host] != nil }
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url, let host = url.host else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let route = Self.store.withLock { state -> Response? in
+            state.requests[host, default: []].append(request)
+            return state.routes[host]?[url.lastPathComponent]
+        }
+        guard let route else {
+            let response = HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        switch route {
+        case .ok(let data):
+            let response = HTTPURLResponse(
+                url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Length": "\(data.count)"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        case .redirect(let destination):
+            let response = HTTPURLResponse(
+                url: url, statusCode: 302, httpVersion: "HTTP/1.1",
+                headerFields: ["Location": destination.absoluteString])!
+            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: destination), redirectResponse: response)
+        case .hold:
+            Self.store.withLock { $0.held[host, default: []].append((self, request)) }
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+private final class EventCollector: Sendable {
+    private struct State: Sendable {
+        var progress: [VoiceDownloadProgress] = []
+        var readyCount = 0
+        var failures: [Error] = []
+        var waiters: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    func record(_ event: VoiceModelDownloadCoordinator.Event) {
+        let waiters = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+            switch event {
+            case .progress(let value):
+                state.progress.append(value)
+                return []
+            case .readyToPromote:
+                state.readyCount += 1
+                let pending = state.waiters
+                state.waiters.removeAll()
+                return pending
+            case .failed(let error):
+                state.failures.append(error)
+                let pending = state.waiters
+                state.waiters.removeAll()
+                return pending
+            }
+        }
+        for waiter in waiters { waiter.resume() }
+    }
+
+    func waitForTerminal() async {
+        await withCheckedContinuation { continuation in
+            let done = state.withLock { state -> Bool in
+                if state.readyCount > 0 || !state.failures.isEmpty { return true }
+                state.waiters.append(continuation)
+                return false
+            }
+            if done { continuation.resume() }
+        }
+    }
+
+    var progress: [VoiceDownloadProgress] { state.withLock { $0.progress } }
+    var readyCount: Int { state.withLock { $0.readyCount } }
+    var failures: [Error] { state.withLock { $0.failures } }
+}
+
+private struct ModelFixture {
+    let vocab = Data("voice-vocab-data".utf8)
+    let editor = Data([83, 89, 80, 84, 2, 0, 0, 0]) + Data("editor-body".utf8)
+    let acoustic = Data(repeating: 0x42, count: 4096)
+    let license = Data("AGPL-3.0-only".utf8)
+
+    var smallBytes: Int64 { Int64(vocab.count + editor.count) }
+    var totalBytes: Int64 { smallBytes + Int64(acoustic.count) }
+
+    static func sha256(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    var manifest: Data {
+        let json = """
+            {
+              "format_version": 1,
+              "license": "AGPL-3.0-only",
+              "files": {
+                "mandarin.syad": {"bytes": \(acoustic.count), "sha256": "\(Self.sha256(acoustic))"},
+                "voice.syav": {"bytes": \(vocab.count), "sha256": "\(Self.sha256(vocab))"},
+                "voice.sypost": {"bytes": \(editor.count), "sha256": "\(Self.sha256(editor))"}
+              }
+            }
+            """
+        return Data(json.utf8)
+    }
+
+    func routes(
+        acousticResponse: VoiceDownloadStubProtocol.Response? = nil
+    ) -> [String: VoiceDownloadStubProtocol.Response] {
+        [
+            "manifest.json": .ok(manifest),
+            "LICENSE": .ok(license),
+            "voice.syav": .ok(vocab),
+            "voice.sypost": .ok(editor),
+            "mandarin.syad": acousticResponse ?? .ok(acoustic),
+        ]
+    }
+}
+
+private func makeCoordinator(
+    pendingTasks: @escaping @Sendable (URLSession) async -> [URLSessionTask] = { await $0.allTasks }
+) -> VoiceModelDownloadCoordinator {
+    VoiceModelDownloadCoordinator(
+        sessionFactory: { delegate, queue in
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [VoiceDownloadStubProtocol.self]
+            return URLSession(configuration: config, delegate: delegate, delegateQueue: queue)
+        },
+        metadataConfiguration: { allowExpensive in
+            let config = URLSessionConfiguration.ephemeral
+            config.allowsExpensiveNetworkAccess = allowExpensive
+            config.protocolClasses = [VoiceDownloadStubProtocol.self]
+            return config
+        },
+        pendingTasks: pendingTasks)
+}
+
+private func makeTempStaging() throws -> URL {
+    let dir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("voice-dl-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+}
+
 struct VoiceModelDownloaderTests {
     @Test func parseManifestValidatesAndSortsFiles() throws {
         let sha = String(repeating: "a", count: 64)
@@ -48,626 +237,206 @@ struct VoiceModelDownloaderTests {
         }
     }
 
-    @Test func resumeRefetchesManifestSkipsVerifiedSmallFilesAndKeepsMetadataUntilPromotion() async throws {
-        VoiceFixtureProtocol.reset()
-        let stagingDir = makeTempDir("voice-dl-resume")
-        defer { try? FileManager.default.removeItem(at: stagingDir) }
+    @Test func startDownloadsSmallFilesAndBackgroundAcousticModel() async throws {
+        let host = "\(UUID().uuidString.lowercased()).test"
+        let baseURL = URL(string: "https://\(host)/")!
+        let fixture = ModelFixture()
+        VoiceDownloadStubProtocol.register(host: host, routes: fixture.routes())
+        defer { VoiceDownloadStubProtocol.unregister(host: host) }
 
-        let syavData = Data("voice-syav-payload".utf8)
-        let syadData = Data(repeating: 0x42, count: 4096)
-        let manifestData = makeManifest(files: [
-            ("voice.syav", syavData),
-            ("mandarin.syad", syadData),
-        ])
-        let licenseData = Data("AGPL-3.0-only".utf8)
-        let resumeData = try makeResumeData(bytesReceived: 1024)
+        let staging = try makeTempStaging()
+        defer { try? FileManager.default.removeItem(at: staging) }
 
-        VoiceFixtureProtocol.setHandler { request in
-            switch request.url?.lastPathComponent ?? "" {
-            case "manifest.json": return .data(manifestData)
-            case "LICENSE": return .data(licenseData)
-            case "voice.syav": return .data(syavData)
-            case "mandarin.syad":
-                return .error(
-                    NSError(
-                        domain: NSURLErrorDomain,
-                        code: NSURLErrorNetworkConnectionLost,
-                        userInfo: [NSURLSessionDownloadTaskResumeData: resumeData]))
-            default: return .status(404)
-            }
-        }
-
+        let collector = EventCollector()
         let coordinator = makeCoordinator()
         defer { coordinator.invalidate() }
-        let firstResult = await runUntilTerminal(coordinator: coordinator, stagingDir: stagingDir)
-        guard case .failed = firstResult else {
-            Issue.record("Expected network interruption on mandarin.syad, got \(firstResult)")
-            return
-        }
+        coordinator.configure(stagingDirectory: staging) { collector.record($0) }
 
-        // Manifest, verified voice.syav, and saved resume data must remain in staging.
-        let staging = VoiceDownloadStaging(directory: stagingDir)
-        #expect(staging.loadManifest()?.map(\.name) == ["voice.syav", "mandarin.syad"])
-        #expect(FileManager.default.fileExists(atPath: stagingDir.appendingPathComponent("voice.syav").path))
-        #expect(staging.loadResumeData() == resumeData)
+        try await coordinator.start(in: staging, baseURL: baseURL, allowExpensiveNetwork: false)
+        await collector.waitForTerminal()
 
-        // Progress uses NSURLSessionResumeBytesReceived even though no didWriteData ran.
-        let stagedProgress = VoiceModelDownloadCoordinator.stagedProgress(in: stagingDir)
-        #expect(stagedProgress?.downloadedBytes == Int64(syavData.count + 1024))
-        #expect(stagedProgress?.totalBytes == Int64(syavData.count + syadData.count))
+        #expect(collector.readyCount == 1)
+        #expect(collector.failures.isEmpty)
+        #expect(try Data(contentsOf: staging.appendingPathComponent("MODEL_LICENSE")) == fixture.license)
+        #expect(FileManager.default.fileExists(atPath: staging.appendingPathComponent("NOTICE").path))
+        #expect(try Data(contentsOf: staging.appendingPathComponent("voice.syav")) == fixture.vocab)
+        #expect(try Data(contentsOf: staging.appendingPathComponent("voice.sypost")) == fixture.editor)
+        #expect(try Data(contentsOf: staging.appendingPathComponent("mandarin.syad")) == fixture.acoustic)
 
-        // Second attempt: manifest is re-fetched; verified voice.syav is skipped; mandarin.syad finishes.
-        VoiceFixtureProtocol.clearRequestedPaths()
-        VoiceFixtureProtocol.setHandler { request in
-            switch request.url?.lastPathComponent ?? "" {
-            case "manifest.json": return .data(manifestData)
-            case "mandarin.syad": return .data(syadData)
-            default: return .status(500)
-            }
-        }
-
-        let resumedCoordinator = makeCoordinator()
-        defer { resumedCoordinator.invalidate() }
-        let secondResult = await runUntilTerminal(coordinator: resumedCoordinator, stagingDir: stagingDir)
-        guard case .readyToPromote = secondResult else {
-            Issue.record("Expected readyToPromote on resume, got \(secondResult)")
-            return
-        }
-
-        let requestedOnResume = VoiceFixtureProtocol.requestedPaths
-        #expect(requestedOnResume.contains("/manifest.json"))
-        #expect(!requestedOnResume.contains("/voice.syav"))
-        #expect(requestedOnResume.contains("/mandarin.syad"))
-        #expect(FileManager.default.fileExists(atPath: stagingDir.appendingPathComponent("mandarin.syad").path))
-        // Metadata must remain on disk until VoiceStore.promoteStaging() succeeds.
-        #expect(FileManager.default.fileExists(atPath: staging.metadataDirectory.path))
+        let syadRequest = VoiceDownloadStubProtocol.recordedRequests(host: host)
+            .first { $0.url?.lastPathComponent == "mandarin.syad" }
+        #expect(syadRequest?.allowsExpensiveNetworkAccess == false)
     }
 
-    @Test func changedUpstreamManifestDiscardsStagingAndDownloadsNewModel() async throws {
-        VoiceFixtureProtocol.reset()
-        let stagingDir = makeTempDir("voice-dl-upstream-change")
-        defer { try? FileManager.default.removeItem(at: stagingDir) }
+    @Test func allowsExpensiveNetworkFollowsCallerPolicy() async throws {
+        let host = "\(UUID().uuidString.lowercased()).test"
+        let baseURL = URL(string: "https://\(host)/")!
+        let fixture = ModelFixture()
+        VoiceDownloadStubProtocol.register(host: host, routes: fixture.routes())
+        defer { VoiceDownloadStubProtocol.unregister(host: host) }
 
-        let oldSyav = Data("old-syav-v1".utf8)
-        let oldSyad = Data("old-syad-v1".utf8)
-        let oldManifest = makeManifest(files: [("voice.syav", oldSyav), ("mandarin.syad", oldSyad)])
-        let staging = VoiceDownloadStaging(directory: stagingDir)
-        try staging.saveManifest(oldManifest, allowExpensiveNetwork: false)
-        try oldSyav.write(to: stagingDir.appendingPathComponent("voice.syav"))
-        try staging.saveResumeData(try makeResumeData(bytesReceived: 5))
+        let staging = try makeTempStaging()
+        defer { try? FileManager.default.removeItem(at: staging) }
 
-        let newSyav = Data("new-syav-v2-payload".utf8)
-        let newSyad = Data("new-syad-v2-payload-bytes".utf8)
-        let newManifest = makeManifest(files: [("voice.syav", newSyav), ("mandarin.syad", newSyad)])
-
-        VoiceFixtureProtocol.setHandler { request in
-            switch request.url?.lastPathComponent ?? "" {
-            case "manifest.json": return .data(newManifest)
-            case "LICENSE": return .data(Data("AGPL-3.0-only".utf8))
-            case "voice.syav": return .data(newSyav)
-            case "mandarin.syad": return .data(newSyad)
-            default: return .status(404)
-            }
-        }
-
+        let collector = EventCollector()
         let coordinator = makeCoordinator()
         defer { coordinator.invalidate() }
-        let result = await runUntilTerminal(coordinator: coordinator, stagingDir: stagingDir)
-        guard case .readyToPromote = result else {
-            Issue.record("Expected updated upstream model to succeed, got \(result)")
-            return
-        }
+        coordinator.configure(stagingDirectory: staging) { collector.record($0) }
 
-        #expect(try Data(contentsOf: stagingDir.appendingPathComponent("voice.syav")) == newSyav)
-        #expect(try Data(contentsOf: stagingDir.appendingPathComponent("mandarin.syad")) == newSyad)
-        #expect(staging.loadResumeData() == nil)
+        try await coordinator.start(in: staging, baseURL: baseURL, allowExpensiveNetwork: true)
+        await collector.waitForTerminal()
+
+        #expect(collector.readyCount == 1)
+        let syadRequest = VoiceDownloadStubProtocol.recordedRequests(host: host)
+            .first { $0.url?.lastPathComponent == "mandarin.syad" }
+        #expect(syadRequest?.allowsExpensiveNetworkAccess == true)
     }
 
-    @Test func pauseDuringPreparationEmitsTerminalEventWithoutManifest() async throws {
-        VoiceFixtureProtocol.reset()
-        let stagingDir = makeTempDir("voice-dl-pause-prep")
-        defer { try? FileManager.default.removeItem(at: stagingDir) }
+    @Test func rejectsUnsafeRedirectAndChecksumMismatch() async throws {
+        let fixture = ModelFixture()
 
-        let manifestStarted = AsyncGate()
-        let releaseManifest = AsyncGate()
-        VoiceFixtureProtocol.setHandler { request in
-            if request.url?.lastPathComponent == "manifest.json" {
-                manifestStarted.open()
-                releaseManifest.waitBlocking(timeout: 5)
-            }
-            return .status(503)
-        }
+        for badRoute in [
+            VoiceDownloadStubProtocol.Response.redirect(URL(string: "http://insecure.example/mandarin.syad")!),
+            VoiceDownloadStubProtocol.Response.ok(Data(repeating: 0x99, count: fixture.acoustic.count)),
+        ] {
+            let host = "\(UUID().uuidString.lowercased()).test"
+            let baseURL = URL(string: "https://\(host)/")!
+            VoiceDownloadStubProtocol.register(host: host, routes: fixture.routes(acousticResponse: badRoute))
+            defer { VoiceDownloadStubProtocol.unregister(host: host) }
 
-        let coordinator = makeCoordinator()
-        defer {
-            releaseManifest.open()
-            coordinator.invalidate()
-        }
+            let staging = try makeTempStaging()
+            defer { try? FileManager.default.removeItem(at: staging) }
 
-        let terminalEvent: VoiceModelDownloadCoordinator.Event = await withCheckedContinuation { continuation in
-            let resumed = OSAllocatedUnfairLock(initialState: false)
-            coordinator.configure(stagingDirectory: stagingDir, baseURL: VoiceFixtureProtocol.baseURL) { event in
-                switch event {
-                case .paused, .cancelled, .failed, .readyToPromote:
-                    let shouldResume = resumed.withLock { done -> Bool in
-                        guard !done else { return false }
-                        done = true
-                        return true
-                    }
-                    if shouldResume {
-                        continuation.resume(returning: event)
-                    }
-                case .progress:
-                    break
-                }
-            }
-            coordinator.startOrResume(in: stagingDir, baseURL: VoiceFixtureProtocol.baseURL)
-            Task {
-                await manifestStarted.wait()
-                coordinator.pause()
-            }
-        }
+            let collector = EventCollector()
+            let coordinator = makeCoordinator()
+            defer { coordinator.invalidate() }
+            coordinator.configure(stagingDirectory: staging) { collector.record($0) }
 
-        guard case .cancelled(let discarded) = terminalEvent else {
-            Issue.record("Expected .cancelled(discarded: false) when pausing during prep, got \(terminalEvent)")
-            return
+            try await coordinator.start(in: staging, baseURL: baseURL, allowExpensiveNetwork: false)
+            await collector.waitForTerminal()
+
+            #expect(collector.readyCount == 0)
+            #expect(collector.failures.count == 1)
+            #expect(!FileManager.default.fileExists(atPath: staging.appendingPathComponent("mandarin.syad").path))
         }
-        #expect(discarded == false)
     }
 
-    @Test func relaunchReconnectsRunningBackgroundTaskAndCompletes() async throws {
-        VoiceFixtureProtocol.reset()
-        let stagingDir = makeTempDir("voice-dl-reconnect")
-        defer { try? FileManager.default.removeItem(at: stagingDir) }
+    @Test func reconnectsWithNewSessionObject() async throws {
+        let host = "\(UUID().uuidString.lowercased()).test"
+        let baseURL = URL(string: "https://\(host)/")!
+        let fixture = ModelFixture()
+        VoiceDownloadStubProtocol.register(host: host, routes: fixture.routes(acousticResponse: .hold))
+        defer { VoiceDownloadStubProtocol.unregister(host: host) }
 
-        let syavData = Data("reconnect-syav".utf8)
-        let syadData = Data(repeating: 0x33, count: 2048)
-        let manifestData = makeManifest(files: [("voice.syav", syavData), ("mandarin.syad", syadData)])
+        let staging = try makeTempStaging()
+        defer { try? FileManager.default.removeItem(at: staging) }
 
-        let syadStarted = AsyncGate()
-        let releaseSyad = AsyncGate()
-        VoiceFixtureProtocol.setHandler { request in
-            switch request.url?.lastPathComponent ?? "" {
-            case "manifest.json": return .data(manifestData)
-            case "LICENSE": return .data(Data("AGPL-3.0-only".utf8))
-            case "voice.syav": return .data(syavData)
-            case "mandarin.syad":
-                syadStarted.open()
-                releaseSyad.waitBlocking(timeout: 5)
-                return .data(syadData)
-            default: return .status(404)
-            }
-        }
+        let sessionBox = OSAllocatedUnfairLock<URLSession?>(initialState: nil)
+        let firstCoordinator = VoiceModelDownloadCoordinator(
+            sessionFactory: { delegate, queue in
+                let config = URLSessionConfiguration.ephemeral
+                config.protocolClasses = [VoiceDownloadStubProtocol.self]
+                let session = URLSession(configuration: config, delegate: delegate, delegateQueue: queue)
+                sessionBox.withLock { $0 = session }
+                return session
+            },
+            metadataConfiguration: { allowExpensive in
+                let config = URLSessionConfiguration.ephemeral
+                config.allowsExpensiveNetworkAccess = allowExpensive
+                config.protocolClasses = [VoiceDownloadStubProtocol.self]
+                return config
+            })
+        defer { firstCoordinator.invalidate() }
+        firstCoordinator.configure(stagingDirectory: staging) { _ in }
 
-        let coordinator = makeCoordinator()
-        defer {
-            releaseSyad.open()
-            coordinator.invalidate()
-        }
+        try await firstCoordinator.start(in: staging, baseURL: baseURL, allowExpensiveNetwork: false)
+        let firstSession = try #require(sessionBox.withLock { $0 })
+        let runningTasks = await firstSession.allTasks
+        #expect(runningTasks.count == 1)
 
-        let events = EventCollector()
-        coordinator.configure(stagingDirectory: stagingDir, baseURL: VoiceFixtureProtocol.baseURL) { event in
-            events.record(event)
-        }
-        coordinator.startOrResume(in: stagingDir, baseURL: VoiceFixtureProtocol.baseURL)
-        await syadStarted.wait()
+        // Simulate app relaunch with a brand-new coordinator and URLSession object that inherits
+        // the still-running background download task from nsurlsessiond.
+        let secondSessionBox = OSAllocatedUnfairLock<URLSession?>(initialState: nil)
+        let secondCollector = EventCollector()
+        let secondCoordinator = VoiceModelDownloadCoordinator(
+            sessionFactory: { delegate, queue in
+                let config = URLSessionConfiguration.ephemeral
+                config.protocolClasses = [VoiceDownloadStubProtocol.self]
+                let session = URLSession(configuration: config, delegate: delegate, delegateQueue: queue)
+                secondSessionBox.withLock { $0 = session }
+                return session
+            },
+            pendingTasks: { _ in runningTasks })
+        defer { secondCoordinator.invalidate() }
+        secondCoordinator.configure(stagingDirectory: staging) { secondCollector.record($0) }
 
-        // Simulate app relaunch: wipe in-memory transfer state and reconnect pending session tasks.
-        coordinator.simulateRelaunchResetForTesting()
-        events.clear()
-        await coordinator.reconnectPendingTasks()
+        await secondCoordinator.reconnect()
 
-        let sawProgress = events.snapshot().contains { event in
-            if case .progress(let value) = event {
-                return value.totalBytes == Int64(syavData.count + syadData.count)
-            }
-            return false
-        }
-        #expect(sawProgress)
-
-        releaseSyad.open()
-        let terminal = await events.waitForTerminal()
-        guard case .readyToPromote = terminal else {
-            Issue.record("Expected reconnected task to finish with readyToPromote, got \(String(describing: terminal))")
-            return
-        }
-        #expect(try Data(contentsOf: stagingDir.appendingPathComponent("mandarin.syad")) == syadData)
+        let secondSession = try #require(secondSessionBox.withLock { $0 })
+        #expect(firstSession !== secondSession)
+        #expect(secondCollector.progress.last?.totalBytes == fixture.totalBytes)
+        #expect((secondCollector.progress.last?.downloadedBytes ?? 0) >= fixture.smallBytes)
+        #expect(secondCollector.readyCount == 0)
+        #expect(secondCollector.failures.isEmpty)
     }
 
-    @Test func relaunchAfterKillBeforePromotionEmitsReadyToPromote() async throws {
-        let stagingDir = makeTempDir("voice-dl-relaunch-promote")
-        defer { try? FileManager.default.removeItem(at: stagingDir) }
+    @Test func finishReportedTwiceEmitsReadyOnlyOnce() async throws {
+        let host = "\(UUID().uuidString.lowercased()).test"
+        let baseURL = URL(string: "https://\(host)/")!
+        let fixture = ModelFixture()
+        VoiceDownloadStubProtocol.register(host: host, routes: fixture.routes())
+        defer { VoiceDownloadStubProtocol.unregister(host: host) }
 
-        let syavData = Data("done-syav".utf8)
-        let syadData = Data("done-syad".utf8)
-        let manifestData = makeManifest(files: [("voice.syav", syavData), ("mandarin.syad", syadData)])
-        let staging = VoiceDownloadStaging(directory: stagingDir)
-        try staging.saveManifest(manifestData, allowExpensiveNetwork: false)
-        try Data("AGPL-3.0-only".utf8).write(to: stagingDir.appendingPathComponent("MODEL_LICENSE"))
-        try Data("NOTICE".utf8).write(to: stagingDir.appendingPathComponent("NOTICE"))
-        try syavData.write(to: stagingDir.appendingPathComponent("voice.syav"))
-        try syadData.write(to: stagingDir.appendingPathComponent("mandarin.syad"))
+        let staging = try makeTempStaging()
+        defer { try? FileManager.default.removeItem(at: staging) }
 
-        let coordinator = makeCoordinator()
-        defer { coordinator.invalidate() }
-        let events = EventCollector()
-        coordinator.configure(stagingDirectory: stagingDir, baseURL: VoiceFixtureProtocol.baseURL) { event in
-            events.record(event)
-        }
-        await coordinator.reconnectPendingTasks()
-
-        let sawReady = events.snapshot().contains { event in
-            if case .readyToPromote = event { return true }
-            return false
-        }
-        #expect(sawReady)
-    }
-
-    @Test func expensiveNetworkAccessIsDisallowedUnlessAgreed() async throws {
-        VoiceFixtureProtocol.reset()
-        let stagingDir1 = makeTempDir("voice-dl-wifi-only")
-        let stagingDir2 = makeTempDir("voice-dl-cellular-ok")
-        defer {
-            try? FileManager.default.removeItem(at: stagingDir1)
-            try? FileManager.default.removeItem(at: stagingDir2)
-        }
-
-        let syavData = Data("net-syav".utf8)
-        let syadData = Data("net-syad".utf8)
-        let manifestData = makeManifest(files: [("voice.syav", syavData), ("mandarin.syad", syadData)])
-        VoiceFixtureProtocol.setHandler { request in
-            switch request.url?.lastPathComponent ?? "" {
-            case "manifest.json": return .data(manifestData)
-            case "LICENSE": return .data(Data("AGPL-3.0-only".utf8))
-            case "voice.syav": return .data(syavData)
-            case "mandarin.syad": return .data(syadData)
-            default: return .status(404)
-            }
-        }
-
-        let wifiCoordinator = makeCoordinator()
-        defer { wifiCoordinator.invalidate() }
-        _ = await runUntilTerminal(
-            coordinator: wifiCoordinator, stagingDir: stagingDir1, allowExpensiveNetwork: false)
-        let wifiSyadRequest = VoiceFixtureProtocol.recordedRequests.last {
-            $0.url?.lastPathComponent == "mandarin.syad"
-        }
-        #expect(wifiSyadRequest?.allowsExpensiveNetworkAccess == false)
-
-        VoiceFixtureProtocol.clearRequestedPaths()
-        let cellularCoordinator = makeCoordinator()
-        defer { cellularCoordinator.invalidate() }
-        _ = await runUntilTerminal(
-            coordinator: cellularCoordinator, stagingDir: stagingDir2, allowExpensiveNetwork: true)
-        let cellularSyadRequest = VoiceFixtureProtocol.recordedRequests.last {
-            $0.url?.lastPathComponent == "mandarin.syad"
-        }
-        #expect(cellularSyadRequest?.allowsExpensiveNetworkAccess == true)
-    }
-
-    @Test func unsafeRedirectAndCorruptChecksumAreRejectedWithoutRemovingVerifiedFiles() async throws {
-        VoiceFixtureProtocol.reset()
-        let stagingDir = makeTempDir("voice-dl-security")
-        defer { try? FileManager.default.removeItem(at: stagingDir) }
-
-        let syavData = Data("valid-syav".utf8)
-        let syadData = Data("expected-syad-bytes".utf8)
-        let manifestData = makeManifest(files: [
-            ("voice.syav", syavData),
-            ("mandarin.syad", syadData),
-        ])
-
-        // Case 1: Unsafe HTTP redirect for mandarin.syad.
-        VoiceFixtureProtocol.setHandler { request in
-            switch request.url?.lastPathComponent ?? "" {
-            case "manifest.json": return .data(manifestData)
-            case "LICENSE": return .data(Data("AGPL-3.0-only".utf8))
-            case "voice.syav": return .data(syavData)
-            case "mandarin.syad": return .redirect("http://insecure.example/mandarin.syad")
-            default: return .status(404)
-            }
-        }
-
-        let coordinator1 = makeCoordinator()
-        defer { coordinator1.invalidate() }
-        let redirectResult = await runUntilTerminal(coordinator: coordinator1, stagingDir: stagingDir)
-        guard case .failed = redirectResult else {
-            Issue.record("Expected unsafe HTTP redirect to fail, got \(redirectResult)")
-            return
-        }
-        #expect(FileManager.default.fileExists(atPath: stagingDir.appendingPathComponent("voice.syav").path))
-        #expect(!FileManager.default.fileExists(atPath: stagingDir.appendingPathComponent("mandarin.syad").path))
-
-        // Case 2: Corrupt payload with same byte length but wrong SHA-256.
-        let corruptSyad = Data(repeating: 0xFF, count: syadData.count)
-        VoiceFixtureProtocol.setHandler { request in
-            switch request.url?.lastPathComponent ?? "" {
-            case "manifest.json": return .data(manifestData)
-            case "mandarin.syad": return .data(corruptSyad)
-            default: return .status(500)
-            }
-        }
-
-        let coordinator2 = makeCoordinator()
-        defer { coordinator2.invalidate() }
-        let checksumResult = await runUntilTerminal(coordinator: coordinator2, stagingDir: stagingDir)
-        guard case .failed = checksumResult else {
-            Issue.record("Expected SHA-256 mismatch to fail, got \(checksumResult)")
-            return
-        }
-        #expect(FileManager.default.fileExists(atPath: stagingDir.appendingPathComponent("voice.syav").path))
-        #expect(!FileManager.default.fileExists(atPath: stagingDir.appendingPathComponent("mandarin.syad").path))
-    }
-
-    @Test func cancelWithDiscardStagingRemovesAllStagedFiles() throws {
-        let stagingDir = makeTempDir("voice-dl-discard")
-        defer { try? FileManager.default.removeItem(at: stagingDir) }
-
-        let syavData = Data("partial-syav".utf8)
-        let syadData = Data("partial-syad".utf8)
-        let manifestData = makeManifest(files: [
-            ("voice.syav", syavData),
-            ("mandarin.syad", syadData),
-        ])
-        let staging = VoiceDownloadStaging(directory: stagingDir)
-        try staging.saveManifest(manifestData, allowExpensiveNetwork: false)
-        try syavData.write(to: stagingDir.appendingPathComponent("voice.syav"))
-        try staging.saveResumeData(try makeResumeData(bytesReceived: 5))
-
+        let sessionBox = OSAllocatedUnfairLock<URLSession?>(initialState: nil)
+        let collector = EventCollector()
         let coordinator = VoiceModelDownloadCoordinator(
-            makeSessionConfiguration: { .ephemeral },
-            makeMetadataConfiguration: { .ephemeral })
+            sessionFactory: { delegate, queue in
+                let config = URLSessionConfiguration.ephemeral
+                config.protocolClasses = [VoiceDownloadStubProtocol.self]
+                let session = URLSession(configuration: config, delegate: delegate, delegateQueue: queue)
+                sessionBox.withLock { $0 = session }
+                return session
+            },
+            metadataConfiguration: { allowExpensive in
+                let config = URLSessionConfiguration.ephemeral
+                config.allowsExpensiveNetworkAccess = allowExpensive
+                config.protocolClasses = [VoiceDownloadStubProtocol.self]
+                return config
+            })
         defer { coordinator.invalidate() }
+        coordinator.configure(stagingDirectory: staging) { collector.record($0) }
 
-        let discardedFlag = OSAllocatedUnfairLock(initialState: false)
-        coordinator.configure(stagingDirectory: stagingDir) { event in
-            if case .cancelled(let discarded) = event {
-                discardedFlag.withLock { $0 = discarded }
-            }
-        }
-        coordinator.cancel(discardStaging: true)
+        try await coordinator.start(in: staging, baseURL: baseURL, allowExpensiveNetwork: false)
+        await collector.waitForTerminal()
+        #expect(collector.readyCount == 1)
+        #expect(collector.failures.isEmpty)
 
-        #expect(discardedFlag.withLock { $0 } == true)
-        #expect(!FileManager.default.fileExists(atPath: stagingDir.path))
+        // Report a second finish via delegate callback AND via reconnect() while staging still exists.
+        let session = try #require(sessionBox.withLock { $0 })
+        let duplicateFile = staging.appendingPathComponent("duplicate.tmp")
+        try fixture.acoustic.write(to: duplicateFile)
+        let duplicateTask = session.downloadTask(with: baseURL.appendingPathComponent("mandarin.syad"))
+        duplicateTask.taskDescription =
+            "\(fixture.acoustic.count):\(ModelFixture.sha256(fixture.acoustic)):\(fixture.smallBytes)"
+        coordinator.urlSession(session, downloadTask: duplicateTask, didFinishDownloadingTo: duplicateFile)
+        await coordinator.reconnect()
+
+        #expect(collector.readyCount == 1)
+        #expect(collector.failures.isEmpty)
+        #expect(try Data(contentsOf: staging.appendingPathComponent("mandarin.syad")) == fixture.acoustic)
+
+        // Fresh coordinator after relaunch before promotion also emits .readyToPromote only once.
+        let relaunchedCollector = EventCollector()
+        let relaunched = makeCoordinator()
+        defer { relaunched.invalidate() }
+        relaunched.configure(stagingDirectory: staging) { relaunchedCollector.record($0) }
+        await relaunched.reconnect()
+        await relaunched.reconnect()
+
+        #expect(relaunchedCollector.readyCount == 1)
+        #expect(relaunchedCollector.failures.isEmpty)
     }
-
-    // MARK: - Helpers
-
-    private func makeTempDir(_ prefix: String) -> URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent(
-            "\(prefix)-\(UUID().uuidString)", isDirectory: true)
-    }
-
-    private func makeCoordinator() -> VoiceModelDownloadCoordinator {
-        VoiceModelDownloadCoordinator(
-            makeSessionConfiguration: { VoiceFixtureProtocol.configuration() },
-            makeMetadataConfiguration: { VoiceFixtureProtocol.configuration() })
-    }
-
-    private func makeResumeData(bytesReceived: Int64) throws -> Data {
-        try PropertyListSerialization.data(
-            fromPropertyList: ["NSURLSessionResumeBytesReceived": NSNumber(value: bytesReceived)],
-            format: .xml,
-            options: 0)
-    }
-
-    private func runUntilTerminal(
-        coordinator: VoiceModelDownloadCoordinator,
-        stagingDir: URL,
-        allowExpensiveNetwork: Bool = false
-    ) async -> VoiceModelDownloadCoordinator.Event {
-        await withCheckedContinuation { continuation in
-            let resumed = OSAllocatedUnfairLock(initialState: false)
-            coordinator.configure(stagingDirectory: stagingDir, baseURL: VoiceFixtureProtocol.baseURL) { event in
-                switch event {
-                case .readyToPromote, .paused, .cancelled, .failed:
-                    let shouldResume = resumed.withLock { done -> Bool in
-                        guard !done else { return false }
-                        done = true
-                        return true
-                    }
-                    if shouldResume {
-                        continuation.resume(returning: event)
-                    }
-                case .progress:
-                    break
-                }
-            }
-            coordinator.startOrResume(
-                in: stagingDir,
-                baseURL: VoiceFixtureProtocol.baseURL,
-                allowExpensiveNetwork: allowExpensiveNetwork)
-        }
-    }
-
-    private func makeManifest(files: [(String, Data)]) -> Data {
-        var entries: [String] = []
-        for (name, data) in files {
-            let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            entries.append("\"\(name)\": {\"bytes\": \(data.count), \"sha256\": \"\(digest)\"}")
-        }
-        let json = """
-            {
-              "format_version": 1,
-              "license": "AGPL-3.0-only",
-              "files": {
-                \(entries.joined(separator: ",\n    "))
-              }
-            }
-            """
-        return Data(json.utf8)
-    }
-}
-
-private final class AsyncGate: @unchecked Sendable {
-    private let semaphore = DispatchSemaphore(value: 0)
-    private let opened = OSAllocatedUnfairLock(initialState: false)
-
-    func open() {
-        let shouldSignal = opened.withLock { state -> Bool in
-            guard !state else { return false }
-            state = true
-            return true
-        }
-        if shouldSignal {
-            semaphore.signal()
-        }
-    }
-
-    func waitBlocking(timeout seconds: TimeInterval) {
-        if opened.withLock({ $0 }) { return }
-        _ = semaphore.wait(timeout: .now() + seconds)
-    }
-
-    func wait() async {
-        if opened.withLock({ $0 }) { return }
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            DispatchQueue.global().async {
-                self.waitBlocking(timeout: 5)
-                continuation.resume()
-            }
-        }
-    }
-}
-
-private final class EventCollector: Sendable {
-    private struct Storage {
-        var events: [VoiceModelDownloadCoordinator.Event] = []
-        var terminal: VoiceModelDownloadCoordinator.Event?
-        var waiter: CheckedContinuation<VoiceModelDownloadCoordinator.Event?, Never>?
-    }
-
-    private let storage = OSAllocatedUnfairLock(initialState: Storage())
-
-    func record(_ event: VoiceModelDownloadCoordinator.Event) {
-        let waiter = storage.withLock { state -> CheckedContinuation<VoiceModelDownloadCoordinator.Event?, Never>? in
-            state.events.append(event)
-            switch event {
-            case .readyToPromote, .paused, .cancelled, .failed:
-                state.terminal = event
-                let current = state.waiter
-                state.waiter = nil
-                return current
-            case .progress:
-                return nil
-            }
-        }
-        waiter?.resume(returning: event)
-    }
-
-    func clear() {
-        storage.withLock {
-            $0.events.removeAll()
-            $0.terminal = nil
-        }
-    }
-
-    func snapshot() -> [VoiceModelDownloadCoordinator.Event] {
-        storage.withLock { $0.events }
-    }
-
-    func waitForTerminal() async -> VoiceModelDownloadCoordinator.Event? {
-        await withCheckedContinuation { continuation in
-            let existing = storage.withLock { state -> VoiceModelDownloadCoordinator.Event? in
-                if let terminal = state.terminal {
-                    return terminal
-                }
-                state.waiter = continuation
-                return nil
-            }
-            if let existing {
-                continuation.resume(returning: existing)
-            }
-        }
-    }
-}
-
-private final class VoiceFixtureProtocol: URLProtocol, @unchecked Sendable {
-    enum Action: Sendable {
-        case data(Data)
-        case status(Int)
-        case redirect(String)
-        case error(NSError)
-    }
-
-    private struct Shared {
-        var handler: (@Sendable (URLRequest) -> Action)?
-        var requestedPaths: [String] = []
-        var recordedRequests: [URLRequest] = []
-    }
-
-    static let baseURL = URL(string: "https://voice-fixture.test/")!
-    private static let shared = OSAllocatedUnfairLock(initialState: Shared())
-
-    static var requestedPaths: [String] {
-        shared.withLock { $0.requestedPaths }
-    }
-
-    static var recordedRequests: [URLRequest] {
-        shared.withLock { $0.recordedRequests }
-    }
-
-    static func reset() {
-        shared.withLock { $0 = Shared() }
-    }
-
-    static func clearRequestedPaths() {
-        shared.withLock {
-            $0.requestedPaths.removeAll()
-            $0.recordedRequests.removeAll()
-        }
-    }
-
-    static func setHandler(_ handler: @escaping @Sendable (URLRequest) -> Action) {
-        shared.withLock { $0.handler = handler }
-    }
-
-    static func configuration() -> URLSessionConfiguration {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [VoiceFixtureProtocol.self]
-        return configuration
-    }
-
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-    override func startLoading() {
-        guard let url = request.url else {
-            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
-            return
-        }
-        let handler = Self.shared.withLock { state -> (@Sendable (URLRequest) -> Action)? in
-            state.requestedPaths.append(url.path)
-            state.recordedRequests.append(request)
-            return state.handler
-        }
-        guard let action = handler?(request) else {
-            client?.urlProtocol(self, didFailWithError: URLError(.resourceUnavailable))
-            return
-        }
-        switch action {
-        case .data(let data):
-            let response = HTTPURLResponse(
-                url: url, statusCode: 200, httpVersion: "HTTP/1.1",
-                headerFields: ["Content-Length": "\(data.count)"])!
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: data)
-            client?.urlProtocolDidFinishLoading(self)
-        case .status(let code):
-            let response = HTTPURLResponse(
-                url: url, statusCode: code, httpVersion: "HTTP/1.1", headerFields: nil)!
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocolDidFinishLoading(self)
-        case .redirect(let location):
-            let target = URL(string: location)!
-            let response = HTTPURLResponse(
-                url: url, statusCode: 302, httpVersion: "HTTP/1.1",
-                headerFields: ["Location": location])!
-            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
-        case .error(let error):
-            client?.urlProtocol(self, didFailWithError: error)
-        }
-    }
-
-    override func stopLoading() {}
 }

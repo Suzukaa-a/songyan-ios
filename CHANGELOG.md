@@ -25,7 +25,7 @@
 
 ### 改进
 
-- 语音模型下载支持在后台继续，中途退出或切换应用后可以接着下载，不会从头开始。
+- 语音模型下载支持在后台继续，切换应用或锁屏时无需保持前台。
 - 语言模型或语法模型无法加载时，设置页会说明原因并提供重试、重新下载或重新导入。
 - 默认键盘换了新外观。
 - 键盘弹出更快，占用的内存更少。
@@ -87,7 +87,7 @@
 
 ### Improved
 
-- Voice model downloads can continue in the background and resume where they left off after leaving or relaunching the app.
+- Voice model downloads can continue in the background without keeping the app open or the screen awake.
 - When a language or grammar model fails to load, Settings explains why and offers Retry, Download again, or Import again.
 - The default keyboard has a new look.
 - The keyboard opens faster and uses less memory.
