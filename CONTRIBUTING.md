@@ -33,7 +33,8 @@ Run the gate that matches your change. CI runs `make lint`, `make fast` and an u
 | `make fast` (or `make test`) | structure tests, Swift package tests, offline iOS probes | before every pull request |
 | `make lint` | `swift-format lint --strict`, `shellcheck`, `ruff check` on tracked files | before every pull request; `make format` fixes most findings |
 | `make structure` | only `Tests/ProjectStructure` | project file, identity, documentation or Info.plist changes |
-| `make extended` | `fast` plus native harnesses and unsigned Debug simulator and device builds | engine bridge, T9, grammar or build changes; native harnesses need a macOS engine prefix from `Tools/BuildRime` (see `NATIVE_ENGINE_ROOT` in [ci.sh](Tools/CI/ci.sh)) |
+| `make rimebridge-tests` | `RimeBridgeTests` in an arm64 iOS Simulator (`xcodebuild test`) | `Packages/RimeBridge` or engine bridge changes |
+| `make extended` | `fast` plus native harnesses, unsigned Debug simulator and device builds, and simulator XCTest suites (`script-tests`, `rimebridge-tests`) | engine bridge, T9, grammar or build changes; native harnesses need a macOS engine prefix from `Tools/BuildRime` (see `NATIVE_ENGINE_ROOT` in [ci.sh](Tools/CI/ci.sh)) |
 | `make release` | `extended` plus the installed-engine check and Release builds | release candidates |
 
 If you cannot run a gate, say so in the pull request and list what remains unverified.

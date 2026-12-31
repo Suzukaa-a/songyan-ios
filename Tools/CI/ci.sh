@@ -78,8 +78,9 @@ extended() {
   "${SCRIPT_DIR}/scripts/build-app.sh" Debug simulator
   "${SCRIPT_DIR}/scripts/build-app.sh" Debug device
   check_device_app Debug
-  # The shared script cases run in a simulator through XCTest; fast stays offline.
+  # Simulator-backed XCTest suites stay out of fast so fast remains offline.
   "${SCRIPT_DIR}/scripts/script-tests.sh"
+  "${SCRIPT_DIR}/scripts/rimebridge-tests.sh"
 }
 
 # The unsigned device product is what ships; a simulator slice or a missing script engine would
