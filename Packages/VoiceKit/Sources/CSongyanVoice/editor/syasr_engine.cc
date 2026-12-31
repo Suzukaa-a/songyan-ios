@@ -4031,75 +4031,61 @@ void rebuild_hotword_trie(syasr_session& s, const std::string& csv) {
   }
 }
 
-std::string decode_from_audio_end(
-    syasr_session& s,
-    syasr_mode_t mode,
-    size_t max_new_tokens = 160,
-    std::vector<int32_t>* out_gen_ids = nullptr,
-    std::vector<ArgmaxTop3>* out_top3_list = nullptr) {
-  const auto& m = *s.model;
-  const size_t dd = m.hdr.dec_dim;
-  // KV-cache pointer rollback to immediately after <audio_end>!
-  s.kv_len = s.audio_end_kv_pos;
+constexpr size_t kSpecBlock = 12; // Verify up to 12 draft tokens in ONE batched weight read
 
-  constexpr size_t kSpecBlock = 12; // Verify up to 12 draft tokens in ONE batched weight read
-  std::vector<int32_t> gen_ids;
-  gen_ids.reserve(max_new_tokens);
-  std::vector<ArgmaxTop3> gen_top3;
-  if (out_top3_list) gen_top3.reserve(max_new_tokens);
-  const bool use_trie = (s.hotword_trie.size() > 1);
-  std::vector<int32_t> trie_states = {0};
-
-  int32_t curr_tok = (mode == SYASR_MODE_VERBATIM) ? kTokVerbatim : kTokSmooth;
-  size_t draft_cursor = 0;
-  // Prefer the previous real-decoder preview prefix as speculative draft (~95%+ acceptance!)
-  // over raw Aux-CTC, falling back to Aux-CTC on the very first pass.
-  std::vector<int32_t> spec_draft;
-  if (s.last_preview_ids.size() > 1) {
-    spec_draft.assign(s.last_preview_ids.begin(), s.last_preview_ids.end() - 1);
-  } else {
-    spec_draft = s.last_ctc_draft;
+bool check_repeat_guard(std::vector<int32_t>& ids) {
+  const size_t n = ids.size();
+  // Catch runaway decoder loops while preserving genuine 3x human stutters (e.g. "我我我..."):
+  //   - span == 1 requires 5 consecutive identical tokens (avoids aborting 3x stutters!)
+  //   - span == 2..6 requires 3 consecutive repeated spans.
+  if (n >= 5 && ids[n - 1] == ids[n - 2] && ids[n - 1] == ids[n - 3] &&
+      ids[n - 1] == ids[n - 4] && ids[n - 1] == ids[n - 5]) {
+    ids.resize(n - 4);
+    return true;
   }
-  const auto& draft = spec_draft;
-  std::vector<float> emb_batch((kSpecBlock + 1) * dd);
-  std::vector<float> normed_batch((kSpecBlock + 1) * dd);
-
-  auto hit_repeat_guard = [&]() -> bool {
-    const size_t n = gen_ids.size();
-    // Catch runaway decoder loops while preserving genuine 3x human stutters (e.g. "我我我..."):
-    //   - span == 1 requires 5 consecutive identical tokens (avoids aborting 3x stutters!)
-    //   - span == 2..6 requires 3 consecutive repeated spans.
-    if (n >= 5 && gen_ids[n - 1] == gen_ids[n - 2] && gen_ids[n - 1] == gen_ids[n - 3] &&
-        gen_ids[n - 1] == gen_ids[n - 4] && gen_ids[n - 1] == gen_ids[n - 5]) {
-      gen_ids.resize(n - 4);
-      return true;
-    }
-    for (size_t span = 2; span <= 6; ++span) {
-      if (n >= span * 3) {
-        bool match = true;
-        for (size_t j = 0; j < span; ++j) {
-          const int32_t a = gen_ids[n - span + j];
-          if (a != gen_ids[n - 2 * span + j] || a != gen_ids[n - 3 * span + j]) {
-            match = false;
-            break;
-          }
-        }
-        if (match) {
-          gen_ids.resize(n - 2 * span);
-          return true;
+  for (size_t span = 2; span <= 6; ++span) {
+    if (n >= span * 3) {
+      bool match = true;
+      for (size_t j = 0; j < span; ++j) {
+        const int32_t a = ids[n - span + j];
+        if (a != ids[n - 2 * span + j] || a != ids[n - 3 * span + j]) {
+          match = false;
+          break;
         }
       }
+      if (match) {
+        ids.resize(n - 2 * span);
+        return true;
+      }
     }
-    return false;
-  };
+  }
+  return false;
+}
 
-  while (gen_ids.size() < max_new_tokens && s.kv_len < syasr_model::kMaxSeq - 1) {
+void run_speculative_decode_loop(
+    syasr_session& s,
+    const std::vector<int32_t>& draft,
+    size_t draft_cursor,
+    int32_t curr_tok,
+    size_t max_tokens,
+    bool use_trie,
+    std::vector<int32_t>& trie_states,
+    std::vector<int32_t>& out_ids,
+    std::vector<float>& emb_batch,
+    std::vector<float>& normed_batch,
+    std::vector<ArgmaxTop3>* out_top3 = nullptr,
+    float* accum_logprob = nullptr) {
+  const auto& m = *s.model;
+  const size_t dd = m.hdr.dec_dim;
+  const bool need_top3 = (out_top3 != nullptr || accum_logprob != nullptr || use_trie);
+
+  while (out_ids.size() < max_tokens && s.kv_len < syasr_model::kMaxSeq - 1) {
     // Self-Speculative CTC Verification (INTERSPEECH 2026, arXiv:2603.11243):
     // Verify up to kSpecBlock CTC draft tokens in parallel; mathematically 100% lossless greedy!
     const size_t avail_kv = syasr_model::kMaxSeq - 1 - s.kv_len;
     const size_t k_draft =
         (draft_cursor < draft.size() && avail_kv > 1)
-            ? std::min({kSpecBlock, draft.size() - draft_cursor, avail_kv - 1, max_new_tokens - gen_ids.size()})
+            ? std::min({kSpecBlock, draft.size() - draft_cursor, avail_kv - 1, max_tokens - out_ids.size()})
             : 0;
 
     if (k_draft > 0) {
@@ -4120,7 +4106,7 @@ std::string decode_from_audio_end(
           B,
           spec_preds.data(),
           *s.pool,
-          (out_top3_list || use_trie) ? spec_top3.data() : nullptr);
+          need_top3 ? spec_top3.data() : nullptr);
 
       bool done = false;
       bool all_matched = true;
@@ -4131,11 +4117,12 @@ std::string decode_from_audio_end(
           all_matched = false;
           break;
         }
-        gen_ids.push_back(pred);
-        if (out_top3_list) gen_top3.push_back(spec_top3[i]);
+        out_ids.push_back(pred);
+        if (out_top3) out_top3->push_back(spec_top3[i]);
+        if (accum_logprob) *accum_logprob += step_logprob_top3(spec_top3[i], pred);
         if (use_trie) advance_trie_states(s, trie_states, pred);
-        if (gen_ids.size() >= max_new_tokens || hit_repeat_guard()) {
-          if (out_top3_list && gen_top3.size() > gen_ids.size()) gen_top3.resize(gen_ids.size());
+        if (out_ids.size() >= max_tokens || check_repeat_guard(out_ids)) {
+          if (out_top3 && out_top3->size() > out_ids.size()) out_top3->resize(out_ids.size());
           done = true;
           all_matched = false;
           break;
@@ -4164,11 +4151,12 @@ std::string decode_from_audio_end(
         // Bonus token from position k_draft for FREE (k_draft + 1 tokens in ONE weight read!)
         const int32_t bonus = use_trie ? apply_trie_shallow_fusion(s, trie_states, spec_top3[k_draft]) : spec_preds[k_draft];
         if (bonus == kTokEos || bonus == kTokPad) break;
-        gen_ids.push_back(bonus);
-        if (out_top3_list) gen_top3.push_back(spec_top3[k_draft]);
+        out_ids.push_back(bonus);
+        if (out_top3) out_top3->push_back(spec_top3[k_draft]);
+        if (accum_logprob) *accum_logprob += step_logprob_top3(spec_top3[k_draft], bonus);
         if (use_trie) advance_trie_states(s, trie_states, bonus);
-        if (hit_repeat_guard()) {
-          if (out_top3_list && gen_top3.size() > gen_ids.size()) gen_top3.resize(gen_ids.size());
+        if (check_repeat_guard(out_ids)) {
+          if (out_top3 && out_top3->size() > out_ids.size()) out_top3->resize(out_ids.size());
           break;
         }
         curr_tok = bonus;
@@ -4180,19 +4168,66 @@ std::string decode_from_audio_end(
       decoder_step(s, emb_batch.data(), normed_batch.data());
       ArgmaxTop3 t3{};
       const int32_t raw_pred = argmax_q8_row(
-          m.weights.embed_tokens, normed_batch.data(), *s.pool, (out_top3_list || use_trie) ? &t3 : nullptr);
+          m.weights.embed_tokens, normed_batch.data(), *s.pool, need_top3 ? &t3 : nullptr);
       const int32_t pred = use_trie ? apply_trie_shallow_fusion(s, trie_states, t3) : raw_pred;
       if (pred == kTokEos || pred == kTokPad) break;
-      gen_ids.push_back(pred);
-      if (out_top3_list) gen_top3.push_back(t3);
+      out_ids.push_back(pred);
+      if (out_top3) out_top3->push_back(t3);
+      if (accum_logprob) *accum_logprob += step_logprob_top3(t3, pred);
       if (use_trie) advance_trie_states(s, trie_states, pred);
-      if (hit_repeat_guard()) {
-        if (out_top3_list && gen_top3.size() > gen_ids.size()) gen_top3.resize(gen_ids.size());
+      if (check_repeat_guard(out_ids)) {
+        if (out_top3 && out_top3->size() > out_ids.size()) out_top3->resize(out_ids.size());
         break;
       }
       curr_tok = pred;
     }
   }
+}
+
+std::string decode_from_audio_end(
+    syasr_session& s,
+    syasr_mode_t mode,
+    size_t max_new_tokens = 160,
+    std::vector<int32_t>* out_gen_ids = nullptr,
+    std::vector<ArgmaxTop3>* out_top3_list = nullptr) {
+  const auto& m = *s.model;
+  const size_t dd = m.hdr.dec_dim;
+  // KV-cache pointer rollback to immediately after <audio_end>!
+  s.kv_len = s.audio_end_kv_pos;
+
+  std::vector<int32_t> gen_ids;
+  gen_ids.reserve(max_new_tokens);
+  std::vector<ArgmaxTop3> gen_top3;
+  if (out_top3_list) gen_top3.reserve(max_new_tokens);
+  const bool use_trie = (s.hotword_trie.size() > 1);
+  std::vector<int32_t> trie_states = {0};
+
+  const int32_t curr_tok = (mode == SYASR_MODE_VERBATIM) ? kTokVerbatim : kTokSmooth;
+  // Prefer the previous real-decoder preview prefix as speculative draft (~95%+ acceptance!)
+  // over raw Aux-CTC, falling back to Aux-CTC on the very first pass.
+  std::vector<int32_t> spec_draft;
+  if (s.last_preview_ids.size() > 1) {
+    spec_draft.assign(s.last_preview_ids.begin(), s.last_preview_ids.end() - 1);
+  } else {
+    spec_draft = s.last_ctc_draft;
+  }
+  std::vector<float> emb_batch((kSpecBlock + 1) * dd);
+  std::vector<float> normed_batch((kSpecBlock + 1) * dd);
+
+  run_speculative_decode_loop(
+      s,
+      spec_draft,
+      /*draft_cursor=*/0,
+      curr_tok,
+      max_new_tokens,
+      use_trie,
+      trie_states,
+      gen_ids,
+      emb_batch,
+      normed_batch,
+      out_top3_list ? &gen_top3 : nullptr,
+      /*accum_logprob=*/nullptr);
+
   if (out_gen_ids) *out_gen_ids = gen_ids;
   if (out_top3_list) *out_top3_list = std::move(gen_top3);
   return m.tokenizer.decode_ids(gen_ids, /*skip_special=*/true);
@@ -4284,7 +4319,6 @@ void collect_sparse_nbest(
   });
 
   const size_t dd = m.hdr.dec_dim;
-  constexpr size_t kSpecBlock = 12;
   const bool use_trie = (s.hotword_trie.size() > 1);
   const size_t fork_max_toks = std::min<size_t>(max_toks, N + 10);
   std::vector<float> emb_batch((kSpecBlock + 1) * dd);
@@ -4305,112 +4339,19 @@ void collect_sparse_nbest(
       for (int32_t id : fork_ids) advance_trie_states(s, trie_states, id);
     }
 
-    int32_t curr_tok = fk.alt_tok;
-    size_t draft_cursor = pos + 1;
-
-    auto hit_repeat = [&]() -> bool {
-      const size_t n = fork_ids.size();
-      if (n >= 5 && fork_ids[n - 1] == fork_ids[n - 2] && fork_ids[n - 1] == fork_ids[n - 3] &&
-          fork_ids[n - 1] == fork_ids[n - 4] && fork_ids[n - 1] == fork_ids[n - 5]) {
-        fork_ids.resize(n - 4);
-        return true;
-      }
-      for (size_t span = 2; span <= 6; ++span) {
-        if (n >= span * 3) {
-          bool match = true;
-          for (size_t j = 0; j < span; ++j) {
-            const int32_t a = fork_ids[n - span + j];
-            if (a != fork_ids[n - 2 * span + j] || a != fork_ids[n - 3 * span + j]) {
-              match = false;
-              break;
-            }
-          }
-          if (match) {
-            fork_ids.resize(n - 2 * span);
-            return true;
-          }
-        }
-      }
-      return false;
-    };
-
-    while (fork_ids.size() < fork_max_toks && s.kv_len < syasr_model::kMaxSeq - 1) {
-      const size_t avail_kv = syasr_model::kMaxSeq - 1 - s.kv_len;
-      const size_t k_draft =
-          (draft_cursor < N && avail_kv > 1)
-              ? std::min({kSpecBlock, N - draft_cursor, avail_kv - 1, fork_max_toks - fork_ids.size()})
-              : 0;
-      if (k_draft > 0) {
-        const size_t base_kv = s.kv_len;
-        const size_t B = k_draft + 1;
-        embed_lookup(m.weights.embed_tokens, curr_tok, emb_batch.data());
-        for (size_t i = 0; i < k_draft; ++i) {
-          embed_lookup(m.weights.embed_tokens, beam0_ids[draft_cursor + i], emb_batch.data() + (i + 1) * dd);
-        }
-        decoder_steps_batch(s, emb_batch.data(), B, normed_batch.data());
-        std::array<int32_t, kSpecBlock + 1> spec_preds{};
-        std::array<ArgmaxTop3, kSpecBlock + 1> spec_top3{};
-        argmax_q8_row_batch(m.weights.embed_tokens, normed_batch.data(), B, spec_preds.data(), *s.pool, spec_top3.data());
-
-        bool done = false;
-        bool all_matched = true;
-        for (size_t i = 0; i < k_draft; ++i) {
-          const int32_t pred = use_trie ? apply_trie_shallow_fusion(s, trie_states, spec_top3[i]) : spec_preds[i];
-          if (pred == kTokEos || pred == kTokPad) {
-            done = true;
-            all_matched = false;
-            break;
-          }
-          fork_ids.push_back(pred);
-          fork_lp += step_logprob_top3(spec_top3[i], pred);
-          if (use_trie) advance_trie_states(s, trie_states, pred);
-          if (fork_ids.size() >= fork_max_toks || hit_repeat()) {
-            done = true;
-            all_matched = false;
-            break;
-          }
-          if (pred != beam0_ids[draft_cursor + i]) {
-            s.kv_len = base_kv + i + 1;
-            curr_tok = pred;
-            size_t resync = draft_cursor + i + 1;
-            bool found = false;
-            for (size_t look = 1; look <= 4 && draft_cursor + i + look < N; ++look) {
-              if (beam0_ids[draft_cursor + i + look] == pred) {
-                resync = draft_cursor + i + look + 1;
-                found = true;
-                break;
-              }
-            }
-            draft_cursor = found ? resync : (draft_cursor + i + 1);
-            all_matched = false;
-            break;
-          }
-        }
-        if (done) break;
-        if (all_matched) {
-          const int32_t bonus = use_trie ? apply_trie_shallow_fusion(s, trie_states, spec_top3[k_draft]) : spec_preds[k_draft];
-          if (bonus == kTokEos || bonus == kTokPad) break;
-          fork_ids.push_back(bonus);
-          fork_lp += step_logprob_top3(spec_top3[k_draft], bonus);
-          if (use_trie) advance_trie_states(s, trie_states, bonus);
-          if (hit_repeat()) break;
-          curr_tok = bonus;
-          draft_cursor += k_draft;
-        }
-      } else {
-        embed_lookup(m.weights.embed_tokens, curr_tok, emb_batch.data());
-        decoder_step(s, emb_batch.data(), normed_batch.data());
-        ArgmaxTop3 t3{};
-        const int32_t raw_pred = argmax_q8_row(m.weights.embed_tokens, normed_batch.data(), *s.pool, &t3);
-        const int32_t pred = use_trie ? apply_trie_shallow_fusion(s, trie_states, t3) : raw_pred;
-        if (pred == kTokEos || pred == kTokPad) break;
-        fork_ids.push_back(pred);
-        fork_lp += step_logprob_top3(t3, pred);
-        if (use_trie) advance_trie_states(s, trie_states, pred);
-        if (hit_repeat()) break;
-        curr_tok = pred;
-      }
-    }
+    run_speculative_decode_loop(
+        s,
+        beam0_ids,
+        /*draft_cursor=*/pos + 1,
+        /*curr_tok=*/fk.alt_tok,
+        fork_max_toks,
+        use_trie,
+        trie_states,
+        fork_ids,
+        emb_batch,
+        normed_batch,
+        /*out_top3=*/nullptr,
+        &fork_lp);
 
     std::string raw_fork = m.tokenizer.decode_ids(fork_ids, /*skip_special=*/true);
     std::string emitted_fork =
