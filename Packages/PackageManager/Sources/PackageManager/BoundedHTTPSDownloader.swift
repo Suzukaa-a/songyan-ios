@@ -1,13 +1,9 @@
 import Foundation
 import os
 
-/// Shared bounded HTTPS file download delegate with redirect validation, dual byte caps,
+/// Shared bounded HTTPS file download entry point with redirect validation, dual byte caps,
 /// progress reporting, and cancellation propagation.
-///
-/// Supports both caller-supplied `URLSessionDownloadTask` creation (for `RecipeFileResource`
-/// stall resume on a shared `HTTPSResourceTransport`) and standalone ephemeral `URLSession`
-/// execution for `HostApp` callers.
-public final class BoundedHTTPSDownloader: NSObject, URLSessionDownloadDelegate, Sendable {
+public enum BoundedHTTPSDownloader {
     public enum Failure: Error, Sendable, Equatable {
         case unsafeRedirect
         case tooLarge
@@ -15,12 +11,58 @@ public final class BoundedHTTPSDownloader: NSObject, URLSessionDownloadDelegate,
         case incomplete
     }
 
+    static func standaloneConfiguration() -> URLSessionConfiguration {
+        .ephemeral
+    }
+
+    /// Standalone ephemeral `URLSession` download for callers that do not manage their own session.
+    /// Keeps `.ephemeral`'s system default (`waitsForConnectivity == false`) so offline requests fail immediately.
+    public static func download(
+        from url: URL,
+        to destination: URL,
+        maximumBytes: Int,
+        progress: @escaping @Sendable (Int64, Int64?) -> Void = { _, _ in }
+    ) async throws -> URLResponse {
+        try await download(
+            from: url,
+            to: destination,
+            maximumBytes: maximumBytes,
+            configuration: standaloneConfiguration(),
+            progress: progress)
+    }
+
+    /// Package-internal overload allowing offline `URLProtocol` testing via custom `URLSessionConfiguration`.
+    static func download(
+        from url: URL,
+        to destination: URL,
+        maximumBytes: Int,
+        configuration: URLSessionConfiguration,
+        progress: @escaping @Sendable (Int64, Int64?) -> Void = { _, _ in }
+    ) async throws -> URLResponse {
+        try Task.checkCancellation()
+        guard maximumBytes >= 0 else { throw Failure.tooLarge }
+        guard HTTPSResourceReader.isValidURL(url) else { throw Failure.unsafeRedirect }
+        let downloader = BoundedHTTPSDownloadDelegate(
+            destination: destination,
+            maximumBytes: maximumBytes,
+            progress: progress)
+        let session = URLSession(configuration: configuration, delegate: nil, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        return try await downloader.transfer {
+            session.downloadTask(with: url)
+        }
+    }
+}
+
+/// Package-internal `URLSessionDownloadDelegate` backing both `BoundedHTTPSDownloader.download`
+/// and `RecipeFileResource.download` (for stall resume on a shared `HTTPSResourceTransport`).
+final class BoundedHTTPSDownloadDelegate: NSObject, URLSessionDownloadDelegate, Sendable {
     private let destination: URL
     private let maximumBytes: Int
     private let progress: @Sendable (Int64, Int64?) -> Void
 
     private struct State {
-        var failure: Failure?
+        var failure: BoundedHTTPSDownloader.Failure?
         var cancelled = false
         var received: Int64 = 0
         var landed = false
@@ -31,12 +73,12 @@ public final class BoundedHTTPSDownloader: NSObject, URLSessionDownloadDelegate,
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     /// Structured failure recorded by the delegate, if any.
-    public var failure: Failure? { state.withLock { $0.failure } }
+    var failure: BoundedHTTPSDownloader.Failure? { state.withLock { $0.failure } }
 
     /// Bytes written to disk so far, including any bytes from a resumed download.
-    public var receivedBytes: Int64 { state.withLock { $0.received } }
+    var receivedBytes: Int64 { state.withLock { $0.received } }
 
-    public init(
+    init(
         destination: URL,
         maximumBytes: Int,
         progress: @escaping @Sendable (Int64, Int64?) -> Void = { _, _ in }
@@ -46,12 +88,12 @@ public final class BoundedHTTPSDownloader: NSObject, URLSessionDownloadDelegate,
         self.progress = progress
     }
 
-    private func fail(_ value: Failure) {
+    private func fail(_ value: BoundedHTTPSDownloader.Failure) {
         state.withLock { if $0.failure == nil { $0.failure = value } }
     }
 
     /// Runs a caller-supplied `URLSessionDownloadTask`, attaching `self` as `task.delegate`.
-    public func transfer(makeTask: () -> URLSessionDownloadTask) async throws -> URLResponse {
+    func transfer(makeTask: () -> URLSessionDownloadTask) async throws -> URLResponse {
         try await withTaskCancellationHandler(
             operation: {
                 try await withCheckedThrowingContinuation { continuation in
@@ -78,7 +120,7 @@ public final class BoundedHTTPSDownloader: NSObject, URLSessionDownloadDelegate,
             })
     }
 
-    public func cancel() {
+    func cancel() {
         let task = state.withLock { state in
             state.cancelled = true
             return state.task
@@ -86,47 +128,7 @@ public final class BoundedHTTPSDownloader: NSObject, URLSessionDownloadDelegate,
         task?.cancel()
     }
 
-    /// Standalone ephemeral `URLSession` download for callers that do not manage their own session.
-    public static func download(
-        from url: URL,
-        to destination: URL,
-        maximumBytes: Int,
-        waitsForConnectivity: Bool = true,
-        progress: @escaping @Sendable (Int64, Int64?) -> Void = { _, _ in }
-    ) async throws -> URLResponse {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.waitsForConnectivity = waitsForConnectivity
-        return try await download(
-            from: url,
-            to: destination,
-            maximumBytes: maximumBytes,
-            configuration: configuration,
-            progress: progress)
-    }
-
-    /// Package-internal overload allowing offline `URLProtocol` testing via custom `URLSessionConfiguration`.
-    static func download(
-        from url: URL,
-        to destination: URL,
-        maximumBytes: Int,
-        configuration: URLSessionConfiguration,
-        progress: @escaping @Sendable (Int64, Int64?) -> Void = { _, _ in }
-    ) async throws -> URLResponse {
-        try Task.checkCancellation()
-        guard maximumBytes >= 0 else { throw Failure.tooLarge }
-        guard HTTPSResourceReader.isValidURL(url) else { throw Failure.unsafeRedirect }
-        let downloader = BoundedHTTPSDownloader(
-            destination: destination,
-            maximumBytes: maximumBytes,
-            progress: progress)
-        let session = URLSession(configuration: configuration, delegate: nil, delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        return try await downloader.transfer {
-            session.downloadTask(with: url)
-        }
-    }
-
-    public func urlSession(
+    func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
         willPerformHTTPRedirection response: HTTPURLResponse,
@@ -144,7 +146,7 @@ public final class BoundedHTTPSDownloader: NSObject, URLSessionDownloadDelegate,
         completionHandler(request)
     }
 
-    public func urlSession(
+    func urlSession(
         _ session: URLSession,
         downloadTask: URLSessionDownloadTask,
         didWriteData bytesWritten: Int64,
@@ -166,7 +168,7 @@ public final class BoundedHTTPSDownloader: NSObject, URLSessionDownloadDelegate,
         progress(totalBytesWritten, expected)
     }
 
-    public func urlSession(
+    func urlSession(
         _ session: URLSession,
         downloadTask: URLSessionDownloadTask,
         didFinishDownloadingTo location: URL
@@ -191,7 +193,7 @@ public final class BoundedHTTPSDownloader: NSObject, URLSessionDownloadDelegate,
         }
     }
 
-    public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         let (continuation, cancelled, failure, landed) = state.withLock { state in
             let continuation = state.continuation
             state.continuation = nil
@@ -211,7 +213,7 @@ public final class BoundedHTTPSDownloader: NSObject, URLSessionDownloadDelegate,
             continuation?.resume(returning: response)
         } else {
             if landed { try? FileManager.default.removeItem(at: destination) }
-            continuation?.resume(throwing: Failure.incomplete)
+            continuation?.resume(throwing: BoundedHTTPSDownloader.Failure.incomplete)
         }
     }
 }

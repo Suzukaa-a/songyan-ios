@@ -181,7 +181,7 @@ public struct RecipeFileResource: Sendable {
         while true {
             let temporary = FileManager.default.temporaryDirectory
                 .appendingPathComponent(UUID().uuidString + ".model-download")
-            let downloader = BoundedHTTPSDownloader(
+            let downloader = BoundedHTTPSDownloadDelegate(
                 destination: temporary, maximumBytes: maximumBytes,
                 progress: { written, _ in progress(written) })
             do {

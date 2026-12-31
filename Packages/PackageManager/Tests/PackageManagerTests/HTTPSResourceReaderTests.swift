@@ -351,7 +351,7 @@ final class HTTPSResourceReaderTests: XCTestCase {
         let session = URLSession(configuration: FixtureTransport.configuration())
         defer { session.invalidateAndCancel() }
         let task = session.downloadTask(with: FixtureTransport.url("/start"))
-        let downloader = BoundedHTTPSDownloader(destination: destination, maximumBytes: 64)
+        let downloader = BoundedHTTPSDownloadDelegate(destination: destination, maximumBytes: 64)
         let response = HTTPURLResponse(
             url: FixtureTransport.url("/start"), statusCode: 302, httpVersion: "HTTP/1.1",
             headerFields: ["Location": "http://fixture.test/insecure"])!
@@ -485,6 +485,36 @@ final class HTTPSResourceReaderTests: XCTestCase {
         XCTAssertTrue(progress.events.allSatisfy { $0.expected == Int64(body.count) })
     }
 
+    func testBoundedDownloaderStandaloneConfigurationDoesNotWaitForConnectivity() {
+        let configuration = BoundedHTTPSDownloader.standaloneConfiguration()
+        XCTAssertFalse(
+            configuration.waitsForConnectivity,
+            "standalone ephemeral downloads must keep the system default so offline requests fail immediately")
+    }
+
+    func testBoundedDownloaderFailsImmediatelyWhenOffline() async throws {
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bounded-offline-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: destination) }
+        FixtureTransport.plan = [
+            .init(path: "/offline-download", status: 0, error: .notConnectedToInternet)
+        ]
+        let configuration = BoundedHTTPSDownloader.standaloneConfiguration()
+        configuration.protocolClasses = [FixtureTransport.self]
+        XCTAssertFalse(configuration.waitsForConnectivity)
+        do {
+            _ = try await BoundedHTTPSDownloader.download(
+                from: FixtureTransport.url("/offline-download"),
+                to: destination,
+                maximumBytes: 64,
+                configuration: configuration)
+            XCTFail("Offline download unexpectedly succeeded")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .notConnectedToInternet)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
     // MARK: - Helpers
 
     /// Thread-safe sink for the transport's internal buffer observations.
@@ -530,6 +560,7 @@ private final class FixtureTransport: URLProtocol, @unchecked Sendable {
         var declaredLength: Int?
         var body: Data = Data()
         var redirectTo: String?
+        var error: URLError.Code?
         var chunkCount: Int = 1
         var chunkDelay: TimeInterval = 0
     }
@@ -605,6 +636,10 @@ private final class FixtureTransport: URLProtocol, @unchecked Sendable {
         }
         guard let plan else {
             client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+            return
+        }
+        if let errorCode = plan.error {
+            client?.urlProtocol(self, didFailWithError: URLError(errorCode))
             return
         }
         // Redirects are expressed as an HTTP redirect; the session then re-enters this

@@ -223,7 +223,7 @@ public enum HTTPSResourceReader {
             && url.user == nil && url.password == nil
     }
 
-    public static func validate(_ url: URL) throws {
+    static func validate(_ url: URL) throws {
         guard isValidURL(url) else {
             throw RecipeInstallError.invalidResource("Only HTTPS URLs without embedded credentials are supported")
         }

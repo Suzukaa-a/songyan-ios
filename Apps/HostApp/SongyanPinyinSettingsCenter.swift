@@ -1200,7 +1200,6 @@ final class SongyanPinyinSettingsCenter: ObservableObject {
                 from: url,
                 to: destination,
                 maximumBytes: maximumBytes,
-                waitsForConnectivity: false,
                 progress: onProgress)
         } catch let failure as BoundedHTTPSDownloader.Failure {
             switch failure {
