@@ -9860,6 +9860,34 @@
         }
       }
     },
+    "删除模型文件？": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除模型文件？"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete model file?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルファイルを削除しますか？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刪除模型檔案？"
+          }
+        }
+      }
+    },
     "删除第 %lld 行？": {
       "localizations": {
         "ja": {
@@ -16108,6 +16136,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Will be removed from the list; the keyboard will keep using the current appearance."
+          }
+        }
+      }
+    },
+    "将从当前方案中移除「%@」。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将从当前方案中移除「%@」。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove \"%@\" from the current scheme."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在の入力方式から「%@」を削除します。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將從當前方案中移除「%@」。"
           }
         }
       }
@@ -33883,30 +33939,30 @@
         }
       }
     },
-    "模型文件路径不受支持，请重新选择 .gram 文件。": {
+    "模型文件路径不受支持，请重新选择 .sygr 或 .gram 文件。": {
       "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "モデルファイルのパスに対応していません。.gram ファイルを選び直してください。"
-          }
-        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型文件路径不受支持，请重新选择 .gram 文件。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模型檔案路徑不受支援，請重新選擇 .gram 檔案。"
+            "value": "模型文件路径不受支持，请重新选择 .sygr 或 .gram 文件。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unsupported model file path. Choose a .gram file again."
+            "value": "Unsupported model file path. Choose a .sygr or .gram file again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルファイルのパスに対応していません。.sygr または .gram ファイルを選び直してください。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型檔案路徑不受支援，請重新選擇 .sygr 或 .gram 檔案。"
           }
         }
       }
@@ -34955,6 +35011,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Deleting iCloud backup…"
+          }
+        }
+      }
+    },
+    "正在删除…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在删除…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleting…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除しています…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在刪除…"
           }
         }
       }
@@ -39654,6 +39738,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remove %lld layouts?"
+          }
+        }
+      }
+    },
+    "移除「%@」后，%@ 将不再使用该语法模型。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除「%@」后，%@ 将不再使用该语法模型。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removing \"%@\" will stop using it for %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」を削除すると、%@ でこの文法モデルは使用されなくなります。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除「%@」後，%@ 將不再使用該語法模型。"
           }
         }
       }
@@ -44597,6 +44709,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "語法模型 模型 sygr"
+          }
+        }
+      }
+    },
+    "语法模型未生效": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语法模型未生效"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grammar model inactive"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文法モデルが有効になっていません"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語法模型未生效"
           }
         }
       }

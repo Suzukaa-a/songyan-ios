@@ -103,6 +103,27 @@ public extension GrammarModelRecipe {
             path: "songyan-models/disable.recipe.yaml", source: Data((lines.joined(separator: "\n") + "\n").utf8))
     }
 
+    static func removalRecipe(modelPath: String, schemaIDs: [String]) throws -> DeclarativeRecipe {
+        guard validModelPath(modelPath) else {
+            throw RecipeInstallError.invalidResource(PackageText.string("grammar.error.pathUnsupported"))
+        }
+        let ids = Array(Set(schemaIDs)).sorted()
+        guard ids.allSatisfy({ $0.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil }) else {
+            throw RecipeInstallError.invalidResource(PackageText.string("grammar.error.invalidDisableTarget"))
+        }
+        if !ids.isEmpty {
+            return try disabling(schemaIDs: ids)
+        }
+        let lines = [
+            "recipe:",
+            "  Rx: songyan-models/remove-model",
+            "  description: " + PackageText.string("recipe.description.grammarDisable"),
+        ]
+        return try DeclarativeRecipe(
+            path: "songyan-models/remove-model.recipe.yaml",
+            source: Data((lines.joined(separator: "\n") + "\n").utf8))
+    }
+
     static func restorationRecipe(schemaIDs: [String]) throws -> DeclarativeRecipe {
         let ids = Array(Set(schemaIDs)).sorted()
         guard !ids.isEmpty, ids.allSatisfy({ $0.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil })
