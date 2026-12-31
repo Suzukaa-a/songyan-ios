@@ -9972,6 +9972,90 @@
         }
       }
     },
+    "删除后会从本机永久移除该模型文件，并关闭当前正在使用的语言模型。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This permanently removes the model file from this device and turns off the active language model."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルファイルはこの端末から完全に削除され、現在使用中の言語モデルもオフになります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除后会从本机永久移除该模型文件，并关闭当前正在使用的语言模型。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刪除後會從本機永久移除該模型檔案，並關閉當前正在使用的語言模型。"
+          }
+        }
+      }
+    },
+    "删除后会从本机永久移除该模型文件，无法恢复。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This permanently removes the model file from this device and cannot be undone."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルファイルはこの端末から完全に削除され、元に戻せません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除后会从本机永久移除该模型文件，无法恢复。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刪除後會從本機永久移除該模型檔案，無法恢復。"
+          }
+        }
+      }
+    },
+    "删除后会移除该字体文件，用到它的地方会改用系统字体。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This removes the font file. Anything using it will switch to the system font."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォントファイルを削除します。使用している場所はシステムフォントに戻ります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除后会移除该字体文件，用到它的地方会改用系统字体。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刪除後會移除該字型檔案，用到它的地方會改用系統字型。"
+          }
+        }
+      }
+    },
     "删除后无法恢复。": {
       "localizations": {
         "ja": {
@@ -10556,6 +10640,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete this backup?"
+          }
+        }
+      }
+    },
+    "删除这条常用语？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this phrase?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この定型文を削除しますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除这条常用语？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刪除這條常用語？"
           }
         }
       }
@@ -17082,6 +17194,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Will update installed \"%@\". Existing settings and learning habits will be kept."
+          }
+        }
+      }
+    },
+    "将永久删除「%@」，删除后无法恢复。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" will be permanently deleted and cannot be undone."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」を完全に削除します。元に戻せません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将永久删除「%@」，删除后无法恢复。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將永久刪除「%@」，刪除後無法恢復。"
           }
         }
       }

@@ -183,6 +183,7 @@ struct DisplayFontsView: View {
     @State private var keyChoice = ""
     @State private var importing = false
     @State private var busy = false
+    @State private var pendingDeleteFont: ImportedFont?
     @State private var message: String?
     @State private var previewLayout: LayoutDefinition?
     /// Bumped after every change so the previews are drawn again with the new font.
@@ -228,11 +229,18 @@ struct DisplayFontsView: View {
                         }
                     }
                     .accessibilityElement(children: .combine)
-                    .swipeActions {
-                        Button(String(localized: "删除字体"), role: .destructive) { delete(font) }
+                    .swipeActions(allowsFullSwipe: false) {
+                        Button(String(localized: "删除字体"), role: .destructive) {
+                            guard !busy else { return }
+                            pendingDeleteFont = font
+                        }
+                        .disabled(busy)
                     }
                 }
-                .onDelete { offsets in offsets.map { fonts[$0] }.forEach(delete) }
+                .onDelete { offsets in
+                    guard !busy, let first = offsets.first, fonts.indices.contains(first) else { return }
+                    pendingDeleteFont = fonts[first]
+                }
                 Button {
                     importing = true
                 } label: {
@@ -245,6 +253,31 @@ struct DisplayFontsView: View {
         }
         .navigationTitle(String(localized: "字体"))
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: busy) { _, isBusy in
+            if isBusy { pendingDeleteFont = nil }
+        }
+        .confirmationDialog(
+            String(
+                localized: "删除「\(pendingDeleteFont?.family ?? pendingDeleteFont?.storedName ?? "")」？"
+            ),
+            isPresented: Binding(
+                get: { pendingDeleteFont != nil },
+                set: { if !$0 { pendingDeleteFont = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingDeleteFont
+        ) { font in
+            Button(String(localized: "删除字体"), role: .destructive) {
+                pendingDeleteFont = nil
+                delete(font)
+            }
+            .disabled(busy)
+            Button(String(localized: "取消"), role: .cancel) {
+                pendingDeleteFont = nil
+            }
+        } message: { _ in
+            Text("删除后会移除该字体文件，用到它的地方会改用系统字体。")
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.font], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls): importFonts(urls)
@@ -315,7 +348,7 @@ struct DisplayFontsView: View {
     }
 
     private func delete(_ font: ImportedFont) {
-        guard let library = DisplayFontPreferences.library else { return }
+        guard !busy, let library = DisplayFontPreferences.library else { return }
         Task {
             await Task.detached(priority: .userInitiated) { library.delete(font.storedName) }.value
             reload()

@@ -356,6 +356,7 @@ struct QuickContentManagementView: View {
     @StateObject private var model = LocalQuickContentModel()
     @State private var query = ""
     @State private var editingPhrase: PhraseEditSelection?
+    @State private var pendingDeletePhrase: CommonPhrase?
     @State private var showingImporter = false
     @State private var showingExporter = false
     @State private var confirmingImport = false
@@ -386,6 +387,29 @@ struct QuickContentManagementView: View {
             }
         } message: {
             Text("导入会替换现有常用语。你可以先导出一份备份。")
+        }
+        .onChange(of: model.isBusy) { _, isBusy in
+            if isBusy { pendingDeletePhrase = nil }
+        }
+        .confirmationDialog(
+            String(localized: "删除这条常用语？"),
+            isPresented: Binding(
+                get: { pendingDeletePhrase != nil },
+                set: { if !$0 { pendingDeletePhrase = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingDeletePhrase
+        ) { phrase in
+            Button(String(localized: "删除"), role: .destructive) {
+                pendingDeletePhrase = nil
+                model.deletePhrase(phrase.id)
+            }
+            .disabled(model.isBusy)
+            Button(String(localized: "取消"), role: .cancel) {
+                pendingDeletePhrase = nil
+            }
+        } message: { phrase in
+            Text("将永久删除「\(Self.deletePreview(for: phrase.text))」，删除后无法恢复。")
         }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.json]) { result in
             switch result {
@@ -426,7 +450,13 @@ struct QuickContentManagementView: View {
                     }
                 }
                 .accessibilityIdentifier("quickContent.editPhrase.\(phrase.id.uuidString)")
-                .swipeActions { Button(String(localized: "删除"), role: .destructive) { model.deletePhrase(phrase.id) } }
+                .swipeActions(allowsFullSwipe: false) {
+                    Button(String(localized: "删除"), role: .destructive) {
+                        guard !model.isBusy else { return }
+                        pendingDeletePhrase = phrase
+                    }
+                    .disabled(model.isBusy)
+                }
             }
             if model.content.phrases.isEmpty {
                 Text("还没有常用语").foregroundStyle(.secondary)
@@ -447,6 +477,16 @@ struct QuickContentManagementView: View {
             Text("最多保存 100 条。在键盘的「快捷内容」中搜索并轻点输入，需要开启「允许完全访问」。")
         }
         .disabled(model.isBusy || !model.isAvailable)
+    }
+
+    private static func deletePreview(for text: String) -> String {
+        let collapsed = text
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        let limit = 30
+        if collapsed.count <= limit { return collapsed }
+        return String(collapsed.prefix(limit)) + "…"
     }
 }
 
