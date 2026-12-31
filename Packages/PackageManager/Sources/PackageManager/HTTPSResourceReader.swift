@@ -217,11 +217,14 @@ final class HTTPSResourceDelegate: NSObject, URLSessionDataDelegate, Sendable {
     }
 }
 
-enum HTTPSResourceReader {
+public enum HTTPSResourceReader {
+    public static func isValidURL(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" && url.host?.isEmpty == false
+            && url.user == nil && url.password == nil
+    }
+
     static func validate(_ url: URL) throws {
-        guard url.scheme?.lowercased() == "https", url.host?.isEmpty == false,
-            url.user == nil, url.password == nil
-        else {
+        guard isValidURL(url) else {
             throw RecipeInstallError.invalidResource("Only HTTPS URLs without embedded credentials are supported")
         }
     }

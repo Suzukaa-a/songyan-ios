@@ -11,9 +11,9 @@ import PackageManager
 /// - Progress is a byte count (percentage only with a trusted total); when the address is edited and resubmitted, the old
 ///   result is discarded by generation comparison and never overwrites the new draft.
 ///
-/// Relation to PackageManager: reuses its public budget constant (`RecipeResourceBudget.archiveFile`) and error types;
-/// the transfer itself lives here because the existing `RecipeFileResource.download` has no progress callback and its limit
-/// is a single-model budget, so it cannot provide the downloaded-bytes/cancel progress this page needs.
+/// Relation to PackageManager: reuses its public `BoundedHTTPSDownloader`, `HTTPSResourceReader`,
+/// and `RecipeResourceBudget.archiveFile` constant so redirect, byte-cap, and cancellation rules
+/// stay identical across recipe, scheme, and model transfers.
 @MainActor
 final class SchemeURLDownloadService: ObservableObject {
     static let shared = SchemeURLDownloadService()
@@ -79,9 +79,7 @@ final class SchemeURLDownloadService: ObservableObject {
     nonisolated static func preflight(_ address: String) -> DownloadError? {
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .emptyAddress }
-        guard let url = URL(string: trimmed), url.scheme?.lowercased() == "https",
-            url.host?.isEmpty == false, url.user == nil, url.password == nil
-        else {
+        guard let url = URL(string: trimmed), HTTPSResourceReader.isValidURL(url) else {
             return .notHTTPS
         }
         return nil
@@ -89,9 +87,7 @@ final class SchemeURLDownloadService: ObservableObject {
 
     func normalizedURL(from address: String) -> URL? {
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed), url.scheme?.lowercased() == "https",
-            url.host?.isEmpty == false, url.user == nil, url.password == nil
-        else { return nil }
+        guard let url = URL(string: trimmed), HTTPSResourceReader.isValidURL(url) else { return nil }
         return Self.githubArchiveURL(for: url) ?? url
     }
 
@@ -250,23 +246,30 @@ final class SchemeURLDownloadService: ObservableObject {
     ) async throws -> Result {
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         let landing = staging.appendingPathComponent("scheme-\(UUID().uuidString).zip")
-        let delegate = TransportDelegate(
-            maximumBytes: maximumBytes, landing: landing, progress: progress)
-        let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        // Explicit downloadTask + continuation: async `download(from:)` does not guarantee session-level
-        // didWriteData callbacks, and the 1.5 GB cap and progress must be enforced reliably by the delegate
-        // (same pattern as PackageManager's `ResourceDownloadDelegate`).
-        let response = try await withTaskCancellationHandler {
-            try await delegate.transfer { session.downloadTask(with: url) }
-        } onCancel: {
-            delegate.cancel()
+        let response: URLResponse
+        do {
+            response = try await BoundedHTTPSDownloader.download(
+                from: url,
+                to: landing,
+                maximumBytes: maximumBytes,
+                progress: progress)
+        } catch let failure as BoundedHTTPSDownloader.Failure {
+            switch failure {
+            case .unsafeRedirect:
+                throw TransportError.redirectDowngrade
+            case .tooLarge:
+                throw TransportError.tooLarge
+            case .saveFailed(let detail):
+                throw Failure(message: detail)
+            case .incomplete:
+                throw URLError(.badServerResponse)
+            }
         }
         try Task.checkCancellation()
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw TransportError.http((response as? HTTPURLResponse)?.statusCode ?? 0)
         }
-        guard let final = response.url, Self.isAcceptableTransportURL(final) else {
+        guard let final = response.url, HTTPSResourceReader.isValidURL(final) else {
             throw TransportError.redirectDowngrade
         }
         // ZIP magic-number check (not URL suffix): HTML repo pages etc. get direct-link guidance.
@@ -278,131 +281,12 @@ final class SchemeURLDownloadService: ObservableObject {
             byteCount: Int64(size), lease: lease ?? DownloadLease(directory: staging))
     }
 
-    /// Same rules as PackageManager's `HTTPSResourceReader.validate`: HTTPS only, non-empty host, no embedded credentials.
-    nonisolated static func isAcceptableTransportURL(_ url: URL) -> Bool {
-        url.scheme?.lowercased() == "https" && url.host?.isEmpty == false && url.user == nil && url.password == nil
-    }
-
     /// Read the file header to check the ZIP magic (PK); file name and Content-Type are not trusted.
     nonisolated private static func startsWithZipMagic(_ file: URL) throws -> Bool {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         let head = try handle.read(upToCount: 2) ?? Data()
         return head.count == 2 && head[0] == 0x50 && head[1] == 0x4B
-    }
-
-    /// Transfer delegate: byte-count progress, cumulative and expected-length limits, no redirect downgrade.
-    /// Same rules as PackageManager's `ResourceDownloadDelegate`/`HTTPSResourceReader.validate`.
-    // Mutable state is guarded by `lock`; URLSession calls the delegate on its own queue.
-    private final class TransportDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-        private let maximumBytes: Int
-        private let landing: URL
-        private let progress: @Sendable (Int64, Int64?) -> Void
-        private let lock = NSLock()
-        private var problem: Error?
-        private var cancelled = false
-        private var landed = false
-        private var task: URLSessionDownloadTask?
-        private var continuation: CheckedContinuation<URLResponse, Error>?
-
-        init(maximumBytes: Int, landing: URL, progress: @escaping @Sendable (Int64, Int64?) -> Void) {
-            self.maximumBytes = maximumBytes
-            self.landing = landing
-            self.progress = progress
-        }
-
-        private func fail(_ error: Error) {
-            lock.lock()
-            defer { lock.unlock() }
-            if problem == nil { problem = error }
-        }
-
-        func transfer(makeTask: () -> URLSessionDownloadTask) async throws -> URLResponse {
-            try await withCheckedThrowingContinuation { continuation in
-                lock.lock()
-                if cancelled {
-                    lock.unlock()
-                    continuation.resume(throwing: CancellationError())
-                    return
-                }
-                self.continuation = continuation
-                let task = makeTask()
-                self.task = task
-                lock.unlock()
-                task.resume()
-            }
-        }
-
-        func cancel() {
-            lock.lock()
-            cancelled = true
-            let task = task
-            lock.unlock()
-            task?.cancel()
-        }
-
-        func urlSession(
-            _ session: URLSession, task: URLSessionTask,
-            willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-            completionHandler: @escaping (URLRequest?) -> Void
-        ) {
-            guard let next = request.url, SchemeURLDownloadService.isAcceptableTransportURL(next) else {
-                fail(TransportError.redirectDowngrade)
-                // Merely rejecting the redirect leaves the original request hanging until timeout; cancel immediately so the rejection completes at once.
-                task.cancel()
-                completionHandler(nil)
-                return
-            }
-            completionHandler(request)
-        }
-
-        func urlSession(
-            _ session: URLSession, downloadTask: URLSessionDownloadTask,
-            didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
-            totalBytesExpectedToWrite: Int64
-        ) {
-            // Unknown length (totalBytesExpectedToWrite < 0) is also limited by the cumulative count.
-            if totalBytesWritten > Int64(maximumBytes) || totalBytesExpectedToWrite > Int64(maximumBytes) {
-                fail(TransportError.tooLarge)
-                downloadTask.cancel()
-                return
-            }
-            let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : nil
-            progress(totalBytesWritten, expected)
-        }
-
-        func urlSession(
-            _ session: URLSession, downloadTask: URLSessionDownloadTask,
-            didFinishDownloadingTo location: URL
-        ) {
-            // The system deletes `location` once the callback returns: move it synchronously into the caller's staging (cleaned by the lease).
-            do {
-                try FileManager.default.moveItem(at: location, to: landing)
-                lock.lock()
-                landed = true
-                lock.unlock()
-            } catch { fail(error) }
-        }
-
-        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            lock.lock()
-            let continuation = continuation
-            self.continuation = nil
-            self.task = nil
-            let cancelled = cancelled, problem = problem, landed = landed
-            lock.unlock()
-            if cancelled {
-                continuation?.resume(throwing: CancellationError())
-            } else if let problem {
-                continuation?.resume(throwing: problem)
-            } else if let error {
-                continuation?.resume(throwing: error)
-            } else if landed, let response = task.response {
-                continuation?.resume(returning: response)
-            } else {
-                continuation?.resume(throwing: URLError(.badServerResponse))
-            }
-        }
     }
 }
 

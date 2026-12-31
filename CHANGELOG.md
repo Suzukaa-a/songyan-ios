@@ -40,12 +40,11 @@
 - 英文模式查找拼写建议时，不再拖慢后面的按键。
 - 输入网址时，空格旁边有「.」和「/」。
 - 设置搜索可以找到「语音输入」「输入方案」和「脚本」。
+- 「快捷内容」里的常用语可以用拼音或首字母搜索。
 - 移除「在网页上编辑外观」。
 
 ### 修复
 
-- 「语法模型」页使用 `.sygr` 模型时不再误报「模型文件缺失或内容为空」，并支持显示加载失败提示与左滑删除模型文件。
-- 未开启完全访问时，脚本面板中的「复制」不再清空结果预览或误报已复制，而是禁用并提示在系统设置中允许完全访问。
 - 切回键盘后马上打字，开头的字母或数字可能直接上屏。
 - 拼音还没上屏时输入标点或数字，标点或数字可能跑到字的前面。
 - 部分应用里点按候选词或按空格无法上屏。
@@ -64,6 +63,7 @@
 - 繁体中文和日文界面里有些文字仍是简体中文。
 - 「快捷内容」的搜索结果会被键盘挡住。
 - 已安装的输入方案仍显示「下载」。
+- 没有允许完全访问时，脚本面板的「复制」会误报已复制。
 
 ### New
 
@@ -103,6 +103,7 @@
 - Looking up spelling suggestions in English mode no longer delays the next key.
 - Web address fields have "." and "/" beside the space bar.
 - Settings search finds Voice input, Input Schemes and Scripts.
+- Search phrases in Quick Content by pinyin or initials.
 - Removed the web appearance editor.
 
 ### Fixed
@@ -125,6 +126,7 @@
 - Some text stayed in Simplified Chinese in the Traditional Chinese and Japanese interfaces.
 - The keyboard covered search results in Quick Content.
 - Installed input schemes still showed Download.
+- Without Full Access, Copy in the script panel reported success without copying.
 
 ## 0.2.0 (2026-11-20)
 

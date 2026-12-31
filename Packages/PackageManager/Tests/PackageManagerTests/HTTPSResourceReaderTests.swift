@@ -287,6 +287,234 @@ final class HTTPSResourceReaderTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: asset.url), body)
     }
 
+    // MARK: - BoundedHTTPSDownloader
+
+    func testHTTPSResourceReaderValidatesSchemeHostAndCredentials() {
+        XCTAssertTrue(HTTPSResourceReader.isValidURL(URL(string: "https://example.com/file.zip")!))
+        XCTAssertNoThrow(try HTTPSResourceReader.validate(URL(string: "https://example.com/file.zip")!))
+        XCTAssertFalse(HTTPSResourceReader.isValidURL(URL(string: "http://example.com/file.zip")!))
+        XCTAssertFalse(HTTPSResourceReader.isValidURL(URL(string: "https:///file.zip")!))
+        XCTAssertFalse(HTTPSResourceReader.isValidURL(URL(string: "https://user@example.com/file.zip")!))
+        XCTAssertFalse(HTTPSResourceReader.isValidURL(URL(string: "https://user:secret@example.com/file.zip")!))
+        XCTAssertThrowsError(try HTTPSResourceReader.validate(URL(string: "https:///file.zip")!))
+        XCTAssertThrowsError(try HTTPSResourceReader.validate(URL(string: "https://user:secret@example.com/file.zip")!))
+    }
+
+    func testBoundedDownloaderRefusesEmptyHostRedirectImmediately() async throws {
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bounded-empty-host-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: destination) }
+        FixtureTransport.plan = [
+            .init(path: "/empty-host", status: 302, redirectTo: "https:///final"),
+            .init(path: "/final", status: 200, declaredLength: 4, body: Data("leak".utf8)),
+        ]
+        do {
+            _ = try await BoundedHTTPSDownloader.download(
+                from: FixtureTransport.url("/empty-host"),
+                to: destination,
+                maximumBytes: 64,
+                configuration: FixtureTransport.configuration())
+            XCTFail("Empty-host redirect was followed")
+        } catch let error as BoundedHTTPSDownloader.Failure {
+            XCTAssertEqual(error, .unsafeRedirect)
+        }
+        XCTAssertEqual(FixtureTransport.requestedPaths, ["/empty-host"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
+    func testBoundedDownloaderRefusesCredentialedRedirectImmediately() async throws {
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bounded-creds-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: destination) }
+        FixtureTransport.plan = [
+            .init(path: "/cred-redirect", status: 302, redirectTo: "https://user:secret@fixture.test/final"),
+            .init(path: "/final", status: 200, declaredLength: 4, body: Data("leak".utf8)),
+        ]
+        do {
+            _ = try await BoundedHTTPSDownloader.download(
+                from: FixtureTransport.url("/cred-redirect"),
+                to: destination,
+                maximumBytes: 64,
+                configuration: FixtureTransport.configuration())
+            XCTFail("Credentialed redirect was followed")
+        } catch let error as BoundedHTTPSDownloader.Failure {
+            XCTAssertEqual(error, .unsafeRedirect)
+        }
+        XCTAssertEqual(FixtureTransport.requestedPaths, ["/cred-redirect"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
+    func testBoundedDownloaderCancelsTaskImmediatelyOnRedirectRefusal() {
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bounded-redirect-cancel-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: destination) }
+        let session = URLSession(configuration: FixtureTransport.configuration())
+        defer { session.invalidateAndCancel() }
+        let task = session.downloadTask(with: FixtureTransport.url("/start"))
+        let downloader = BoundedHTTPSDownloadDelegate(destination: destination, maximumBytes: 64)
+        let response = HTTPURLResponse(
+            url: FixtureTransport.url("/start"), statusCode: 302, httpVersion: "HTTP/1.1",
+            headerFields: ["Location": "http://fixture.test/insecure"])!
+        let nextRequest = URLRequest(url: URL(string: "http://fixture.test/insecure")!)
+        var handled = false
+        var forwarded: URLRequest? = nextRequest
+        downloader.urlSession(
+            session, task: task, willPerformHTTPRedirection: response, newRequest: nextRequest
+        ) { request in
+            handled = true
+            forwarded = request
+        }
+        XCTAssertTrue(handled)
+        XCTAssertNil(forwarded, "unsafe redirect must invoke completionHandler(nil)")
+        XCTAssertEqual(downloader.failure, .unsafeRedirect)
+        XCTAssertTrue(
+            task.state == .canceling || task.state == .completed,
+            "unsafe redirect must cancel the task immediately instead of waiting for timeout")
+    }
+
+    func testBoundedDownloaderStopsOnTotalBytesWrittenOverflow() async throws {
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bounded-written-overflow-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: destination) }
+        FixtureTransport.plan = [
+            .init(
+                path: "/unannounced-download", status: 200, declaredLength: nil,
+                body: Data(repeating: 0x45, count: 4096), chunkCount: 8, chunkDelay: 0.002)
+        ]
+        let progress = ProgressRecorder()
+        do {
+            _ = try await BoundedHTTPSDownloader.download(
+                from: FixtureTransport.url("/unannounced-download"),
+                to: destination,
+                maximumBytes: 1024,
+                configuration: FixtureTransport.configuration()
+            ) { written, expected in
+                progress.record(written: written, expected: expected)
+            }
+            XCTFail("Overflowing download was accepted")
+        } catch let error as BoundedHTTPSDownloader.Failure {
+            XCTAssertEqual(error, .tooLarge)
+        }
+        XCTAssertTrue(
+            progress.events.allSatisfy { $0.written <= 1024 },
+            "overflowing writes must not report progress beyond maximumBytes")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
+    func testBoundedDownloaderAbortsEarlyOnTotalBytesExpectedToWriteOverflow() async throws {
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bounded-expected-overflow-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: destination) }
+        FixtureTransport.plan = [
+            .init(
+                path: "/declared-download", status: 200, declaredLength: 8192,
+                body: Data(repeating: 0x46, count: 8192), chunkCount: 8, chunkDelay: 0.01)
+        ]
+        let progress = ProgressRecorder()
+        do {
+            _ = try await BoundedHTTPSDownloader.download(
+                from: FixtureTransport.url("/declared-download"),
+                to: destination,
+                maximumBytes: 1024,
+                configuration: FixtureTransport.configuration()
+            ) { written, expected in
+                progress.record(written: written, expected: expected)
+            }
+            XCTFail("Declared over-budget download was accepted")
+        } catch let error as BoundedHTTPSDownloader.Failure {
+            XCTAssertEqual(error, .tooLarge)
+        }
+        XCTAssertEqual(
+            progress.events.count, 0,
+            "totalBytesExpectedToWrite over budget must abort before reporting progress")
+        XCTAssertLessThan(FixtureTransport.servedBodyBytes, 8192, "expected-size abort must stop transfer early")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
+    func testBoundedDownloaderPropagatesTaskCancellation() async throws {
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bounded-cancel-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: destination) }
+        FixtureTransport.plan = [
+            .init(
+                path: "/slow-download", status: 200, declaredLength: nil,
+                body: Data(repeating: 0x47, count: 4096), chunkCount: 64, chunkDelay: 0.02)
+        ]
+        let task = Task {
+            try await BoundedHTTPSDownloader.download(
+                from: FixtureTransport.url("/slow-download"),
+                to: destination,
+                maximumBytes: 1024 * 1024,
+                configuration: FixtureTransport.configuration())
+        }
+        try await FixtureTransport.waitForFirstChunk()
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled download returned a response")
+        } catch is CancellationError {}
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let deliveredAtCancel = FixtureTransport.servedBodyBytes
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(FixtureTransport.servedBodyBytes, deliveredAtCancel)
+        XCTAssertLessThan(deliveredAtCancel, 4096)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
+    func testBoundedDownloaderReportsProgressAndSavesFile() async throws {
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bounded-ok-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: destination) }
+        let body = Data(repeating: 0x48, count: 1024)
+        FixtureTransport.plan = [
+            .init(path: "/ok-download", status: 200, declaredLength: body.count, body: body, chunkCount: 4)
+        ]
+        let progress = ProgressRecorder()
+        let response = try await BoundedHTTPSDownloader.download(
+            from: FixtureTransport.url("/ok-download"),
+            to: destination,
+            maximumBytes: 2048,
+            configuration: FixtureTransport.configuration()
+        ) { written, expected in
+            progress.record(written: written, expected: expected)
+        }
+        let http = try XCTUnwrap(response as? HTTPURLResponse)
+        XCTAssertEqual(http.statusCode, 200)
+        XCTAssertEqual(try Data(contentsOf: destination), body)
+        XCTAssertFalse(progress.events.isEmpty)
+        XCTAssertTrue(progress.events.allSatisfy { $0.expected == Int64(body.count) })
+    }
+
+    func testBoundedDownloaderStandaloneConfigurationDoesNotWaitForConnectivity() {
+        let configuration = BoundedHTTPSDownloader.standaloneConfiguration()
+        XCTAssertFalse(
+            configuration.waitsForConnectivity,
+            "standalone ephemeral downloads must keep the system default so offline requests fail immediately")
+    }
+
+    func testBoundedDownloaderFailsImmediatelyWhenOffline() async throws {
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bounded-offline-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: destination) }
+        FixtureTransport.plan = [
+            .init(path: "/offline-download", status: 0, error: .notConnectedToInternet)
+        ]
+        let configuration = BoundedHTTPSDownloader.standaloneConfiguration()
+        configuration.protocolClasses = [FixtureTransport.self]
+        XCTAssertFalse(configuration.waitsForConnectivity)
+        do {
+            _ = try await BoundedHTTPSDownloader.download(
+                from: FixtureTransport.url("/offline-download"),
+                to: destination,
+                maximumBytes: 64,
+                configuration: configuration)
+            XCTFail("Offline download unexpectedly succeeded")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .notConnectedToInternet)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
     // MARK: - Helpers
 
     /// Thread-safe sink for the transport's internal buffer observations.
@@ -294,6 +522,18 @@ final class HTTPSResourceReaderTests: XCTestCase {
         private let recorded = OSAllocatedUnfairLock(initialState: [Int]())
         var values: [Int] { recorded.withLock { $0 } }
         func record(_ value: Int) { recorded.withLock { $0.append(value) } }
+    }
+
+    fileprivate final class ProgressRecorder: Sendable {
+        struct Event: Sendable, Equatable {
+            let written: Int64
+            let expected: Int64?
+        }
+        private let recorded = OSAllocatedUnfairLock(initialState: [Event]())
+        var events: [Event] { recorded.withLock { $0 } }
+        func record(written: Int64, expected: Int64?) {
+            recorded.withLock { $0.append(Event(written: written, expected: expected)) }
+        }
     }
 }
 
@@ -320,6 +560,7 @@ private final class FixtureTransport: URLProtocol, @unchecked Sendable {
         var declaredLength: Int?
         var body: Data = Data()
         var redirectTo: String?
+        var error: URLError.Code?
         var chunkCount: Int = 1
         var chunkDelay: TimeInterval = 0
     }
@@ -395,6 +636,10 @@ private final class FixtureTransport: URLProtocol, @unchecked Sendable {
         }
         guard let plan else {
             client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+            return
+        }
+        if let errorCode = plan.error {
+            client?.urlProtocol(self, didFailWithError: URLError(errorCode))
             return
         }
         // Redirects are expressed as an HTTP redirect; the session then re-enters this
