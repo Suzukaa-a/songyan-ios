@@ -188,6 +188,100 @@ extension SchemeImportCenter {
         }
     }
 
+    /// Downloads all uncached external resources concurrently through a shared batch transport,
+    /// validates combined ordinary resource budgets, and commits all results atomically on `@MainActor`.
+    @discardableResult
+    func downloadExternalResources(
+        _ requirements: [RecipeExternalResource],
+        batch: HTTPSResourceBatch? = nil
+    ) -> Task<Void, Never>? {
+        guard !busy else {
+            message = String(localized: "另一项操作正在进行，请稍后。")
+            return nil
+        }
+        var seenPaths = Set<String>()
+        var pending: [RecipeExternalResource] = []
+        for requirement in requirements.reversed() {
+            guard seenPaths.insert(requirement.path).inserted else { continue }
+            if RecipeResourceBudget.isModel(requirement.path), providedDownloadFiles[requirement.path] != nil {
+                continue
+            }
+            pending.append(requirement)
+        }
+        pending.reverse()
+        guard !pending.isEmpty else {
+            let noop = Task {}
+            sourceTask = noop
+            return noop
+        }
+        invalidatePlannedRecipeForResourceEdit()
+        busy = true
+        error = nil
+        preparingExternalResource = true
+        HostLog.append("downloading external resources: \(pending.count)")
+        message = String(localized: "正在下载…")
+        let modelDirectory = Self.modelStagingDirectory
+        let modelRequests = pending.compactMap { requirement -> HTTPSResourceBatch.FileDownloadRequest? in
+            guard RecipeResourceBudget.isModel(requirement.path) else { return nil }
+            return HTTPSResourceBatch.FileDownloadRequest(
+                path: requirement.path,
+                url: requirement.url,
+                maximumBytes: RecipeResourceBudget.maximumFileBytes(requirement.path))
+        }
+        let ordinaryRequests = pending.filter { !RecipeResourceBudget.isModel($0.path) }
+        let ordinaryPaths = Set(ordinaryRequests.map(\.path))
+        let retainedOrdinaryBytes = providedOrdinaryResources
+            .filter { !ordinaryPaths.contains($0.key) }
+            .values
+            .reduce(0) { $0 + $1.size }
+        let remainingOrdinaryBudget = max(0, RecipeResourceBudget.sourceTotal - retainedOrdinaryBytes)
+        let pendingRequirements = pending
+        let step = Task {
+            defer {
+                busy = false
+                preparingExternalResource = false
+            }
+            let ownedBatch = batch == nil ? HTTPSResourceBatch() : nil
+            defer { ownedBatch?.invalidate() }
+            let activeBatch = batch ?? ownedBatch!
+            do {
+                async let downloadedModels = activeBatch.downloadFiles(
+                    modelRequests, directory: modelDirectory)
+                async let downloadedOrdinary = activeBatch.fetchOrdinaryResources(
+                    ordinaryRequests, sourceBudget: remainingOrdinaryBudget)
+                let (fetchedModels, fetchedOrdinary) = try await (downloadedModels, downloadedOrdinary)
+                var sizes = providedOrdinaryResources.mapValues(\.size)
+                for (path, resource) in fetchedOrdinary {
+                    sizes[path] = resource.size
+                }
+                try RecipeResourceBudget.validate(sizes)
+                try Task.checkCancellation()
+                var totalBytes = 0
+                for requirement in pendingRequirements {
+                    if let asset = fetchedModels[requirement.path] {
+                        providedOrdinaryResources[requirement.path] = nil
+                        providedDownloadFiles[requirement.path] = asset
+                        providedResourceURLs[requirement.path] = requirement.url
+                        totalBytes += asset.size
+                    } else if let resource = fetchedOrdinary[requirement.path] {
+                        providedDownloadFiles[requirement.path] = nil
+                        providedOrdinaryResources[requirement.path] = resource
+                        providedResourceURLs[requirement.path] = requirement.url
+                        totalBytes += resource.size
+                    }
+                }
+                message = String(localized: "已下载（\(HostStorePaths.fileSizeText(totalBytes))）。")
+            } catch is CancellationError {
+                message = String(localized: "已取消。")
+            } catch {
+                report(error)
+                message = nil
+            }
+        }
+        sourceTask = step
+        return step
+    }
+
     /// Remove a provided resource. Data entries drop with the dictionary; file-reference
     /// entries release their temporary snapshot lease. Fails soft; planning simply
     /// goes back to requiring the resource explicitly. Removing invalidates a pending

@@ -107,6 +107,8 @@ enum ConfigurationDependencyRestorer {
     private static func restoreScheme(_ scheme: ConfigurationBackupDependencies.Scheme) async throws {
         let center = SchemeImportCenter.shared
         guard !center.busy else { throw RecipeInstallError.busy }
+        let batch = HTTPSResourceBatch()
+        defer { batch.invalidate() }
         let manager = center.manager(scheme.id)
         let existing = try await manager.activeInstallation()
         var models: [String: RecipeFileResource] = [:]
@@ -124,16 +126,17 @@ enum ConfigurationDependencyRestorer {
                     throw failure(center.error)
                 }
                 for source in center.acquiredSources { models.merge(source.models) { _, new in new } }
-                models = try await resolveModels(scheme.models, available: models)
+                models = try await resolveModels(scheme.models, available: models, batch: batch)
                 center.providedDownloadFiles = models
                 // Dependencies explicitly declared by the recorded source expression are needed
                 // before planning; the same bounded HTTPS downloader is used by manual installs.
-                for requirement in center.acquiredSources.flatMap(\.externalResources) {
-                    if RecipeResourceBudget.isModel(requirement.path), models[requirement.path] != nil { continue }
-                    center.downloadExternalResource(requirement)
-                    guard await center.waitForSourceStep(center.sourceTask), center.error == nil else {
-                        throw failure(center.error)
-                    }
+                let externalRequirements = center.acquiredSources.flatMap(\.externalResources)
+                guard
+                    await center.waitForSourceStep(
+                        center.downloadExternalResources(externalRequirements, batch: batch)),
+                    center.error == nil
+                else {
+                    throw failure(center.error)
                 }
                 guard await center.waitForSourceStep(center.checkSourcePlan(entrySchemaID: scheme.entry)),
                     center.error == nil,
@@ -166,7 +169,7 @@ enum ConfigurationDependencyRestorer {
                 }
                 defer { withExtendedLifetime(download) {} }
                 models.merge(prepared.fileResources.filter { RecipeResourceBudget.isModel($0.key) }) { _, new in new }
-                models = try await resolveModels(scheme.models, available: models)
+                models = try await resolveModels(scheme.models, available: models, batch: batch)
                 let withModels = try prepared.preparingModels(models)
                 let ready = try await Task.detached(priority: .userInitiated) {
                     try HotwordsSyncCenter.carryingHotwords(into: withModels)
@@ -183,38 +186,47 @@ enum ConfigurationDependencyRestorer {
                 if !scheme.builtin { _ = center.saveSource(scheme.url, packageID: scheme.id) }
             }
         } else {
-            models = try await resolveModels(scheme.models, available: models)
+            models = try await resolveModels(scheme.models, available: models, batch: batch)
         }
         // Recreate the effective custom patches after obtaining the source. Recompilation and
         // grammar validation use the same installation transaction as normal settings changes.
         center.busy = true
         defer { center.busy = false }
         let suppliedModels = models
+        // Read installed recipe sources and fetch non-model recipe downloads concurrently
+        // outside the exclusive Rime engine lease so network waits never block the keyboard.
+        guard let initialInstalled = try await manager.activeInstallation() else {
+            throw failure(String(localized: "输入方案还没装好，请稍后重试。"))
+        }
+        let expectedGeneration = initialInstalled.installation.generation
+        let sources = try await SchemeImportCenter.readInstalledSources(resources: initialInstalled.resourceURL)
+        var invocations: [(DeclarativeRecipe, RecipePlanReceipt)] = []
+        var ordinaryResources: [RecipeExternalResource] = []
+        for receipt in scheme.recipes {
+            // Source expressions already replay their ordered recipes during acquisition.
+            // App-generated patches are captured as effective customizations below.
+            guard !receipt.recipePath.hasPrefix("source-repositories/"),
+                !receipt.recipePath.hasPrefix("configuration-"),
+                let bytes = sources.files[receipt.recipePath]
+            else { continue }
+            let recipe = try DeclarativeRecipe(path: receipt.recipePath, source: bytes)
+            guard !recipe.installPatterns.isEmpty else { continue }
+            for resource in recipe.downloads where !RecipeResourceBudget.isModel(resource.path) {
+                ordinaryResources.append(resource)
+            }
+            invocations.append((recipe, receipt))
+        }
+        let restoredInvocations = invocations
+        let restoredDownloads = try await batch.fetchBytes(
+            ordinaryResources, maximumBytes: RecipeResourceBudget.sourceFile)
+        try Task.checkCancellation()
         try await EngineOwnershipCoordinator.shared.withExclusive {
-            guard let installed = try await manager.activeInstallation() else {
+            guard let installed = try await manager.activeInstallation(),
+                installed.installation.generation == expectedGeneration
+            else {
                 throw failure(String(localized: "输入方案还没装好，请稍后重试。"))
             }
             let snapshot = try await centerSnapshot(installed)
-            let sources = try await SchemeImportCenter.readInstalledSources(resources: installed.resourceURL)
-            var invocations: [(DeclarativeRecipe, RecipePlanReceipt)] = []
-            var ordinaryDownloads: [String: Data] = [:]
-            for receipt in scheme.recipes {
-                // Source expressions already replay their ordered recipes during acquisition.
-                // App-generated patches are captured as effective customizations below.
-                guard !receipt.recipePath.hasPrefix("source-repositories/"),
-                    !receipt.recipePath.hasPrefix("configuration-"),
-                    let bytes = sources.files[receipt.recipePath]
-                else { continue }
-                let recipe = try DeclarativeRecipe(path: receipt.recipePath, source: bytes)
-                guard !recipe.installPatterns.isEmpty else { continue }
-                for resource in recipe.downloads where !RecipeResourceBudget.isModel(resource.path) {
-                    ordinaryDownloads[resource.path] = try await RecipePackageManager.fetchHTTPBytes(
-                        resource.url, maximumBytes: RecipeResourceBudget.sourceFile)
-                }
-                invocations.append((recipe, receipt))
-            }
-            let restoredInvocations = invocations
-            let restoredDownloads = ordinaryDownloads
             let plan = try await Task.detached {
                 var files = snapshot.files.filter { !$0.key.hasSuffix(".custom.yaml") }
                 files.merge(scheme.customizations) { _, saved in saved }
@@ -224,7 +236,7 @@ enum ConfigurationDependencyRestorer {
                 var plan = try DeclarativeRecipePlan(
                     recipe: begin, packageReference: "configuration-restore", selectedRecipe: "configuration-start",
                     arguments: [], packageFiles: sources.files.filter { $0.key != begin.path }, existingFiles: files,
-                    sourceRevision: scheme.revision, expectedGeneration: installed.installation.generation,
+                    sourceRevision: scheme.revision, expectedGeneration: expectedGeneration,
                     packageFileResources: sources.fileResources.merging(suppliedModels) { _, saved in saved },
                     existingFileResources: resourceFiles, userCustomBaseline: snapshot.userCustomFiles,
                     sharedOpenCCDirectory: Bundle.main.url(
@@ -283,25 +295,83 @@ enum ConfigurationDependencyRestorer {
     }
 
     static func resolveModels(
-        _ records: [ConfigurationBackupDependencies.Model], available: [String: RecipeFileResource],
-        download: ((URL) async throws -> RecipeFileResource)? = nil
+        _ records: [ConfigurationBackupDependencies.Model],
+        available: [String: RecipeFileResource],
+        batch: HTTPSResourceBatch? = nil,
+        download: (@Sendable (URL) async throws -> RecipeFileResource)? = nil
     ) async throws -> [String: RecipeFileResource] {
         var result = available
+        var missing: [(model: ConfigurationBackupDependencies.Model, url: URL)] = []
         for model in records {
             if let file = result[model.path], file.sha256 == model.sha256, file.size == model.bytes { continue }
-            guard let url = model.url else { throw failure(String(localized: "\(model.path) 没有下载地址，请重新添加这个模型后重试。")) }
-            let file: RecipeFileResource
-            if let download {
-                file = try await download(url)
-            } else {
-                file = try await RecipeFileResource.download(
-                    from: url, directory: SchemeImportCenter.modelStagingDirectory,
+            guard let url = model.url else {
+                throw failure(String(localized: "\(model.path) 没有下载地址，请重新添加这个模型后重试。"))
+            }
+            missing.append((model, url))
+        }
+        guard !missing.isEmpty else { return result }
+
+        let downloaded: [String: RecipeFileResource]
+        if let download {
+            let maxConcurrency = max(
+                1, min(batch?.maxConcurrentTransfers ?? HTTPSResourceBatch.defaultMaxConcurrentTransfers, missing.count)
+            )
+            let pending = missing
+            let pairs = try await withThrowingTaskGroup(of: (Int, String, RecipeFileResource).self) { group in
+                var nextIndex = 0
+                for _ in 0..<maxConcurrency {
+                    let index = nextIndex
+                    let item = pending[index]
+                    nextIndex += 1
+                    group.addTask {
+                        try Task.checkCancellation()
+                        return (index, item.model.path, try await download(item.url))
+                    }
+                }
+                var ordered = Array<(String, RecipeFileResource)?>(repeating: nil, count: pending.count)
+                while let (index, path, file) = try await group.next() {
+                    ordered[index] = (path, file)
+                    if nextIndex < pending.count {
+                        try Task.checkCancellation()
+                        let index = nextIndex
+                        let item = pending[index]
+                        nextIndex += 1
+                        group.addTask {
+                            try Task.checkCancellation()
+                            return (index, item.model.path, try await download(item.url))
+                        }
+                    }
+                }
+                return ordered.map { $0! }
+            }
+            var map: [String: RecipeFileResource] = [:]
+            map.reserveCapacity(pairs.count)
+            for (path, file) in pairs {
+                map[path] = file
+            }
+            downloaded = map
+        } else {
+            let ownedBatch = batch == nil ? HTTPSResourceBatch() : nil
+            defer { ownedBatch?.invalidate() }
+            let activeBatch = batch ?? ownedBatch!
+            let requests = missing.map { item in
+                HTTPSResourceBatch.FileDownloadRequest(
+                    path: item.model.path,
+                    url: item.url,
                     maximumBytes: RecipeResourceBudget.modelFile)
             }
-            guard file.sha256 == model.sha256, file.size == model.bytes else {
-                throw failure(String(localized: "\(model.path) 下载到的文件和备份里的不同，没有使用。"))
+            downloaded = try await activeBatch.downloadFiles(
+                requests, directory: SchemeImportCenter.modelStagingDirectory)
+        }
+
+        for item in missing {
+            guard let file = downloaded[item.model.path],
+                file.sha256 == item.model.sha256,
+                file.size == item.model.bytes
+            else {
+                throw failure(String(localized: "\(item.model.path) 下载到的文件和备份里的不同，没有使用。"))
             }
-            result[model.path] = file
+            result[item.model.path] = file
         }
         return result
     }
