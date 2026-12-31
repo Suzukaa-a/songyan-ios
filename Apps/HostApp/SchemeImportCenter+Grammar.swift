@@ -282,6 +282,54 @@ extension SchemeImportCenter {
         return await applyGrammarChange(schemaIDs: [], modelPath: target)
     }
 
+    /// Removes an installed grammar model file from the current workspace, disabling any schemas
+    /// currently bound to it without touching user-created YAML outside managed `# Rx:` blocks.
+    @discardableResult
+    func deleteGrammarModel(path: String, boundSchemaIDs: [String]) async -> Bool {
+        guard !busy else {
+            error = String(localized: "另一项操作正在进行，请稍后再试。")
+            return false
+        }
+        guard let current = installedWorkspace else {
+            error = String(localized: "正在读取方案，请稍后再试。")
+            return false
+        }
+        guard GrammarModelRecipe.validModelPath(path) else {
+            error = String(localized: "所选语法模型无效，请选择 .sygr 或 .gram 文件。")
+            return false
+        }
+        let targetSchemas = Array(Set(boundSchemaIDs)).filter { current.schemaIDs.contains($0) }.sorted()
+        let packageID = current.packageID
+        error = nil
+        do {
+            let result = try await applyManagedPatchAndRepublishIfCurrent(
+                packageID: packageID,
+                message: String(localized: "正在删除…"),
+                plan: { context in
+                    guard context.snapshot.fileResources.keys.contains(where: { $0.lowercased() == path.lowercased() })
+                    else { return nil }
+                    let recipe = try GrammarModelRecipe.removalRecipe(modelPath: path, schemaIDs: targetSchemas)
+                    return ManagedPatchPlan(
+                        recipe: recipe,
+                        removedResourcePaths: [path],
+                        managedGrammar: !targetSchemas.isEmpty,
+                        change: path)
+                },
+                verify: { _, _, _, _ in })
+            if let republishError = result.republishError {
+                HostLog.append("deleteGrammarModel republish failed: \(republishError.localizedDescription)")
+            }
+            installedWorkspace = nil
+            if let item = beginWorkspaceRead(packageID: packageID) {
+                await readInstalledWorkspace(item)
+            }
+            return error == nil
+        } catch {
+            fail(.nothingCommitted, error)
+            return false
+        }
+    }
+
     /// Patches the active installed package's schemas with SongyanLM's native librime components
     /// (`songyan_lm_filter`, `songyan_lm_predictor`, `songyan_lm_predict_translator`) when a `.sylm`
     /// model is turned on or its prediction toggle changes.

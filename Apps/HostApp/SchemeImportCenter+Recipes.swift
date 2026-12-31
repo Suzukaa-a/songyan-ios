@@ -694,6 +694,7 @@ struct ManagedPatchPlan<Change: Sendable>: Sendable {
     var resources: [String: RecipeFileResource] = [:]
     var removedResourcePaths: Set<String> = []
     var extraFiles: [String: Data] = [:]
+    var managedGrammar = false
     let change: Change
 }
 
@@ -779,7 +780,8 @@ extension SchemeImportCenter {
                     expectedGeneration: active.installation.generation,
                     packageFileResources: resources,
                     existingFileResources: existingResources,
-                    userCustomBaseline: snapshot.userCustomFiles, sharedOpenCCDirectory: openCC)
+                    userCustomBaseline: snapshot.userCustomFiles, sharedOpenCCDirectory: openCC,
+                    managedGrammar: planned.managedGrammar)
                 for extraRecipe in planned.additionalRecipes {
                     declarative = try declarative.appending(
                         recipe: extraRecipe, packageReference: packageID,

@@ -325,4 +325,74 @@ final class GrammarModelManagementTests: XCTestCase {
         XCTAssertTrue(blockB.contains("songyan_grammar/model: \"songyan_gram_2m.sygr\""))
         XCTAssertFalse(blockB.contains("max_homophones"))
     }
+
+    func testRemovalRecipeDisablesBoundSchemasPreservesUserYAMLAndOmitsRemovedResource() throws {
+        let root = try directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let modelURL = root.appendingPathComponent("songyan_gram_12m.sygr")
+        let keepURL = root.appendingPathComponent("songyan_gram_6m.sygr")
+        try Data("sygr-12m".utf8).write(to: modelURL)
+        try Data("sygr-6m".utf8).write(to: keepURL)
+        let modelResource = try RecipeFileResource.reference(at: modelURL)
+        let keepResource = try RecipeFileResource.reference(at: keepURL)
+
+        var existingFiles = originals
+        let userCustom = "# user comment\npatch:\n  translator/enable_user_dict: false\n"
+        existingFiles["a.custom.yaml"] = Data(userCustom.utf8)
+        let existingResources: [String: RecipeFileResource] = [
+            "songyan_gram_12m.sygr": modelResource,
+            "songyan_gram_6m.sygr": keepResource,
+        ]
+        let removedLower: Set<String> = ["songyan_gram_12m.sygr"]
+        let filteredResources = existingResources.filter { !removedLower.contains($0.key.lowercased()) }
+
+        let recipe = try GrammarModelRecipe.removalRecipe(
+            modelPath: "songyan_gram_12m.sygr",
+            schemaIDs: ["a"])
+        var packageFiles = existingFiles
+        packageFiles[recipe.path] = recipe.source
+        let plan = try DeclarativeRecipePlan(
+            recipe: recipe, packageReference: "test", selectedRecipe: recipe.declaredName!,
+            arguments: [], packageFiles: packageFiles, existingFiles: existingFiles,
+            packageFileResources: filteredResources, existingFileResources: filteredResources,
+            managedGrammar: true)
+
+        XCTAssertNil(plan.fileResources["songyan_gram_12m.sygr"])
+        XCTAssertNotNil(plan.fileResources["songyan_gram_6m.sygr"])
+        let updatedCustom = try XCTUnwrap(String(data: try XCTUnwrap(plan.files["a.custom.yaml"]), encoding: .utf8))
+        XCTAssertTrue(updatedCustom.contains("translator/enable_user_dict: false"))
+        XCTAssertTrue(updatedCustom.contains("grammar/language: \"\""))
+        XCTAssertTrue(updatedCustom.contains("songyan_grammar/model: \"\""))
+        XCTAssertEqual(plan.grammarOverrides.map(\.schemaID), ["a"])
+    }
+
+    func testRemovalRecipeForUnusedModelTouchesNoCustomYAMLAndOmitsRemovedResource() throws {
+        let root = try directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let modelURL = root.appendingPathComponent("unused.gram")
+        try Data("gram-fixture".utf8).write(to: modelURL)
+        let modelResource = try RecipeFileResource.reference(at: modelURL)
+
+        var existingFiles = originals
+        let userCustom = Data("patch:\n  translator/enable_user_dict: false\n".utf8)
+        existingFiles["a.custom.yaml"] = userCustom
+        let existingResources: [String: RecipeFileResource] = ["unused.gram": modelResource]
+        let removedLower: Set<String> = ["unused.gram"]
+        let filteredResources = existingResources.filter { !removedLower.contains($0.key.lowercased()) }
+
+        let recipe = try GrammarModelRecipe.removalRecipe(modelPath: "unused.gram", schemaIDs: [])
+        XCTAssertTrue(recipe.patchTargets.isEmpty)
+        XCTAssertTrue(recipe.installPatterns.isEmpty)
+        var packageFiles = existingFiles
+        packageFiles[recipe.path] = recipe.source
+        let plan = try DeclarativeRecipePlan(
+            recipe: recipe, packageReference: "test", selectedRecipe: recipe.declaredName!,
+            arguments: [], packageFiles: packageFiles, existingFiles: existingFiles,
+            packageFileResources: filteredResources, existingFileResources: filteredResources,
+            managedGrammar: false)
+
+        XCTAssertNil(plan.fileResources["unused.gram"])
+        XCTAssertEqual(plan.files["a.custom.yaml"], userCustom)
+        XCTAssertTrue(plan.grammarOverrides.isEmpty)
+    }
 }

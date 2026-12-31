@@ -92,6 +92,8 @@ struct GrammarModelManagementView: View {
     /// Toggle positions the user just set, shown until the saved state is read back.
     @State private var pendingToggles: [String: Bool] = [:]
     @State private var lastWorkspace: SchemeImportCenter.InstalledRecipeWorkspace?
+    @State private var degradedWarning: DegradedGrammarWarning?
+    @State private var pendingDeletePath: String?
 
     private var package: SchemeImportCenter.InstalledPackage? { center.installedPackages.first { $0.id == packageID } }
     /// A saved change replaces the workspace and reads it again; the page keeps showing
@@ -147,6 +149,34 @@ struct GrammarModelManagementView: View {
 
     var body: some View {
         List {
+            if let warning = degradedWarning {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(String(localized: "语法模型未生效"), systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.orange)
+                        Text(Self.degradedStatusMessage(for: warning.action))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        switch warning.action {
+                        case .importAgain, .downloadAgain:
+                            Button(String(localized: "重新导入")) {
+                                startImport(requirementPath: warning.modelPath, bindSchemaID: nil)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(center.busy || applying)
+                        case .retry:
+                            Button(String(localized: "重试")) {
+                                retryGrammarModel()
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(center.busy || applying)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    .accessibilityIdentifier("sentence-model.degraded-banner")
+                }
+            }
             if workspace != nil || !statusText.isEmpty || notice != nil {
                 Section {
                     if !statusText.isEmpty {
@@ -223,27 +253,36 @@ struct GrammarModelManagementView: View {
                 missingModelsSection
                 Section {
                     ForEach(models.keys.sorted(), id: \.self) { path in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(modelTitle(path))
-                            Text(HostStorePaths.fileSizeText(models[path]!.size))
-                                .font(.caption).foregroundStyle(.secondary)
-                            if singleModelPath == nil {
-                                let bound = bindings.filter { $0.binds(modelPath: path) }.map(\.schemaID).sorted()
-                                Text(
-                                    bound.isEmpty
-                                        ? String(localized: "还没有用于任何输入方式")
-                                        : String(localized: "用于：\(InterfacePunctuation.list(bound.map(schemaName)))")
-                                )
-                                .font(.caption).foregroundStyle(.secondary)
+                        if let resource = models[path] {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(modelTitle(path))
+                                Text(HostStorePaths.fileSizeText(resource.size))
+                                    .font(.caption).foregroundStyle(.secondary)
+                                if singleModelPath == nil {
+                                    let bound = bindings.filter { $0.binds(modelPath: path) }.map(\.schemaID).sorted()
+                                    let names = InterfacePunctuation.list(bound.map(schemaName))
+                                    Text(
+                                        bound.isEmpty
+                                            ? String(localized: "还没有用于任何输入方式")
+                                            : String(localized: "用于：\(names)")
+                                    )
+                                    .font(.caption).foregroundStyle(.secondary)
+                                }
+                                if developerOptions {
+                                    Text("SHA256 \(resource.sha256)").font(.caption.monospaced()).textSelection(
+                                        .enabled)
+                                    Text(
+                                        recordedURL(path).map { String(localized: "下载地址：\($0.absoluteString)") }
+                                            ?? String(localized: "来源：安装包或本地文件")
+                                    )
+                                    .font(.caption).textSelection(.enabled)
+                                }
                             }
-                            if developerOptions {
-                                Text("SHA256 \(models[path]!.sha256)").font(.caption.monospaced()).textSelection(
-                                    .enabled)
-                                Text(
-                                    recordedURL(path).map { String(localized: "下载地址：\($0.absoluteString)") }
-                                        ?? String(localized: "来源：安装包或本地文件")
-                                )
-                                .font(.caption).textSelection(.enabled)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(String(localized: "删除"), role: .destructive) {
+                                    pendingDeletePath = path
+                                }
+                                .disabled(center.busy || applying)
                             }
                         }
                     }
@@ -307,6 +346,35 @@ struct GrammarModelManagementView: View {
             Button(String(localized: "下载")) { downloadModel() }
         } message: {
             Text("请输入 .sygr 或 .gram 文件的链接。")
+        }
+        .confirmationDialog(
+            String(localized: "删除模型文件？"),
+            isPresented: Binding(
+                get: { pendingDeletePath != nil },
+                set: { if !$0 { pendingDeletePath = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let path = pendingDeletePath {
+                Button(String(localized: "删除"), role: .destructive) {
+                    pendingDeletePath = nil
+                    deleteModel(at: path)
+                }
+            }
+            Button(String(localized: "取消"), role: .cancel) {
+                pendingDeletePath = nil
+            }
+        } message: {
+            if let path = pendingDeletePath {
+                let bound = bindings.filter { $0.binds(modelPath: path) }.map(\.schemaID).sorted()
+                if bound.isEmpty {
+                    Text(String(localized: "将从当前方案中移除「\(modelTitle(path))」。"))
+                } else {
+                    let title = modelTitle(path)
+                    let names = InterfacePunctuation.list(bound.map(schemaName))
+                    Text(String(localized: "移除「\(title)」后，\(names) 将不再使用该语法模型。"))
+                }
+            }
         }
         .fileImporter(
             isPresented: $pendingImport, allowedContentTypes: [.data],
@@ -499,11 +567,42 @@ struct GrammarModelManagementView: View {
                 return
             }
             SongyanLMRuntime.clearGrammarFailure(in: RimePaths.neuralModelsDirectory())
+            degradedWarning = nil
             notice =
                 publishedCurrentInstallation
                 ? String(localized: "已保存，下次打开键盘时生效。")
                 : String(localized: "已保存。键盘用上这个方案后生效。")
             readBindings()
+        }
+    }
+
+    private func deleteModel(at path: String) {
+        let bound = bindings.filter { $0.binds(modelPath: path) }.map(\.schemaID).sorted()
+        apply {
+            await center.deleteGrammarModel(path: path, boundSchemaIDs: bound)
+        }
+    }
+
+    private func retryGrammarModel() {
+        guard !center.busy, !applying else { return }
+        let dir = RimePaths.neuralModelsDirectory()
+        notice = nil
+        Task {
+            await Task.detached(priority: .utility) {
+                _ = SongyanLMRuntime.clearGrammarFailure(in: dir)
+            }.value
+            degradedWarning = nil
+            notice = String(localized: "下次打开键盘时会重新加载模型。")
+            readBindings()
+        }
+    }
+
+    private static func degradedStatusMessage(for action: SongyanLMRuntime.RecoveryAction) -> String {
+        switch action {
+        case .importAgain, .downloadAgain:
+            return String(localized: "模型文件无法使用，请重新导入。")
+        case .retry:
+            return String(localized: "无法加载模型，请重试。")
         }
     }
 
@@ -553,6 +652,7 @@ struct GrammarModelManagementView: View {
     ) async {
         guard added else { return }
         SongyanLMRuntime.clearGrammarFailure(in: RimePaths.neuralModelsDirectory())
+        degradedWarning = nil
         guard let bindSchemaID else {
             // A first model is added to be used: turn it on wherever nothing is on yet.
             let path = requirementPath ?? GrammarModelRecipe.installPath(for: fallbackFilename) ?? ""
@@ -634,10 +734,9 @@ struct GrammarModelManagementView: View {
         }
     }
 
-    /// A model-file problem the user can fix, worded for them. Every other read error may
-    /// carry paths or internal detail and is shown only in developer options.
-    private struct ModelStatusProblem: Error, Sendable {
-        let message: String
+    private struct DegradedGrammarWarning: Equatable, Sendable {
+        let action: SongyanLMRuntime.RecoveryAction
+        let modelPath: String?
     }
 
     private struct PublicationReadResult: Sendable {
@@ -647,10 +746,108 @@ struct GrammarModelManagementView: View {
         let hasLanguage: Bool
         let modelPath: String?
         let loadConfirmed: Bool
+        let statusProblem: String?
+        let degradedWarning: DegradedGrammarWarning?
+    }
+
+    private nonisolated static func resolveDegradedWarning(
+        receipt: SongyanLMRuntime.RuntimeLoadReceipt?,
+        bindings: [GrammarBinding],
+        matchesPublishedPackage: Bool,
+        publishedModelPath: String?,
+        grammarDirs: [URL]
+    ) -> DegradedGrammarWarning? {
+        let schemaIDs = Set(bindings.map(\.schemaID))
+        let boundPathsBySchema = Dictionary(
+            uniqueKeysWithValues: bindings.compactMap { binding -> (String, String)? in
+                guard let language = binding.language, !language.isEmpty,
+                    let path = GrammarModelPath.path(for: language)
+                else { return nil }
+                return (binding.schemaID, path)
+            })
+        let allBoundPaths = Set(boundPathsBySchema.values)
+
+        func inspectFile(at relativePath: String) -> (exists: Bool, valid: Bool) {
+            let fileURL = grammarDirs
+                .map { $0.appendingPathComponent(relativePath) }
+                .first { FileManager.default.fileExists(atPath: $0.path) }
+            guard let fileURL else { return (false, false) }
+            let valid: Bool
+            if relativePath.lowercased().hasSuffix(".sygr") {
+                valid = SongyanLMRuntime.validateSygrFile(at: fileURL)
+            } else {
+                let info = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+                valid = info?.isRegularFile == true && (info?.fileSize ?? 0) > 0
+            }
+            return (true, valid)
+        }
+
+        if let grammarReceipt = receipt?.grammar {
+            let receiptPath = grammarReceipt.modelName.flatMap {
+                $0.isEmpty ? nil : GrammarModelPath.path(for: $0)
+            }
+            let appliesToPackage: Bool
+            if !grammarReceipt.schemaID.isEmpty {
+                appliesToPackage = schemaIDs.contains(grammarReceipt.schemaID)
+            } else {
+                appliesToPackage =
+                    matchesPublishedPackage
+                    || (receiptPath.map { allBoundPaths.contains($0) } ?? false)
+            }
+            if appliesToPackage {
+                let candidatePath =
+                    receiptPath
+                    ?? boundPathsBySchema[grammarReceipt.schemaID]
+                    ?? publishedModelPath
+                let check = candidatePath.map(inspectFile) ?? (exists: false, valid: false)
+                if let status = SongyanLMRuntime.effectiveFailureStatus(
+                    receiptEntry: grammarReceipt,
+                    fileExists: check.exists,
+                    fileValid: check.valid
+                ),
+                    let action = SongyanLMRuntime.recoveryAction(
+                        status: status,
+                        isManaged: false,
+                        fileExists: check.exists
+                    )
+                {
+                    return DegradedGrammarWarning(action: action, modelPath: candidatePath)
+                }
+            }
+        }
+
+        var orderedSygrPaths: [String] = []
+        if let publishedModelPath, publishedModelPath.lowercased().hasSuffix(".sygr") {
+            orderedSygrPaths.append(publishedModelPath)
+        }
+        for path in allBoundPaths.sorted()
+        where path.lowercased().hasSuffix(".sygr") && !orderedSygrPaths.contains(path) {
+            orderedSygrPaths.append(path)
+        }
+        for path in orderedSygrPaths {
+            let check = inspectFile(at: path)
+            if check.exists, !check.valid,
+                let status = SongyanLMRuntime.effectiveFailureStatus(
+                    receiptEntry: nil,
+                    fileExists: true,
+                    fileValid: false
+                ),
+                let action = SongyanLMRuntime.recoveryAction(
+                    status: status,
+                    isManaged: false,
+                    fileExists: true
+                )
+            {
+                return DegradedGrammarWarning(action: action, modelPath: path)
+            }
+        }
+        return nil
     }
 
     private func readPublication(_ active: ActiveRecipe, readID: UUID) async {
         let currentPackageID = packageID
+        let currentBindings = bindings
+        let neuralDir = RimePaths.neuralModelsDirectory()
         do {
             let result = try await KeyboardResourceReadQueue.async { () throws -> PublicationReadResult in
                 let snapshot = try KeyboardRecipeStore.snapshot()
@@ -663,15 +860,28 @@ struct GrammarModelManagementView: View {
                     publishedRevision: activation?.revision, publishedGeneration: activation?.generation,
                     hostGeneration: activation?.hostInstallationGeneration)
                 let current = state == .currentInstallation && activation?.recipeEnabled == true
+                let receipt = SongyanLMRuntime.loadRuntimeReceipt(in: neuralDir)
+                let grammarDirs =
+                    (matches ? snapshot.map { [$0.resources] } : nil)
+                    ?? [active.userDataURL, active.resourceURL]
+
                 guard matches, let snapshot, let activation else {
+                    let warning = Self.resolveDegradedWarning(
+                        receipt: receipt, bindings: currentBindings,
+                        matchesPublishedPackage: matches, publishedModelPath: nil, grammarDirs: grammarDirs)
                     return .init(
                         state: state, enabled: activation?.recipeEnabled == true,
-                        currentInstallation: current, hasLanguage: false, modelPath: nil, loadConfirmed: false)
+                        currentInstallation: current, hasLanguage: false, modelPath: nil, loadConfirmed: false,
+                        statusProblem: nil, degradedWarning: warning)
                 }
                 guard let selected = activation.selectedSchemaID else {
+                    let warning = Self.resolveDegradedWarning(
+                        receipt: receipt, bindings: currentBindings,
+                        matchesPublishedPackage: true, publishedModelPath: nil, grammarDirs: grammarDirs)
                     return .init(
                         state: state, enabled: activation.recipeEnabled,
-                        currentInstallation: current, hasLanguage: false, modelPath: nil, loadConfirmed: false)
+                        currentInstallation: current, hasLanguage: false, modelPath: nil, loadConfirmed: false,
+                        statusProblem: nil, degradedWarning: warning)
                 }
                 let layout = activation.selectedLayout ?? .qwerty26
                 let runtimeSchemaID =
@@ -680,43 +890,72 @@ struct GrammarModelManagementView: View {
                     }?.schemaID ?? selected
                 let binding = try GrammarBinding.read(schemaID: runtimeSchemaID, buildDirectory: snapshot.build)
                 guard let language = binding.language, !language.isEmpty else {
+                    let warning = Self.resolveDegradedWarning(
+                        receipt: receipt, bindings: currentBindings,
+                        matchesPublishedPackage: true, publishedModelPath: nil, grammarDirs: grammarDirs)
                     return .init(
                         state: state, enabled: activation.recipeEnabled,
-                        currentInstallation: current, hasLanguage: true, modelPath: nil, loadConfirmed: false)
+                        currentInstallation: current, hasLanguage: true, modelPath: nil, loadConfirmed: false,
+                        statusProblem: nil, degradedWarning: warning)
                 }
-                let path = language + ".gram"
-                guard GrammarModelRecipe.validModelPath(path) else {
-                    throw ModelStatusProblem(message: String(localized: "模型文件路径不受支持，请重新选择 .gram 文件。"))
+                guard let path = GrammarModelPath.path(for: language) else {
+                    let warning = Self.resolveDegradedWarning(
+                        receipt: receipt, bindings: currentBindings,
+                        matchesPublishedPackage: true, publishedModelPath: nil, grammarDirs: grammarDirs)
+                    return .init(
+                        state: state, enabled: activation.recipeEnabled,
+                        currentInstallation: current, hasLanguage: true, modelPath: nil, loadConfirmed: false,
+                        statusProblem: String(localized: "模型文件路径不受支持，请重新选择 .sygr 或 .gram 文件。"),
+                        degradedWarning: warning)
                 }
+                let warning = Self.resolveDegradedWarning(
+                    receipt: receipt, bindings: currentBindings,
+                    matchesPublishedPackage: true, publishedModelPath: path, grammarDirs: grammarDirs)
                 let file = snapshot.resources.appendingPathComponent(path)
                 let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
                 guard info?.isRegularFile == true, let size = info?.fileSize, size > 0 else {
-                    throw ModelStatusProblem(message: String(localized: "模型文件缺失或内容为空，请重新选择模型文件。"))
+                    return .init(
+                        state: state, enabled: activation.recipeEnabled,
+                        currentInstallation: current, hasLanguage: true, modelPath: path, loadConfirmed: false,
+                        statusProblem: String(localized: "模型文件缺失或内容为空，请重新选择模型文件。"),
+                        degradedWarning: warning)
                 }
-                let receipt = try GrammarRuntimeReceiptStore.receipt(matching: activation)
+                if path.lowercased().hasSuffix(".sygr"), !SongyanLMRuntime.validateSygrFile(at: file) {
+                    return .init(
+                        state: state, enabled: activation.recipeEnabled,
+                        currentInstallation: current, hasLanguage: true, modelPath: path, loadConfirmed: false,
+                        statusProblem: String(localized: "模型文件无法使用，请重新导入。"),
+                        degradedWarning: warning)
+                }
+                let grammarReceipt = try GrammarRuntimeReceiptStore.receipt(matching: activation)
                 return .init(
                     state: state, enabled: activation.recipeEnabled, currentInstallation: current,
                     hasLanguage: true, modelPath: path,
-                    loadConfirmed: receipt?.modelPath == path
-                        && receipt?.sourceSchemaID == selected && receipt?.runtimeSchemaID == runtimeSchemaID)
+                    loadConfirmed: grammarReceipt?.modelPath == path
+                        && grammarReceipt?.sourceSchemaID == selected
+                        && grammarReceipt?.runtimeSchemaID == runtimeSchemaID,
+                    statusProblem: nil,
+                    degradedWarning: warning)
             }
             guard readID == statusReadID else { return }
             publishedCurrentInstallation = result.currentInstallation
-            let status = GrammarModelStatus.resolve(
-                publication: result.state, enabled: result.enabled,
-                hasSelection: result.hasLanguage, modelName: result.modelPath.map(modelTitle),
-                loadConfirmed: result.loadConfirmed)
-            statusText = status.message
+            degradedWarning = result.degradedWarning
+            if let problem = result.statusProblem {
+                statusText = problem
+            } else {
+                let status = GrammarModelStatus.resolve(
+                    publication: result.state, enabled: result.enabled,
+                    hasSelection: result.hasLanguage, modelName: result.modelPath.map(modelTitle),
+                    loadConfirmed: result.loadConfirmed)
+                statusText = status.message
+            }
         } catch {
             guard readID == statusReadID else { return }
             publishedCurrentInstallation = false
-            if let problem = error as? ModelStatusProblem {
-                statusText = problem.message
-            } else {
-                statusText =
-                    developerOptions
-                    ? String(localized: "暂时无法读取状态：\(error.localizedDescription)") : String(localized: "暂时无法读取状态。")
-            }
+            degradedWarning = nil
+            statusText =
+                developerOptions
+                ? String(localized: "暂时无法读取状态：\(error.localizedDescription)") : String(localized: "暂时无法读取状态。")
         }
     }
 }
