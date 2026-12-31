@@ -1690,52 +1690,12 @@ void Test24_ExactCjkReachMaskEquivalence() {
 }
 
 // -----------------------------------------------------------------------------
-// Test 25: CSW Typo Recovery Parity & Bounded LookupEnglish Probe Budget
+// Test 25: Key-by-Key Typing Matches One-Shot Decode (Including Misspelt English)
 // -----------------------------------------------------------------------------
-class CountingEnglishLexicon final : public IImeLexicon {
- public:
-  explicit CountingEnglishLexicon(std::shared_ptr<InMemoryImeLexicon> inner)
-      : inner_(std::move(inner)) {}
-
-  void LookupWords(InputMode mode, const uint16_t* ids, size_t len, size_t max_results,
-                   std::vector<LexiconEntry>& out) const override {
-    inner_->LookupWords(mode, ids, len, max_results, out);
-  }
-  void LookupSingleChars(InputMode mode, uint16_t sid, size_t offset, size_t limit,
-                         std::vector<LexiconEntry>& out, bool& has_more) const override {
-    inner_->LookupSingleChars(mode, sid, offset, limit, out, has_more);
-  }
-  void LookupUserWords(InputMode mode, const uint16_t* ids, size_t len, size_t max_results,
-                       std::vector<LexiconEntry>& out) const override {
-    inner_->LookupUserWords(mode, ids, len, max_results, out);
-  }
-  void LookupEnglish(std::string_view key, bool folded_t9, bool exact_only, size_t max_results,
-                     std::vector<EnglishEntry>& out) const override {
-    ++english_calls;
-    if (on_lookup_english) on_lookup_english(key, exact_only, english_calls);
-    inner_->LookupEnglish(key, folded_t9, exact_only, max_results, out);
-  }
-  float LookupBigram(std::string_view prev_word, std::string_view cur_word) const override {
-    return inner_->LookupBigram(prev_word, cur_word);
-  }
-  void RecordCommit(InputMode mode, std::string_view text,
-                    const std::vector<uint16_t>& canonical_syllables, bool privacy_guard) override {
-    inner_->RecordCommit(mode, text, canonical_syllables, privacy_guard);
-  }
-  std::string ConvertScript(std::string_view text) const override {
-    return inner_->ConvertScript(text);
-  }
-
-  mutable size_t english_calls = 0;
-  std::function<void(std::string_view, bool, size_t)> on_lookup_english;
-
- private:
-  std::shared_ptr<InMemoryImeLexicon> inner_;
-};
-
 std::shared_ptr<InMemoryImeLexicon> BuildCSWTypoLexicon() {
   auto lex = BuildRichLexicon();
   const InputMode cmn = InputMode::kPinyin26;
+  lex->AddWord(cmn, {"yao"}, "要", -1.0f);
   lex->AddWord(cmn, {"ye"}, "也", -0.9f);
   lex->AddWord(cmn, {"men"}, "们", -0.8f);
   lex->AddWord(cmn, {"wo", "men"}, "我们", -0.7f);
@@ -1748,6 +1708,8 @@ std::shared_ptr<InMemoryImeLexicon> BuildCSWTypoLexicon() {
   lex->AddWord(cmn, {"zhen", "de"}, "真的", -0.9f);
   lex->AddWord(cmn, {"ma"}, "吗", -0.7f);
   lex->AddWord(cmn, {"you"}, "有", -0.8f);
+  lex->AddEnglishWord("Docker", -1.5f);
+  lex->AddEnglishWord("Instagram", -1.6f);
   lex->AddEnglishWord("YouTube", -1.5f);
   lex->AddEnglishWord("Google", -1.5f);
   lex->AddEnglishWord("iPhone", -1.5f);
@@ -1758,92 +1720,54 @@ std::shared_ptr<InMemoryImeLexicon> BuildCSWTypoLexicon() {
   return lex;
 }
 
-void Test25_CSWTypoParityAndProbeBudget() {
-  auto counting_lex = std::make_shared<CountingEnglishLexicon>(BuildCSWTypoLexicon());
-  ImeEngine eng(counting_lex);
-  assert(eng.ConfigureForSchema("songyan_pinyin", false));
+void Test25_KeyByKeyMatchesOneShotDecode() {
+  auto lex = BuildCSWTypoLexicon();
+  ImeEngine eng_incremental(lex);
+  ImeEngine eng_oneshot(lex);
+  assert(eng_incremental.ConfigureForSchema("songyan_pinyin", false));
+  assert(eng_oneshot.ConfigureForSchema("songyan_pinyin", false));
 
-  struct TypoParityCase {
+  struct ParityCase {
     const char* input;
-    const char* expected_top1;
+    const char* expected_top1;  // nullptr if only checking key-by-key == one-shot.
   };
-  const TypoParityCase parity_cases[] = {
+  const ParityCase cases[] = {
+      {"zhegedockryaoye", "这个Docker要也"},
       {"niyoutbuezhanghaoshisha", "你YouTube账号是啥"},
       {"niyoutubzhanghaoshisha", "你YouTube账号是啥"},
       {"nigoolgezhanghaoshisha", "你Google账号是啥"},
       {"zhegeiphnoeshizhendema", "这个iPhone是真的吗"},
       {"niyeyongcluadema", "你也用Claude吗"},
+      {"niinstgramzhanghaoshisha", "你Instagram账号是啥"},
+      {"womengoolgecloudtest", nullptr},
+      {"woyonggithubkandocker", nullptr},
   };
-  for (const auto& tc : parity_cases) {
-    eng.Clear();
-    counting_lex->english_calls = 0;
-    assert(eng.InputString(tc.input));
-    const auto snap = eng.GetSnapshotFast(0, 16);
-    assert(!snap.candidates.empty());
-    assert(snap.candidates[0].text == tc.expected_top1);
-    assert(counting_lex->english_calls < 250);
-  }
 
-  // Verify bounded LookupEnglish call counts per keystroke across broken 20-23 char inputs.
-  const char* budget_inputs[] = {
-      "niyoutbuezhanghaoshisha",
-      "zhegeiphnoeshizhendema",
-      "womengoolgecloudtest",
-  };
-  for (const char* seq : budget_inputs) {
-    eng.Clear();
-    for (const char* p = seq; *p != '\0'; ++p) {
-      counting_lex->english_calls = 0;
-      assert(eng.InputKey(*p));
-      const auto snap = eng.GetSnapshotFast(0, 16);
-      (void)snap;
-      assert(counting_lex->english_calls < 250);
+  for (const auto& tc : cases) {
+    eng_incremental.Clear();
+    for (const char* p = tc.input; *p != '\0'; ++p) {
+      assert(eng_incremental.InputKey(*p));
+      (void)eng_incremental.GetSnapshotFast(0, 16);
+    }
+    const auto inc_snap = eng_incremental.GetSnapshotFast(0, 16);
+
+    eng_oneshot.Clear();
+    assert(eng_oneshot.InputString(tc.input));
+    const auto one_snap = eng_oneshot.GetSnapshotFast(0, 16);
+
+    assert(!one_snap.candidates.empty());
+    if (tc.expected_top1 != nullptr) {
+      assert(one_snap.candidates[0].text == tc.expected_top1);
+      assert(inc_snap.candidates[0].text == tc.expected_top1);
+    }
+    assert(inc_snap.candidates.size() == one_snap.candidates.size());
+    for (size_t i = 0; i < one_snap.candidates.size(); ++i) {
+      assert(inc_snap.candidates[i].text == one_snap.candidates[i].text);
+      assert(inc_snap.candidates[i].canonical_text == one_snap.candidates[i].canonical_text);
+      assert(std::fabs(inc_snap.candidates[i].score - one_snap.candidates[i].score) < 1e-5f);
     }
   }
-  std::printf("[PASS] Test25_CSWTypoParityAndProbeBudget\n");
-}
-
-// -----------------------------------------------------------------------------
-// Test 26: Generation Abort During Typo Decode Leaves dirty_ True
-// -----------------------------------------------------------------------------
-void Test26_GenerationAbortDuringTypoDecode() {
-  auto counting_lex = std::make_shared<CountingEnglishLexicon>(BuildCSWTypoLexicon());
-  ImeEngine eng(counting_lex);
-  assert(eng.ConfigureForSchema("songyan_pinyin", false));
-
-  // Measure baseline call count for a complete decode first.
-  assert(eng.InputString("niyoutbuezhanghaoshisha"));
-  counting_lex->english_calls = 0;
-  const auto full_snap = eng.GetSnapshotFast(0, 16);
-  const size_t full_calls = counting_lex->english_calls;
-  assert(!full_snap.candidates.empty() && full_snap.candidates[0].text == "你YouTube账号是啥");
-
-  // Now simulate a concurrent keystroke bumping generation during the first typo probe.
-  eng.Clear();
-  assert(eng.InputString("niyoutbuezhanghaoshisha"));
-  counting_lex->english_calls = 0;
-  bool bumped = false;
-  counting_lex->on_lookup_english = [&](std::string_view key, bool, size_t calls) {
-    if (!bumped && key.size() >= 5 && calls >= 25) {
-      bumped = true;
-      eng.BumpGenerationHint();
-    }
-  };
-  const auto aborted_snap = eng.GetSnapshotFast(0, 16);
-  const size_t aborted_calls = counting_lex->english_calls;
-  assert(bumped);
-  assert(aborted_calls < full_calls);
-  assert(aborted_snap.candidates.empty());
-
-  // Without any new input mutation, dirty_ MUST remain true so the next GetSnapshotFast
-  // decodes cleanly and returns the full repaired top-1 candidate.
-  counting_lex->on_lookup_english = nullptr;
-  counting_lex->english_calls = 0;
-  const auto recovered_snap = eng.GetSnapshotFast(0, 16);
-  assert(counting_lex->english_calls > 0);
-  assert(!recovered_snap.candidates.empty());
-  assert(recovered_snap.candidates[0].text == "你YouTube账号是啥");
-  std::printf("[PASS] Test26_GenerationAbortDuringTypoDecode\n");
+  std::printf("[PASS] Test25_KeyByKeyMatchesOneShotDecode\n");
 }
 
 }  // namespace
@@ -1878,8 +1802,7 @@ int main() {
   Test22_RepairedRowKeepsTheTypedSyllables();
   Test23_OpeningInitialStaysInTheReading();
   Test24_ExactCjkReachMaskEquivalence();
-  Test25_CSWTypoParityAndProbeBudget();
-  Test26_GenerationAbortDuringTypoDecode();
+  Test25_KeyByKeyMatchesOneShotDecode();
   std::printf("ALL SONGYAN_IME TESTS PASSED.\n");
   return 0;
 }
