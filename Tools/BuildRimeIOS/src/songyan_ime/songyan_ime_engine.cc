@@ -1567,9 +1567,6 @@ void ImeEngine::DecodeViterbiAndCsw() {
         // On Double Pinyin, avoid hijacking valid DP key pairs (`woxlquiffj` -> `quiff`).
         if (is_dp && !is_full_input && clean_dp_input && len < 6) continue;
 
-        // Disable predictive English prefix completions (`ca`->`can/car/cap`, `wo`->`won/woo`,
-        // `nishi`->`Nishinomiya`) whenever the full lowercase input is a valid CJK/Double-Pinyin parse
-        // (`dp[n]` may still be populated at a later `pos`, so never gate on `!dp[n].empty()` at `pos == 0`).
         // Collision-audited 2-letter ALL-CAPS CSW acronym table aligned with songyan-pinyin's
         // 12-entry EXACT2 list plus `ID`/`IP` (zero Mandarin syllable or high-freq 2-initial
         // 简拼 collisions; high-freq 简拼 pairs like `js`/`pm`/`db`/`cd`/`hr`/`pc` are excluded
@@ -1599,6 +1596,9 @@ void ImeEngine::DecodeViterbiAndCsw() {
           }
         }
 
+        // Disable predictive English prefix completions (`ca`->`can/car/cap`, `wo`->`won/woo`,
+        // `nishi`->`Nishinomiya`) whenever the full lowercase input is a valid CJK/Double-Pinyin parse
+        // (`dp[n]` may still be populated at a later `pos`, so never gate on `!dp[n].empty()` at `pos == 0`).
         const bool exact_only =
             !is_full_input || (full_input_is_exact_cjk && !slice_has_upper);
         lexicon_->LookupEnglish(slice, is_t9, exact_only, 3, en_hits);

@@ -1208,12 +1208,10 @@ void Test15_FailClosedThirdPartySchemaBypass() {
   std::printf("[PASS] Test15_FailClosedThirdPartySchemaBypass\n");
 }
 
-// -----------------------------------------------------------------------------
-// Test 16: Multi-Mode Keystroke Decode Latency Benchmark (p50/p95/p99 < 3.0 ms)
-// -----------------------------------------------------------------------------
-void Test16_MultiModeLatencyBenchmark() {
+std::shared_ptr<InMemoryImeLexicon> BuildCSWTypoLexicon() {
   auto lex = BuildRichLexicon();
   const InputMode cmn = InputMode::kPinyin26;
+  lex->AddWord(cmn, {"yao"}, "要", -1.0f);
   lex->AddWord(cmn, {"ye"}, "也", -0.9f);
   lex->AddWord(cmn, {"men"}, "们", -0.8f);
   lex->AddWord(cmn, {"wo", "men"}, "我们", -0.7f);
@@ -1226,12 +1224,24 @@ void Test16_MultiModeLatencyBenchmark() {
   lex->AddWord(cmn, {"zhen", "de"}, "真的", -0.9f);
   lex->AddWord(cmn, {"ma"}, "吗", -0.7f);
   lex->AddWord(cmn, {"you"}, "有", -0.8f);
+  lex->AddEnglishWord("Docker", -1.5f);
+  lex->AddEnglishWord("Instagram", -1.6f);
   lex->AddEnglishWord("YouTube", -1.5f);
   lex->AddEnglishWord("Google", -1.5f);
   lex->AddEnglishWord("iPhone", -1.5f);
   lex->AddEnglishWord("Claude", -1.6f);
+  lex->AddEnglishWord("Twitter", -1.6f);
   lex->AddEnglishWord("cloud", -1.8f);
   lex->AddEnglishWord("test", -1.8f);
+  lex->AddEnglishWord("js", -1.5f);
+  return lex;
+}
+
+// -----------------------------------------------------------------------------
+// Test 16: Multi-Mode Keystroke Decode Latency Benchmark (p50/p95/p99 < 3.0 ms)
+// -----------------------------------------------------------------------------
+void Test16_MultiModeLatencyBenchmark() {
+  auto lex = BuildCSWTypoLexicon();
   ImeEngine eng(lex);
 
   struct BenchSuite {
@@ -1692,34 +1702,6 @@ void Test24_ExactCjkReachMaskEquivalence() {
 // -----------------------------------------------------------------------------
 // Test 25: Key-by-Key Typing Matches One-Shot Decode (Including Misspelt English)
 // -----------------------------------------------------------------------------
-std::shared_ptr<InMemoryImeLexicon> BuildCSWTypoLexicon() {
-  auto lex = BuildRichLexicon();
-  const InputMode cmn = InputMode::kPinyin26;
-  lex->AddWord(cmn, {"yao"}, "要", -1.0f);
-  lex->AddWord(cmn, {"ye"}, "也", -0.9f);
-  lex->AddWord(cmn, {"men"}, "们", -0.8f);
-  lex->AddWord(cmn, {"wo", "men"}, "我们", -0.7f);
-  lex->AddWord(cmn, {"zhe"}, "这", -0.9f);
-  lex->AddWord(cmn, {"zhang", "hao"}, "账号", -1.1f);
-  lex->AddWord(cmn, {"zhang"}, "账", -1.5f);
-  lex->AddWord(cmn, {"sha"}, "啥", -1.5f);
-  lex->AddWord(cmn, {"zhen"}, "真", -1.0f);
-  lex->AddWord(cmn, {"de"}, "的", -0.4f);
-  lex->AddWord(cmn, {"zhen", "de"}, "真的", -0.9f);
-  lex->AddWord(cmn, {"ma"}, "吗", -0.7f);
-  lex->AddWord(cmn, {"you"}, "有", -0.8f);
-  lex->AddEnglishWord("Docker", -1.5f);
-  lex->AddEnglishWord("Instagram", -1.6f);
-  lex->AddEnglishWord("YouTube", -1.5f);
-  lex->AddEnglishWord("Google", -1.5f);
-  lex->AddEnglishWord("iPhone", -1.5f);
-  lex->AddEnglishWord("Claude", -1.6f);
-  lex->AddEnglishWord("Twitter", -1.6f);
-  lex->AddEnglishWord("cloud", -1.8f);
-  lex->AddEnglishWord("test", -1.8f);
-  return lex;
-}
-
 void Test25_KeyByKeyMatchesOneShotDecode() {
   auto lex = BuildCSWTypoLexicon();
   ImeEngine eng_incremental(lex);
@@ -1739,6 +1721,8 @@ void Test25_KeyByKeyMatchesOneShotDecode() {
       {"zhegeiphnoeshizhendema", "这个iPhone是真的吗"},
       {"niyeyongcluadema", "你也用Claude吗"},
       {"niinstgramzhanghaoshisha", "你Instagram账号是啥"},
+      {"wodeid", "我的ID"},
+      {"zhegejs", "这个机是"},
       {"womengoolgecloudtest", nullptr},
       {"woyonggithubkandocker", nullptr},
   };
