@@ -157,7 +157,7 @@ public enum SymbolSearch {
         ).filter { !$0.isWhitespace }
     }
 
-    private static func foldFullwidthASCII(_ scalar: Unicode.Scalar) -> Unicode.Scalar {
+    static func foldFullwidthASCII(_ scalar: Unicode.Scalar) -> Unicode.Scalar {
         // U+FF01...U+FF5E -> U+0021...U+007E; U+3000 (ideographic space) -> space.
         if scalar.value >= 0xFF01 && scalar.value <= 0xFF5E {
             return Unicode.Scalar(scalar.value - 0xFF01 + 0x21)!

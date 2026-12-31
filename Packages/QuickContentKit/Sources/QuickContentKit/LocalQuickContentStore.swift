@@ -17,8 +17,89 @@ public struct CommonPhrase: Codable, Equatable, Identifiable, Sendable {
     }
     public func matches(_ query: String) -> Bool {
         let value = SymbolSearch.normalize(query)
-        return value.isEmpty || SymbolSearch.normalize(text).contains(value)
+        if value.isEmpty
+            || SymbolSearch.normalize(text).contains(value)
             || SymbolSearch.normalize(shortcut).contains(value)
+        {
+            return true
+        }
+        let keys = PhrasePinyinCache.shared.keys(for: text)
+        return keys.normalized.contains(value)
+            || keys.full.contains(value)
+            || keys.initials.contains(value)
+    }
+}
+
+private struct PhrasePinyinKeys: Sendable {
+    let normalized: String
+    let full: String
+    let initials: String
+
+    static let empty = PhrasePinyinKeys(normalized: "", full: "", initials: "")
+}
+
+/// Lazily computes and caches Foundation-transliterated Pinyin search keys for phrase text
+/// so repeated keystrokes over up to `LocalQuickContentStore.maximumPhrases` stay responsive.
+private final class PhrasePinyinCache: @unchecked Sendable {
+    static let shared = PhrasePinyinCache()
+    private static let maximumEntries = 256
+
+    private let lock = NSLock()
+    private var entries: [String: PhrasePinyinKeys] = [:]
+
+    func keys(for text: String) -> PhrasePinyinKeys {
+        guard !text.unicodeScalars.allSatisfy(\.isASCII) else { return .empty }
+        lock.lock()
+        if let cached = entries[text] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+
+        let computed = Self.buildKeys(for: text)
+
+        lock.lock()
+        if entries.count >= Self.maximumEntries {
+            entries.removeAll(keepingCapacity: true)
+        }
+        entries[text] = computed
+        lock.unlock()
+        return computed
+    }
+
+    private static func buildKeys(for text: String) -> PhrasePinyinKeys {
+        let latin = text.applyingTransform(.toLatin, reverse: false) ?? text
+        let stripped = latin.applyingTransform(.stripDiacritics, reverse: false) ?? latin
+        let folded = String(
+            stripped.lowercased().unicodeScalars.map { scalar -> Character in
+                Character(SymbolSearch.foldFullwidthASCII(scalar))
+            }
+        )
+        let normalized = folded.filter { !$0.isWhitespace }
+
+        var full = String.UnicodeScalarView()
+        var initials = String.UnicodeScalarView()
+        var inLetterRun = false
+        for scalar in folded.unicodeScalars {
+            if scalar.value >= 0x61 && scalar.value <= 0x7A {
+                full.append(scalar)
+                if !inLetterRun {
+                    initials.append(scalar)
+                    inLetterRun = true
+                }
+            } else if scalar.value >= 0x30 && scalar.value <= 0x39 {
+                full.append(scalar)
+                initials.append(scalar)
+                inLetterRun = false
+            } else {
+                inLetterRun = false
+            }
+        }
+        return PhrasePinyinKeys(
+            normalized: normalized,
+            full: String(full),
+            initials: String(initials)
+        )
     }
 }
 
