@@ -55361,6 +55361,12 @@
     },
     "键盘高度": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyboard height"
+          }
+        },
         "ja": {
           "stringUnit": {
             "state": "translated",
@@ -55377,12 +55383,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "鍵盤高度"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keyboard height"
           }
         }
       }
@@ -57135,6 +57135,118 @@
           "stringUnit": {
             "state": "translated",
             "value": "；恢復上一輸入方案失敗：%@；當前輸入方案為 %@，輸入功能已停用，請重試以恢復輸入"
+          }
+        }
+      }
+    },
+    "减小键盘高度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decrease height"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーボードを低くする"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "减小键盘高度"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "減小鍵盤高度"
+          }
+        }
+      }
+    },
+    "增大键盘高度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Increase height"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーボードを高くする"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "增大键盘高度"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "增大鍵盤高度"
+          }
+        }
+      }
+    },
+    "上下拖动或轻点 - / + 调整高度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag or tap - / + to resize"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ドラッグまたは - / + で高さを調整"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上下拖动或轻点 - / + 调整高度"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上下拖動或點一下 - / + 調整高度"
+          }
+        }
+      }
+    },
+    "调整单手键盘宽度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resize one-handed width"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "片手モードの幅を調整"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调整单手键盘宽度"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "調整單手鍵盤寬度"
           }
         }
       }

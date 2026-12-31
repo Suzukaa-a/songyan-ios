@@ -845,6 +845,8 @@ public struct KeyboardAppearance: Equatable, Sendable {
     /// return-key *fill*; as a glyph on the panel it nearly vanished, so a fill
     /// without contrast is deepened (or lightened in dark mode) until legible.
     public var accentForeground: Color { Color(uiColor: palette.accentForeground) }
+    /// High-contrast text/glyph colour paired with `accentForeground` as a button fill.
+    public var accentForegroundText: Color { Color(uiColor: palette.accentForegroundText) }
     /// A faint veil over the drawn background, when the keys need it to stand out (see `KeyContrast`).
     var trayVeil: Color? { palette.trayVeil }
     public var uiAccentForeground: UIColor { palette.accentForeground }
@@ -968,6 +970,7 @@ private final class KeyboardPalette: Sendable {
     private let texts: [String: UIColor]
     private let secondaryTexts: [String: UIColor]
     let accentForeground: UIColor
+    let accentForegroundText: UIColor
     let accentOnKey: UIColor
     let outlinesControls: Bool
     /// Laid over the skin's background when the letter keys cannot part from it on their own.
@@ -998,7 +1001,10 @@ private final class KeyboardPalette: Sendable {
         secondaryTexts = secondary
         let panel = (colors["panel"] ?? colors["key"]!).composited(over: surface)
         let accent = (colors["accent"] ?? panel).composited(over: panel)
-        accentForeground = ui(Self.legibleAccent(accent, text: colors["accentText"], on: panel))
+        let accentFgSkin = Self.legibleAccent(accent, text: colors["accentText"], on: panel)
+        accentForeground = ui(accentFgSkin)
+        accentForegroundText = ui(
+            (colors["accentText"] ?? SkinColor(hex: "#FFFFFF")!).contrasting(on: accentFgSkin))
         let key = colors["key"]!.composited(over: panel)
         accentOnKey = ui(Self.legibleAccent(accent, text: colors["text"], on: key))
         outlinesControls = skin.outlinesFunctionKeys(dark: dark)

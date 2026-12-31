@@ -83,6 +83,7 @@ public struct KeyboardPanelHost: View {
     private var compactReadingRow: Bool { presentationBudget?.compact ?? (verticalSizeClass == .compact) }
     @State private var storedHeightPreset = KeyboardHeightPreferences.current
     @State private var storedHeightPercent = KeyboardHeightPreferences.currentPercent
+    @State private var initialHeightPercent = KeyboardHeightPreferences.currentPercent
     @State private var isResizingHeight = false
     /// Where the current resize drag started; nil between drags.
     @State private var heightDrag: HeightDrag?
@@ -265,9 +266,11 @@ public struct KeyboardPanelHost: View {
 
     public var body: some View {
         phaseSurface
+            .accessibilityHidden(isResizingHeight)
             .overlay {
                 if isResizingHeight {
                     heightResizeOverlay
+                        .accessibilityAddTraits(.isModal)
                 }
             }
             // Every scroller in the keyboard (built-in or DIY layout, tools, symbols,
@@ -531,6 +534,7 @@ public struct KeyboardPanelHost: View {
                 openHostApp: openHostApp,
                 dismissKeyboard: dismissKeyboard,
                 onStartHeightResize: {
+                    initialHeightPercent = storedHeightPercent
                     isResizingHeight = true
                 },
                 candidateBar: appearanceSnapshot.document.candidateBar,
@@ -869,62 +873,166 @@ public struct KeyboardPanelHost: View {
         onPanelHeightChange?(fixedShellHeight)
     }
 
+    private func cancelHeightResize() {
+        applyLiveHeightPercent(initialHeightPercent)
+        heightDrag = nil
+        isResizingHeight = false
+    }
+
+    private func stepHeightPercent(_ delta: Int, announce: Bool) {
+        let next = min(
+            max(storedHeightPercent + delta, KeyboardHeightPreset.minPercent),
+            KeyboardHeightPreset.maxPercent)
+        guard next != storedHeightPercent else { return }
+        applyLiveHeightPercent(next)
+        if announce {
+            UIAccessibility.post(notification: .announcement, argument: "\(next)%")
+        }
+    }
+
     private var heightResizeOverlay: some View {
         let accent = appearance.accentForeground
+        let accentText = appearance.accentForegroundText
         let textColor = appearance.color("text")
+        let secondaryText = Color(uiColor: appearance.text(on: "panel", secondary: true))
         let keyColor = appearance.color("key")
+        let controlColor = appearance.color("control")
         let panelColor = appearance.color("panel")
+        let borderColor = appearance.color("border")
+        let canDecrease = storedHeightPercent > KeyboardHeightPreset.minPercent
+        let canIncrease = storedHeightPercent < KeyboardHeightPreset.maxPercent
         return GeometryReader { geo in
-            ZStack(alignment: .top) {
-                Color.black.opacity(0.28)
-                    .overlay {
-                        Text(String(localized: "上下拖动调整键盘高度"))
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    Button {
+                        cancelHeightResize()
+                    } label: {
+                        Text(String(localized: "取消"))
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(textColor)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .background(
-                                Capsule().fill(keyColor.opacity(0.92))
-                            )
-                            .padding(.top, 22)
+                            .foregroundStyle(secondaryText)
+                            .padding(.horizontal, 10)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-
-                HStack {
-                    Button(String(localized: "恢复默认")) {
-                        applyLiveHeightPercent(KeyboardHeightPreset.defaultPercent)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(textColor)
                     .buttonStyle(.plain)
 
-                    Spacer()
-
-                    VStack(spacing: 3) {
-                        Capsule()
-                            .fill(accent)
-                            .frame(width: 36, height: 4)
-                        Text("\(storedHeightPercent)%")
+                    Button {
+                        applyLiveHeightPercent(KeyboardHeightPreset.defaultPercent)
+                        UIAccessibility.post(
+                            notification: .announcement,
+                            argument: "\(KeyboardHeightPreset.defaultPercent)%")
+                    } label: {
+                        Text(String(localized: "恢复默认"))
                             .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
                             .foregroundStyle(accent)
+                            .padding(.horizontal, 10)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
 
-                    Spacer()
+                    Spacer(minLength: 8)
 
-                    Button(String(localized: "完成")) {
+                    Button {
                         endHeightResize()
+                    } label: {
+                        Text(String(localized: "完成"))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(accentText)
+                            .padding(.horizontal, 16)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .background(Capsule().fill(accent))
+                            .contentShape(Capsule())
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(accent))
                     .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 12)
-                .frame(height: 44)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+                .frame(minHeight: 48)
                 .background(panelColor)
+
+                Spacer(minLength: 4)
+
+                VStack(spacing: 8) {
+                    HStack(spacing: 12) {
+                        Button {
+                            stepHeightPercent(-5, announce: true)
+                        } label: {
+                            Image(systemName: "minus")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(textColor)
+                                .frame(width: 44, height: 44)
+                                .background(Circle().fill(controlColor))
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!canDecrease)
+                        .opacity(canDecrease ? 1 : 0.4)
+                        .accessibilityLabel(String(localized: "减小键盘高度"))
+
+                        VStack(spacing: 4) {
+                            Capsule()
+                                .fill(secondaryText.opacity(0.45))
+                                .frame(width: 28, height: 4)
+                                .accessibilityHidden(true)
+                            Text("\(storedHeightPercent)%")
+                                .font(.headline.weight(.bold))
+                                .monospacedDigit()
+                                .foregroundStyle(textColor)
+                        }
+                        .frame(minWidth: 64, minHeight: 44)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(String(localized: "键盘高度"))
+                        .accessibilityValue("\(storedHeightPercent)%")
+                        .accessibilityAdjustableAction { direction in
+                            switch direction {
+                            case .increment:
+                                stepHeightPercent(5, announce: false)
+                            case .decrement:
+                                stepHeightPercent(-5, announce: false)
+                            @unknown default:
+                                break
+                            }
+                        }
+
+                        Button {
+                            stepHeightPercent(5, announce: true)
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(textColor)
+                                .frame(width: 44, height: 44)
+                                .background(Circle().fill(controlColor))
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!canIncrease)
+                        .opacity(canIncrease ? 1 : 0.4)
+                        .accessibilityLabel(String(localized: "增大键盘高度"))
+                    }
+                    .padding(4)
+                    .background(
+                        Capsule()
+                            .fill(keyColor)
+                            .overlay(Capsule().strokeBorder(borderColor.opacity(0.6), lineWidth: 1))
+                    )
+
+                    Text(String(localized: "上下拖动或轻点 - / + 调整高度"))
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(secondaryText)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule()
+                                .fill(keyColor.opacity(0.92))
+                                .overlay(Capsule().strokeBorder(borderColor.opacity(0.4), lineWidth: 1))
+                        )
+                }
+
+                Spacer(minLength: 4)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(panelColor.opacity(0.76))
             .overlay(
                 Rectangle()
                     .strokeBorder(accent, lineWidth: 2)
@@ -947,6 +1055,9 @@ public struct KeyboardPanelHost: View {
                     }
                     .onEnded { _ in heightDrag = nil }
             )
+        }
+        .accessibilityAction(.escape) {
+            cancelHeightResize()
         }
         .onDisappear {
             if isResizingHeight { endHeightResize() }
@@ -1205,7 +1316,9 @@ private struct OneHandGutterRepresentable: UIViewRepresentable {
 final class OneHandGutterControl: UIControl {
     var panelWidth: Double = 390
     var gutterOnLeft: Bool = true
-    var currentWidthPercent: Int = KeyboardOneHandLayoutPolicy.defaultWidthPercent
+    var currentWidthPercent: Int = KeyboardOneHandLayoutPolicy.defaultWidthPercent {
+        didSet { resizeHandle.widthPercent = currentWidthPercent }
+    }
     var swap: () -> Void
     var restore: () -> Void
     var onResizeWidth: (Int) -> Void
@@ -1222,6 +1335,7 @@ final class OneHandGutterControl: UIControl {
         }
     }
     private let gripPill = UIView()
+    private let resizeHandle: GutterResizeHandle
     private let swapButton: GutterButton
     private let restoreButton: GutterButton
     private var buttons: [GutterButton] { [swapButton, restoreButton] }
@@ -1230,6 +1344,7 @@ final class OneHandGutterControl: UIControl {
     private var dragStartPercent: Int = KeyboardOneHandLayoutPolicy.defaultWidthPercent
     private var lastDraggedPercent: Int = KeyboardOneHandLayoutPolicy.defaultWidthPercent
     static let buttonHeight: CGFloat = 48
+    fileprivate static let widthStepPercent = 5
 
     init(
         swap: @escaping () -> Void,
@@ -1241,6 +1356,9 @@ final class OneHandGutterControl: UIControl {
         self.restore = restore
         self.onResizeWidth = onResizeWidth
         self.onCommitWidth = onCommitWidth
+        resizeHandle = GutterResizeHandle(
+            label: String(localized: "调整单手键盘宽度"),
+            identifier: "keyboard.oneHand.resize")
         swapButton = GutterButton(
             symbol: "arrow.left.arrow.right", label: String(localized: "键盘换到另一侧"),
             identifier: "keyboard.oneHand.swap")
@@ -1256,10 +1374,13 @@ final class OneHandGutterControl: UIControl {
         gripPill.layer.cornerCurve = .continuous
         gripPill.backgroundColor = affordanceTint.withAlphaComponent(0.45)
         addSubview(gripPill)
+        resizeHandle.widthPercent = currentWidthPercent
+        resizeHandle.onStepWidth = { [weak self] delta in self?.stepWidth(delta) }
+        addSubview(resizeHandle)
         swapButton.onActivate = { [weak self] in self?.perform(.swap) }
         restoreButton.onActivate = { [weak self] in self?.perform(.restore) }
         buttons.forEach(addSubview)
-        accessibilityElements = buttons
+        accessibilityElements = [resizeHandle, swapButton, restoreButton]
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -1286,6 +1407,7 @@ final class OneHandGutterControl: UIControl {
         restoreButton.frame = CGRect(x: 0, y: bounds.maxY - height, width: bounds.width, height: height)
         swapButton.frame = CGRect(x: 0, y: bounds.maxY - 2 * height, width: bounds.width, height: height)
         let topSpace = max(0, bounds.height - 2 * height)
+        resizeHandle.frame = CGRect(x: 0, y: 0, width: bounds.width, height: topSpace)
         let gripHeight = min(44, max(24, topSpace * 0.45))
         let gripWidth: CGFloat = 5
         let gripX = gutterOnLeft ? max(4, bounds.width - gripWidth - 6) : min(bounds.width - gripWidth - 4, 6)
@@ -1356,6 +1478,45 @@ final class OneHandGutterControl: UIControl {
         isDraggingResize = false
         gripPill.backgroundColor = affordanceTint.withAlphaComponent(0.45)
         onCommitWidth(lastDraggedPercent)
+    }
+
+    private func stepWidth(_ delta: Int) {
+        guard isEnabled else { return }
+        let next = KeyboardOneHandLayoutPolicy.clampedWidthPercent(currentWidthPercent + delta)
+        guard next != currentWidthPercent else { return }
+        currentWidthPercent = next
+        onResizeWidth(next)
+        onCommitWidth(next)
+        KeyboardFeedbackService.shared.selectionChanged()
+    }
+}
+
+/// Adjustable accessibility element for the upper gutter drag region: inert for touches (the
+/// gutter control owns drag tracking) and adjustable in 5% increments for VoiceOver/Switch Control.
+private final class GutterResizeHandle: UIView {
+    var onStepWidth: (Int) -> Void = { _ in }
+    var widthPercent: Int = KeyboardOneHandLayoutPolicy.defaultWidthPercent {
+        didSet { accessibilityValue = "\(widthPercent)%" }
+    }
+
+    init(label: String, identifier: String) {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = true
+        accessibilityLabel = label
+        accessibilityTraits = .adjustable
+        accessibilityIdentifier = identifier
+        accessibilityValue = "\(widthPercent)%"
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func accessibilityIncrement() {
+        onStepWidth(OneHandGutterControl.widthStepPercent)
+    }
+
+    override func accessibilityDecrement() {
+        onStepWidth(-OneHandGutterControl.widthStepPercent)
     }
 }
 
