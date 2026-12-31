@@ -45,7 +45,13 @@ public struct PreparedSchemeImport: Sendable {
     public var schemaNames: [String: String] {
         Dictionary(
             uniqueKeysWithValues: schemaIDs.compactMap { id in
-                guard let data = bytes[id + ".schema.yaml"], let name = FuzzyPinyin.schemaName(compiled: data) else {
+                guard let data = bytes[id + ".schema.yaml"],
+                    data.count <= RecipeResourceBudget.sourceFile,
+                    let text = String(data: data, encoding: .utf8),
+                    let root = (try? BoundedYAML.load(yaml: text)) as? [String: Any],
+                    let name = (root["schema"] as? [String: Any])?["name"] as? String,
+                    !name.trimmingCharacters(in: .whitespaces).isEmpty
+                else {
                     return nil
                 }
                 return (id, name)

@@ -21,7 +21,6 @@ final class LocalizationCatalogTests: XCTestCase {
     private static let hantMayEqualHans: [String: String] = [
         "rimeConfig.error.fileName": "「%1$@」",
         "rimeConfig.error.line": "第 %1$@ 行",
-        "recipe.description.fuzzyPinyin": "模糊音",
         "missingFeature.reverseLookup": "反查用不了：缺少 %1$@。",
         "missingFeature.other": "部分功能用不了：缺少 %1$@。",
     ]
