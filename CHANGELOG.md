@@ -26,6 +26,7 @@
 ### 改进
 
 - 语言模型或语法模型无法加载时，设置页会说明原因并提供重试、重新下载或重新导入。
+- 删除语言模型前会先确认；左滑常用语和已导入的字体时不再一滑直接删除。
 - 默认键盘换了新外观。
 - 键盘弹出更快，占用的内存更少。
 - 连续打字时，按下字母键就会显示，不用等松手。
@@ -89,6 +90,7 @@
 ### Improved
 
 - When a language or grammar model fails to load, Settings explains why and offers Retry, Download again, or Import again.
+- Deleting a language model now asks for confirmation; swiping on a phrase or imported font no longer deletes it in one full swipe.
 - The default keyboard has a new look.
 - The keyboard opens faster and uses less memory.
 - While you type a word, letters appear as soon as you press the key, not when you lift your finger.

@@ -23,6 +23,7 @@ struct NeuralModelSettingsView: View {
     @State private var failingNeuralFileExists = true
     @State private var failingNeuralFileValid = true
     @State private var showingImporter = false
+    @State private var pendingDeleteModel: SongyanLMRuntime.StoredModel?
     @State private var applying = false
     @State private var notice: String?
     @State private var errorMessage: String?
@@ -122,8 +123,15 @@ struct NeuralModelSettingsView: View {
                         }
                     }
                     .disabled(busy)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(String(localized: "删除")) {
+                            guard !busy else { return }
+                            pendingDeleteModel = model
+                        }
+                        .tint(.red)
+                        .disabled(busy)
+                    }
                 }
-                .onDelete(perform: deleteModels)
             } header: {
                 Text("正在使用")
             }
@@ -164,6 +172,33 @@ struct NeuralModelSettingsView: View {
             if newPhase == .active {
                 reload()
             }
+        }
+        .onChange(of: busy) { _, isBusy in
+            if isBusy {
+                pendingDeleteModel = nil
+            }
+        }
+        .confirmationDialog(
+            String(
+                localized: "删除「\(Self.friendlyName(for: pendingDeleteModel?.displayName ?? ""))」？"
+            ),
+            isPresented: Binding(
+                get: { pendingDeleteModel != nil },
+                set: { if !$0 { pendingDeleteModel = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingDeleteModel
+        ) { model in
+            Button(String(localized: "删除"), role: .destructive) {
+                pendingDeleteModel = nil
+                deleteModel(model)
+            }
+            .disabled(busy)
+            Button(String(localized: "取消"), role: .cancel) {
+                pendingDeleteModel = nil
+            }
+        } message: { _ in
+            Text("模型文件会被删除；如果正在使用，打字时会停用它。")
         }
         .fileImporter(
             isPresented: $showingImporter,
@@ -279,20 +314,16 @@ struct NeuralModelSettingsView: View {
         }
     }
 
-    private func deleteModels(at offsets: IndexSet) {
+    private func deleteModel(_ model: SongyanLMRuntime.StoredModel) {
+        guard !busy else { return }
         var next = settings
-        let removed = offsets.map { next.models[$0] }
-        let wasActive = removed.contains { $0.name == next.activeModel }
-        let removedFailedModel = removed.contains {
-            $0.name == runtimeReceipt?.neural?.modelName
+        let wasActive = model.name == next.activeModel
+        let removedFailedModel = model.name == runtimeReceipt?.neural?.modelName
+        next.models.removeAll { $0.name == model.name }
+        if next.activeModel == model.name {
+            next.activeModel = nil
         }
-        next.models.remove(atOffsets: offsets)
-        for item in removed {
-            if next.activeModel == item.name {
-                next.activeModel = nil
-            }
-            try? FileManager.default.removeItem(at: directory.appendingPathComponent(item.name))
-        }
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(model.name))
         do {
             try SongyanLMRuntime.saveSettings(next, in: directory)
             if wasActive || removedFailedModel {

@@ -33771,6 +33771,34 @@
         }
       }
     },
+    "模型文件会被删除；如果正在使用，打字时会停用它。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model file will be deleted. If it is active, typing will stop using it."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルファイルは削除されます。使用中の場合、入力時には使われなくなります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型文件会被删除；如果正在使用，打字时会停用它。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型檔案會被刪除；如果正在使用，打字時會停用它。"
+          }
+        }
+      }
+    },
     "模型文件无法使用，请重新下载。": {
       "localizations": {
         "en": {
