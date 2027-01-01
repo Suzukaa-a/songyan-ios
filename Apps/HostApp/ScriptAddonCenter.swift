@@ -28,9 +28,15 @@ final class ScriptAddonCenter: ObservableObject {
     @Published var isDownloading = false
     @Published var updatingID: String?
 
+    private struct CachedMetadata {
+        let declarations: ScriptDeclarations
+        let confirmationDigest: String
+    }
+
     private let store: ScriptAddonStore
     private let secrets: any ScriptSecretStore
     private let bridge = ScriptAddonBridge()
+    private var metadataCache: [String: CachedMetadata] = [:]
     /// Limits and the one-time download transport are injected by the app; until the
     /// measured values exist nothing can be imported or run (no guessed numbers).
     var limits: ScriptAddonLimits?
@@ -95,12 +101,26 @@ final class ScriptAddonCenter: ObservableObject {
             .appendingPathComponent("ScriptAddons", isDirectory: true)
     }
 
-    func reload() {
+    func reload(invalidatingScripts: Bool = true) {
+        if invalidatingScripts {
+            metadataCache.removeAll()
+        }
         do {
             addons = try store.list()
+            let activeIDs = Set(addons.map(\.state.id))
+            metadataCache = metadataCache.filter { activeIDs.contains($0.key) }
         } catch {
             errorMessage = Self.storageMessage(for: error, fixed: .loadFailed)
         }
+    }
+
+    private func metadata(for id: String) throws -> CachedMetadata {
+        if let cached = metadataCache[id] { return cached }
+        let declarations = try bridge.parseDeclarations(source: store.scriptBytes(id: id))
+        let digest = try declarations.confirmationDigest()
+        let entry = CachedMetadata(declarations: declarations, confirmationDigest: digest)
+        metadataCache[id] = entry
+        return entry
     }
 
     /// Scripts that declared audio are kept but shown unavailable on a host without it.
@@ -110,11 +130,12 @@ final class ScriptAddonCenter: ObservableObject {
     }
 
     func declarations(for id: String) throws -> ScriptDeclarations {
-        try bridge.parseDeclarations(source: store.scriptBytes(id: id))
+        try metadata(for: id).declarations
     }
 
     func needsReconfirmation(_ addon: ScriptAddonStore.Addon) -> Bool {
-        (try? store.needsReconfirmation(id: addon.state.id, declarations: declarations(for: addon.state.id))) ?? true
+        guard let cached = try? metadata(for: addon.state.id) else { return true }
+        return addon.state.confirmedDigest != cached.confirmationDigest
     }
 
     // MARK: - Add flows
@@ -210,6 +231,7 @@ final class ScriptAddonCenter: ObservableObject {
                 try secrets.setSecret(value, for: key, scriptID: draft.id)
             }
             pending = nil
+            metadataCache.removeValue(forKey: draft.replacing ?? draft.id)
             reload()
             notice =
                 draft.isReplacement
@@ -229,7 +251,7 @@ final class ScriptAddonCenter: ObservableObject {
     func setEnabled(_ enabled: Bool, addon: ScriptAddonStore.Addon) {
         do {
             try store.setEnabled(enabled, id: addon.state.id)
-            reload()
+            reload(invalidatingScripts: false)
         } catch {
             errorMessage = Self.storageMessage(for: error)
         }
@@ -240,7 +262,7 @@ final class ScriptAddonCenter: ObservableObject {
         ids.move(fromOffsets: source, toOffset: destination)
         do {
             try store.reorder(ids)
-            reload()
+            reload(invalidatingScripts: false)
         } catch {
             errorMessage = Self.storageMessage(for: error)
         }
@@ -250,6 +272,7 @@ final class ScriptAddonCenter: ObservableObject {
         do {
             try secrets.deleteAllSecrets(scriptID: addon.state.id)
             try store.delete(id: addon.state.id)
+            metadataCache.removeValue(forKey: addon.state.id)
             reload()
         } catch {
             errorMessage = Self.storageMessage(for: error)
@@ -289,6 +312,7 @@ final class ScriptAddonCenter: ObservableObject {
                     _ = try store.replaceScript(
                         id: addon.state.id, script: data,
                         maximumSourceBytes: limits?.maximumSourceBytes ?? data.count)
+                    metadataCache.removeValue(forKey: addon.state.id)
                     reload()
                     notice = String(localized: "脚本已更新")
                 }
@@ -313,6 +337,7 @@ final class ScriptAddonCenter: ObservableObject {
                 _ = try store.replace(
                     id: addon.state.id, script: source, maximumSourceBytes: maximum,
                     confirmedDigest: digest)
+                metadataCache.removeValue(forKey: addon.state.id)
                 reload()
                 notice = String(localized: "脚本已保存")
                 return
@@ -348,7 +373,7 @@ final class ScriptAddonCenter: ObservableObject {
                     try self.secrets.setSecret(value, for: key, scriptID: addon.state.id)
                 }
             }
-            reload()
+            reload(invalidatingScripts: false)
             notice = String(localized: "设置已保存")
         } catch {
             errorMessage = Self.storageMessage(for: error)
@@ -440,10 +465,9 @@ final class ScriptAddonCenter: ObservableObject {
     /// changed and the keyboard has hidden the addon until the user confirms it again.
     func reconfirm(addon: ScriptAddonStore.Addon) {
         do {
-            let data = try store.scriptBytes(id: addon.state.id)
-            let declarations = try bridge.parseDeclarations(source: data)
+            let declarations = try declarations(for: addon.state.id)
             try store.confirm(declarations: declarations, id: addon.state.id)
-            reload()
+            reload(invalidatingScripts: false)
             notice = String(localized: "已重新确认")
         } catch {
             let failure = Self.failure(for: error)
