@@ -58,8 +58,8 @@ for (action, expected) in expectedControlLabels {
 
     let option = LayoutOption(action)
     let actionName = KeyboardPageControlFace.accessibilityActionName(for: option, policy: policy)
-    precondition(actionName == expected, "accessibilityActionName mismatch for \(action.type): got \(actionName), expected \(expected)")
-    precondition(!actionName.hasPrefix("输入 "), "non-text action \(action.type) must not use text-entry prefix: \(actionName)")
+    precondition(actionName == expected, "accessibilityActionName mismatch for \(action.type): got \(String(describing: actionName)), expected \(expected)")
+    precondition(!(actionName ?? "").hasPrefix("输入 "), "non-text action \(action.type) must not use text-entry prefix: \(String(describing: actionName))")
 }
 
 // Explicit return accessibility label takes precedence when provided.
@@ -67,28 +67,29 @@ let sendReturn = KeyboardPageControlFace.accessibilityLabel(
     for: LayoutAction(.enter), policy: policy, returnAccessibilityLabel: "发送")
 precondition(sendReturn == "发送", "explicit returnAccessibilityLabel should win")
 
-// Text/kana actions return nil for control accessibilityLabel and prefix "输入 " for option action names.
+// Text/kana actions return nil for both control accessibilityLabel and option accessibilityActionName
+// so AlternateCharacterKey falls back to its own "输入 …" formatter without per-rebuild work.
 for textAction in [LayoutAction(.code, value: "a"), LayoutAction(.literal, value: "，"), LayoutAction(.kana, value: "a")] {
     precondition(
         KeyboardPageControlFace.accessibilityLabel(for: textAction, policy: policy) == nil,
         "text/kana action \(textAction.type) should not claim a control label")
     let option = LayoutOption(label: "x", action: textAction)
-    let actionName = KeyboardPageControlFace.accessibilityActionName(for: option, policy: policy)
-    precondition(actionName == String(localized: "输入 x"), "text action \(textAction.type) should prefix 输入: \(actionName)")
+    precondition(
+        KeyboardPageControlFace.accessibilityActionName(for: option, policy: policy) == nil,
+        "text/kana action \(textAction.type) should return nil for accessibilityActionName")
 }
 
 // MARK: - AlternateCharacterKeyAccessibility: labels, traits, hints, and custom actions
 
-// 1. Held control key uses cap.accessibilityLabel over raw glyph title and preserves custom action names.
+// 1. Held control key uses cap.accessibilityLabel over raw glyph title, preserves explicit
+// control action names, and falls back to "输入 …" when accessibilityActionName is nil.
 let globeCap = KeyCap(
     id: "globe", title: "🌐", action: .switchKeyboard,
     accessibilityLabel: String(localized: "切换系统输入法"))
 let backspaceOption = KeyCap(
     id: "opt-0", title: "⌫", action: .backspace,
     accessibilityActionName: String(localized: "退格"))
-let literalOption = KeyCap(
-    id: "opt-1", title: "，", action: .literal("，"),
-    accessibilityActionName: String(localized: "输入 ，"))
+let literalOption = KeyCap(id: "opt-1", title: "，", action: .literal("，"))
 let heldGlobe = AlternateCharacterKeyAccessibility.resolve(
     cap: globeCap, alternates: [backspaceOption, literalOption])
 precondition(heldGlobe.label == String(localized: "切换系统输入法"), "globe must announce localized control name")

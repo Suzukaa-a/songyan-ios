@@ -261,9 +261,7 @@ struct KeyboardAuthoredPageKey: View {
                 id: KeyboardPageAuthoredActionTable.optionCapID(path, index), title: option.label,
                 action: faceAction(option.action, alternate: true),
                 accessibilityActionName: KeyboardPageControlFace.accessibilityActionName(
-                    for: option, policy: state.controlPolicy,
-                    isComposing: state.isComposing,
-                    returnAccessibilityLabel: state.returnAccessibility))
+                    for: option, policy: state.controlPolicy))
         }
     }
 

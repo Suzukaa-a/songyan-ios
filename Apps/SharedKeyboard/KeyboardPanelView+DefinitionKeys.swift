@@ -343,11 +343,8 @@ extension KeyboardPanelView {
             returnAccessibilityLabel: controller.returnKeyAccessibilityLabel) ?? key.label
     }
 
-    private func definitionOptionAccessibilityActionName(_ option: LayoutOption) -> String {
-        KeyboardPageControlFace.accessibilityActionName(
-            for: option, policy: controlPolicy,
-            isComposing: controller.snapshot.isComposing,
-            returnAccessibilityLabel: controller.returnKeyAccessibilityLabel)
+    private func definitionOptionAccessibilityActionName(_ option: LayoutOption) -> String? {
+        KeyboardPageControlFace.accessibilityActionName(for: option, policy: controlPolicy)
     }
 
     private func definitionUIActionRole(_ key: LayoutKey) -> String? {
@@ -637,8 +634,7 @@ extension KeyboardPanelView {
             if option.action.type == .code || option.action.type == .literal {
                 return KeyCap(
                     id: "\(id)-option-\(index)", title: option.label,
-                    action: keyAction(option.action),
-                    accessibilityActionName: definitionOptionAccessibilityActionName(option))
+                    action: keyAction(option.action))
             }
             guard includeControlOptions else { return nil }
             return KeyCap(
@@ -697,8 +693,7 @@ extension KeyboardPanelView {
             guard option.action.type == .code || option.action.type == .literal else { return nil }
             return KeyCap(
                 id: "\(id)-option-\(index)", title: option.label,
-                action: keyAction(option.action),
-                accessibilityActionName: definitionOptionAccessibilityActionName(option))
+                action: keyAction(option.action))
         }
     }
 

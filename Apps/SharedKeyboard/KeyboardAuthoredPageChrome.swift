@@ -321,19 +321,19 @@ enum KeyboardPageControlFace {
             fallbackLabel: title(for: key, policy: policy))
     }
 
-    /// The spoken VoiceOver custom-action name for a long-press option: text actions prefix
-    /// `"输入 "`, while control actions announce their localized command name directly.
+    /// The spoken VoiceOver custom-action name for a control long-press option, or nil for
+    /// text/kana options so `AlternateCharacterKey` applies its own fallback without allocating
+    /// a name on every key rebuild. Uses fixed names for `.enter` and `.space` so `KeyCap`
+    /// equality stays stable across composing-state transitions.
     static func accessibilityActionName(
-        for option: LayoutOption, policy: KeyboardControlPolicy,
-        isComposing: Bool = false, returnAccessibilityLabel: String? = nil
-    ) -> String {
+        for option: LayoutOption, policy: KeyboardControlPolicy
+    ) -> String? {
         switch option.action.type {
         case .code, .literal, .kana:
-            return String(localized: "输入 \(option.label)")
+            return nil
         default:
             return accessibilityLabel(
                 for: option.action, policy: policy,
-                isComposing: isComposing, returnAccessibilityLabel: returnAccessibilityLabel,
                 fallbackLabel: option.label) ?? option.label
         }
     }

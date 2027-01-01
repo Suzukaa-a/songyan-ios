@@ -275,13 +275,14 @@ extension KeyboardPanelView {
                 let cap = pageCap(
                     LayoutKey(label: option.label, action: option.action),
                     id: "\(id)-option-\(index)", kind: kind, alternate: true)
+                guard
+                    let actionName = KeyboardPageControlFace.accessibilityActionName(
+                        for: option, policy: controlPolicy)
+                else { return cap }
                 return KeyCap(
                     id: cap.id, title: cap.title, subtitle: cap.subtitle, action: cap.action, width: cap.width,
                     accessibilityLabel: cap.accessibilityLabel,
-                    accessibilityActionName: KeyboardPageControlFace.accessibilityActionName(
-                        for: option, policy: controlPolicy,
-                        isComposing: controller.snapshot.isComposing,
-                        returnAccessibilityLabel: controller.returnKeyAccessibilityLabel))
+                    accessibilityActionName: actionName)
             }
             // pageCap can only build an engine face, so a page-level UI option would otherwise be
             // flattened to .cycleLayout by keyAction. Keep the original action by the stable cap id
