@@ -59,83 +59,6 @@ final class ExtensionRouteStatus: ObservableObject {
     }
 }
 
-// MARK: - Route switch failure classification
-
-enum ExtensionRouteSwitchOperation: Equatable, Sendable {
-    case selectBuiltin
-    case selectRecipe
-    case selectOtherPackage
-
-    var fallbackMessage: String {
-        switch self {
-        case .selectBuiltin, .selectRecipe:
-            return String(localized: "无法确认方案保存结果，请重新读取后重试。")
-        case .selectOtherPackage:
-            return String(localized: "无法切换输入方案，请稍后重试。")
-        }
-    }
-
-    var transientRecovery: ExtensionRouteStatus.Recovery {
-        switch self {
-        case .selectBuiltin: return .saveBuiltin
-        case .selectRecipe: return .applyRecipe
-        case .selectOtherPackage: return .reloadConfiguration
-        }
-    }
-}
-
-struct ExtensionRouteSwitchFailure: Equatable, Sendable {
-    enum Category: Equatable, Sendable {
-        case fullAccessRequired
-        case hostAppReactivationRequired
-        case staleConfiguration
-        case transientSaveFailure
-    }
-
-    let category: Category
-    let message: String
-    let recovery: ExtensionRouteStatus.Recovery
-
-    static func classify(
-        _ error: Error, for operation: ExtensionRouteSwitchOperation
-    ) -> ExtensionRouteSwitchFailure {
-        if let storeError = error as? KeyboardRecipeStore.StoreError {
-            let trimmed = storeError.message.trimmingCharacters(in: .whitespacesAndNewlines)
-            let safeMessage =
-                !trimmed.isEmpty && UserTerminology.leaksInternalTerminology(trimmed) == nil
-                ? trimmed : operation.fallbackMessage
-            switch storeError.kind {
-            case .fullAccessRequired:
-                return ExtensionRouteSwitchFailure(
-                    category: .fullAccessRequired,
-                    message: safeMessage,
-                    recovery: .openHostApp)
-            case .hostAppReactivationRequired:
-                return ExtensionRouteSwitchFailure(
-                    category: .hostAppReactivationRequired,
-                    message: safeMessage,
-                    recovery: .openHostApp)
-            case .staleConfiguration:
-                return ExtensionRouteSwitchFailure(
-                    category: .staleConfiguration,
-                    message: safeMessage,
-                    recovery: .reloadConfiguration)
-            case .general:
-                return ExtensionRouteSwitchFailure(
-                    category: .transientSaveFailure,
-                    message: safeMessage,
-                    recovery: operation.transientRecovery)
-            }
-        }
-        return ExtensionRouteSwitchFailure(
-            category: .transientSaveFailure,
-            message: operation.fallbackMessage,
-            recovery: operation.transientRecovery)
-    }
-}
-
-// MARK: - Extension panel
-
 struct ExtensionKeyboardPanel: View {
     @ObservedObject var session: KeyboardPadSession
     @ObservedObject var route: ExtensionRouteStatus
@@ -337,40 +260,29 @@ private struct ExtensionRouteDetailsView: View {
         .accessibilityAction(.escape) { dismiss() }
     }
 
-    @ViewBuilder
     private var primaryRecoveryRow: some View {
-        if let recovery = route.recovery {
+        let recovery = route.recovery
+        let failedHostApp = recovery == .openHostApp && hostAppUnavailable
+        let icon: String =
             switch recovery {
-            case .openHostApp:
-                KeyboardToolsRow(
-                    icon: hostAppUnavailable ? "exclamationmark.circle" : "arrow.up.forward.app",
-                    iconTint: hostAppUnavailable ? appearance.accentForeground : nil,
-                    title: recovery.title,
-                    detail: hostAppUnavailable ? String(localized: "没能打开，请回到主屏幕，轻点「松烟」。") : nil,
-                    detailLineLimit: 2,
-                    action: openHostAppForRecovery
-                )
-            case .reloadConfiguration:
-                KeyboardToolsRow(icon: "arrow.clockwise", title: recovery.title) {
-                    hostAppUnavailable = false
-                    retryRoute(recovery)
-                }
-            case .saveBuiltin:
-                KeyboardToolsRow(icon: "arrow.clockwise", title: recovery.title) {
-                    hostAppUnavailable = false
-                    retryRoute(recovery)
-                }
-            case .applyRecipe:
-                KeyboardToolsRow(icon: "arrow.uturn.backward", title: recovery.title) {
-                    hostAppUnavailable = false
-                    retryRoute(recovery)
-                }
+            case .openHostApp: failedHostApp ? "exclamationmark.circle" : "arrow.up.forward.app"
+            case .applyRecipe: "arrow.uturn.backward"
+            case .reloadConfiguration, .saveBuiltin, nil: "arrow.clockwise"
             }
-        } else {
-            KeyboardToolsRow(
-                icon: "arrow.clockwise",
-                title: String(localized: "重新载入布局"),
-                action: reloadLayouts)
+        return KeyboardToolsRow(
+            icon: icon,
+            iconTint: failedHostApp ? appearance.accentForeground : nil,
+            title: recovery?.title ?? String(localized: "重新载入布局"),
+            detail: failedHostApp ? String(localized: "没能打开，请回到主屏幕，轻点「松烟」。") : nil,
+            detailLineLimit: 2
+        ) {
+            switch recovery {
+            case .openHostApp: openHostAppForRecovery()
+            case .some(let action):
+                hostAppUnavailable = false
+                retryRoute(action)
+            case nil: reloadLayouts()
+            }
         }
     }
 

@@ -189,20 +189,13 @@ public enum KeyboardRecipeStore {
     }
 
     public struct StoreError: LocalizedError, Sendable {
-        public enum Kind: String, Equatable, Sendable {
-            case fullAccessRequired
-            case hostAppReactivationRequired
-            case staleConfiguration
-            case general
-        }
-
-        public let kind: Kind
         public let message: String
+        public let needsHostApp: Bool
         public var errorDescription: String? { message }
 
-        public init(kind: Kind = .general, message: String) {
-            self.kind = kind
+        public init(message: String, needsHostApp: Bool = false) {
             self.message = message
+            self.needsHostApp = needsHostApp
         }
     }
 
@@ -210,8 +203,8 @@ public enum KeyboardRecipeStore {
     public static func root() throws -> URL {
         guard let container = sharedContainerURL() else {
             throw StoreError(
-                kind: .fullAccessRequired,
-                message: String(localized: "无法访问共享数据，请在系统设置中开启「允许完全访问」"))
+                message: String(localized: "无法访问共享数据，请在系统设置中开启「允许完全访问」"),
+                needsHostApp: true)
         }
         let root = container.appendingPathComponent("KeyboardRecipes", isDirectory: true)
         do {
@@ -230,8 +223,8 @@ public enum KeyboardRecipeStore {
         if let cached = cachedReadRoot.withLock({ $0 }) { return cached }
         guard let container = sharedContainerURL() else {
             throw StoreError(
-                kind: .fullAccessRequired,
-                message: String(localized: "无法访问共享数据，请在系统设置中开启「允许完全访问」"))
+                message: String(localized: "无法访问共享数据，请在系统设置中开启「允许完全访问」"),
+                needsHostApp: true)
         }
         let resolved = container.appendingPathComponent("KeyboardRecipes", isDirectory: true)
         cachedReadRoot.withLock { $0 = resolved }

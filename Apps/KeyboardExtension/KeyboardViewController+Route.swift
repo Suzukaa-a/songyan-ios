@@ -21,8 +21,8 @@ extension KeyboardViewController {
             do {
                 guard hasFullAccess else {
                     throw KeyboardRecipeStore.StoreError(
-                        kind: .fullAccessRequired,
-                        message: String(localized: "保存切换需要开启「允许完全访问」；已保留上次的选择"))
+                        message: String(localized: "保存切换需要开启「允许完全访问」；已保留上次的选择"),
+                        needsHostApp: true)
                 }
                 try await EngineOpQueue.async {
                     try KeyboardRecipeStore.setEnabled(!builtin, expectedGeneration: runningGeneration)
@@ -39,12 +39,13 @@ extension KeyboardViewController {
                 session.controller?.awaitsOtherPackage = false
                 Self.diagnosticLogger.error(
                     "recipe selection save failed: \(error.localizedDescription, privacy: .private)")
-                let failure = ExtensionRouteSwitchFailure.classify(
-                    error, for: builtin ? .selectBuiltin : .selectRecipe)
-                route.selectionError = failure.message
-                route.recovery = failure.recovery
-                route.notice = failure.message
-                route.message = failure.message
+                let storeError = error as? KeyboardRecipeStore.StoreError
+                let message = storeError?.message ?? String(localized: "无法确认方案保存结果，请重新读取后重试。")
+                route.selectionError = message
+                route.recovery =
+                    storeError?.needsHostApp == true ? .openHostApp : (builtin ? .saveBuiltin : .applyRecipe)
+                route.notice = message
+                route.message = message
             }
         }
     }
@@ -78,8 +79,8 @@ extension KeyboardViewController {
                             guard KeyboardRecipeStore.savePrivatePackageSwitch(rosterKey: key, keyboard: keyboard)
                             else {
                                 throw KeyboardRecipeStore.StoreError(
-                                    kind: .hostAppReactivationRequired,
-                                    message: String(localized: "找不到这个输入方案的已保存版本，请在「松烟」App 中重新使用它"))
+                                    message: String(localized: "找不到这个输入方案的已保存版本，请在「松烟」App 中重新使用它"),
+                                    needsHostApp: true)
                             }
                             KeyboardPadSession.persistLayout(keyboard.layout)
                             return
@@ -105,11 +106,12 @@ extension KeyboardViewController {
                 session.controller?.awaitsOtherPackage = false
                 Self.diagnosticLogger.error(
                     "package switch failed: \(error.localizedDescription, privacy: .private)")
-                let failure = ExtensionRouteSwitchFailure.classify(error, for: .selectOtherPackage)
-                route.selectionError = failure.message
-                route.recovery = failure.recovery
-                route.notice = failure.message
-                route.message = failure.message
+                let storeError = error as? KeyboardRecipeStore.StoreError
+                let message = storeError?.message ?? String(localized: "无法切换输入方案，请稍后重试。")
+                route.selectionError = message
+                route.recovery = storeError?.needsHostApp == true ? .openHostApp : .reloadConfiguration
+                route.notice = message
+                route.message = message
             }
         }
     }
