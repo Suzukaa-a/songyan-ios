@@ -214,8 +214,11 @@ struct KeyboardAuthoredPageKey: View {
     }
 
     private var accessibilityLabel: String {
-        guard key.titleMode == .automatic else { return key.label }
-        return KeyboardPageControlFace.accessibilityLabel(for: key, policy: state.controlPolicy)
+        guard key.displayedTitleMode == .automatic else { return key.label }
+        return KeyboardPageControlFace.accessibilityLabel(
+            for: key, policy: state.controlPolicy,
+            isComposing: state.isComposing,
+            returnAccessibilityLabel: state.returnAccessibility)
             ?? state.title(for: key)
     }
 
@@ -256,7 +259,11 @@ struct KeyboardAuthoredPageKey: View {
         (key.longPress ?? []).enumerated().map { index, option in
             KeyCap(
                 id: KeyboardPageAuthoredActionTable.optionCapID(path, index), title: option.label,
-                action: faceAction(option.action, alternate: true))
+                action: faceAction(option.action, alternate: true),
+                accessibilityActionName: KeyboardPageControlFace.accessibilityActionName(
+                    for: option, policy: state.controlPolicy,
+                    isComposing: state.isComposing,
+                    returnAccessibilityLabel: state.returnAccessibility))
         }
     }
 

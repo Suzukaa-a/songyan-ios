@@ -271,29 +271,70 @@ enum KeyboardPageControlFace {
         }
     }
 
-    /// The spoken name of a page UI control, or nil for any other action.
-    static func accessibilityLabel(for key: LayoutKey, policy: KeyboardControlPolicy) -> String? {
-        switch key.action.type {
-        case .pageSwitch where key.action.pageSwitchTarget == .letters:
-            return policy.pageSwitchAccessibilityLabel(for: .letters, isBundledPhonePad: policy.isBundledPhonePad)
-        case .pageSwitch:
-            guard let target = key.action.pageSwitchTarget else {
-                return title(for: key, policy: policy)
+    /// The spoken name of a layout action, or nil for text/kana input actions.
+    static func accessibilityLabel(
+        for action: LayoutAction, policy: KeyboardControlPolicy,
+        isComposing: Bool = false, returnAccessibilityLabel: String? = nil,
+        fallbackLabel: String? = nil
+    ) -> String? {
+        switch action.type {
+        case .globe: return String(localized: "切换系统输入法")
+        case .backspace: return String(localized: "退格")
+        case .enter:
+            if let returnAccessibilityLabel, !returnAccessibilityLabel.isEmpty {
+                return returnAccessibilityLabel
             }
-            return policy.pageSwitchAccessibilityLabel(
-                for: target, isBundledPhonePad: policy.isBundledPhonePad)
+            return KeyLabelPolicy.returnAccessibilityLabel(isComposing: isComposing, intent: .lineBreak)
+        case .space:
+            return KeyLabelPolicy.spaceAccessibilityLabel(script: policy.script, isComposing: isComposing)
+        case .shift: return String(localized: "上档键")
+        case .modeSwitch: return String(localized: "切换键盘布局")
+        case .pageSwitch:
+            guard let target = action.pageSwitchTarget else { return fallbackLabel }
+            return policy.pageSwitchAccessibilityLabel(for: target, isBundledPhonePad: policy.isBundledPhonePad)
         case .layoutPageSwitch:
-            guard let jump = key.action.layoutPageJump else { return title(for: key, policy: policy) }
+            guard let jump = action.layoutPageJump else { return fallbackLabel }
             let name = KeyboardLayoutKind(rawValue: jump.layout.rawValue)?.userTitle ?? jump.layout.rawValue
             let pageName =
                 jump.page == .symbols ? String(localized: "符号页") : String(localized: "数字符号页")
             return String(localized: "切换到\(name)并打开\(pageName)")
-        case .languageSwitch: return policy.languageAccessibilityLabel(for: key.action.languageSwitchBehavior)
+        case .languageSwitch: return policy.languageAccessibilityLabel(for: action.languageSwitchBehavior)
         case .symbolLock: return String(localized: "锁定符号页")
         case .symbolLibrary: return KeyLabelPolicy.symbolLibraryAccessibilityLabel()
-        case .shift: return String(localized: "上档键")
+        case .clearInput: return String(localized: "清空当前输入")
         case .voice: return String(localized: "语音输入")
-        default: return title(for: key, policy: policy)
+        case .moveCursor: return String(localized: "移动光标")
+        case .kanaModifier: return String(localized: "kana.modify")
+        case .cursorLeft: return String(localized: "kana.cursorLeft")
+        case .code, .literal, .kana: return nil
+        }
+    }
+
+    /// The spoken name of a page UI control, or nil for any other action.
+    static func accessibilityLabel(
+        for key: LayoutKey, policy: KeyboardControlPolicy,
+        isComposing: Bool = false, returnAccessibilityLabel: String? = nil
+    ) -> String? {
+        accessibilityLabel(
+            for: key.action, policy: policy,
+            isComposing: isComposing, returnAccessibilityLabel: returnAccessibilityLabel,
+            fallbackLabel: title(for: key, policy: policy))
+    }
+
+    /// The spoken VoiceOver custom-action name for a long-press option: text actions prefix
+    /// `"输入 "`, while control actions announce their localized command name directly.
+    static func accessibilityActionName(
+        for option: LayoutOption, policy: KeyboardControlPolicy,
+        isComposing: Bool = false, returnAccessibilityLabel: String? = nil
+    ) -> String {
+        switch option.action.type {
+        case .code, .literal, .kana:
+            return String(localized: "输入 \(option.label)")
+        default:
+            return accessibilityLabel(
+                for: option.action, policy: policy,
+                isComposing: isComposing, returnAccessibilityLabel: returnAccessibilityLabel,
+                fallbackLabel: option.label) ?? option.label
         }
     }
 }

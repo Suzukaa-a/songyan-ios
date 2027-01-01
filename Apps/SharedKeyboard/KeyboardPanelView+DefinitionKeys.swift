@@ -165,7 +165,8 @@ extension KeyboardPanelView {
             : (key.longPress ?? []).enumerated().map { index, option in
                 KeyCap(
                     id: "\(id)-ui-option-\(index)", title: option.label,
-                    subtitle: nil, action: keyAction(option.action))
+                    subtitle: nil, action: keyAction(option.action),
+                    accessibilityActionName: definitionOptionAccessibilityActionName(option))
             }
         let dispatch: (KeyCap) -> Void = { cap in
             if let action = actionMap[cap.id] {
@@ -241,7 +242,8 @@ extension KeyboardPanelView {
         let optionCaps = (key.longPress ?? []).enumerated().map { index, option in
             KeyCap(
                 id: "\(id)-mixed-option-\(index)", title: option.label,
-                action: keyAction(option.action))
+                action: keyAction(option.action),
+                accessibilityActionName: definitionOptionAccessibilityActionName(option))
         }
         let primary: () -> Void = {
             switch key.action.type {
@@ -283,19 +285,25 @@ extension KeyboardPanelView {
             AlternateCharacterKey(
                 cap: KeyCap(
                     id: primaryID, title: customTitle ?? "🌐", subtitle: key.secondaryLabel,
-                    action: .switchKeyboard),
+                    action: .switchKeyboard,
+                    accessibilityLabel: customTitle
+                        ?? KeyboardPageControlFace.accessibilityLabel(for: key, policy: controlPolicy)),
                 alternates: optionCaps, longPressDelay: longPressDelay, onSelect: select)
         case .backspace:
             AlternateCharacterKey(
                 cap: KeyCap(
                     id: primaryID, title: customTitle ?? "⌫", subtitle: key.secondaryLabel,
-                    action: .backspace),
+                    action: .backspace,
+                    accessibilityLabel: customTitle
+                        ?? KeyboardPageControlFace.accessibilityLabel(for: key, policy: controlPolicy)),
                 alternates: optionCaps, longPressDelay: longPressDelay, onSelect: select)
         case .shift:
             AlternateCharacterKey(
                 cap: KeyCap(
                     id: primaryID, title: customTitle ?? "⇧", subtitle: key.secondaryLabel,
-                    action: .cycleLayout),
+                    action: .cycleLayout,
+                    accessibilityLabel: customTitle
+                        ?? KeyboardPageControlFace.accessibilityLabel(for: key, policy: controlPolicy)),
                 alternates: optionCaps, longPressDelay: longPressDelay,
                 visualRole: controller.shiftState.isActive ? "selected" : "control",
                 onSelect: select)
@@ -329,7 +337,17 @@ extension KeyboardPanelView {
 
     private func definitionUIActionAccessibility(_ key: LayoutKey) -> String {
         guard key.titleMode == .automatic else { return key.label }
-        return KeyboardPageControlFace.accessibilityLabel(for: key, policy: controlPolicy) ?? key.label
+        return KeyboardPageControlFace.accessibilityLabel(
+            for: key, policy: controlPolicy,
+            isComposing: controller.snapshot.isComposing,
+            returnAccessibilityLabel: controller.returnKeyAccessibilityLabel) ?? key.label
+    }
+
+    private func definitionOptionAccessibilityActionName(_ option: LayoutOption) -> String {
+        KeyboardPageControlFace.accessibilityActionName(
+            for: option, policy: controlPolicy,
+            isComposing: controller.snapshot.isComposing,
+            returnAccessibilityLabel: controller.returnKeyAccessibilityLabel)
     }
 
     private func definitionUIActionRole(_ key: LayoutKey) -> String? {
@@ -350,7 +368,9 @@ extension KeyboardPanelView {
                 return nil
             }
             return (
-                KeyCap(id: "\(id)-ui-option-\(index)", title: option.label, action: keyAction(option.action)),
+                KeyCap(
+                    id: "\(id)-ui-option-\(index)", title: option.label, action: keyAction(option.action),
+                    accessibilityActionName: definitionOptionAccessibilityActionName(option)),
                 option.action
             )
         }
@@ -396,7 +416,9 @@ extension KeyboardPanelView {
                 isEnabled: controller.isReturnKeyEnabled,
                 accessibilityLabel: customTitle ?? controller.returnKeyAccessibilityLabel,
                 alternates: (key.longPress ?? []).enumerated().map { index, option in
-                    KeyCap(id: "\(id)-option-\(index)", title: option.label, action: keyAction(option.action))
+                    KeyCap(
+                        id: "\(id)-option-\(index)", title: option.label, action: keyAction(option.action),
+                        accessibilityActionName: definitionOptionAccessibilityActionName(option))
                 }, longPressDelay: keyLongPressDelay,
                 subtitle: key.secondaryLabel
             ) {
@@ -615,12 +637,14 @@ extension KeyboardPanelView {
             if option.action.type == .code || option.action.type == .literal {
                 return KeyCap(
                     id: "\(id)-option-\(index)", title: option.label,
-                    action: keyAction(option.action))
+                    action: keyAction(option.action),
+                    accessibilityActionName: definitionOptionAccessibilityActionName(option))
             }
             guard includeControlOptions else { return nil }
             return KeyCap(
                 id: "\(id)-ui-option-\(index)", title: option.label,
-                action: keyAction(option.action))
+                action: keyAction(option.action),
+                accessibilityActionName: definitionOptionAccessibilityActionName(option))
         }
     }
 
@@ -673,7 +697,8 @@ extension KeyboardPanelView {
             guard option.action.type == .code || option.action.type == .literal else { return nil }
             return KeyCap(
                 id: "\(id)-option-\(index)", title: option.label,
-                action: keyAction(option.action))
+                action: keyAction(option.action),
+                accessibilityActionName: definitionOptionAccessibilityActionName(option))
         }
     }
 
@@ -693,7 +718,8 @@ extension KeyboardPanelView {
             return (key.longPress ?? []).enumerated().map { index, option in
                 KeyCap(
                     id: "\(id)-option-\(index)", title: option.label,
-                    action: keyAction(option.action))
+                    action: keyAction(option.action),
+                    accessibilityActionName: definitionOptionAccessibilityActionName(option))
             }
         }
         let representative = key.action.value ?? key.label
