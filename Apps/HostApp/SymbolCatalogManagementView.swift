@@ -360,7 +360,6 @@ struct QuickContentManagementView: View {
     @State private var showingExporter = false
     @State private var confirmingImport = false
     @State private var importURL: URL?
-    @State private var pendingDelete: CommonPhrase?
 
     var body: some View {
         List {
@@ -387,25 +386,6 @@ struct QuickContentManagementView: View {
             }
         } message: {
             Text("导入会替换现有常用语。你可以先导出一份备份。")
-        }
-        .confirmationDialog(
-            String(localized: "删除「\(pendingDelete.map(Self.deletePreview(for:)) ?? "")」？"),
-            isPresented: Binding(
-                get: { pendingDelete != nil },
-                set: { if !$0 { pendingDelete = nil } }),
-            titleVisibility: .visible,
-            presenting: pendingDelete
-        ) { phrase in
-            Button(String(localized: "删除"), role: .destructive) {
-                pendingDelete = nil
-                model.deletePhrase(phrase.id)
-            }
-            .disabled(model.isBusy)
-            Button(String(localized: "取消"), role: .cancel) {
-                pendingDelete = nil
-            }
-        } message: { _ in
-            Text("删除后无法恢复。")
         }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.json]) { result in
             switch result {
@@ -447,8 +427,7 @@ struct QuickContentManagementView: View {
                 }
                 .accessibilityIdentifier("quickContent.editPhrase.\(phrase.id.uuidString)")
                 .swipeActions(allowsFullSwipe: false) {
-                    Button(String(localized: "删除")) { pendingDelete = phrase }
-                        .tint(.red)
+                    Button(String(localized: "删除"), role: .destructive) { model.deletePhrase(phrase.id) }
                 }
             }
             if model.content.phrases.isEmpty {
@@ -470,17 +449,6 @@ struct QuickContentManagementView: View {
             Text("最多保存 100 条。在键盘的「快捷内容」中搜索并轻点输入，需要开启「允许完全访问」。")
         }
         .disabled(model.isBusy || !model.isAvailable)
-    }
-
-    private static func deletePreview(for phrase: CommonPhrase) -> String {
-        let singleLine = phrase.text
-            .components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-        let preview = singleLine.isEmpty ? phrase.shortcut : singleLine
-        let limit = 40
-        guard preview.count > limit else { return preview }
-        return String(preview.prefix(limit)) + "…"
     }
 }
 
