@@ -358,18 +358,6 @@ public final class NativeImeTwoStageScheduler: @unchecked Sendable {
         }
     }
 
-    /// Releases the in-flight Stage 2 marker when native `rb_ime_rescore_if_current` aborted early.
-    public func finishStage2Dropped(_ generation: UInt64, epoch: UInt64? = nil) {
-        stateLock.withLock { state in
-            if let epoch, epoch != state.sessionEpoch {
-                return
-            }
-            if state.inFlightRescoreGeneration == generation {
-                state.inFlightRescoreGeneration = nil
-            }
-        }
-    }
-
     /// Binds a user action (candidate tap, Space, Backspace, syllable lock) deterministically to
     /// the exact generation currently displayed on screen, while bumping the hint so any in-flight
     /// Stage 2 rescore for that generation is immediately invalidated.

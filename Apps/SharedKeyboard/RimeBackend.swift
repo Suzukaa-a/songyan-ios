@@ -1798,20 +1798,6 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         return publishNative(snap)
     }
 
-    @discardableResult
-    public func deleteNativeCandidate(at index: Int) -> EngineSnapshot? {
-        guard shouldRouteToNativeIme(), let engine = rime, index >= 0 else { return nil }
-        let (displayed, pageIndex) = locked { (storedLastNativeSnapshot, storedNativePageIndex) }
-        guard let displayed, displayed.isComposing else { return nil }
-        let offset = pageIndex * Self.nativeImePageSize
-        guard engine.nativeImeDeleteCandidate(at: offset + index, displayed: displayed, pageOffset: offset),
-            let snap = nativeSnapshot(
-                offset: pageIndex * Self.nativeImePageSize, limit: Self.nativeImePageSize, on: engine),
-            let published = publishNative(snap)
-        else { return nil }
-        return finalizeNativeSnapshot(published, on: engine)
-    }
-
     public func setNativeImePrivacy(_ enabled: Bool) {
         if enabled { cancelPendingPrediction() }
         update {
