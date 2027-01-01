@@ -54,6 +54,25 @@ jobs:
       - name: Lint
         run: Tools/CI/ci.sh lint
 
+  # Platform-independent C++20 engine tests and built-in fixture checks run on
+  # Linux in parallel with macOS jobs so they add no macOS runner time.
+  engine-and-fixtures:
+    name: Engine & Fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run standalone C++20 engine tests
+        run: Tools/CI/ci.sh ime-tests
+      - name: Validate built-in fixtures
+        run: |
+          python3 -m venv "${RUNNER_TEMP:-/tmp}/fixtures-venv"
+          "${RUNNER_TEMP:-/tmp}/fixtures-venv/bin/python" -m pip install --quiet pyyaml
+          "${RUNNER_TEMP:-/tmp}/fixtures-venv/bin/python" Tests/EngineFixtures/Builtin/validate_fixtures.py --require-yaml
+          git diff --exit-code Tests/EngineFixtures/Builtin
+
   # Package tests and source probes on separate runners: the wall time is the
   # slower half, not the sum.
   tests:
