@@ -112,12 +112,13 @@ enum KeyboardPageDraftFactory {
             var readError: Error?
             let catalog = SymbolCatalogStore(directory: directory).loadActive { readError = $0 }
             if let readError { throw readError }
+            let index = SymbolCatalogIndex(catalog: catalog)
             let recents = RecentSymbolStore(directory: directory).read { readError = $0 }
             if let readError { throw readError }
             let displayed = SymbolPageTable.phoneSymbolCategories(
                 ascii: false, recents: recents,
-                library: catalog.orderedCategories.map {
-                    .init(id: $0.id, title: $0.name, symbols: catalog.items(in: $0.id).map(\.text))
+                library: index.orderedCategories.map {
+                    .init(id: $0.id, title: $0.name, symbols: index.items(in: $0.id).map(\.text))
                 })
             var result = displayed.map { category in
                 KeyboardPageCategory(

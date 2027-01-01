@@ -146,15 +146,130 @@ public struct SymbolCatalog: Codable, Equatable, Sendable {
     }
 }
 
+/// Precomputed category tables and normalized search fields for a `SymbolCatalog`.
+/// Built off the main thread so browsing and per-keystroke search avoid repeated sorts,
+/// linear category filters, and per-item normalization.
+public struct SymbolCatalogIndex: Sendable {
+    private struct SearchEntry: Sendable {
+        let item: SymbolItem
+        let normalizedName: String
+        let normalizedAliases: [String]
+        let normalizedText: String
+    }
+
+    public static let empty = SymbolCatalogIndex(catalog: SymbolCatalog(categories: [], items: []))
+
+    public let orderedCategories: [SymbolCategory]
+    public let visibleCategories: [SymbolCategory]
+    public let itemsByCategory: [String: [SymbolItem]]
+    public let categoryNamesByID: [String: String]
+    private let searchEntries: [SearchEntry]
+
+    public init(catalog: SymbolCatalog) {
+        let ordered = catalog.orderedCategories
+        var byCategory: [String: [SymbolItem]] = [:]
+        byCategory.reserveCapacity(ordered.count)
+        var entries: [SearchEntry] = []
+        entries.reserveCapacity(catalog.items.count)
+        for item in catalog.items {
+            byCategory[item.category, default: []].append(item)
+            entries.append(
+                SearchEntry(
+                    item: item,
+                    normalizedName: SymbolSearch.normalize(item.name),
+                    normalizedAliases: item.aliases.map(SymbolSearch.normalize),
+                    normalizedText: SymbolSearch.normalize(item.text)
+                )
+            )
+        }
+        var namesByID: [String: String] = Dictionary(minimumCapacity: catalog.categories.count)
+        for category in catalog.categories where namesByID[category.id] == nil {
+            namesByID[category.id] = category.name
+        }
+        self.orderedCategories = ordered
+        self.visibleCategories = ordered.filter { !(byCategory[$0.id]?.isEmpty ?? true) }
+        self.itemsByCategory = byCategory
+        self.categoryNamesByID = namesByID
+        self.searchEntries = entries
+    }
+
+    /// Items of a category, in catalog declaration order for stable rendering.
+    public func items(in category: String) -> [SymbolItem] {
+        itemsByCategory[category] ?? []
+    }
+
+    /// Searches pre-normalized entries while normalizing only `rawQuery`.
+    /// Ranking matches `SymbolCatalog.search(_:)`: name prefix > alias prefix > name contains >
+    /// alias contains > text match, keeping catalog declaration order for ties.
+    public func search(_ rawQuery: String) -> [SymbolItem] {
+        search(rawQuery, normalize: SymbolSearch.normalize)
+    }
+
+    func search(_ rawQuery: String, normalize: (String) -> String) -> [SymbolItem] {
+        let query = normalize(rawQuery)
+        guard !query.isEmpty else { return [] }
+        let literalQuery = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        var byPrefixName: [SymbolItem] = []
+        var byPrefixAlias: [SymbolItem] = []
+        var byContainsName: [SymbolItem] = []
+        var byContainsAlias: [SymbolItem] = []
+        var byText: [SymbolItem] = []
+        for entry in searchEntries {
+            if entry.normalizedName.hasPrefix(query) {
+                byPrefixName.append(entry.item)
+                continue
+            }
+            var aliasPrefix = false
+            var aliasContains = false
+            for normalized in entry.normalizedAliases {
+                if normalized.hasPrefix(query) {
+                    aliasPrefix = true
+                    break
+                }
+                if !aliasContains && normalized.contains(query) { aliasContains = true }
+            }
+            if aliasPrefix {
+                byPrefixAlias.append(entry.item)
+                continue
+            }
+            if entry.normalizedName.contains(query) {
+                byContainsName.append(entry.item)
+                continue
+            }
+            if aliasContains {
+                byContainsAlias.append(entry.item)
+                continue
+            }
+            if entry.normalizedText == query || entry.item.text.contains(literalQuery) {
+                byText.append(entry.item)
+            }
+        }
+        return byPrefixName + byPrefixAlias + byContainsName + byContainsAlias + byText
+    }
+}
+
 /// Normalization shared by query and matching: lowercase, strip whitespace, fold
 /// full-width ASCII to half-width. Used only for comparison; user data is never rewritten.
 public enum SymbolSearch {
     public static func normalize(_ value: String) -> String {
-        String(
-            value.lowercased().unicodeScalars.map { scalar -> Character in
-                Character(foldFullwidthASCII(scalar))
+        var result = String.UnicodeScalarView()
+        result.reserveCapacity(value.unicodeScalars.count)
+        for scalar in value.unicodeScalars {
+            let folded = foldFullwidthASCII(scalar)
+            if folded.properties.isWhitespace { continue }
+            if folded.value < 0x80 {
+                if folded.value >= 0x41 && folded.value <= 0x5A {
+                    result.append(Unicode.Scalar(folded.value + 32)!)
+                } else {
+                    result.append(folded)
+                }
+            } else if folded.properties.isCased {
+                result.append(contentsOf: folded.properties.lowercaseMapping.unicodeScalars)
+            } else {
+                result.append(folded)
             }
-        ).filter { !$0.isWhitespace }
+        }
+        return String(result)
     }
 
     static func foldFullwidthASCII(_ scalar: Unicode.Scalar) -> Unicode.Scalar {

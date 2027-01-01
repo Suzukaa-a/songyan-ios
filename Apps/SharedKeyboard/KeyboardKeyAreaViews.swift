@@ -828,14 +828,14 @@ extension SymbolLibraryModel {
             return SymbolPageTable.authoredCategories(
                 authored, recents: recents.map(\.text), showsGlobe: showsGlobe)
         }
-        let catalog = catalog
+        let index = catalogIndex
         return SymbolPageTable.phoneSymbolCategories(
             ascii: ascii,
             recents: recents.map(\.text),
-            library: catalog.orderedCategories.map { category in
+            library: index.orderedCategories.map { category in
                 SymbolPageTable.LibraryCategory(
                     id: category.id, title: category.name,
-                    symbols: catalog.items(in: category.id).map(\.text))
+                    symbols: index.items(in: category.id).map(\.text))
             },
             leadingMarks: leadingMarks, script: script)
     }

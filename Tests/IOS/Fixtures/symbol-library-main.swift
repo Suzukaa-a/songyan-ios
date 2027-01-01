@@ -105,6 +105,12 @@ final class AccessProbe: @unchecked Sendable {
         precondition(!model.isLoading && model.storeDirectory == directory)
         precondition(SymbolLibraryStorage.resolutions == 1)
         precondition(model.catalog.items.count >= 80 && model.searchResults.contains { $0.text == "→" })
+        precondition(model.searchResults == model.catalogIndex.search(model.query))
+        precondition(model.visibleCategories == model.catalogIndex.visibleCategories)
+        if let firstCategory = model.visibleCategories.first {
+            precondition(model.items(in: firstCategory.id) == model.catalog.items(in: firstCategory.id))
+            precondition(model.categoryName(firstCategory.id) == model.catalogIndex.categoryNamesByID[firstCategory.id])
+        }
         precondition(model.recents.map(\.text) == ["A", "seed"] && store.read() == ["A", "seed"])
         print(
             "PASS first paint/search/insertion stay responsive while default resolution blocks; bundled catalog loads off main"
@@ -217,6 +223,9 @@ final class AccessProbe: @unchecked Sendable {
         precondition(manager.isBusy && manager.itemCount == 0)
         await manager.reload()?.value
         precondition(!manager.isBusy && manager.itemCount == 2 && manager.sourceText == "自定义")
+        precondition(manager.catalogIndex.orderedCategories == manager.catalog.orderedCategories)
+        precondition(manager.catalogIndex.items(in: "custom-letters") == manager.catalog.items(in: "custom-letters"))
+        precondition(manager.catalogIndex.search("alpha").map(\.id) == ["a"])
         manager.selectedCategory = "custom-letters"
         let imported = SymbolCatalog(categories: custom.categories, items: [a])
         let input = directory.appendingPathComponent("import.json")

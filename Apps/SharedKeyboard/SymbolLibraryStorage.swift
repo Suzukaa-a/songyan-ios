@@ -61,6 +61,7 @@ final class SymbolLibraryIOWorker: @unchecked Sendable {
     struct Outcome: Sendable {
         var directory: URL
         var catalog: SymbolCatalog?
+        var catalogIndex: SymbolCatalogIndex?
         var catalogReadError: String?
         var texts: [String]?
         var persistenceNote: String?
@@ -89,12 +90,13 @@ final class SymbolLibraryIOWorker: @unchecked Sendable {
                 let catalog = SymbolCatalogStore(directory: directory).loadActive {
                     catalogError = $0.localizedDescription
                 }
+                let catalogIndex = SymbolCatalogIndex(catalog: catalog)
                 var recentError: String?
                 let texts = RecentSymbolStore(directory: directory).read {
                     recentError = String(localized: "无法读取最近使用记录：\($0.localizedDescription)")
                 }
                 return Outcome(
-                    directory: directory, catalog: catalog,
+                    directory: directory, catalog: catalog, catalogIndex: catalogIndex,
                     catalogReadError: catalogError, texts: texts,
                     persistenceNote: recentError, updatesPersistenceNote: recentError != nil, isRead: true)
             }

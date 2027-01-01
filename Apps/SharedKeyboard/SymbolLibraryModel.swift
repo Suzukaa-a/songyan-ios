@@ -31,12 +31,20 @@ public final class SymbolLibraryModel: ObservableObject {
     }
 
     @Published public private(set) var catalog: SymbolCatalog
+    public private(set) var catalogIndex: SymbolCatalogIndex
     @Published public private(set) var catalogReadError: String?
     @Published public private(set) var recents: [RecentEntry] = []
     /// Non-blocking note for a persistence problem (a failed save keeps the old data and the panel stays usable).
     @Published public private(set) var persistenceNote: String?
-    /// Query buffer (private to the panel; normalized comparison is in SymbolCatalog.search).
-    @Published public private(set) var query: String = ""
+    /// Query buffer (private to the panel; normalized comparison is in SymbolCatalogIndex.search).
+    @Published public private(set) var query: String = "" {
+        didSet {
+            if query != oldValue {
+                refreshSearchResults()
+            }
+        }
+    }
+    public private(set) var searchResults: [SymbolItem] = []
     @Published public private(set) var selectedCategory: String?
     /// Whether the internal ASCII query keyboard is shown (inside the panel only, not a resident bottom key).
     @Published public private(set) var searchKeyboardVisible = false
@@ -86,6 +94,7 @@ public final class SymbolLibraryModel: ObservableObject {
         self.onInserted = onInserted
         // Even bundledDefault() reads JSON. First paint must not touch disk.
         self.catalog = SymbolCatalog(categories: [], items: [])
+        self.catalogIndex = .empty
         if loadsImmediately { reload() } else { isLoading = false }
     }
 
@@ -121,10 +130,12 @@ public final class SymbolLibraryModel: ObservableObject {
         storeDirectory = outcome.directory
         if let catalog = outcome.catalog {
             self.catalog = catalog
-            if let selectedCategory, !catalog.categories.contains(where: { $0.id == selectedCategory }) {
+            self.catalogIndex = outcome.catalogIndex ?? SymbolCatalogIndex(catalog: catalog)
+            if let selectedCategory, self.catalogIndex.categoryNamesByID[selectedCategory] == nil {
                 self.selectedCategory = nil
             }
             catalogReadError = outcome.catalogReadError
+            refreshSearchResults()
         }
         for use in outcome.unstoredUses {
             sessionRecents = Array(([use] + sessionRecents.filter { $0 != use }).prefix(Self.recentLimit))
@@ -177,7 +188,10 @@ public final class SymbolLibraryModel: ObservableObject {
     }
 
     public var isSearching: Bool { !query.isEmpty }
-    public var searchResults: [SymbolItem] { catalog.search(query) }
+
+    private func refreshSearchResults() {
+        searchResults = query.isEmpty ? [] : catalogIndex.search(query)
+    }
 
     // MARK: Browse
 
@@ -185,11 +199,15 @@ public final class SymbolLibraryModel: ObservableObject {
 
     /// Categories that have items (empty ones are skipped to avoid empty header areas).
     public var visibleCategories: [SymbolCategory] {
-        catalog.orderedCategories.filter { !catalog.items(in: $0.id).isEmpty }
+        catalogIndex.visibleCategories
     }
 
     public func categoryName(_ id: String) -> String? {
-        catalog.categories.first(where: { $0.id == id })?.name
+        catalogIndex.categoryNamesByID[id]
+    }
+
+    public func items(in category: String) -> [SymbolItem] {
+        catalogIndex.items(in: category)
     }
 
     // MARK: Insert and recents

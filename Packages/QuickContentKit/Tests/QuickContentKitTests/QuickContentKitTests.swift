@@ -66,6 +66,129 @@ final class QuickContentKitTests: XCTestCase {
             [
                 "name-prefix", "alias-prefix", "alias-prefix-next", "name-contains", "alias-contains", "text",
             ])
+        let index = SymbolCatalogIndex(catalog: catalog)
+        XCTAssertEqual(index.search(" ＡＢ ").map(\.id), catalog.search(" ＡＢ ").map(\.id))
+    }
+
+    func testSymbolCatalogIndexMatchesCatalogCategoriesAndSearch() throws {
+        let bundled = try SymbolCatalog.bundledDefault()
+        let bundledIndex = SymbolCatalogIndex(catalog: bundled)
+        XCTAssertEqual(bundledIndex.orderedCategories, bundled.orderedCategories)
+        XCTAssertEqual(
+            bundledIndex.visibleCategories,
+            bundled.orderedCategories.filter { !bundled.items(in: $0.id).isEmpty })
+        for category in bundled.orderedCategories {
+            XCTAssertEqual(bundledIndex.items(in: category.id), bundled.items(in: category.id))
+        }
+        for category in bundled.categories {
+            XCTAssertEqual(bundledIndex.categoryNamesByID[category.id], category.name)
+        }
+        for query in [
+            "jiantou", "pingfangmi", "箭头", "平方米", "≤", " JianTou ",
+            "ＰＩＮＧＦＡＮＧＭＩ", "tanshou", "你好", "   ", "", "zzz-no-match",
+        ] {
+            XCTAssertEqual(
+                bundledIndex.search(query).map(\.id), bundled.search(query).map(\.id),
+                "index search must match catalog search for query: \(query)")
+        }
+
+        // Empty catalog.
+        let empty = SymbolCatalog(categories: [], items: [])
+        let emptyIndex = SymbolCatalogIndex(catalog: empty)
+        XCTAssertTrue(emptyIndex.orderedCategories.isEmpty)
+        XCTAssertTrue(emptyIndex.visibleCategories.isEmpty)
+        XCTAssertTrue(emptyIndex.items(in: "missing").isEmpty)
+        XCTAssertTrue(emptyIndex.search("a").isEmpty)
+
+        // Empty categories and unknown categories preserve exact ordering and visibility.
+        let mixed = SymbolCatalog(
+            categories: [
+                SymbolCategory(id: "empty-cat", name: "空分类", order: 1),
+                SymbolCategory(id: "known-b", name: "已知B", order: 2),
+                SymbolCategory(id: "known-a", name: "已知A", order: 2),
+            ],
+            items: [
+                SymbolItem(id: "u2", text: "★", name: "星", aliases: ["xing"], category: "unknown-z"),
+                SymbolItem(id: "k1", text: "→", name: "箭头", aliases: ["jiantou"], category: "known-a"),
+                SymbolItem(id: "u1", text: "☆", name: "空心星", aliases: ["star"], category: "unknown-a"),
+            ])
+        let mixedIndex = SymbolCatalogIndex(catalog: mixed)
+        XCTAssertEqual(mixedIndex.orderedCategories, mixed.orderedCategories)
+        XCTAssertEqual(
+            mixedIndex.orderedCategories.map(\.id),
+            ["empty-cat", "known-a", "known-b", "unknown-a", "unknown-z"])
+        XCTAssertEqual(mixedIndex.visibleCategories.map(\.id), ["known-a", "unknown-a", "unknown-z"])
+        XCTAssertEqual(mixedIndex.items(in: "empty-cat"), [])
+        XCTAssertEqual(mixedIndex.items(in: "unknown-a").map(\.id), ["u1"])
+        XCTAssertEqual(mixedIndex.categoryNamesByID["known-a"], "已知A")
+        XCTAssertNil(mixedIndex.categoryNamesByID["unknown-a"])
+    }
+
+    func testSymbolCatalogIndexSearchNormalizesOnlyQuery() throws {
+        let catalog = try SymbolCatalog.bundledDefault()
+        let index = SymbolCatalogIndex(catalog: catalog)
+        var calls: [String] = []
+        let miss = index.search(" ＺＺＺＮＯＭＡＴＣＨ ") { input in
+            calls.append(input)
+            return SymbolSearch.normalize(input)
+        }
+        XCTAssertTrue(miss.isEmpty)
+        XCTAssertEqual(calls, [" ＺＺＺＮＯＭＡＴＣＨ "])
+
+        calls = []
+        let hit = index.search(" JianTou ") { input in
+            calls.append(input)
+            return SymbolSearch.normalize(input)
+        }
+        XCTAssertFalse(hit.isEmpty)
+        XCTAssertEqual(calls, [" JianTou "])
+
+        calls = []
+        let empty = index.search("   ") { input in
+            calls.append(input)
+            return SymbolSearch.normalize(input)
+        }
+        XCTAssertTrue(empty.isEmpty)
+        XCTAssertEqual(calls, ["   "])
+    }
+
+    func testSymbolCatalogIndexSearchBenchmarkAtSchemaLimits() {
+        let itemCount = 2_000
+        let aliasCount = 16
+        let categories = (0..<10).map {
+            SymbolCategory(id: "cat-\($0)", name: "分类\($0)", order: $0)
+        }
+        let items = (0..<itemCount).map { i in
+            let aliases = (0..<aliasCount).map { a in "Alias_\(i)_\(a)" }
+            return SymbolItem(
+                id: "item-\(i)",
+                text: "S\(i)",
+                name: "符号名称 \(i)",
+                aliases: aliases,
+                category: "cat-\(i % categories.count)")
+        }
+        let catalog = SymbolCatalog(categories: categories, items: items)
+        let index = SymbolCatalogIndex(catalog: catalog)
+
+        // Verify exact parity before benchmarking.
+        XCTAssertEqual(index.search("alias_1999_15").map(\.id), catalog.search("alias_1999_15").map(\.id))
+        XCTAssertEqual(index.search("nomatch_xyz").map(\.id), catalog.search("nomatch_xyz").map(\.id))
+
+        let queries = ["nomatch_xyz", "alias_1999_15", "符号名称1999", "NOMATCH_ABC", "S1500"]
+        let clock = ContinuousClock()
+        let unindexedDuration = clock.measure {
+            for query in queries {
+                _ = catalog.search(query)
+            }
+        }
+        let indexedDuration = clock.measure {
+            for query in queries {
+                _ = index.search(query)
+            }
+        }
+        XCTAssertLessThan(
+            indexedDuration, unindexedDuration,
+            "indexed search (\(indexedDuration)) must outperform unindexed search (\(unindexedDuration))")
     }
 
     func testStrictDecodeRejectsUnknownAndInvalid() throws {

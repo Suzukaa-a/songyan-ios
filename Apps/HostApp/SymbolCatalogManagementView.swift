@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 private final class SymbolCatalogManagementWorker: @unchecked Sendable {
     struct Snapshot {
         var catalog: SymbolCatalog
+        var catalogIndex: SymbolCatalogIndex
         var hasCustomFile: Bool
         var itemCount: Int
         var categoryCount: Int
@@ -41,10 +42,12 @@ private final class SymbolCatalogManagementWorker: @unchecked Sendable {
     private static func snapshot(_ store: SymbolCatalogStore) -> Snapshot {
         var readError: String?
         let catalog = store.loadActive { readError = $0.localizedDescription }
+        let catalogIndex = SymbolCatalogIndex(catalog: catalog)
         let hasCustom = store.hasCustomCatalog
         return Snapshot(
-            catalog: catalog, hasCustomFile: hasCustom, itemCount: catalog.items.count,
-            categoryCount: catalog.orderedCategories.count,
+            catalog: catalog, catalogIndex: catalogIndex, hasCustomFile: hasCustom,
+            itemCount: catalog.items.count,
+            categoryCount: catalogIndex.orderedCategories.count,
             sourceText: hasCustom && readError == nil ? String(localized: "自定义") : String(localized: "默认"),
             readError: readError)
     }
@@ -98,6 +101,7 @@ private final class SymbolCatalogManagementWorker: @unchecked Sendable {
 @MainActor
 final class SymbolCatalogManagementModel: ObservableObject {
     @Published private(set) var catalog = SymbolCatalog(categories: [], items: [])
+    private(set) var catalogIndex = SymbolCatalogIndex.empty
     @Published var selectedCategory: String?
     @Published private(set) var hasCustomFile = false
     @Published private(set) var itemCount = 0
@@ -163,9 +167,8 @@ final class SymbolCatalogManagementModel: ObservableObject {
                 self.error = nil
                 if let snapshot = outcome.snapshot {
                     self.catalog = snapshot.catalog
-                    if let selectedCategory,
-                        !snapshot.catalog.categories.contains(where: { $0.id == selectedCategory })
-                    {
+                    self.catalogIndex = snapshot.catalogIndex
+                    if let selectedCategory, snapshot.catalogIndex.categoryNamesByID[selectedCategory] == nil {
                         self.selectedCategory = nil
                     }
                     self.hasCustomFile = snapshot.hasCustomFile
@@ -247,7 +250,7 @@ struct SymbolCatalogManagementView: View {
                         .buttonStyle(.bordered).tint(model.selectedCategory == nil ? .accentColor : .secondary)
                         .accessibilityAddTraits(model.selectedCategory == nil ? .isSelected : [])
                         .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: model.selectedCategory)
-                    ForEach(model.catalog.orderedCategories, id: \.id) { value in
+                    ForEach(model.catalogIndex.orderedCategories, id: \.id) { value in
                         Button(value.name) { model.selectedCategory = value.id }
                             .buttonStyle(.bordered).tint(model.selectedCategory == value.id ? .accentColor : .secondary)
                             .accessibilityAddTraits(model.selectedCategory == value.id ? .isSelected : [])
@@ -256,7 +259,8 @@ struct SymbolCatalogManagementView: View {
                 }
             }
             .controlSize(.large)
-            ForEach(browseItems) { item in
+            let items = browseItems
+            ForEach(items) { item in
                 let rowLayout =
                     dynamicTypeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
@@ -271,15 +275,20 @@ struct SymbolCatalogManagementView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("symbols.item.\(item.id)")
             }
-            if browseItems.isEmpty { Text("没有找到符号").foregroundStyle(.secondary) }
+            if items.isEmpty { Text("没有找到符号").foregroundStyle(.secondary) }
         }
     }
 
     private var browseItems: [SymbolItem] {
-        let values =
-            query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? model.catalog.items : model.catalog.search(query)
-        return values.filter { model.selectedCategory == nil || $0.category == model.selectedCategory }
+        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if let selectedCategory = model.selectedCategory {
+                return model.catalogIndex.items(in: selectedCategory)
+            }
+            return model.catalog.items
+        }
+        let values = model.catalogIndex.search(query)
+        guard let selectedCategory = model.selectedCategory else { return values }
+        return values.filter { $0.category == selectedCategory }
     }
 
     private var statusSection: some View {

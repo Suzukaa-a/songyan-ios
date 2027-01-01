@@ -63,9 +63,10 @@ public struct SymbolLibraryView: View {
             // The panel is drawn inside the keyboard's own height, so every band is measured
             // against that height: the title shrinks and the leading column scrolls instead of
             // overflowing into the content on a short landscape keyboard.
+            let leadingRailItems: [RailItem] = model.searchKeyboardVisible ? [] : railItems
             let layout = QuickContentLayout.resolve(
                 height: geometry.size.height,
-                railItemCount: railItems.count)
+                railItemCount: leadingRailItems.count)
             VStack(spacing: 0) {
                 headerBar(layout).frame(height: layout.titleBarHeight)
                 bandSeparator(layout)
@@ -74,7 +75,7 @@ public struct SymbolLibraryView: View {
                     bandSeparator(layout)
                 }
                 HStack(spacing: 0) {
-                    if !model.searchKeyboardVisible { leadingRail(layout) }
+                    if !model.searchKeyboardVisible { leadingRail(layout, items: leadingRailItems) }
                     // Only the content gives up height: the column keeps its slots, so nothing
                     // overlaps and nothing is cut.
                     Group {
@@ -156,10 +157,10 @@ public struct SymbolLibraryView: View {
 
     /// The whole column shares one control surface; the open entry is drawn as a key, exactly like
     /// the nine-key symbol page's category rail.
-    private func leadingRail(_ layout: QuickContentLayout) -> some View {
+    private func leadingRail(_ layout: QuickContentLayout, items: [RailItem]) -> some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: layout.separatorHeight) {
-                ForEach(railItems) { item in
+                ForEach(items) { item in
                     railButton(item, layout: layout)
                 }
             }
@@ -471,11 +472,11 @@ public struct SymbolLibraryView: View {
         if let selected = model.selectedCategory {
             section(
                 title: model.categoryName(selected) ?? selected,
-                items: model.catalog.items(in: selected), layout: layout)
+                items: model.items(in: selected), layout: layout)
         } else {
             ForEach(model.visibleCategories, id: \.id) { category in
                 LazyScrollItem {
-                    section(title: category.name, items: model.catalog.items(in: category.id), layout: layout)
+                    section(title: category.name, items: model.items(in: category.id), layout: layout)
                 }
             }
         }
