@@ -132,32 +132,13 @@ final class SchemeURLDownloadService: ObservableObject {
         let staging = Self.stagingRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let task = Task { [weak self] in
             if let source = RecommendedSchemeSource.catalog.first(where: { $0.url == url }) {
-                let lease = DownloadLease(directory: staging)
-                var results: [Result] = []
-                var completed: Int64 = 0
-                for (index, archive) in source.archives.enumerated() {
-                    let previousBytes = completed
-                    // The entry's archives share one compressed budget; each transfer may only
-                    // use what its predecessors left.
-                    let remaining = RecipeResourceBudget.archiveFile - Int(clamping: completed)
-                    guard remaining > 0 else { throw TransportError.tooLarge }
-                    let result = try await Self.perform(
-                        url: archive.url, staging: staging.appendingPathComponent("archive-" + String(index)),
-                        lease: lease, maximumBytes: remaining
-                    ) { downloaded, _ in
-                        Task { @MainActor in
-                            guard let self, self.requestGeneration == generation else { return }
-                            self.progress = Progress(
-                                downloadedBytes: previousBytes + downloaded, totalBytes: source.byteCountHint)
-                        }
+                return try await Self.performBatch(source: source, staging: staging) { downloaded in
+                    Task { @MainActor in
+                        guard let self, self.requestGeneration == generation else { return }
+                        self.progress = Progress(
+                            downloadedBytes: downloaded, totalBytes: source.byteCountHint)
                     }
-                    completed += result.byteCount
-                    results.append(result)
                 }
-                var result = results[0]
-                result.additionalFileURLs = results.dropFirst().map(\.localFileURL)
-                result.recommendation = source
-                return result
             }
             return try await Self.perform(url: url, staging: staging) { downloaded, total in
                 Task { @MainActor in
@@ -239,6 +220,75 @@ final class SchemeURLDownloadService: ObservableObject {
         case notZIP
     }
 
+    nonisolated private static func mapDownloaderFailure(_ failure: BoundedHTTPSDownloader.Failure) -> Error {
+        switch failure {
+        case .unsafeRedirect:
+            return TransportError.redirectDowngrade
+        case .tooLarge:
+            return TransportError.tooLarge
+        case .saveFailed(let detail):
+            return Failure(message: detail)
+        case .incomplete:
+            return URLError(.badServerResponse)
+        }
+    }
+
+    nonisolated private static func performBatch(
+        source: RecommendedSchemeSource,
+        staging: URL,
+        maximumTotalBytes: Int = RecipeResourceBudget.archiveFile,
+        progress: @escaping @Sendable (Int64) -> Void
+    ) async throws -> Result {
+        guard !source.archives.isEmpty else { throw URLError(.badURL) }
+        let lease = DownloadLease(directory: staging)
+        var requests: [BoundedHTTPSDownloader.Request] = []
+        requests.reserveCapacity(source.archives.count)
+        for (index, archive) in source.archives.enumerated() {
+            let archiveStaging = staging.appendingPathComponent("archive-\(index)", isDirectory: true)
+            try FileManager.default.createDirectory(at: archiveStaging, withIntermediateDirectories: true)
+            let landing = archiveStaging.appendingPathComponent("scheme-\(UUID().uuidString).zip")
+            requests.append(BoundedHTTPSDownloader.Request(url: archive.url, destination: landing))
+        }
+        let responses: [URLResponse]
+        do {
+            responses = try await BoundedHTTPSDownloader.downloadBatch(
+                requests: requests,
+                maximumTotalBytes: maximumTotalBytes,
+                progress: progress)
+        } catch let failure as BoundedHTTPSDownloader.Failure {
+            throw Self.mapDownloaderFailure(failure)
+        }
+        try Task.checkCancellation()
+        guard responses.count == requests.count else { throw URLError(.badServerResponse) }
+        var results: [Result] = []
+        results.reserveCapacity(requests.count)
+        var totalSize: Int64 = 0
+        for (request, response) in zip(requests, responses) {
+            try Task.checkCancellation()
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                throw TransportError.http((response as? HTTPURLResponse)?.statusCode ?? 0)
+            }
+            guard let final = response.url, HTTPSResourceReader.isValidURL(final) else {
+                throw TransportError.redirectDowngrade
+            }
+            // ZIP magic-number check (not URL suffix): HTML repo pages etc. get direct-link guidance.
+            guard try Self.startsWithZipMagic(request.destination) else { throw TransportError.notZIP }
+            let size = (try? request.destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard size >= 0, totalSize <= Int64(maximumTotalBytes) - Int64(size) else {
+                throw TransportError.tooLarge
+            }
+            totalSize += Int64(size)
+            results.append(
+                Result(
+                    localFileURL: request.destination, requestedURL: request.url, finalURL: final,
+                    byteCount: Int64(size), lease: lease))
+        }
+        var result = results[0]
+        result.additionalFileURLs = results.dropFirst().map(\.localFileURL)
+        result.recommendation = source
+        return result
+    }
+
     nonisolated private static func perform(
         url: URL, staging: URL, lease: DownloadLease? = nil,
         maximumBytes: Int = RecipeResourceBudget.archiveFile,
@@ -254,16 +304,7 @@ final class SchemeURLDownloadService: ObservableObject {
                 maximumBytes: maximumBytes,
                 progress: progress)
         } catch let failure as BoundedHTTPSDownloader.Failure {
-            switch failure {
-            case .unsafeRedirect:
-                throw TransportError.redirectDowngrade
-            case .tooLarge:
-                throw TransportError.tooLarge
-            case .saveFailed(let detail):
-                throw Failure(message: detail)
-            case .incomplete:
-                throw URLError(.badServerResponse)
-            }
+            throw Self.mapDownloaderFailure(failure)
         }
         try Task.checkCancellation()
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
