@@ -31,36 +31,77 @@ public enum KeyboardHeightPreferences {
     }
 }
 
-/// The candidate text scale. The keyboard reads the in-process copy while it draws and re-reads the
-/// stored id at presentation (`refresh`), never per key; a write from this process updates the copy.
-public enum CandidateTextSizePreferences {
-    public static let key = "keyboard.candidateTextSize.v1"
-    public static var defaults: UserDefaults { KeyboardRecipeStore.sharedDefaults() ?? .standard }
+/// Lock-backed in-process cache over a single `SharedPreferences` key.
+private final class CachedSharedPreference<Value: Sendable>: Sendable {
+    let key: String
+    private let cache = OSAllocatedUnfairLock<Value?>(uncheckedState: nil)
+    private let decode: @Sendable (Any?) -> Value
+    private let encode: @Sendable (Value) -> Any
 
-    private static let cache = OSAllocatedUnfairLock<CandidateTextSize?>(uncheckedState: nil)
-
-    private static func load() -> CandidateTextSize {
-        CandidateTextSize.resolve(SharedPreferences.object(forKey: key, in: defaults) as? String)
+    init(
+        key: String,
+        decode: @escaping @Sendable (Any?) -> Value,
+        encode: @escaping @Sendable (Value) -> Any
+    ) {
+        self.key = key
+        self.decode = decode
+        self.encode = encode
     }
 
-    public static var current: CandidateTextSize {
+    var defaults: UserDefaults { KeyboardRecipeStore.sharedDefaults() ?? .standard }
+
+    func read(from defaults: UserDefaults) -> Value {
+        decode(SharedPreferences.object(forKey: key, in: defaults))
+    }
+
+    var current: Value {
         get {
             cache.withLockUnchecked { state in
                 if let state { return state }
-                let loaded = load()
+                let loaded = read(from: defaults)
                 state = loaded
                 return loaded
             }
         }
         set {
-            SharedPreferences.set(newValue.rawValue, forKey: key, in: defaults)
+            SharedPreferences.set(encode(newValue), forKey: key, in: defaults)
             cache.withLockUnchecked { $0 = newValue }
         }
     }
 
-    public static func refresh() {
-        let loaded = load()
+    func refresh() {
+        let loaded = read(from: defaults)
         cache.withLockUnchecked { $0 = loaded }
+    }
+}
+
+private extension CachedSharedPreference where Value == Bool {
+    convenience init(key: String, default defaultValue: Bool) {
+        self.init(
+            key: key,
+            decode: { $0 as? Bool ?? defaultValue },
+            encode: { $0 })
+    }
+}
+
+/// The candidate text scale. The keyboard reads the in-process copy while it draws and re-reads the
+/// stored id at presentation (`refresh`), never per key; a write from this process updates the copy.
+public enum CandidateTextSizePreferences {
+    public static let key = "keyboard.candidateTextSize.v1"
+    public static var defaults: UserDefaults { store.defaults }
+
+    private static let store = CachedSharedPreference<CandidateTextSize>(
+        key: key,
+        decode: { CandidateTextSize.resolve($0 as? String) },
+        encode: { $0.rawValue })
+
+    public static var current: CandidateTextSize {
+        get { store.current }
+        set { store.current = newValue }
+    }
+
+    public static func refresh() {
+        store.refresh()
     }
 }
 
@@ -113,33 +154,22 @@ public enum DisplayFontPreferences {
 /// value at presentation.
 public enum CandidateCommentPreferences {
     public static let key = "keyboard.showCandidateComments.v1"
-    public static var defaults: UserDefaults { KeyboardRecipeStore.sharedDefaults() ?? .standard }
+    public static var defaults: UserDefaults { store.defaults }
 
-    private static let cache = OSAllocatedUnfairLock<Bool?>(uncheckedState: nil)
+    private static let store = CachedSharedPreference(key: key, default: true)
 
     /// A missing or non-Bool value is the default: comments are shown.
     public static func read(from defaults: UserDefaults) -> Bool {
-        SharedPreferences.object(forKey: key, in: defaults) as? Bool ?? true
+        store.read(from: defaults)
     }
 
     public static var current: Bool {
-        get {
-            cache.withLockUnchecked { state in
-                if let state { return state }
-                let loaded = read(from: defaults)
-                state = loaded
-                return loaded
-            }
-        }
-        set {
-            SharedPreferences.set(newValue, forKey: key, in: defaults)
-            cache.withLockUnchecked { $0 = newValue }
-        }
+        get { store.current }
+        set { store.current = newValue }
     }
 
     public static func refresh() {
-        let loaded = read(from: defaults)
-        cache.withLockUnchecked { $0 = loaded }
+        store.refresh()
     }
 }
 
@@ -147,33 +177,22 @@ public enum CandidateCommentPreferences {
 /// the keyboard reads the in-process copy while it draws and re-reads the stored value at presentation.
 public enum CollapsedCandidateCommentPreferences {
     public static let key = "keyboard.collapsedCandidateComments.v1"
-    public static var defaults: UserDefaults { KeyboardRecipeStore.sharedDefaults() ?? .standard }
+    public static var defaults: UserDefaults { store.defaults }
 
-    private static let cache = OSAllocatedUnfairLock<Bool?>(uncheckedState: nil)
+    private static let store = CachedSharedPreference(key: key, default: true)
 
     /// A missing or non-Bool value is the default: comments show in the single row.
     public static func read(from defaults: UserDefaults) -> Bool {
-        SharedPreferences.object(forKey: key, in: defaults) as? Bool ?? true
+        store.read(from: defaults)
     }
 
     public static var current: Bool {
-        get {
-            cache.withLockUnchecked { state in
-                if let state { return state }
-                let loaded = read(from: defaults)
-                state = loaded
-                return loaded
-            }
-        }
-        set {
-            SharedPreferences.set(newValue, forKey: key, in: defaults)
-            cache.withLockUnchecked { $0 = newValue }
-        }
+        get { store.current }
+        set { store.current = newValue }
     }
 
     public static func refresh() {
-        let loaded = read(from: defaults)
-        cache.withLockUnchecked { $0 = loaded }
+        store.refresh()
     }
 }
 
@@ -181,32 +200,21 @@ public enum CollapsedCandidateCommentPreferences {
 /// columns (`StandardKeyRowGeometry.keyGapScale`). On by default; cached like the comment switch.
 public enum KeyGapScalingPreferences {
     public static let key = "keyboard.keyGapScaling.v1"
-    public static var defaults: UserDefaults { KeyboardRecipeStore.sharedDefaults() ?? .standard }
+    public static var defaults: UserDefaults { store.defaults }
 
-    private static let cache = OSAllocatedUnfairLock<Bool?>(uncheckedState: nil)
+    private static let store = CachedSharedPreference(key: key, default: true)
 
     public static func read(from defaults: UserDefaults) -> Bool {
-        SharedPreferences.object(forKey: key, in: defaults) as? Bool ?? true
+        store.read(from: defaults)
     }
 
     public static var current: Bool {
-        get {
-            cache.withLockUnchecked { state in
-                if let state { return state }
-                let loaded = read(from: defaults)
-                state = loaded
-                return loaded
-            }
-        }
-        set {
-            SharedPreferences.set(newValue, forKey: key, in: defaults)
-            cache.withLockUnchecked { $0 = newValue }
-        }
+        get { store.current }
+        set { store.current = newValue }
     }
 
     public static func refresh() {
-        let loaded = read(from: defaults)
-        cache.withLockUnchecked { $0 = loaded }
+        store.refresh()
     }
 }
 
@@ -214,32 +222,21 @@ public enum KeyGapScalingPreferences {
 /// it on in 键盘外观; read when the appearance is built, like the gap scaling.
 public enum SkinBackgroundPreferences {
     public static let key = "keyboard.skinBackground.v1"
-    public static var defaults: UserDefaults { KeyboardRecipeStore.sharedDefaults() ?? .standard }
+    public static var defaults: UserDefaults { store.defaults }
 
-    private static let cache = OSAllocatedUnfairLock<Bool?>(uncheckedState: nil)
+    private static let store = CachedSharedPreference(key: key, default: false)
 
     public static func read(from defaults: UserDefaults) -> Bool {
-        SharedPreferences.object(forKey: key, in: defaults) as? Bool ?? false
+        store.read(from: defaults)
     }
 
     public static var current: Bool {
-        get {
-            cache.withLockUnchecked { state in
-                if let state { return state }
-                let loaded = read(from: defaults)
-                state = loaded
-                return loaded
-            }
-        }
-        set {
-            SharedPreferences.set(newValue, forKey: key, in: defaults)
-            cache.withLockUnchecked { $0 = newValue }
-        }
+        get { store.current }
+        set { store.current = newValue }
     }
 
     public static func refresh() {
-        let loaded = read(from: defaults)
-        cache.withLockUnchecked { $0 = loaded }
+        store.refresh()
     }
 }
 
