@@ -20,6 +20,8 @@ struct ScriptAddonCenterView: View {
     /// Set by the guide sheet's add button; staged once the sheet is gone, so the confirm sheet
     /// does not compete with a sheet that is still dismissing.
     @State private var stageExampleAfterGuide = false
+    @State private var copiedGuide = false
+    @State private var copyFeedbackTask: Task<Void, Never>?
 
     var body: some View {
         List {
@@ -71,6 +73,9 @@ struct ScriptAddonCenterView: View {
         .sheet(
             isPresented: $showGuide,
             onDismiss: {
+                copiedGuide = false
+                copyFeedbackTask?.cancel()
+                copyFeedbackTask = nil
                 guard stageExampleAfterGuide else { return }
                 stageExampleAfterGuide = false
                 center.stageMinimalExample()
@@ -112,6 +117,10 @@ struct ScriptAddonCenterView: View {
                 default: break
                 }
             #endif
+        }
+        .onDisappear {
+            copyFeedbackTask?.cancel()
+            copyFeedbackTask = nil
         }
         .confirmationDialog(
             String(localized: "删除脚本？"),
@@ -159,9 +168,11 @@ struct ScriptAddonCenterView: View {
         }
         Section {
             Button {
-                UIPasteboard.general.string = ScriptAddonCenter.aiGuide()
+                copyAIGuide()
             } label: {
-                Label(String(localized: "复制给 AI 的说明"), systemImage: "doc.on.doc")
+                Label(
+                    copiedGuide ? String(localized: "已复制") : String(localized: "复制给 AI 的说明"),
+                    systemImage: copiedGuide ? "checkmark" : "doc.on.doc")
             }
             Menu {
                 addActions
@@ -411,11 +422,30 @@ struct ScriptAddonCenterView: View {
                     Button(String(localized: "完成")) { showGuide = false }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button(String(localized: "复制说明")) {
-                        UIPasteboard.general.string = ScriptAddonCenter.aiGuide()
+                    Button {
+                        copyAIGuide()
+                    } label: {
+                        if copiedGuide {
+                            Label(String(localized: "已复制"), systemImage: "checkmark")
+                                .labelStyle(.titleAndIcon)
+                        } else {
+                            Text(String(localized: "复制说明"))
+                        }
                     }
                 }
             }
+        }
+    }
+
+    private func copyAIGuide() {
+        UIPasteboard.general.string = ScriptAddonCenter.aiGuide()
+        copiedGuide = true
+        UIAccessibility.post(notification: .announcement, argument: String(localized: "已复制"))
+        copyFeedbackTask?.cancel()
+        copyFeedbackTask = Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            copiedGuide = false
         }
     }
 }
