@@ -51,6 +51,10 @@ subprocess.run([
     "--output-dir", str(support),
     "--cc", "xcrun --sdk iphonesimulator clang",
 ], env=environment, check=True)
+resources = output / "resources"
+subprocess.run([
+    "python3", str(ROOT / "Tools/BuildRimeIOS/scripts/build-harness-resources.py"), str(resources),
+], env=environment, check=True)
 executable = output / "learning-backup"
 subprocess.run([
     "xcrun", "--sdk", "iphonesimulator", "swiftc", "-swift-version", "5",
@@ -60,6 +64,7 @@ subprocess.run([
     "-I", str(support / "module"),
     str(archive), "-lc++", "-lz", "-liconv", "-lsqlite3",
     str(main),
+    str(resources / "HarnessResources.swift"),
     *map(str, sources),
     str(support / "RimeLeversSupport.o"), "-o", str(executable),
 ], env=environment, check=True)
