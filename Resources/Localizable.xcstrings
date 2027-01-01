@@ -3850,6 +3850,34 @@
         }
       }
     },
+    "下载服务暂时不可用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download service temporarily unavailable"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロードサービスを一時的に利用できません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载服务暂时不可用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下載服務暫時不可用"
+          }
+        }
+      }
+    },
     "下载未完成（HTTP %lld），请检查网络和来源后重试。": {
       "localizations": {
         "ja": {
@@ -6618,6 +6646,62 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dictionaries in use"
+          }
+        }
+      }
+    },
+    "使用蜂窝网络下载": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download over cellular"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モバイル通信でダウンロード"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用蜂窝网络下载"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用蜂窩網路下載"
+          }
+        }
+      }
+    },
+    "使用蜂窝网络下载语音模型？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download voice model over cellular?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モバイル通信で音声モデルをダウンロードしますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用蜂窝网络下载语音模型？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用蜂窩網路下載語音模型？"
           }
         }
       }
@@ -14416,6 +14500,34 @@
         }
       }
     },
+    "存储空间不足": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough storage space"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空き容量が足りません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储空间不足"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存空間不足"
+          }
+        }
+      }
+    },
     "存储空间不足，请先腾出空间，再试一次。": {
       "localizations": {
         "ja": {
@@ -17282,6 +17394,34 @@
         }
       }
     },
+    "已下载的模型文件校验未通过，可能是网络传输中断导致。请重试下载，或从本地导入完整模型文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The downloaded model file failed verification, likely due to an interrupted transfer. Retry the download or import a complete model file locally."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロードしたモデルファイルの検証に失敗しました。通信の中断が原因の可能性があります。再試行するか、完全なモデルファイルをローカルから読み込んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已下载的模型文件校验未通过，可能是网络传输中断导致。请重试下载，或从本地导入完整模型文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已下載的模型檔案校驗未透過，可能是網路傳輸中斷導致。請重試下載，或從本地匯入完整模型檔案。"
+          }
+        }
+      }
+    },
     "已下载（%@）。": {
       "localizations": {
         "ja": {
@@ -18868,6 +19008,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Already up to date."
+          }
+        }
+      }
+    },
+    "已暂停，等待 Wi-Fi 连接… %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused, waiting for Wi-Fi… %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一時停止中、Wi-Fi 接続を待機しています… %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已暂停，等待 Wi-Fi 连接… %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已暫停，等待 Wi-Fi 連線… %@"
           }
         }
       }
@@ -20715,6 +20883,62 @@
         }
       }
     },
+    "当前使用蜂窝网络，点击下载前将先确认流量使用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are on cellular data. Data usage will be confirmed before downloading."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モバイル通信を使用中です。ダウンロード前にデータ通信の使用を確認します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前使用蜂窝网络，点击下载前将先确认流量使用。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當前使用蜂窩網路，點選下載前將先確認流量使用。"
+          }
+        }
+      }
+    },
+    "当前可下载的语音模型与本版本不兼容或清单异常。请稍后重试，或从本地导入兼容的模型文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The available voice model is incompatible with this version or has an invalid manifest. Try again later or import a compatible model file locally."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在ダウンロード可能な音声モデルはこのバージョンと互換性がないか、マニフェストに問題があります。しばらくしてから再試行するか、互換性のあるモデルファイルをローカルから読み込んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前可下载的语音模型与本版本不兼容或清单异常。请稍后重试，或从本地导入兼容的模型文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當前可下載的語音模型與本版本不相容或清單異常。請稍後重試，或從本地匯入相容的模型檔案。"
+          }
+        }
+      }
+    },
     "当前外观修改尚未保存。": {
       "localizations": {
         "ja": {
@@ -20789,6 +21013,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Current hints: %@"
+          }
+        }
+      }
+    },
+    "当前无法连接下载服务，请检查网络或切换至 Wi-Fi 后重试，也可以从本地导入模型文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to reach the download service. Check your connection or switch to Wi-Fi and try again, or import the model file locally."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロードサービスに接続できません。ネットワークを確認するか Wi-Fi に切り替えて再試行するか、ローカルからモデルファイルを読み込んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前无法连接下载服务，请检查网络或切换至 Wi-Fi 后重试，也可以从本地导入模型文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當前無法連線下載服務，請檢查網路或切換至 Wi-Fi 後重試，也可以從本地匯入模型檔案。"
           }
         }
       }
@@ -33715,6 +33967,34 @@
         }
       }
     },
+    "模型下载服务暂时无法响应，请稍后重试下载，或从本地导入模型文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model download service is not responding right now. Try downloading again later, or import the model file locally."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルのダウンロードサービスが応答していません。しばらくしてから再試行するか、ローカルからモデルファイルを読み込んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型下载服务暂时无法响应，请稍后重试下载，或从本地导入模型文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型下載服務暫時無法響應，請稍後重試下載，或從本地匯入模型檔案。"
+          }
+        }
+      }
+    },
     "模型下载未完成，请检查网络后重试。": {
       "localizations": {
         "ja": {
@@ -33851,6 +34131,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "模型檔案會被刪除；如果正在使用，打字時會停用它。"
+          }
+        }
+      }
+    },
+    "模型文件已下载，但在写入或加载时出错。请重试下载，或从本地导入完整模型文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model file finished downloading, but saving or loading it failed. Retry the download or import a complete model file locally."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルファイルのダウンロードは完了しましたが、書き込みまたは読み込みでエラーが発生しました。再試行するか、完全なモデルファイルをローカルから読み込んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型文件已下载，但在写入或加载时出错。请重试下载，或从本地导入完整模型文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型檔案已下載，但在寫入或載入時出錯。請重試下載，或從本地匯入完整模型檔案。"
           }
         }
       }
@@ -34824,6 +35132,34 @@
         }
       }
     },
+    "正在准备下载语音模型…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing voice model download…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルのダウンロードを準備中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备下载语音模型…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在準備下載語音模型…"
+          }
+        }
+      }
+    },
     "正在准备内置的松烟拼音（包含全拼以及小鹤、自然码、微软双拼），稍候即可直接试打。": {
       "extractionState": "manual",
       "localizations": {
@@ -35678,6 +36014,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Updating hotwords…"
+          }
+        }
+      }
+    },
+    "正在校验并安装语音模型…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifying and installing voice model…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルを検証してインストール中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在校验并安装语音模型…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在校驗並安裝語音模型…"
           }
         }
       }
@@ -40459,6 +40823,34 @@
         }
       }
     },
+    "等待 Wi-Fi 时下载": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wait for Wi-Fi"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wi-Fi 接続時にダウンロード"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待 Wi-Fi 时下载"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待 Wi-Fi 時下載"
+          }
+        }
+      }
+    },
     "等待键盘响应：请调出「松烟」键盘一次。": {
       "localizations": {
         "ja": {
@@ -42021,6 +42413,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "No internet connection. Check your network and try again."
+          }
+        }
+      }
+    },
+    "网络连接中断": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network connection interrupted"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネットワーク接続が中断されました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络连接中断"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "網路連線中斷"
           }
         }
       }
@@ -44993,6 +45413,118 @@
         }
       }
     },
+    "语音模型安装失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice model installation failed"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルのインストールに失敗しました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音模型安装失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語音模型安裝失敗"
+          }
+        }
+      }
+    },
+    "语音模型校验失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice model verification failed"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルの検証に失敗しました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音模型校验失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語音模型校驗失敗"
+          }
+        }
+      }
+    },
+    "语音模型约 694 MB，使用蜂窝网络可能产生较多流量费用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The voice model is about 694 MB. Downloading over cellular may incur significant data charges."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルは約 694 MB です。モバイル通信でダウンロードすると、多くの通信量が発生する場合があります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音模型约 694 MB，使用蜂窝网络可能产生较多流量费用。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語音模型約 694 MB，使用蜂窩網路可能產生較多流量費用。"
+          }
+        }
+      }
+    },
+    "语音模型配置异常": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice model configuration error"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声モデルの構成に問題があります"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音模型配置异常"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語音模型配置異常"
+          }
+        }
+      }
+    },
     "语音输入": {
       "localizations": {
         "ja": {
@@ -46250,6 +46782,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reading bar position"
+          }
+        }
+      }
+    },
+    "调整单手键盘宽度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resize one-handed width"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "片手モードの幅を調整"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调整单手键盘宽度"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "調整單手鍵盤寬度"
           }
         }
       }
@@ -51932,6 +52492,34 @@
         }
       }
     },
+    "重试下载（约 694 MB）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry download (~694 MB)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロードを再試行（約 694 MB）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试下载（约 694 MB）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重試下載（約 694 MB）"
+          }
+        }
+      }
+    },
     "重试准备松烟拼音": {
       "localizations": {
         "ja": {
@@ -55236,34 +55824,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "；恢復上一輸入方案失敗：%@；當前輸入方案為 %@，輸入功能已停用，請重試以恢復輸入"
-          }
-        }
-      }
-    },
-    "调整单手键盘宽度": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resize one-handed width"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "片手モードの幅を調整"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "调整单手键盘宽度"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "調整單手鍵盤寬度"
           }
         }
       }

@@ -28,17 +28,28 @@ import Combine
 enum VoicePackageArchive {
     static func unpack(_ url: URL, into: URL) throws { fatalError() }
 }
-struct VoiceDownloadProgress: Sendable {
+struct VoiceDownloadProgress: Sendable, Equatable {
     let downloadedBytes: Int64
     let totalBytes: Int64
 }
 enum VoiceModelDownloader {
-    enum Failure: Error { case insufficientStorage(needed: Int64) }
+    enum Failure: Error {
+        case invalidManifest
+        case sizeMismatch
+        case unsupportedEditor
+        case insufficientStorage(needed: Int64)
+    }
+}
+enum RecipeInstallError: Error {
+    case invalidManifest(String)
+    case invalidResource(String)
+    case http(Int)
 }
 final class VoiceModelDownloadCoordinator: Sendable {
     static let shared = VoiceModelDownloadCoordinator()
     enum Event: Sendable {
         case progress(VoiceDownloadProgress)
+        case waitingForConnectivity
         case readyToPromote
         case failed(Error)
     }
@@ -122,12 +133,23 @@ struct VoiceDownloadProgress: Sendable, Equatable {
     let totalBytes: Int64
 }
 enum VoiceModelDownloader {
-    enum Failure: Error { case insufficientStorage(needed: Int64) }
+    enum Failure: Error {
+        case invalidManifest
+        case sizeMismatch
+        case unsupportedEditor
+        case insufficientStorage(needed: Int64)
+    }
+}
+enum RecipeInstallError: Error {
+    case invalidManifest(String)
+    case invalidResource(String)
+    case http(Int)
 }
 final class VoiceModelDownloadCoordinator: Sendable {
     static let shared = VoiceModelDownloadCoordinator()
     enum Event: Sendable {
         case progress(VoiceDownloadProgress)
+        case waitingForConnectivity
         case readyToPromote
         case failed(Error)
     }

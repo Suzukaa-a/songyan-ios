@@ -93,6 +93,7 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
 
     public enum Event: Sendable {
         case progress(VoiceDownloadProgress)
+        case waitingForConnectivity
         case readyToPromote
         case failed(Error)
     }
@@ -126,6 +127,7 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
         var ignoredTaskIDs: Set<Int> = []
         var startAttempt = 0
         var preparing = false
+        var waitingForConnectivity = false
         var cancelled = false
         var readyReported = false
         var failedReported = false
@@ -153,6 +155,7 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
         metadataConfiguration: @escaping @Sendable (Bool) -> URLSessionConfiguration = { allowExpensive in
             let config = URLSessionConfiguration.ephemeral
             config.allowsExpensiveNetworkAccess = allowExpensive
+            config.waitsForConnectivity = !allowExpensive
             return config
         },
         pendingTasks: @escaping @Sendable (URLSession) async -> [URLSessionTask] = { await $0.allTasks }
@@ -208,6 +211,7 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
             state.stagingDirectory = stagingDirectory
             state.startAttempt &+= 1
             state.preparing = true
+            state.waitingForConnectivity = false
             state.cancelled = false
             state.readyReported = false
             state.failedReported = false
@@ -285,23 +289,36 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
     }
 
     public func reconnect() async {
-        for case let task as URLSessionDownloadTask in await pendingTasks(ensureSession())
-        where task.state == .running || task.state == .suspended {
-            guard let meta = TaskMeta(description: task.taskDescription) else { continue }
-            if state.withLock({ state -> Bool in
-                guard !state.cancelled, !state.readyReported, !state.preparing,
+        let tasks = await pendingTasks(ensureSession())
+        var attached: (URLSessionDownloadTask, TaskMeta)?
+        var cancelledTasks: [URLSessionDownloadTask] = []
+        state.withLock { state in
+            for case let task as URLSessionDownloadTask in tasks
+            where task.state == .running || task.state == .suspended {
+                guard let meta = TaskMeta(description: task.taskDescription) else { continue }
+                if state.cancelled {
+                    state.ignoredTaskIDs.insert(task.taskIdentifier)
+                    cancelledTasks.append(task)
+                    continue
+                }
+                guard attached == nil, !state.readyReported, !state.preparing,
                     !state.ignoredTaskIDs.contains(task.taskIdentifier)
-                else { return false }
+                else { continue }
                 state.activeTask = task
-                return true
-            }) {
-                reportProgress(
-                    downloaded: meta.smallBytes + task.countOfBytesReceived,
-                    total: meta.smallBytes + meta.bytes, force: true)
+                attached = (task, meta)
             }
+        }
+        for task in cancelledTasks {
+            task.cancel()
+        }
+        if let (task, meta) = attached {
+            reportProgress(
+                downloaded: meta.smallBytes + task.countOfBytesReceived,
+                total: meta.smallBytes + meta.bytes, force: true)
             return
         }
-        if let finished = state.withLock({ $0.stagingDirectory })?
+        guard cancelledTasks.isEmpty else { return }
+        if let finished = state.withLock({ $0.cancelled ? nil : $0.stagingDirectory })?
             .appendingPathComponent(VoicePackageFormat.acousticModel),
             FileManager.default.fileExists(atPath: finished.path)
         {
@@ -310,20 +327,46 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
     }
 
     public func cancel() {
-        state.withLock { state -> URLSessionDownloadTask? in
+        let (active, attempt) = state.withLock { state -> (URLSessionDownloadTask?, Int) in
             let active = state.activeTask
             if let active { state.ignoredTaskIDs.insert(active.taskIdentifier) }
             state.startAttempt &+= 1
             state.preparing = false
+            state.waitingForConnectivity = false
             (state.cancelled, state.readyReported, state.failedReported) = (true, false, false)
             state.activeTask = nil
-            return active
-        }?.cancel()
+            return (active, state.startAttempt)
+        }
+        active?.cancel()
+        Task { [weak self] in
+            await self?.cancelPendingTasks(forAttempt: attempt)
+        }
+    }
+
+    private func cancelPendingTasks(forAttempt attempt: Int) async {
+        guard state.withLock({ $0.cancelled && $0.startAttempt == attempt }) else { return }
+        let tasks = await pendingTasks(ensureSession())
+        let matching = state.withLock { state -> [URLSessionDownloadTask] in
+            guard state.cancelled, state.startAttempt == attempt else { return [] }
+            var toCancel: [URLSessionDownloadTask] = []
+            for case let task as URLSessionDownloadTask in tasks
+            where task.state == .running || task.state == .suspended {
+                guard TaskMeta(description: task.taskDescription) != nil else { continue }
+                state.ignoredTaskIDs.insert(task.taskIdentifier)
+                toCancel.append(task)
+            }
+            return toCancel
+        }
+        for task in matching {
+            task.cancel()
+        }
     }
 
     internal func invalidate() {
         state.withLock { state -> URLSession? in
             let current = state.session
+            state.startAttempt &+= 1
+            state.cancelled = false
             (state.session, state.activeTask) = (nil, nil)
             return current
         }?.invalidateAndCancel()
@@ -342,10 +385,12 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
         let step = max(total / 200, 1)
         let handler = state.withLock { state -> (@Sendable (Event) -> Void)? in
             guard !state.cancelled, !state.readyReported else { return nil }
+            let resumed = state.waitingForConnectivity
             let due =
-                force || state.lastReportedBytes < 0 || downloaded >= state.lastReportedBytes + step
+                force || resumed || state.lastReportedBytes < 0 || downloaded >= state.lastReportedBytes + step
                 || downloaded == total || downloaded < state.lastReportedBytes
             guard due else { return nil }
+            state.waitingForConnectivity = false
             state.lastReportedBytes = downloaded
             return state.onEvent
         }
@@ -364,6 +409,7 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
         state.withLock { state -> (@Sendable (Event) -> Void)? in
             guard !state.cancelled, !state.preparing, !state.readyReported else { return nil }
             if let task, !Self.isCurrentTask(task, in: state) { return nil }
+            state.waitingForConnectivity = false
             (state.readyReported, state.activeTask) = (true, nil)
             return state.onEvent
         }?(.readyToPromote)
@@ -372,9 +418,19 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
     private func emitFailureOnce(_ error: Error, for task: URLSessionTask) {
         state.withLock { state -> (@Sendable (Event) -> Void)? in
             guard Self.isCurrentTask(task, in: state), !state.readyReported, !state.failedReported else { return nil }
+            state.waitingForConnectivity = false
             (state.failedReported, state.activeTask) = (true, nil)
             return state.onEvent
         }?(.failed(error))
+    }
+
+    public func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) {
+        let handler = state.withLock { state -> (@Sendable (Event) -> Void)? in
+            guard Self.isCurrentTask(task, in: state), !state.readyReported, !state.failedReported else { return nil }
+            state.waitingForConnectivity = true
+            return state.onEvent
+        }
+        handler?(.waitingForConnectivity)
     }
 
     public func urlSession(

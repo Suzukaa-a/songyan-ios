@@ -98,6 +98,7 @@ private final class VoiceDownloadStubProtocol: URLProtocol, @unchecked Sendable 
 private final class EventCollector: Sendable {
     private struct State: Sendable {
         var progress: [VoiceDownloadProgress] = []
+        var waitingForConnectivityCount = 0
         var readyCount = 0
         var failures: [Error] = []
         var waiters: [CheckedContinuation<Void, Never>] = []
@@ -110,6 +111,9 @@ private final class EventCollector: Sendable {
             switch event {
             case .progress(let value):
                 state.progress.append(value)
+                return []
+            case .waitingForConnectivity:
+                state.waitingForConnectivityCount += 1
                 return []
             case .readyToPromote:
                 state.readyCount += 1
@@ -138,6 +142,7 @@ private final class EventCollector: Sendable {
     }
 
     var progress: [VoiceDownloadProgress] { state.withLock { $0.progress } }
+    var waitingForConnectivityCount: Int { state.withLock { $0.waitingForConnectivityCount } }
     var readyCount: Int { state.withLock { $0.readyCount } }
     var failures: [Error] { state.withLock { $0.failures } }
 }
@@ -464,5 +469,103 @@ struct VoiceModelDownloaderTests {
         #expect(collector.readyCount == 1)
         #expect(collector.failures.isEmpty)
         #expect(try Data(contentsOf: staging2.appendingPathComponent("mandarin.syad")) == fixture.acoustic)
+    }
+
+    @Test func waitingForConnectivityEmitsEventAndResumesProgress() async throws {
+        let host = "\(UUID().uuidString.lowercased()).test"
+        let baseURL = URL(string: "https://\(host)/")!
+        let fixture = ModelFixture()
+        VoiceDownloadStubProtocol.register(host: host, routes: fixture.routes(acousticResponse: .hold))
+        defer { VoiceDownloadStubProtocol.unregister(host: host) }
+
+        let staging = try makeTempStaging()
+        defer { try? FileManager.default.removeItem(at: staging) }
+
+        let sessionBox = OSAllocatedUnfairLock<URLSession?>(initialState: nil)
+        let collector = EventCollector()
+        let coordinator = makeCoordinator(onSession: { session in sessionBox.withLock { $0 = session } })
+        defer { coordinator.invalidate() }
+        coordinator.configure(stagingDirectory: staging) { collector.record($0) }
+
+        try await coordinator.start(in: staging, baseURL: baseURL, allowExpensiveNetwork: false)
+        let session = try #require(sessionBox.withLock { $0 })
+        let task = try #require(await session.allTasks.first as? URLSessionDownloadTask)
+
+        coordinator.urlSession(session, taskIsWaitingForConnectivity: task)
+        #expect(collector.waitingForConnectivityCount == 1)
+
+        // Even a small write after waiting for connectivity should emit progress immediately.
+        let countBeforeResume = collector.progress.count
+        coordinator.urlSession(
+            session, downloadTask: task, didWriteData: 8, totalBytesWritten: 8,
+            totalBytesExpectedToWrite: Int64(fixture.acoustic.count))
+        #expect(collector.progress.count == countBeforeResume + 1)
+        #expect(collector.progress.last?.downloadedBytes == fixture.smallBytes + 8)
+        #expect(collector.progress.last?.totalBytes == fixture.totalBytes)
+    }
+
+    @Test func cancelBeforeReconnectCancelsPendingBackgroundTasks() async throws {
+        let host = "\(UUID().uuidString.lowercased()).test"
+        let baseURL = URL(string: "https://\(host)/")!
+        let fixture = ModelFixture()
+        VoiceDownloadStubProtocol.register(host: host, routes: fixture.routes(acousticResponse: .hold))
+        defer { VoiceDownloadStubProtocol.unregister(host: host) }
+
+        let staging = try makeTempStaging()
+        defer { try? FileManager.default.removeItem(at: staging) }
+
+        let firstSessionBox = OSAllocatedUnfairLock<URLSession?>(initialState: nil)
+        let firstCoordinator = makeCoordinator(onSession: { session in firstSessionBox.withLock { $0 = session } })
+        defer { firstCoordinator.invalidate() }
+        firstCoordinator.configure(stagingDirectory: staging) { _ in }
+
+        try await firstCoordinator.start(in: staging, baseURL: baseURL, allowExpensiveNetwork: false)
+        let firstSession = try #require(firstSessionBox.withLock { $0 })
+        let runningTasks = await firstSession.allTasks
+        let pendingTask = try #require(runningTasks.first as? URLSessionDownloadTask)
+        #expect(pendingTask.state == .running || pendingTask.state == .suspended)
+
+        // Hold reconnect() inside pendingTasks so cancel() arrives before reconnect finishes.
+        let gate = OSAllocatedUnfairLock<(entered: Bool, continuation: CheckedContinuation<Void, Never>?)>(
+            initialState: (false, nil))
+        let secondCollector = EventCollector()
+        let secondCoordinator = makeCoordinator(pendingTasks: { _ in
+            await withCheckedContinuation { continuation in
+                gate.withLock { state in
+                    if state.entered {
+                        continuation.resume()
+                    } else {
+                        state.entered = true
+                        state.continuation = continuation
+                    }
+                }
+            }
+            return runningTasks
+        })
+        defer { secondCoordinator.invalidate() }
+        secondCoordinator.configure(stagingDirectory: staging) { secondCollector.record($0) }
+
+        let reconnectTask = Task { await secondCoordinator.reconnect() }
+        while !gate.withLock({ $0.entered }) {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+
+        secondCoordinator.cancel()
+        gate.withLock { state -> CheckedContinuation<Void, Never>? in
+            let next = state.continuation
+            state.continuation = nil
+            return next
+        }?.resume()
+        await reconnectTask.value
+
+        for _ in 0..<50 {
+            if pendingTask.state == .canceling || pendingTask.state == .completed { break }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        #expect(pendingTask.state == .canceling || pendingTask.state == .completed)
+        #expect(secondCollector.progress.isEmpty)
+        #expect(secondCollector.readyCount == 0)
+        #expect(secondCollector.failures.isEmpty)
     }
 }
