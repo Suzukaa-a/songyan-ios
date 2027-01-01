@@ -40,6 +40,8 @@ public struct EnglishNextWordModel: Equatable, Sendable {
 
     private var words: [String: LearnedWord] = [:]
     private var wordOrder: [String] = []
+    /// Normalized word keys in sorted order for prefix range lookup.
+    private var sortedKeys: [String] = []
     private var learned: [String: [String: Int]] = [:]
     private var learnedOrder: [String] = []
     /// `learnedWords()` as last built; dropped whenever a word changes.
@@ -72,15 +74,33 @@ public struct EnglishNextWordModel: Equatable, Sendable {
     public func wordMatches(prefix: String, limit: Int = 3) -> [String] {
         let key = Self.normalized(prefix)
         guard !key.isEmpty, limit > 0 else { return [] }
-        let matched = words.filter { $0.key.hasPrefix(key) }.sorted { lhs, rhs in
-            let lExact = lhs.key == key
-            let rExact = rhs.key == key
-            if lExact != rExact { return lExact }
-            if lhs.value.count != rhs.value.count { return lhs.value.count > rhs.value.count }
-            if lhs.key.count != rhs.key.count { return lhs.key.count < rhs.key.count }
-            return lhs.key < rhs.key
+        var top: [(key: String, word: LearnedWord)] = []
+        top.reserveCapacity(min(limit, sortedKeys.count))
+        if let exact = words[key] {
+            if limit == 1 { return [exact.display] }
+            top.append((key, exact))
         }
-        return Array(matched.prefix(limit).map(\.value.display))
+        var index = lowerBound(for: key)
+        while index < sortedKeys.count {
+            let candidateKey = sortedKeys[index]
+            guard candidateKey.hasPrefix(key) else { break }
+            index += 1
+            if candidateKey == key { continue }
+            guard let word = words[candidateKey] else { continue }
+            let candidate = (key: candidateKey, word: word)
+            if top.count == limit, !Self.ranksBefore(candidate, top[limit - 1], exactKey: key) {
+                continue
+            }
+            var pos = top.count
+            while pos > 0, Self.ranksBefore(candidate, top[pos - 1], exactKey: key) {
+                pos -= 1
+            }
+            if top.count == limit {
+                top.removeLast()
+            }
+            top.insert(candidate, at: pos)
+        }
+        return top.map(\.word.display)
     }
 
     /// Records a guarded single English word (preserving intentional mixed casing like `HyperOS`).
@@ -134,6 +154,7 @@ public struct EnglishNextWordModel: Equatable, Sendable {
     /// Merges a persisted snapshot into memory without discarding words learned during startup.
     public mutating func load(_ snapshot: Snapshot) {
         learnedWordsCache = nil
+        var keysChanged = false
         for entry in snapshot.words.suffix(Self.wordCapacity) {
             guard Self.isLearnableWord(entry.display), entry.count > 0 else { continue }
             let key = Self.normalized(entry.display)
@@ -143,8 +164,15 @@ public struct EnglishNextWordModel: Equatable, Sendable {
                     display: Self.preferredDisplay(existing: entry.display, incoming: existing.display),
                     count: min(existing.count + entry.count, Self.maxCount))
             } else {
-                putNewWord(key, LearnedWord(display: entry.display, count: min(entry.count, Self.maxCount)))
+                putNewWord(
+                    key,
+                    LearnedWord(display: entry.display, count: min(entry.count, Self.maxCount)),
+                    updateIndex: false)
+                keysChanged = true
             }
+        }
+        if keysChanged {
+            sortedKeys = words.keys.sorted()
         }
         for (prev, nexts) in snapshot.bigrams {
             let key = Self.normalized(prev)
@@ -160,12 +188,52 @@ public struct EnglishNextWordModel: Equatable, Sendable {
         }
     }
 
-    private mutating func putNewWord(_ key: String, _ word: LearnedWord) {
+    private mutating func putNewWord(_ key: String, _ word: LearnedWord, updateIndex: Bool = true) {
         wordOrder.append(key)
         if wordOrder.count > Self.wordCapacity {
-            words[wordOrder.removeFirst()] = nil
+            let evicted = wordOrder.removeFirst()
+            words[evicted] = nil
+            if updateIndex {
+                let evictedIndex = lowerBound(for: evicted)
+                if evictedIndex < sortedKeys.count, sortedKeys[evictedIndex] == evicted {
+                    sortedKeys.remove(at: evictedIndex)
+                }
+            }
         }
         words[key] = word
+        if updateIndex {
+            let insertIndex = lowerBound(for: key)
+            if insertIndex == sortedKeys.count || sortedKeys[insertIndex] != key {
+                sortedKeys.insert(key, at: insertIndex)
+            }
+        }
+    }
+
+    private func lowerBound(for target: String) -> Int {
+        var low = 0
+        var high = sortedKeys.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if sortedKeys[mid] < target {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        return low
+    }
+
+    private static func ranksBefore(
+        _ lhs: (key: String, word: LearnedWord),
+        _ rhs: (key: String, word: LearnedWord),
+        exactKey: String
+    ) -> Bool {
+        let lExact = lhs.key == exactKey
+        let rExact = rhs.key == exactKey
+        if lExact != rExact { return lExact }
+        if lhs.word.count != rhs.word.count { return lhs.word.count > rhs.word.count }
+        if lhs.key.count != rhs.key.count { return lhs.key.count < rhs.key.count }
+        return lhs.key < rhs.key
     }
 
     private mutating func openFollowers(of key: String) {

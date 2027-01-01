@@ -244,10 +244,10 @@ extension KeyboardController {
             if !englishSuggestions.isEmpty { englishSuggestions = [] }
             return
         }
-        let learned = nextWords.wordMatches(prefix: word, limit: Self.englishSuggestionLimit)
         guard englishSuggestionsSupported == true, let schemaID = englishWordSchemaID else {
             englishQueryTask = nil
             englishSuggestionsArePredictions = false
+            let learned = nextWords.wordMatches(prefix: word, limit: Self.englishSuggestionLimit)
             let shaped = Self.shapeEnglishSuggestions(learned, typed: word)
             if englishSuggestions != shaped { englishSuggestions = shaped }
             return
@@ -264,6 +264,7 @@ extension KeyboardController {
                     && englishWord == word && liveEnglishQueryID.matches(queryID)
             }
             guard isCurrent() else { return }
+            let learned = nextWords.wordMatches(prefix: word, limit: Self.englishSuggestionLimit)
             let lower = word.lowercased()
             let canFallback = learned.isEmpty && EnglishTypoSuggestions.isEligible(word)
             var exact: [String] = []
