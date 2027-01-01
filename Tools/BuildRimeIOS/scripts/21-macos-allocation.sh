@@ -9,7 +9,6 @@ mkdir -p "${RUN_DIR}/user"
   -I"${MAC_PREFIX}/include" -mmacosx-version-min=13.0 \
   "${IOS_TOOLS_DIR}/harness-mac/allocation-main.c" \
   "${MAC_PREFIX}/lib/librime.a" \
-  "${MAC_PREFIX}/lib/libglog.a" \
   "${MAC_PREFIX}/lib/libleveldb.a" \
   "${MAC_PREFIX}/lib/libmarisa.a" \
   "${MAC_PREFIX}/lib/libopencc.a" \

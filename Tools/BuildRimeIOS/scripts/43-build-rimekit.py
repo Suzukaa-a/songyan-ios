@@ -43,7 +43,7 @@ MODULE_MAP = """module RimeKit {
 # Rewrites the checkout root in __FILE__ strings and debug info so the shipped
 # archive carries no absolute build-machine paths.
 PATH_MAP = "-ffile-prefix-map=" + str(ROOT) + "=."
-DEPENDENCIES = ["libglog.a", "libleveldb.a", "libmarisa.a", "libopencc.a", "libyaml-cpp.a", "libboost_regex.a"]
+DEPENDENCIES = ["libleveldb.a", "libmarisa.a", "libopencc.a", "libyaml-cpp.a", "libboost_regex.a"]
 SLICES = (("sim", "sim-arm64", "iphonesimulator", "ios-arm64-simulator"),
           ("dev", "device-arm64", "iphoneos", "ios-arm64"))
 
@@ -100,8 +100,6 @@ def build_core(out, env, boost, jobs, deps_root):
         # these headers before the source tree, including any local patches.
         shutil.copytree(original / "include", prefix / "include",
                         ignore=shutil.ignore_patterns("rime", "rime_*.h"))
-        if (original / "share").is_dir():
-            shutil.copytree(original / "share", prefix / "share")
         for name in DEPENDENCIES:
             shutil.copy2(original / "lib" / name, prefix / "lib" / name)
         for name in ("cmake", "pkgconfig"):
@@ -131,6 +129,7 @@ def build_core(out, env, boost, jobs, deps_root):
 
 
 def build_plugins_and_link(out, env, boost, jobs):
+    version = pin("LIBRIME_VERSION", ROOT / "Tools/BuildRime/VERSIONS.env")
     cache = ENGINE / "plugin-sources"
     native = out / "src/librime"
     lua_source, lua_plugin = cache / "src/lua-5.4.9", cache / "src/librime-lua"
@@ -171,9 +170,8 @@ def build_plugins_and_link(out, env, boost, jobs):
         objects = out / "objects" / label
         objects.mkdir(parents=True)
         cxx = [clangxx, "-std=c++17", "-O2", "-DNDEBUG", "-fapplication-extension", PATH_MAP, "-c",
-               "-DBOOST_DLL_USE_STD_FS", '-DGLOG_DEPRECATED=__attribute__((deprecated))',
-               "-DGLOG_EXPORT=", "-DGLOG_NO_EXPORT=", "-DOpencc_BUILT_AS_STATIC", "-DYAML_CPP_STATIC_DEFINE",
-               '-DRIME_VERSION="1.17.0"', "-I", native / "src", "-I", native / "include",
+               "-DBOOST_DLL_USE_STD_FS", "-DOpencc_BUILT_AS_STATIC", "-DYAML_CPP_STATIC_DEFINE",
+               f'-DRIME_VERSION="{version}"', "-I", native / "src", "-I", native / "include",
                "-I", generated, "-I", prefix / "include", "-I", boost, "-I", TOOLS / "src",
                "-target", target, "-isysroot", sdk]
         objs = []

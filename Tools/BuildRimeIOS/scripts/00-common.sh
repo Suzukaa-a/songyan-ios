@@ -62,22 +62,17 @@ CMAKE="${PROJECT_ROOT}/.local/engine/tools/cmake/CMake.app/Contents/bin/cmake"
 [[ -x "${CMAKE}" ]] || { echo "[BuildRimeIOS:error] pinned cmake missing at ${CMAKE} (run Tools/BuildRime/scripts/01-fetch.sh once)" >&2; exit 1; }
 
 # macOS prefix produced by the pinned macOS build (Tools/BuildRime). The macOS
-# harnesses link its libraries and headers read-only; the iOS build's host
-# opencc_dict lives in HOST_OPENCC_PREFIX instead (scripts/lib/host-tools.sh).
+# harnesses link its libraries and headers read-only.
 MAC_PREFIX="${MAC_PREFIX:-${PROJECT_ROOT}/.local/engine/prefix}"
-
-# Host-tool paths; 11-build-deps.sh uses HOST_OPENCC_EMULATOR for OpenCC data.
-# shellcheck source=lib/host-tools.sh
-source "${_SCRIPT_DIR}/lib/host-tools.sh"
 
 # Read-only sources (checked out at pinned commits by Tools/BuildRime/scripts/01-fetch.sh).
 LIBRIME_SRC="${PROJECT_ROOT}/.local/engine/src/librime"
 BOOST_SRC="${PROJECT_ROOT}/.local/engine/src/${BOOST_DIRNAME}"
 DEP_SRC_ROOT="${LIBRIME_SRC}/deps"
 
-# The five static deps plus googletest (which is a submodule present under
+# The four static deps plus googletest (which is a submodule present under
 # librime/deps but is only needed for tests; it is never built here).
-RIME_DEPS=(glog leveldb marisa-trie opencc yaml-cpp)
+RIME_DEPS=(leveldb marisa-trie opencc yaml-cpp)
 
 NPROC="${NPROC:-$(sysctl -n hw.ncpu 2>/dev/null || echo 8)}"
 
@@ -115,7 +110,6 @@ ensure_ios_dirs() {
 # Verify every required read-only source is present and at its pinned commit.
 dep_pinned_commit() { # $1 dep name -> echoes its pinned commit
   case "$1" in
-    glog) echo "${GLOG_COMMIT}" ;;
     leveldb) echo "${LEVELDB_COMMIT}" ;;
     marisa-trie) echo "${MARISA_COMMIT}" ;;
     opencc) echo "${OPENCC_COMMIT}" ;;
@@ -158,15 +152,15 @@ ios_cmake_common() { # prefix sdk
 
 logfile() { printf '%s/%s-%s.log' "${IOS_LOG_DIR}" "$1" "$2"; }
 
-# Inspect actual archive bytes, not version labels. Pinned 0.3.1 objects embed
-# marisa-trie source paths; bundled 0.2.6 objects embed marisa-0.2.6 paths.
+# Inspect actual archive bytes, not version labels. Pinned marisa objects embed
+# marisa-trie source paths; OpenCC's bundled ones embed marisa-<version> paths.
 verify_marisa_prefix() {
   local prefix="$1" archive matches
   matches="$(strings "${prefix}/lib/libmarisa.a" | grep -c 'marisa-trie/lib/marisa' || true)"
-  [[ "${matches}" -gt 0 ]] || die "${prefix}: external marisa 0.3.1 fingerprint missing; rebuild in a fresh IOS_ROOT"
+  [[ "${matches}" -gt 0 ]] || die "${prefix}: pinned marisa fingerprint missing; rebuild in a fresh IOS_ROOT"
   for archive in "${prefix}/lib/"*.a; do
-    matches="$(strings "${archive}" | grep -c 'marisa-0\.2\.6' || true)"
-    [[ "${matches}" -eq 0 ]] || die "bundled marisa 0.2.6 in ${archive}; rebuild in a fresh IOS_ROOT"
+    matches="$(strings "${archive}" | grep -cE 'marisa-[0-9]+\.' || true)"
+    [[ "${matches}" -eq 0 ]] || die "bundled marisa in ${archive}; rebuild in a fresh IOS_ROOT"
   done
-  say "PASS: ${prefix} archives use pinned external marisa, no bundled 0.2.6"
+  say "PASS: ${prefix} archives use the pinned marisa"
 }

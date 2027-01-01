@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
 # kagiroi-performance-harness.sh — macOS per-key latency for Japanese (kagiroi,
-# pinned librime 1.17.0 + pinned librime-lua) against the built-in pinyin scheme
+# pinned librime 1.19.2 + pinned librime-lua) against the built-in pinyin scheme
 # of the same key count.
 #
 # This is a real macOS process linked against the pinned macOS librime prefix.

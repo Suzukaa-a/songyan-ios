@@ -26,7 +26,7 @@ if [[ "$(git -C "$source_root" rev-parse HEAD 2>/dev/null || true)" != "$OPENCC_
 fi
 cmake -S "$source_root" -B "$build_root" \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-  -DENABLE_GTEST=OFF -DBUILD_TESTING=OFF -DBUILD_DOCUMENTATION=OFF
+  -DENABLE_GTEST=OFF -DBUILD_TESTING=OFF -DBUILD_DOCUMENTATION=OFF -DBUILD_OPENCC_JIEBA_PLUGIN=OFF
 cmake --build "$build_root" --target opencc --parallel 2
 "$opencc_bin" --version
 printf '%s\n' "$OPENCC_COMMIT" > "$stamp_file"

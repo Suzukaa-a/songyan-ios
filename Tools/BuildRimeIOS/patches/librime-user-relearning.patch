@@ -1,28 +1,9 @@
-diff --git a/src/rime/dict/user_dictionary.h b/src/rime/dict/user_dictionary.h
---- a/src/rime/dict/user_dictionary.h
-+++ b/src/rime/dict/user_dictionary.h
-@@ -8,2 +8,3 @@
- #define RIME_USER_DICTIONARY_H_
-+#define RIME_USER_DICTIONARY_HAS_FRESH_LEARNING 1
-
-@@ -72,2 +73,6 @@
-                    const string& new_entry_prefix);
-+  // A fresh selection should not inherit an explicitly forgotten preference.
-+  bool LearnAsNewIfDeleted(const DictEntry& entry) {
-+    return UpdateEntryImpl(entry, 1, "", true);
-+  }
-   bool UpdateTickCount(TickCount increment);
-@@ -98,2 +103,6 @@
-  private:
-+  bool UpdateEntryImpl(const DictEntry& entry,
-+                       int commits,
-+                       const string& new_entry_prefix,
-+                       bool reset_deleted);
-   string name_;
 diff --git a/src/rime/dict/user_dictionary.cc b/src/rime/dict/user_dictionary.cc
 --- a/src/rime/dict/user_dictionary.cc
 +++ b/src/rime/dict/user_dictionary.cc
-@@ -427,2 +427,9 @@
+@@ -437,6 +437,13 @@ bool UserDictionary::UpdateEntry(const DictEntry& entry, int commits) {
+ bool UserDictionary::UpdateEntry(const DictEntry& entry,
+                                  int commits,
                                   const string& new_entry_prefix) {
 +  return UpdateEntryImpl(entry, commits, new_entry_prefix, false);
 +}
@@ -31,9 +12,48 @@ diff --git a/src/rime/dict/user_dictionary.cc b/src/rime/dict/user_dictionary.cc
 +                                     int commits,
 +                                     const string& new_entry_prefix,
 +                                     bool reset_deleted) {
+   if (!loaded())
+     return false;
    string code_str(entry.custom_code);
-@@ -435,2 +442,4 @@
-     v.Unpack(value);
+@@ -453,6 +460,8 @@ bool UserDictionary::UpdateEntry(const DictEntry& entry,
+   bool existed = db_->Fetch(key, &old_value);
+   if (existed) {
+     v.Unpack(old_value);
 +    if (reset_deleted && v.commits < 0)
 +      v = UserDbValue{};
-     if (v.tick > tick_) {
+     v.tick = std::min(v.tick, tick_);  // fix abnormal timestamp
+   } else if (!new_entry_prefix.empty()) {
+     key.insert(0, new_entry_prefix);
+diff --git a/src/rime/dict/user_dictionary.h b/src/rime/dict/user_dictionary.h
+--- a/src/rime/dict/user_dictionary.h
++++ b/src/rime/dict/user_dictionary.h
+@@ -6,6 +6,7 @@
+ //
+ #ifndef RIME_USER_DICTIONARY_H_
+ #define RIME_USER_DICTIONARY_H_
++#define RIME_USER_DICTIONARY_HAS_FRESH_LEARNING 1
+ 
+ #include <time.h>
+ 
+@@ -72,6 +73,10 @@ class RIME_DLL UserDictionary : public Class<UserDictionary, const Ticket&> {
+   bool UpdateEntry(const DictEntry& entry,
+                    int commits,
+                    const string& new_entry_prefix);
++  // A fresh selection should not inherit an explicitly forgotten preference.
++  bool LearnAsNewIfDeleted(const DictEntry& entry) {
++    return UpdateEntryImpl(entry, 1, "", true);
++  }
+   bool UpdateTickCount(TickCount increment);
+ 
+   bool NewTransaction();
+@@ -107,6 +112,10 @@ class RIME_DLL UserDictionary : public Class<UserDictionary, const Ticket&> {
+                  DfsState* state);
+ 
+  private:
++  bool UpdateEntryImpl(const DictEntry& entry,
++                       int commits,
++                       const string& new_entry_prefix,
++                       bool reset_deleted);
+   string name_;
+   an<Db> db_;
+   an<Table> table_;

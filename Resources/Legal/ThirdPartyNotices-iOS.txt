@@ -30,7 +30,7 @@ Script runtime
 --------------
 QuickJS-ng 0.18.0 (the JavaScript engine behind the shared script runtime) is
 compiled into the keyboard extension and the Host app's in-app try box. Its
-notice is item 20 in ThirdPartyNotices.txt and its license text is bundled as
+notice is item 19 in ThirdPartyNotices.txt and its license text is bundled as
 licenses/quickjs-ng-0.18.0-LICENSE.txt.
 
 Bundle layout

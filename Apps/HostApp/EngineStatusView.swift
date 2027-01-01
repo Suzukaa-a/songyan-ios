@@ -349,14 +349,14 @@ struct ThirdPartyLicensesView: View {
                 }
             }
             Section {
-                upstreamLicense("librime · RIME Developers · BSD-3-Clause", "rime/librime", "1.17.0", "LICENSE")
-                upstreamLicense("glog · Google · BSD-3-Clause", "google/glog", "v0.7.1", "COPYING")
-                upstreamLicense("LevelDB · Google · BSD-3-Clause", "google/leveldb", "1.23", "LICENSE")
-                upstreamLicense("marisa-trie · Susumu Yata · BSD / LGPL", "s-yata/marisa-trie", "v0.3.1", "COPYING.md")
-                upstreamLicense("OpenCC · Carbo Kuo · Apache-2.0", "BYVoid/OpenCC", "ver.1.1.9", "LICENSE")
+                upstreamLicense("librime · RIME Developers · BSD-3-Clause", "rime/librime", "1.19.2", "LICENSE")
                 upstreamLicense(
-                    "yaml-cpp · Jesse Beder · MIT", "jbeder/yaml-cpp", "2f86d13775d119edbb69af52e5f566fd65c6953b",
+                    "LevelDB · Google · BSD-3-Clause", "google/leveldb", "bb74ef739973a70ca9f0d90788a1da89b788c0ad",
                     "LICENSE")
+                upstreamLicense("marisa-trie · Susumu Yata · BSD / LGPL", "s-yata/marisa-trie", "v0.3.1", "COPYING.md")
+                upstreamLicense("OpenCC · Carbo Kuo · Apache-2.0", "BYVoid/OpenCC", "ver.1.4.2", "LICENSE")
+                upstreamLicense(
+                    "yaml-cpp · Jesse Beder · MIT", "jbeder/yaml-cpp", "yaml-cpp-0.9.0", "LICENSE")
                 Link(
                     "Boost · Boost Software License 1.0",
                     destination: URL(string: "https://www.boost.org/LICENSE_1_0.txt")!)

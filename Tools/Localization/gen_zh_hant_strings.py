@@ -3,7 +3,7 @@
 
 Every .xcstrings file in the repository uses Simplified Chinese as its source language. Its
 zh-Hant values are never authored by hand: this script converts each source value with the
-OpenCC 1.1.9 s2twp configuration the app ships, applies the shared Taiwan-wording overrides in
+OpenCC 1.4.2 s2twp configuration the app ships, applies the shared Taiwan-wording overrides in
 zh-Hant-overrides.json (the same table the Android repository uses), and writes the result back.
 
 Usage:
@@ -12,7 +12,7 @@ Usage:
 
 Environment:
   OPENCC_BIN       opencc command to use (default: opencc on PATH, then the pinned macOS engine
-                   build at .local/engine/prefix/bin/opencc; it must report Version: 1.1.9)
+                   build at .local/engine/prefix/bin/opencc; it must report Version: 1.4.2)
   OPENCC_DATA_DIR  directory holding s2twp.json (default: Resources/EngineResources/opencc)
 
 Exit codes: 0 finished or every value matches, 1 differences or unconvertible content,
@@ -34,7 +34,7 @@ DEFAULT_OVERRIDES = Path(__file__).resolve().parent / "zh-Hant-overrides.json"
 DEFAULT_OPENCC_CONFIG = REPO_ROOT / "Resources/EngineResources/opencc/s2twp.json"
 SOURCE_LOCALE = "zh-Hans"
 TARGET_LOCALE = "zh-Hant"
-OPENCC_VERSION = "1.1.9"
+OPENCC_VERSION = "1.4.2"
 EXIT_OK = 0
 EXIT_DIFFERENCES = 1
 EXIT_ENVIRONMENT = 2
@@ -280,8 +280,14 @@ def run_opencc(binary: str, config: Path, texts: list[str]) -> list[str]:
     )
     if completed.returncode != 0:
         raise GenerationError("opencc failed: " + (completed.stderr or "").strip())
-    if completed.stderr.strip():
-        raise GenerationError("opencc reported a problem: " + completed.stderr.strip())
+    # OpenCC 1.4 asks for a match_policy on every group; without one it takes the first match,
+    # as the shipped 1.1 configurations mean.
+    problems = [
+        line for line in completed.stderr.splitlines()
+        if line.strip() and not line.startswith("warning: config does not conform to schema")
+    ]
+    if problems:
+        raise GenerationError("opencc reported a problem: " + "\n".join(problems))
     lines = completed.stdout.split("\n")
     if lines and lines[-1] == "":
         lines.pop()
@@ -322,7 +328,7 @@ def find_opencc(overrides: dict) -> tuple[str, Path]:
             break
     if not binary:
         raise ToolEnvironmentError(
-            "OpenCC is missing; install the pinned OpenCC 1.1.9 CLI (brew install opencc), "
+            "OpenCC is missing; install the pinned OpenCC 1.4.2 CLI (brew install opencc), "
             "build the macOS engine prefix (Tools/BuildRime) or point OPENCC_BIN at one"
         )
     try:

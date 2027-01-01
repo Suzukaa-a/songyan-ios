@@ -52,9 +52,8 @@ def main():
                     str(BRIDGE / "rime_bridge.c"), "-o", str(obj / "rime_bridge.o")],
                    env=env, check=True)
     cxx_flags = ["-std=c++17", "-O2", "-fapplication-extension", "-c",
-                 "-DBOOST_DLL_USE_STD_FS", '-DGLOG_DEPRECATED=__attribute__((deprecated))',
-                 "-DGLOG_EXPORT=", "-DGLOG_NO_EXPORT=", "-DOpencc_BUILT_AS_STATIC",
-                 "-DYAML_CPP_STATIC_DEFINE", '-DRIME_VERSION="1.17.0"',
+                 "-DBOOST_DLL_USE_STD_FS", "-DOpencc_BUILT_AS_STATIC",
+                 "-DYAML_CPP_STATIC_DEFINE", '-DRIME_VERSION="1.19.2"',
                  "-I", str(BRIDGE), "-I", str(PREFIX / "include"),
                  "-I", str(LIBRIME_SRC / "src"), "-I", str(LIBRIME_SRC / "include"),
                  "-I", str(BOOST), "-I", str(gen_include),
@@ -91,7 +90,7 @@ def main():
                str(ROOT / "Tests/IOS/fallback-selection-main.swift")]
     command += [str(obj / x) for x in ["rime_bridge.o", "rime_spelling.o", "rime_display_map.o"]]
     command += [str(support / "RimeLeversSupport.o")]
-    for lib in ["rime", "glog", "leveldb", "marisa", "opencc", "yaml-cpp"]:
+    for lib in ["rime", "leveldb", "marisa", "opencc", "yaml-cpp"]:
         command += ["-Xlinker", str(PREFIX / f"lib/lib{lib}.a")]
     command += ["-Xlinker", str(BOOST / "stage/lib/libboost_regex.a"),
                 "-Xlinker", "-lc++", "-Xlinker", "-lc++abi", "-liconv", "-lpthread",

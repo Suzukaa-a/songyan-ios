@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-# 11-build-deps.sh — build the five pinned third-party deps plus the only
+# 11-build-deps.sh — build the four pinned third-party deps plus the only
 # compiled boost library (boost_regex) for BOTH iOS slices:
 #   arm64 iOS Simulator -> prefix/sim-arm64
 #   arm64 iOS device    -> prefix/device-arm64
@@ -26,7 +26,6 @@ cmake_ios_dep() { # $1 name  $2 prefix  $3 sdk  $4 slice-label ... extra cmake a
   local name="$1" prefix="$2" sdk="$3" label="$4"; shift 4
   local lib=""
   case "${name}" in
-    glog) lib="lib/libglog.a" ;;
     leveldb) lib="lib/libleveldb.a" ;;
     marisa-trie) lib="lib/libmarisa.a" ;;
     opencc) lib="lib/libopencc.a" ;;
@@ -43,45 +42,38 @@ cmake_ios_dep() { # $1 name  $2 prefix  $3 sdk  $4 slice-label ... extra cmake a
   local log
   log="$(logfile "deps-${name}" "${label}")"
   say "configure ${name} [${label}] -> ${prefix}"
-  # OpenCC builds its .ocd2 data by running its own `opencc_dict` target, which
-  # here is an iOS binary the build machine cannot execute. CMake prefixes that
-  # command with CMAKE_CROSSCOMPILING_EMULATOR, which runs the pinned macOS host
-  # tool instead (14-build-host-opencc.sh); the data is platform-independent.
   if [[ "${name}" == "opencc" ]]; then
-    ensure_host_opencc_tool
-    # OpenCC's bundled marisa-0.2.6 otherwise overwrites our pinned 0.3.1.
-    # Configure against this slice's prefix from the outset: OpenCC freezes
-    # DIR_PREFIX during configure, so an install-time --prefix is insufficient.
-    # OpenCC bakes its install data dir into PKGDATADIR, which no prefix map
-    # rewrites. A relative share dir keeps the install layout but drops the
-    # absolute path; librime always passes OpenCC an absolute config path.
+    # Link the pinned marisa-trie installed above, not OpenCC's bundled copy.
+    # OpenCC compiles its install directories in, and no prefix map rewrites them.
+    # Only the static library is taken from the build tree, so "/" stands in for
+    # them; librime always passes OpenCC an absolute config path.
     set -- "$@" -DUSE_SYSTEM_MARISA:BOOL=ON \
       -DCMAKE_PREFIX_PATH:PATH="${prefix}" \
       -DLIBMARISA:FILEPATH="${prefix}/lib/libmarisa.a" \
-      -DSHARE_INSTALL_PREFIX:STRING=share \
-      -DCMAKE_CROSSCOMPILING_EMULATOR:FILEPATH="${HOST_OPENCC_EMULATOR}" \
+      -DBUILD_OPENCC_JIEBA_PLUGIN:BOOL=OFF \
+      -DCMAKE_INSTALL_PREFIX:PATH=/ \
       -DCMAKE_CXX_FLAGS:STRING="-I${prefix}/include ${PATH_MAP_FLAG}"
   else
     set -- "$@" -DCMAKE_CXX_FLAGS:STRING="${PATH_MAP_FLAG}"
   fi
   set -- "$@" -DCMAKE_C_FLAGS:STRING="${PATH_MAP_FLAG}"
-  local marisa_before=""
-  if [[ "${name}" == "opencc" ]]; then
-    marisa_before="$(shasum -a 256 "${prefix}/lib/libmarisa.a")"
-  fi
   local common
   read -ra common <<<"$(ios_cmake_common "${prefix}" "${sdk}")"
   "${CMAKE}" -S "${src}" -B "${bdir}" \
     "${common[@]}" "$@" >"${log}" 2>&1 \
     || { tail -40 "${log}" >&2; die "configure ${name} [${label}] failed (log ${log})"; }
-  "${CMAKE}" --build "${bdir}" --target install -j "${NPROC}" >>"${log}" 2>&1 \
+  local target=install
+  # Installing OpenCC also builds its dictionaries, which runs its own tools:
+  # iOS binaries here. The app ships its dictionaries, so only the library is built.
+  [[ "${name}" == "opencc" ]] && target=libopencc
+  "${CMAKE}" --build "${bdir}" --target "${target}" -j "${NPROC}" >>"${log}" 2>&1 \
     || { tail -60 "${log}" >&2; die "build ${name} [${label}] failed (log ${log})"; }
-  [[ -f "${prefix}/${lib}" ]] || die "${name} [${label}] produced no ${lib}"
   if [[ "${name}" == "opencc" ]]; then
-    [[ "$(shasum -a 256 "${prefix}/lib/libmarisa.a")" == "${marisa_before}" ]] \
-      || die "OpenCC replaced pinned marisa [${label}]"
-    say "OpenCC preserved external marisa SHA-256 [${label}]: ${marisa_before}"
+    mkdir -p "${prefix}/include/opencc"
+    cp "${bdir}/src/libopencc.a" "${prefix}/lib/"
+    cp "${src}"/src/*.hpp "${src}/src/opencc.h" "${prefix}/include/opencc/"
   fi
+  [[ -f "${prefix}/${lib}" ]] || die "${name} [${label}] produced no ${lib}"
   say "ok ${name} [${label}]"
 }
 
@@ -114,8 +106,6 @@ build_boost_regex_for() { # $1 prefix  $2 sdk  $3 target  $4 label
 say "building deps for iOS Simulator (arm64)"
 for dep in "${RIME_DEPS[@]}"; do
   case "${dep}" in
-    glog) cmake_ios_dep "${dep}" "${PREFIX_SIM}" "${SIM_SDK}" sim \
-            -DBUILD_SHARED_LIBS:BOOL=OFF -DBUILD_TESTING:BOOL=OFF -DWITH_GFLAGS:BOOL=OFF ;;
     leveldb) cmake_ios_dep "${dep}" "${PREFIX_SIM}" "${SIM_SDK}" sim \
             -DLEVELDB_BUILD_BENCHMARKS:BOOL=OFF -DLEVELDB_BUILD_TESTS:BOOL=OFF ;;
     marisa-trie) cmake_ios_dep "${dep}" "${PREFIX_SIM}" "${SIM_SDK}" sim \
@@ -132,8 +122,6 @@ build_boost_regex_for "${PREFIX_SIM}" "${SIM_SDK}" "${SIM_TARGET}" sim
 say "building deps for iOS device (arm64)"
 for dep in "${RIME_DEPS[@]}"; do
   case "${dep}" in
-    glog) cmake_ios_dep "${dep}" "${PREFIX_DEV}" "${DEV_SDK}" dev \
-            -DBUILD_SHARED_LIBS:BOOL=OFF -DBUILD_TESTING:BOOL=OFF -DWITH_GFLAGS:BOOL=OFF ;;
     leveldb) cmake_ios_dep "${dep}" "${PREFIX_DEV}" "${DEV_SDK}" dev \
             -DLEVELDB_BUILD_BENCHMARKS:BOOL=OFF -DLEVELDB_BUILD_TESTS:BOOL=OFF ;;
     marisa-trie) cmake_ios_dep "${dep}" "${PREFIX_DEV}" "${DEV_SDK}" dev \
@@ -148,12 +136,12 @@ build_boost_regex_for "${PREFIX_DEV}" "${DEV_SDK}" "${DEV_TARGET}" dev
 
 # --- verification ------------------------------------------------------------
 for prefix in "${PREFIX_SIM}" "${PREFIX_DEV}"; do
-  for lib in libglog.a libleveldb.a libmarisa.a libopencc.a libyaml-cpp.a libboost_regex.a; do
+  for lib in libleveldb.a libmarisa.a libopencc.a libyaml-cpp.a libboost_regex.a; do
     [[ -f "${prefix}/lib/${lib}" ]] || die "missing ${prefix}/lib/${lib}"
   done
   verify_marisa_prefix "${prefix}"
 done
-for hdr in glog/logging.h leveldb/db.h marisa.h opencc/opencc.h yaml-cpp/yaml.h; do
+for hdr in leveldb/db.h marisa.h opencc/opencc.h yaml-cpp/yaml.h; do
   for prefix in "${PREFIX_SIM}" "${PREFIX_DEV}"; do
     [[ -f "${prefix}/include/${hdr}" ]] || die "missing header ${prefix}/include/${hdr}"
   done

@@ -3,10 +3,10 @@
 # 01-fetch.sh — download / check out every pinned artifact.
 #
 #   * cmake        : official prebuilt macOS universal tarball  (downloads + tools/)
-#   * librime      : pinned commit LIBRIME_COMMIT (release 1.17.0)
-#   * librime deps : the five third-party deps recorded as submodules of
-#                    librime at that commit (glog, leveldb, marisa-trie,
-#                    opencc, yaml-cpp) — checked out into librime/deps/
+#   * librime      : pinned commit LIBRIME_COMMIT (release ${LIBRIME_VERSION})
+#   * librime deps : the four third-party deps recorded as submodules of
+#                    librime at that commit (leveldb, marisa-trie, opencc,
+#                    yaml-cpp) — checked out into librime/deps/
 #   * boost 1.89.0 : source tarball (downloads + src/)
 #
 # Safety: this script never deletes anything. Present, checksum-valid /
@@ -89,9 +89,9 @@ say "checkout librime @ ${LIBRIME_COMMIT}"
 checkout_pinned "${LIBRIME_REPO}" "${LIBRIME_SRC}" "${LIBRIME_COMMIT}"
 
 # --- librime third-party deps (as librime submodules, pinned) ---------------
-say "checkout librime deps (glog leveldb marisa-trie opencc yaml-cpp)"
+say "checkout librime deps (leveldb marisa-trie opencc yaml-cpp)"
 for spec in \
-    "glog ${GLOG_COMMIT}" "leveldb ${LEVELDB_COMMIT}" \
+    "leveldb ${LEVELDB_COMMIT}" \
     "marisa-trie ${MARISA_COMMIT}" "opencc ${OPENCC_COMMIT}" \
     "yaml-cpp ${YAMLCPP_COMMIT}"; do
   name="${spec%% *}"; want="${spec##* }"

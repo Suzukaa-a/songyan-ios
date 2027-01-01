@@ -1,32 +1,17 @@
-diff --git a/src/rime/context.h b/src/rime/context.h
---- a/src/rime/context.h
-+++ b/src/rime/context.h
-@@ -33,6 +33,11 @@
-   string GetScriptText() const;
-   Preedit GetPreedit() const;
-   bool IsComposing() const;
-+  bool IsLearningSuppressed() const {
-+    static const string name = "no_personalized_learning";
-+    const auto it = properties_.find(name);
-+    return it != properties_.end() && it->second == "1";
-+  }
-   bool HasMenu() const;
-   an<Candidate> GetSelectedCandidate() const;
-
 diff --git a/src/rime/context.cc b/src/rime/context.cc
 --- a/src/rime/context.cc
 +++ b/src/rime/context.cc
-@@ -8,6 +8,7 @@
- #include <utility>
+@@ -9,6 +9,7 @@
+ 
  #include <rime/candidate.h>
  #include <rime/context.h>
 +#include <rime/key_event.h>
  #include <rime/menu.h>
  #include <rime/segmentation.h>
-
-@@ -290,6 +291,9 @@
+ 
+@@ -291,6 +292,9 @@ void Context::set_option(const string& name, bool value) {
  }
-
+ 
  bool Context::get_option(const string& name) const {
 +  // Some prediction models suggest words even when the history is empty.
 +  if (name == "prediction" && IsLearningSuppressed())
@@ -34,9 +19,9 @@ diff --git a/src/rime/context.cc b/src/rime/context.cc
    auto it = options_.find(name);
    if (it != options_.end())
      return it->second;
-@@ -298,7 +302,19 @@
+@@ -299,7 +303,19 @@ bool Context::get_option(const string& name) const {
  }
-
+ 
  void Context::set_property(const string& name, const string& value) {
 +  const bool privacy_changed =
 +      name == "no_personalized_learning" && IsLearningSuppressed() != (value == "1");
@@ -53,23 +38,37 @@ diff --git a/src/rime/context.cc b/src/rime/context.cc
 +  }
    property_update_notifier_(this, name);
  }
-
+ 
+diff --git a/src/rime/context.h b/src/rime/context.h
+--- a/src/rime/context.h
++++ b/src/rime/context.h
+@@ -33,6 +33,11 @@ class RIME_DLL Context {
+   string GetScriptText() const;
+   Preedit GetPreedit() const;
+   bool IsComposing() const;
++  bool IsLearningSuppressed() const {
++    static const string name = "no_personalized_learning";
++    const auto it = properties_.find(name);
++    return it != properties_.end() && it->second == "1";
++  }
+   bool HasMenu() const;
+   an<Candidate> GetSelectedCandidate() const;
+ 
 diff --git a/src/rime/engine.cc b/src/rime/engine.cc
 --- a/src/rime/engine.cc
 +++ b/src/rime/engine.cc
-@@ -107,7 +107,8 @@
-       return true;
+@@ -185,7 +185,7 @@ bool ConcreteEngine::ProcessKey(const KeyEvent& key_event, bool synthetic) {
    }
    // record unhandled keys, eg. spaces, numbers, bksp's.
--  context_->commit_history().Push(key_event);
-+  if (!context_->IsLearningSuppressed())
-+    context_->commit_history().Push(key_event);
+   // skip internal synthetic key events which won't reach the client app.
+-  if (!synthetic) {
++  if (!synthetic && !context_->IsLearningSuppressed()) {
+     context_->commit_history().Push(key_event);
+   }
    // post-processing
-   for (auto& processor : post_processors_) {
-     ret = processor->ProcessKeyEvent(key_event);
-@@ -242,14 +243,16 @@
+@@ -333,14 +333,16 @@ void ConcreteEngine::FormatText(string* text) {
  }
-
+ 
  void ConcreteEngine::CommitText(string text) {
 -  context_->commit_history().Push(CommitRecord{"raw", text});
 +  if (!context_->IsLearningSuppressed())
@@ -78,7 +77,7 @@ diff --git a/src/rime/engine.cc b/src/rime/engine.cc
    DLOG(INFO) << "committing text: " << text;
    sink_(text);
  }
-
+ 
  void ConcreteEngine::OnCommit(Context* ctx) {
 -  context_->commit_history().Push(ctx->composition(), ctx->input());
 +  if (!ctx->IsLearningSuppressed())
@@ -89,18 +88,18 @@ diff --git a/src/rime/engine.cc b/src/rime/engine.cc
 diff --git a/src/rime/gear/memory.cc b/src/rime/gear/memory.cc
 --- a/src/rime/gear/memory.cc
 +++ b/src/rime/gear/memory.cc
-@@ -126,7 +126,7 @@
+@@ -126,7 +126,7 @@ bool Memory::ProcessSegmentOnCommit(CommitEntry& commit_entry,
  }
-
+ 
  void Memory::OnCommit(Context* ctx) {
 -  if (!user_dict_ || user_dict_->readonly())
 +  if (!user_dict_ || user_dict_->readonly() || ctx->IsLearningSuppressed())
      return;
-   StartSession();
-   CommitEntry commit_entry(this);
-@@ -136,7 +136,8 @@
+   // set by the frontend for input fields that ask not to be learned from,
+   // e.g. password fields or private browsing windows.
+@@ -140,7 +140,8 @@ void Memory::OnCommit(Context* ctx) {
  }
-
+ 
  void Memory::OnDeleteEntry(Context* ctx) {
 -  if (!user_dict_ || user_dict_->readonly() || !ctx || !ctx->HasMenu())
 +  if (!user_dict_ || user_dict_->readonly() || !ctx || !ctx->HasMenu() ||
@@ -108,7 +107,12 @@ diff --git a/src/rime/gear/memory.cc b/src/rime/gear/memory.cc
      return;
    auto phrase =
        As<Phrase>(Candidate::GetGenuineCandidate(ctx->GetSelectedCandidate()));
-@@ -152,7 +153,8 @@
+@@ -152,11 +153,12 @@ void Memory::OnDeleteEntry(Context* ctx) {
+   }
+ }
+ 
+-void Memory::OnUnhandledKey(Context* /*ctx*/, const KeyEvent& key) {
++void Memory::OnUnhandledKey(Context* ctx, const KeyEvent& key) {
    if (!user_dict_ || user_dict_->readonly())
      return;
    if ((key.modifier() & ~kShiftMask) == 0) {
@@ -121,30 +125,30 @@ diff --git a/src/rime/gear/memory.cc b/src/rime/gear/memory.cc
 diff --git a/src/rime/gear/script_translator.cc b/src/rime/gear/script_translator.cc
 --- a/src/rime/gear/script_translator.cc
 +++ b/src/rime/gear/script_translator.cc
-@@ -216,7 +216,8 @@
+@@ -224,7 +224,8 @@ an<Translation> ScriptTranslator::Query(const string& input,
    FinishSession();
-
+ 
    bool enable_user_dict =
 -      user_dict_ && user_dict_->loaded() && !IsUserDictDisabledFor(input);
 +      user_dict_ && user_dict_->loaded() &&
 +      !engine_->context()->IsLearningSuppressed() && !IsUserDictDisabledFor(input);
-
+ 
    size_t end_of_input = engine_->context()->input().length();
    // the translator should survive translations it creates
 diff --git a/src/rime/gear/table_translator.cc b/src/rime/gear/table_translator.cc
 --- a/src/rime/gear/table_translator.cc
 +++ b/src/rime/gear/table_translator.cc
-@@ -251,7 +251,8 @@
+@@ -257,7 +257,8 @@ an<Translation> TableTranslator::Query(const string& input,
    FinishSession();
-
+ 
    bool enable_user_dict =
 -      user_dict_ && user_dict_->loaded() && !IsUserDictDisabledFor(input);
 +      user_dict_ && user_dict_->loaded() &&
 +      !engine_->context()->IsLearningSuppressed() && !IsUserDictDisabledFor(input);
-
+ 
    const string& preedit(input);
    string code = input;
-@@ -545,6 +546,7 @@
+@@ -551,6 +552,7 @@ an<Translation> TableTranslator::MakeSentence(const string& input,
                                                bool include_prefix_phrases) {
    bool filter_by_charset = enable_charset_filter_ &&
                             !engine_->context()->get_option("extended_charset");
@@ -152,8 +156,8 @@ diff --git a/src/rime/gear/table_translator.cc b/src/rime/gear/table_translator.
    DictEntryCollector collector;
    UserDictEntryCollector user_phrase_collector;
    WordGraph graph;
-@@ -557,7 +559,7 @@
-     string active_key = active_input + ' ';
+@@ -571,7 +573,7 @@ an<Translation> TableTranslator::MakeSentence(const string& input,
+     active_key += ' ';
      auto& same_start_pos = graph[start_pos];
      // lookup dictionaries
 -    if (user_dict_ && user_dict_->loaded()) {
@@ -161,7 +165,7 @@ diff --git a/src/rime/gear/table_translator.cc b/src/rime/gear/table_translator.
        for (size_t len = 1; len <= active_input.length(); ++len) {
          size_t consumed_length =
              consume_trailing_delimiters(len, active_input, delimiters_);
-@@ -594,7 +596,7 @@
+@@ -608,7 +610,7 @@ an<Translation> TableTranslator::MakeSentence(const string& input,
            break;
        }
      }

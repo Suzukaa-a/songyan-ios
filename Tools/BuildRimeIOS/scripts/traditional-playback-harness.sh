@@ -2,7 +2,7 @@
 # ---------------------------------------------------------------------------
 # traditional-playback-harness.sh — real macOS replay of the traditional-Chinese
 # playback fixtures (Tests/EngineFixtures/Traditional/playback_cases.json)
-# against the pinned librime 1.17.0 generations already deployed by the
+# against the pinned librime 1.19.2 generations already deployed by the
 # pinned catalogue build.
 #
 # The fixture is the single source of truth. This wrapper parses it with the

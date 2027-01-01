@@ -9,7 +9,7 @@
 # parses it with the Python standard library, resolves every layout to the
 # deployed schema id from the staged shared tree, and writes a TSV. The C++
 # harness (harness-mac/builtin-playback-main.cc) only feeds those cases to a
-# real, pinned librime 1.17.0 process: rb_select_schema -> rb_set_option for the
+# real, pinned librime 1.19.2 process: rb_select_schema -> rb_set_option for the
 # case's options -> rb_process_key per key -> first-page `expect_first`
 # assertion -> find/page/select -> commit_text comparison. Existing cases keep
 # the plain find-and-commit contract and run unchanged.

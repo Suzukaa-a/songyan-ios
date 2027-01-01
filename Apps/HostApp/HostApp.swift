@@ -300,7 +300,7 @@ struct HostApp: App {
     enum DeploymentProbe {
         static let modeKey = "SONGYAN_DEPLOYMENT_PROBE"
         static let fixturesKey = "SONGYAN_DEPLOYMENT_PROBE_FIXTURES"
-        static let expectedVersion = "1.17.0"
+        static let expectedVersion = "1.19.2"
 
         static var enabled: Bool {
             !(ProcessInfo.processInfo.environment[modeKey] ?? "").trimmingCharacters(in: .whitespaces).isEmpty

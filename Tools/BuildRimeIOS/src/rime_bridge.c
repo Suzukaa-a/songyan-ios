@@ -58,9 +58,8 @@ struct rb_engine {
  * serialized by the wrapper; only the owner may initialize/finalize it. */
 static rb_engine* rb_owner;
 static int rb_setup_done;
-/* glog caches traits.app_name as a raw process-global pointer on the first
- * RimeSetup() call; keep a static copy so rb_engine_destroy() never leaves
- * glog dereferencing freed heap memory across engine restarts. */
+/* The name given to the first RimeSetup() call serves the whole process, so it
+ * outlives the engine that passed it. */
 static char rb_setup_app_name[128];
 
 #ifdef RB_WITH_SONGYAN_IME
@@ -238,8 +237,7 @@ static rb_engine* rb_engine_create_impl(const char* shared_data_dir,
   traits.distribution_version = engine->distribution_version;
   traits.app_name = engine->app_name;
   traits.min_log_level = 1; /* WARNING: keep INFO noise out of the log */
-  /* "" -> stderr only. glog holds an fcntl lock on its log files for the whole
-   * process lifetime; iOS kills a suspended keyboard extension holding any file
+  /* "" -> stderr only. iOS kills a suspended keyboard extension holding a file
    * lock (0xdead10cc), so the engine must never create a log file. */
   traits.log_dir = "";
   if (engine->prebuilt_dir) {
@@ -278,6 +276,9 @@ static rb_engine* rb_engine_create_impl(const char* shared_data_dir,
   engine->deploy_state = RB_DEPLOY_NONE;
   rb_owner = engine;
   if (!rb_setup_done) {
+    /* An OpenCC config can name a native library to load as its segmentation
+     * plugin; configs come from imported schemes, which may only carry data. */
+    setenv("OPENCC_DISABLE_PLUGINS", "1", 1);
     snprintf(rb_setup_app_name, sizeof(rb_setup_app_name), "%s", engine->app_name);
     traits.app_name = rb_setup_app_name;
     engine->api->setup(&traits);

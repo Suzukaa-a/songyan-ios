@@ -13,6 +13,5 @@ file(GLOB PLUGIN_SOURCES "${PLUGIN_SOURCE}/src/*.cc" "${PLUGIN_SOURCE}/src/lib/*
 add_library(rime-lua STATIC ${PLUGIN_SOURCES})
 target_include_directories(rime-lua PRIVATE "${RIME_SOURCE}/src" "${RIME_SOURCE}/include" "${RIME_GENERATED_INCLUDE}" "${CMAKE_INSTALL_PREFIX}/include" "${BOOST_SOURCE}")
 target_link_libraries(rime-lua PRIVATE lua)
-target_compile_definitions(rime-lua PRIVATE GLOG_USE_GLOG_EXPORT)
 target_compile_options(rime-lua PRIVATE -fapplication-extension)
 install(TARGETS lua rime-lua ARCHIVE DESTINATION lib)

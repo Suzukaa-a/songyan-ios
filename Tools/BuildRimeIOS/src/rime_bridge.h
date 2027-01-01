@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// rime_bridge.h — thin C bridge over librime 1.17.0's C API for iOS.
+// rime_bridge.h — thin C bridge over librime 1.19.2's C API for iOS.
 //
 // What this layer does:
 //   * hides the RimeApi* function table and the RIME_STRUCT() boilerplate;
@@ -393,7 +393,7 @@ const char* rb_engine_last_error(const rb_engine* engine);
 /* RB_TRUE once create() succeeded and the initial deployment did not fail. */
 int rb_engine_ready(const rb_engine* engine);
 
-/* Static librime version string, e.g. "1.17.0". */
+/* Static librime version string, e.g. "1.19.2". */
 const char* rb_engine_version(const rb_engine* engine);
 
 /* ---- sessions ------------------------------------------------------------ */

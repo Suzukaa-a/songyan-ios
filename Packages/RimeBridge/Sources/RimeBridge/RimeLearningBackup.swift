@@ -230,8 +230,14 @@ struct RimeLearningSnapshotFiles {
             guard rls_available() != 0 else { throw RimeLearningBackupError.unsupported }
             let getVersion = try Self.provided(api, \.get_version)
             version = try Self.cString(getVersion(), limit: 128)
-            guard version == "1.17.0" else { throw RimeLearningBackupError.unsupported }
+            guard Self.readsLearning(from: version) else { throw RimeLearningBackupError.unsupported }
             declaredNames = try Self.dictionaryDeclarations(api)
+        }
+
+        /// A learning database keeps the version of the librime that created it, across app updates.
+        /// Every listed version writes the same record format.
+        private static func readsLearning(from version: String) -> Bool {
+            ["1.17.0", "1.19.2"].contains(version)
         }
 
         private static func dictionaryDeclarations(_ api: UnsafeMutablePointer<RimeApi>) throws -> Set<String> {
@@ -308,7 +314,7 @@ struct RimeLearningSnapshotFiles {
         func validate(_ snapshots: [RimeLearningSnapshot]) throws -> [RimeLearningDocument] {
             let documents = try RimeLearningFormat.parseBatch(snapshots)
             for document in documents {
-                guard declaredNames.contains(document.name), document.version == version else {
+                guard declaredNames.contains(document.name), Self.readsLearning(from: document.version) else {
                     throw RimeLearningBackupError.identityMismatch
                 }
             }
@@ -370,7 +376,7 @@ struct RimeLearningSnapshotFiles {
                         total <= RimeLearningFormat.maximumTotalBytes
                     else { throw RimeLearningBackupError.backupFailed }
                     let snapshot = RimeLearningSnapshot(name: name, data: try Data(contentsOf: files.target(name)))
-                    guard try RimeLearningFormat.parse(snapshot).version == version else {
+                    guard Self.readsLearning(from: try RimeLearningFormat.parse(snapshot).version) else {
                         throw RimeLearningBackupError.backupFailed
                     }
                     snapshots.append(snapshot)

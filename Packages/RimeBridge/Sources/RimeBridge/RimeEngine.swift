@@ -30,7 +30,7 @@ struct RimeSchemaConfigFacts {
     }
 }
 
-/// Thin, thread-safe Swift wrapper over librime 1.17.0 (vendored as the
+/// Thin, thread-safe Swift wrapper over librime 1.19.2 (vendored as the
 /// `RimeKit` XCFramework + the `rb_*` C bridge).
 ///
 /// # Concurrency model
@@ -479,7 +479,7 @@ public final class RimeEngine: @unchecked Sendable {
     /// `candidate_list_next`), which only reads the current segment's menu (generating
     /// candidates via the translator if needed) and never writes `selected_index`.
     ///
-    /// Error / end semantics (matching librime 1.17 `RimeCandidateListFromIndex`):
+    /// Error / end semantics (matching librime 1.19 `RimeCandidateListFromIndex`):
     ///   * engine not started / no session / no `RimeApi` -> `throw` (genuinely unavailable, retryable);
     ///   * invalid `fromIndex`/`count` -> `throw` (caller bug, never treated as an empty page);
     ///   * `candidate_list_from_index` returns false **only when the session is invalid or
@@ -1359,17 +1359,22 @@ public final class RimeEngine: @unchecked Sendable {
         guard !schemas.isEmpty else {
             throw RimeEngineError.initializationFailed("prebuilt directory has no compiled schemas: \(directory.path)")
         }
+        guard let api = rime_get_api(), let pointer = api.pointee.get_version() else {
+            throw RimeEngineError.initializationFailed("librime version unavailable")
+        }
+        let version = String(cString: pointer)
+        let marker =
+            #"(?m)^  rime_version: ["']?"# + NSRegularExpression.escapedPattern(for: version) + #"["']?\s*$"#
         // Only small YAML headers are read, never dictionary contents/userdb.
         // librime repeats its version marker on each compiled schema.
         for file in schemas {
             let handle = try FileHandle(forReadingFrom: file)
             defer { try? handle.close() }
             let header = String(decoding: try handle.read(upToCount: 4096) ?? Data(), as: UTF8.self)
-            guard header.contains("__build_info:"),
-                header.range(of: #"(?m)^  rime_version: [\"']?1\.17\.0[\"']?\s*$"#, options: .regularExpression) != nil
+            guard header.contains("__build_info:"), header.range(of: marker, options: .regularExpression) != nil
             else {
                 throw RimeEngineError.initializationFailed(
-                    "prebuilt schema version mismatch (requires librime 1.17.0): \(file.lastPathComponent)")
+                    "prebuilt schema version mismatch (requires librime \(version)): \(file.lastPathComponent)")
             }
         }
     }

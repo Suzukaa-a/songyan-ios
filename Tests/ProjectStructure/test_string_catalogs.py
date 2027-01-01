@@ -9,14 +9,14 @@ test is the static gate for that contract:
   * Japanese and English are never the Simplified string by accident (explicit, value-pinned
     allowlists);
   * the zh-Hant values are exactly what Tools/Localization/gen_zh_hant_strings.py generates from
-    the Simplified values with the pinned OpenCC 1.1.9 s2twp configuration and the shared override
+    the Simplified values with the pinned OpenCC 1.4.2 s2twp configuration and the shared override
     table;
   * no Swift production source shows a raw Chinese literal outside a SwiftUI Text literal, apart
     from the documented log, test, key-cap and data allowances.
 
 Run: python3 Tests/ProjectStructure/test_string_catalogs.py
 Exit code 0 on success, 1 on any failure. No Xcode or simulator is required. The generation check
-needs an OpenCC 1.1.9 command: the pinned macOS engine build under .local/engine/prefix, an
+needs an OpenCC 1.4.2 command: the pinned macOS engine build under .local/engine/prefix, an
 opencc on PATH, or OPENCC_BIN (see the generator's header).
 """
 from __future__ import annotations
@@ -441,7 +441,7 @@ class GenerationTests(unittest.TestCase):
         overrides = generator.load_overrides(OVERRIDES)
         self.assertEqual({tuple(pair) for pair in overrides["replacements"]}, SHARED_REPLACEMENTS)
         payload = json.loads(OVERRIDES.read_text(encoding="utf-8"))
-        self.assertEqual(payload["opencc"], {"version": "1.1.9", "config": "s2twp"})
+        self.assertEqual(payload["opencc"], {"version": "1.4.2", "config": "s2twp"})
 
 
 class GeneratorUnitTests(unittest.TestCase):

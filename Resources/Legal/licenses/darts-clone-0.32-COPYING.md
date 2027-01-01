@@ -1,6 +1,6 @@
 # darts-clone COPYING (verbatim copy of the upstream text)
 
-> Note: the `deps/darts-clone-0.32/darts.h` embedded in the pinned OpenCC checkout is a **single header**,
+> Note: the `deps/darts-clone-0.32h/darts.h` embedded in the pinned OpenCC checkout is a **single header**,
 > and that checkout contains no license text. The text below is a verbatim copy of `COPYING.md`
 > from the upstream repository https://github.com/s-yata/darts-clone (master), kept for the
 > distribution record. It belongs to the same darts-clone by Susumu Yata as the version embedded in

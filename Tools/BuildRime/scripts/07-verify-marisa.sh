@@ -2,18 +2,17 @@
 # ---------------------------------------------------------------------------
 # 07-verify-marisa.sh — verify the marisa single-source contract (the license
 # notices declare one marisa version): the prefix and the final rime_cli link contain EXACTLY ONE marisa — the
-# pinned marisa-trie 0.3.1 — and no OpenCC-bundled marisa 0.2.6 leftovers.
+# pinned marisa-trie 0.3.1 — and no OpenCC-bundled marisa leftovers.
 #
-# Background: OpenCC (commit 556ed22…, ver.1.1.9) by default builds its bundled
-# deps/marisa-0.2.6 and INSTALLS its own libmarisa.a over the marisa-trie 0.3.1
-# archive installed earlier into the same prefix — leaving a "declared 0.3.1 /
-# actual 0.2.6" mismatch in every later link. 02-build-deps.sh configures
-# OpenCC with USE_SYSTEM_MARISA=ON so it consumes the external pinned marisa.
+# Background: OpenCC by default builds its bundled marisa copy and INSTALLS its
+# own libmarisa.a over the marisa-trie archive installed earlier into the same
+# prefix. 02-build-deps.sh configures OpenCC with USE_SYSTEM_MARISA=ON so it
+# consumes the external pinned marisa.
 #
 # How we tell them apart: compiled marisa objects embed the source path they
 # were built from (as __FILE__ strings) —
 #   * marisa-trie 0.3.1 (pinned, external):  deps/marisa-trie/lib/marisa/…
-#   * OpenCC bundled 0.2.6:                   deps/marisa-0.2.6/lib/marisa/…
+#   * OpenCC bundled:                         deps/marisa-<version>/lib/marisa/…
 # So we assert on the ACTUAL archive members and the linked binary, not on
 # version tags.
 #
@@ -27,7 +26,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 LIBDIR="${ENGINE_PREFIX}/lib"
 RIME_CLI="${ENGINE_BIN}/rime_cli"
 POSITIVE_RE='marisa-trie/lib/marisa'   # fingerprint of the pinned 0.3.1 build
-NEGATIVE_RE='marisa-0\.2\.6'           # fingerprint of OpenCC's bundled marisa
+NEGATIVE_RE='marisa-[0-9]+\.'           # fingerprint of OpenCC's bundled marisa
 
 for f in "${LIBDIR}/libmarisa.a" "${LIBDIR}/libopencc.a" "${LIBDIR}/librime.a"; do
   [[ -f "${f}" ]] || die "missing ${f}; run scripts/01..04 first"
@@ -47,7 +46,7 @@ count_needle() { # $1 file, $2 regex
 }
 
 # verify_archive_members <label> <archive>
-#   * every member carries NO bundled-0.2.6 fingerprint (per-member extraction)
+#   * every member carries NO bundled fingerprint (per-member extraction)
 #   * the archive as a whole embeds the pinned 0.3.1 fingerprint
 verify_archive_members() { # $1 label, $2 archive
   local label="$1" arch="$2" bad=0 total=0 member tmp
@@ -57,15 +56,15 @@ verify_archive_members() { # $1 label, $2 archive
     (cd "${tmp}" && ar -p "${arch}" "${member}" > "member.o" 2>/dev/null)
     c="$(count_needle "${tmp}/member.o" "${NEGATIVE_RE}")"
     if [[ "${c}" -gt 0 ]]; then
-      echo "FAIL: ${label} member ${member} embeds bundled marisa 0.2.6 path (${c}×)"
+      echo "FAIL: ${label} member ${member} embeds a bundled marisa path (${c}×)"
       bad=$((bad+1))
     fi
   done
   if [[ "${bad}" -eq 0 ]]; then
-    echo "PASS: ${label} — all ${total} members carry no marisa-0.2.6 path"
+    echo "PASS: ${label} — all ${total} members carry no bundled marisa path"
     pass=$((pass+1))
   else
-    echo "FAIL: ${label} — ${bad}/${total} members embed marisa-0.2.6"
+    echo "FAIL: ${label} — ${bad}/${total} members embed bundled marisa"
     fail=$((fail+1))
   fi
   positive="$(count_needle "${arch}" "${POSITIVE_RE}")"
@@ -87,10 +86,10 @@ for arch in "${LIBDIR}"/*.a; do
   [[ "${name}" == "libmarisa.a" ]] && continue
   neg="$(count_needle "${arch}" "${NEGATIVE_RE}")"
   if [[ "${neg}" -eq 0 ]]; then
-    echo "PASS: ${name} — no bundled marisa-0.2.6 paths"
+    echo "PASS: ${name} — no bundled marisa paths"
     pass=$((pass+1))
   else
-    echo "FAIL: ${name} embeds bundled marisa-0.2.6 paths (${neg}×)"
+    echo "FAIL: ${name} embeds bundled marisa paths (${neg}×)"
     fail=$((fail+1))
   fi
 done
@@ -98,10 +97,10 @@ done
 # --- the final linked binary -------------------------------------------------
 neg="$(count_needle "${RIME_CLI}" "${NEGATIVE_RE}")"
 if [[ "${neg}" -eq 0 ]]; then
-  echo "PASS: rime_cli — no bundled marisa-0.2.6 object embedded"
+  echo "PASS: rime_cli — no bundled marisa object embedded"
   pass=$((pass+1))
 else
-  echo "FAIL: rime_cli embeds bundled marisa-0.2.6 objects (${neg}×)"
+  echo "FAIL: rime_cli embeds bundled marisa objects (${neg}×)"
   fail=$((fail+1))
 fi
 pos="$(count_needle "${RIME_CLI}" "${POSITIVE_RE}")"

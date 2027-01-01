@@ -1,0 +1,71 @@
+diff --git a/src/rime/dict/text_db.cc b/src/rime/dict/text_db.cc
+--- a/src/rime/dict/text_db.cc
++++ b/src/rime/dict/text_db.cc
+@@ -216,7 +216,7 @@ bool TextDb::LoadFromFile(const path& file) {
+ }
+ 
+ bool TextDb::SaveToFile(const path& file) {
+-  TsvWriter writer(file, format_.formatter);
++  TsvWriter writer(file, format_.formatter, db_type_ == "userdb");
+   writer.file_description = format_.file_description;
+   DbSource source(this);
+   int entries = 0;
+diff --git a/src/rime/dict/tsv.cc b/src/rime/dict/tsv.cc
+--- a/src/rime/dict/tsv.cc
++++ b/src/rime/dict/tsv.cc
+@@ -5,6 +5,7 @@
+ // 2013-04-14 GONG Chen <chen.sst@gmail.com>
+ //
+ #include <fstream>
++#include <stdexcept>
+ 
+ #include <boost/algorithm/string.hpp>
+ 
+@@ -104,6 +105,8 @@ int TsvWriter::operator()(Source* source) {
+       }
+       fout << '\n';
+       ++num_entries;
++    } else if (strict_formatter_) {
++      throw std::runtime_error("record does not fit the tsv format");
+     }
+   }
+   fout.close();
+diff --git a/src/rime/dict/tsv.h b/src/rime/dict/tsv.h
+--- a/src/rime/dict/tsv.h
++++ b/src/rime/dict/tsv.h
+@@ -40,14 +40,21 @@ class TsvReader {
+ 
+ class TsvWriter {
+  public:
+-  TsvWriter(const path& file_path, TsvFormatter formatter)
+-      : file_path_(file_path), formatter_(formatter) {}
++  // With strict_formatter, a record that can't be written throws instead of
++  // being left out.
++  TsvWriter(const path& file_path,
++            TsvFormatter formatter,
++            bool strict_formatter = false)
++      : file_path_(file_path),
++        formatter_(formatter),
++        strict_formatter_(strict_formatter) {}
+   // return number of records written
+   int operator()(Source* source);
+ 
+  protected:
+   path file_path_;
+   TsvFormatter formatter_;
++  bool strict_formatter_;
+ 
+  public:
+   string file_description;
+diff --git a/src/rime/dict/user_db.cc b/src/rime/dict/user_db.cc
+--- a/src/rime/dict/user_db.cc
++++ b/src/rime/dict/user_db.cc
+@@ -136,7 +136,7 @@ bool UserDbHelper::UniformBackup(const path& snapshot_file) {
+       std::filesystem::permissions(
+           temporary, std::filesystem::status(snapshot_file).permissions());
+     }
+-    TsvWriter writer(temporary, plain_userdb_format.formatter);
++    TsvWriter writer(temporary, plain_userdb_format.formatter, true);
+     writer.file_description = plain_userdb_format.file_description;
+     DbSource source(db_);
+     writer << source;

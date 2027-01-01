@@ -2,7 +2,7 @@
 // traditional-playback-main.cc — development-only macOS replay for the
 // traditional-Chinese playback fixtures
 // (Tests/EngineFixtures/Traditional/playback_cases.json) against a real,
-// pinned librime 1.17.0 process reading an already deployed, read-only
+// pinned librime 1.19.2 process reading an already deployed, read-only
 // generation from the pinned catalogue build.
 //
 // The JSON fixture stays the single source of truth. The shell wrapper
@@ -438,9 +438,9 @@ rb_engine* create_engine(const Options& options) {
     fail("engine not ready: " + error);
   }
   const std::string version = rb_engine_version(engine);
-  if (version != "1.17.0") {
+  if (version != "1.19.2") {
     rb_engine_destroy(engine);
-    fail("runtime librime version is " + version + ", expected the pinned 1.17.0");
+    fail("runtime librime version is " + version + ", expected the pinned 1.19.2");
   }
   return engine;
 }

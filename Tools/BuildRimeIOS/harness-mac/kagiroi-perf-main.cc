@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // kagiroi-perf-main.cc — development-only macOS per-key latency probe for a
-// real, pinned librime 1.17.0 + librime-lua process.
+// real, pinned librime 1.19.2 + librime-lua process.
 //
 // This is deliberately NOT a simulator process and claims nothing about the iOS
 // keyboard extension. It measures one thing only: the wall time from feeding one
@@ -17,7 +17,7 @@
 //     deployment into a fresh user directory.
 //
 // Usage: see kagiroi-performance-harness.sh (this binary is script-internal).
-// Missing/invalid fixtures, a non-1.17.0 runtime, a schema that does not
+// Missing/invalid fixtures, a non-1.19.2 runtime, a schema that does not
 // compose, a key the engine does not consume, and a missing expected candidate
 // are hard failures (exit 2), so an empty fixture can never be mistaken for a
 // passing measurement.
@@ -315,9 +315,9 @@ int main(int argc, char** argv) {
     fail("engine not ready (" + options.mode + "): " + error);
   }
   const std::string version = rb_engine_version(engine);
-  if (version != "1.17.0") {
+  if (version != "1.19.2") {
     rb_engine_destroy(engine);
-    fail("runtime librime version is " + version + ", expected the pinned 1.17.0");
+    fail("runtime librime version is " + version + ", expected the pinned 1.19.2");
   }
 
   const uintptr_t session = rb_session_create(engine);
@@ -387,7 +387,7 @@ int main(int argc, char** argv) {
   std::printf("  \"schema\": %s,\n", json_string(options.schema).c_str());
   std::printf("  \"engine_version\": %s,\n", json_string(version).c_str());
   std::printf("  \"build\": {\"harness\": \"clang -O2\", \"librime\": "
-              "\"pinned macOS static 1.17.0 (upstream Release build)\", \"lua\": "
+              "\"pinned macOS static 1.19.2 (upstream Release build)\", \"lua\": "
               "\"pinned librime-lua + Lua 5.4.9 built with -O2\"},\n");
   std::printf("  \"paths\": {\"shared\": %s, \"compiled\": %s, \"user\": %s},\n",
               json_string(options.shared).c_str(),

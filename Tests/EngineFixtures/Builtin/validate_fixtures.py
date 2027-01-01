@@ -181,7 +181,7 @@ if default_path.exists():
     else:
         note("manifest entrypoints == schema_list", merr or "no pyyaml")
 
-# script_translator does not read enable_sentence (1.17.0: only table_translator reads it);
+# script_translator does not read enable_sentence (1.19.2: only table_translator reads it);
 # the schema should not carry that key, which would mislead nine-key sentence composition.
 for fname, text in schema_text.items():
     check(f"no enable_sentence key {fname}", not re.search(r"(?m)^\s*enable_sentence\s*:", text),

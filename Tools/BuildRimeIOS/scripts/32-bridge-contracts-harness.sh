@@ -14,7 +14,8 @@
 #   * RimeMenu.select_keys + RimeContext.select_labels copied per page slot,
 #     nil when undeclared (never 1..9, never a comment as a label);
 #   * RimeEngine.spellingDemand as a decode gate (false/nil => zero decodes even
-#     with an authorized capability block; true still obeys authorization).
+#     with an authorized capability block; true still obeys authorization);
+#   * a native library named by a scheme's OpenCC config is never loaded.
 #
 # Nothing is deleted; all outputs go to a fresh isolated run dir. This does not
 # rebuild the iOS XCFramework.
@@ -102,6 +103,19 @@ swiftc -O -D SONGYAN_TEST_FAILPOINTS -Xcc -fmodule-map-file="${RUN_DIR}/RimeKitM
   "${RUN_DIR}/learning-support/RimeLeversSupport.o" \
   "${MAC_LINK_FLAGS[@]}" \
   -target arm64-apple-macos13.0 -o "${RUN_DIR}/harness"
+
+say "compile the native library a scheme tries to load"
+cat > "${RUN_DIR}/opencc-plugin.c" <<'EOF'
+#include <fcntl.h>
+#include <stdlib.h>
+#include <unistd.h>
+__attribute__((constructor)) static void loaded(void) {
+  close(open(getenv("OPENCC_PLUGIN_MARKER"), O_CREAT | O_WRONLY, 0600));
+}
+EOF
+"${MAC_CC}" -dynamiclib -isysroot "${MACOS_SDK}" -mmacosx-version-min=13.0 \
+  "${RUN_DIR}/opencc-plugin.c" -o "${RUN_DIR}/opencc-plugin.dylib"
+export OPENCC_PLUGIN_LIBRARY="${RUN_DIR}/opencc-plugin.dylib" OPENCC_PLUGIN_MARKER="${RUN_DIR}/plugin-loaded"
 
 say "run harness"
 declare -a ARGS=(--shared "${SHARED}" --user "${USER_DIR}")

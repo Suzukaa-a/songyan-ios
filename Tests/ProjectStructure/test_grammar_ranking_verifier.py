@@ -15,7 +15,7 @@ class GrammarRankingVerifierTests(unittest.TestCase):
         self.fixture = {"model_sha256": "0" * 64, "cases": [
             {"code": "abc", "enabled_prefix": ["A"], "disabled_prefix": ["B"]}
         ]}
-        self.enabled = {"mode": "enabled", "version": "1.17.0", "platform": "unit fixture", "schema": "songyan_quanpin",
+        self.enabled = {"mode": "enabled", "version": "1.19.2", "platform": "unit fixture", "schema": "songyan_quanpin",
                         "modelSHA256": "0" * 64, "grammarRegistered": True, "luaRegistered": True,
                         "final": {"loads": [{"success": True, "entries": 10}], "queryCount": 5, "lookupCount": 4, "matchCount": 3},
                         "replay": [{"code": "abc", "candidates": ["A", "B"], "commit": "A"}]}
@@ -55,7 +55,7 @@ class GrammarRankingVerifierTests(unittest.TestCase):
         self.disabled["version"] = "other"
         with self.assertRaisesRegex(ValueError, "versions differ"):
             RANKING.verify_reports(self.enabled, self.disabled, self.fixture)
-        self.disabled["version"] = "1.17.0"
+        self.disabled["version"] = "1.19.2"
         self.disabled["replay"][0]["code"] = "different"
         with self.assertRaisesRegex(ValueError, "fixed input"):
             RANKING.verify_reports(self.enabled, self.disabled, self.fixture)

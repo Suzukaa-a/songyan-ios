@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // builtin-playback-main.cc — development-only macOS replay for the built-in
 // engine fixtures (Tests/EngineFixtures/Builtin/playback_cases.json) against a
-// real, pinned librime 1.17.0 process.
+// real, pinned librime 1.19.2 process.
 //
 // The JSON fixture is parsed by Tools/BuildRimeIOS/scripts/
 // playback-cases-to-tsv.py (Python stdlib json only), which also resolves every
@@ -31,7 +31,7 @@
 // mode of the same script. Text is the only thing written to stdout in that
 // mode.
 //
-// A missing or malformed cases file, a non-1.17.0 runtime, a schema that does
+// A missing or malformed cases file, a non-1.19.2 runtime, a schema that does
 // not select, an option that does not take effect, a key the engine does not
 // consume, and a missing or wrong first candidate/candidate/commit are hard
 // failures (exit 2), so an empty or stale fixture can never be reported as a
@@ -295,9 +295,9 @@ rb_engine* create_engine(const Options& options) {
     fail("engine not ready (" + options.mode + "): " + error);
   }
   const std::string version = rb_engine_version(engine);
-  if (version != "1.17.0") {
+  if (version != "1.19.2") {
     rb_engine_destroy(engine);
-    fail("runtime librime version is " + version + ", expected the pinned 1.17.0");
+    fail("runtime librime version is " + version + ", expected the pinned 1.19.2");
   }
   return engine;
 }

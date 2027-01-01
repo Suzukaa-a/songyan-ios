@@ -7,37 +7,30 @@ or otherwise distributed with the app). The same list applies to every
 platform build; components that only one platform ships are listed in that
 platform's own notice file.
 
-License texts for components 1-8 and 19 are reproduced in the appendix below.
+License texts for components 1-7 and 18 are reproduced in the appendix below.
 The additional full terms for the remaining components are bundled with the
 app as the license files named in each entry; the project's own GPL-3.0-only
-terms are in the repository root LICENSE. Components 19 and 20 belong to
+terms are in the repository root LICENSE. Components 17 and 18 belong to
 optional Japanese input scheme packages imported by the user; their dictionary
 data is not bundled with the app.
 
-1. librime 1.17.0
+1. librime 1.19.2
    - Upstream: https://github.com/rime/librime
-   - Pinned: commit 33e78140250125871856cdc5b42ddc6a5fcd3cd4 (release 1.17.0)
+   - Pinned: commit 4e056fe1ee3bf55b92c53835f661919c499e98c2 (release 1.19.2)
    - License: BSD 3-Clause
    - Copyright (c) 2014, RIME Developers
    - Role: input method engine (spelling, segmentation, candidate lookup,
      user-dictionary learning and sync). Linked statically.
 
-2. glog 0.7.1
-   - Upstream: https://github.com/google/glog
-   - Pinned: commit 7b134a5c82c0c0b5698bb6bf7a835b230c5638e4 (release 0.7.1)
-   - License: BSD 3-Clause
-   - Copyright (c) 2024, Google Inc.
-   - Role: engine logging. Linked statically.
-
-3. LevelDB 1.23
+2. LevelDB 1.23
    - Upstream: https://github.com/google/leveldb
-   - Pinned: commit 99b3c03b3284f5886f9ef9a4ef703d57373e61be (1.23)
+   - Pinned: commit bb74ef739973a70ca9f0d90788a1da89b788c0ad (after 1.23)
    - License: BSD 3-Clause
    - Copyright (c) 2011 The LevelDB Authors.
    - Role: persistent key-value store behind Rime user dictionaries and
      tables. Linked statically.
 
-4. marisa-trie 0.3.1 (external, pinned)
+3. marisa-trie 0.3.1 (external, pinned)
    - Upstream: https://github.com/s-yata/marisa-trie
    - Pinned: commit 3e87d53b78e15f2f43783d5e376561a8c9722051 (release 0.3.1)
    - License: BSD 2-Clause OR LGPL-2.1-or-later (dual; see appendix)
@@ -46,11 +39,11 @@ data is not bundled with the app.
      tables) and by OpenCC dictionary support. Linked statically.
    - Note: built as the single external marisa. OpenCC is configured with
      USE_SYSTEM_MARISA=ON so it consumes this same pinned 0.3.1 archive
-     (its bundled deps/marisa-0.2.6 is not built).
+     (its bundled copy is not built).
 
-5. OpenCC 1.1.9 (Open Chinese Convert)
+4. OpenCC 1.4.2 (Open Chinese Convert)
    - Upstream: https://github.com/BYVoid/OpenCC
-   - Pinned: commit 556ed22496d650bd0b13b6c163be9814637970ae (tag ver.1.1.9)
+   - Pinned: commit 025f371dc76b598d77384fbdab90c937471844d8 (tag ver.1.4.2)
    - License: Apache License 2.0
    - Copyright 2010-2020 Carbo Kuo <byvoid@byvoid.com>
    - Role: simplified/traditional conversion library inside the engine,
@@ -58,12 +51,11 @@ data is not bundled with the app.
      16 compiled .ocd2 dictionaries and 14 JSON configs (opencc/). Installing
      an imported scheme copies these resources for it; the built-in schemes
      do not activate OpenCC. The pinned OpenCC Apache-2.0 license is
-     opencc-1.1.9-LICENSE.txt.
+     opencc-1.4.2-LICENSE.txt.
 
-6. yaml-cpp (master snapshot after 0.8.0)
+5. yaml-cpp 0.9.0
    - Upstream: https://github.com/jbeder/yaml-cpp
-   - Pinned: commit 2f86d13775d119edbb69af52e5f566fd65c6953b (2025-04-29;
-     project self-version 0.8.0, between the 0.8.0 and 0.9.0 releases)
+   - Pinned: commit 56e3bb550c91fd7005566f19c079cb7a503223cf (release 0.9.0)
    - License: MIT
    - Copyright (c) 2008-2015 Jesse Beder.
    - Role: YAML parsing for Rime configuration/schema files. Linked
@@ -72,7 +64,7 @@ data is not bundled with the app.
      2020-2024 Junekey Jeon; offered under Apache-2.0 WITH LLVM-exception,
      BSL-1.0 or MIT, used here under BSL-1.0 (text in the appendix below).
 
-7. Boost 1.89.0 (libboost_regex)
+6. Boost 1.89.0 (libboost_regex)
    - Upstream: https://www.boost.org/
    - Pinned: boost_1_89_0 source archive (sha256
      9de758db755e8330a01d995b0a24d09798048400ac25c03fc5ea9be364b13c93)
@@ -80,11 +72,11 @@ data is not bundled with the app.
    - Role: regular-expression matching used by Rime spelling algebra
      (calculus / encoder). Only libs/regex is compiled; linked statically.
 
-8. darts-clone 0.32
+7. darts-clone 0.32
    - Upstream: https://github.com/s-yata/darts-clone
-   - Pinned inside OpenCC checkout: deps/darts-clone-0.32/darts.h (single
+   - Pinned inside OpenCC checkout: deps/darts-clone-0.32h/darts.h (single
      header, no embedded license text; upstream license reproduced below).
-     librime 1.17.0 also vendors darts.h with this license in include/.
+     librime 1.19.2 also vendors darts.h with this license in include/.
    - License: BSD 2-Clause
    - Copyright (c) 2008-2014, Susumu Yata
    - Role: double-array trie used by OpenCC binary dictionaries
@@ -92,7 +84,7 @@ data is not bundled with the app.
      library objects; present only if the OpenCC dictionary code path is
      pulled in at link time.
 
-9. librime-lua
+8. librime-lua
    - Upstream: https://github.com/hchunhui/librime-lua
    - Pinned: commit ad1e4a6c98abf634dd34242a747f9b1d5d069fbe
    - License: BSD 3-Clause; Copyright (c) 2021, librime-lua Developers.
@@ -106,7 +98,7 @@ data is not bundled with the app.
      (BSD) and librime-lua-ad1e4a6-MIT-NOTICES.txt
      (MIT)
 
-10. Lua 5.4.9
+9. Lua 5.4.9
     - Upstream: https://www.lua.org/
     - Pinned source archive SHA-256:
       2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6
@@ -114,14 +106,14 @@ data is not bundled with the app.
     - Role: interpreter statically linked into the engine.
     - Full text: Lua-5.4.9-LICENSE.txt
 
-11. librime-octagram
+10. librime-octagram
     - Upstream: https://github.com/lotem/librime-octagram
     - Pinned: commit 57d18b9f58e5284bd891d559f6bdd16cf60341e9
     - License: BSD 3-Clause; Copyright (c) 2014, RIME Developers
     - Role: grammar model support statically linked into the engine.
     - Full text: librime-octagram-LICENSE
 
-12. rime-clover-flypy (clover_flypy_14 schema rules)
+11. rime-clover-flypy (clover_flypy_14 schema rules)
     - Upstream: https://github.com/forfudan/rime-clover-flypy
     - Pinned: commit c69e96898b6bf82764628f84ad74aab1584a307e
     - License: LGPL-3.0; full text: LGPL-3.0.txt and
@@ -131,7 +123,7 @@ data is not bundled with the app.
       companions (keyboard_*.schema.yaml). Modification notices and the
       corresponding schema source are distributed with the app.
 
-13. rime-double-pinyin (double_pinyin_flypy schema rules)
+12. rime-double-pinyin (double_pinyin_flypy schema rules)
     - Upstream: https://github.com/rime/rime-double-pinyin
     - Pinned: commit 01a13287cbd2
     - License: GPL-3.0; full text: GPL-3.0.txt
@@ -139,7 +131,7 @@ data is not bundled with the app.
     - Role: Flypy algebra reference for the adapted songyan_flypy schema;
       no upstream dictionary files are bundled.
 
-14. rime-prelude
+13. rime-prelude
     - Upstream: https://github.com/rime/rime-prelude
     - Pinned: commit 082425ea0684bca36474415d4a0e8db9b016487e
     - License: LGPL-3.0; authors listed in the bundled AUTHORS file
@@ -148,7 +140,7 @@ data is not bundled with the app.
     - Full text: the LICENSE (LGPL-3.0) and COPYING (GPL-3.0) files
       shipped with the prelude files; PROVENANCE.md there records the source.
 
-15. RapidJSON 1.1.0
+14. RapidJSON 1.1.0
     - Upstream: https://github.com/Tencent/rapidjson
     - Pinned inside OpenCC checkout: deps/rapidjson-1.1.0 (headers only)
     - License: MIT; Copyright (C) 2015 THL A29 Limited, a Tencent company,
@@ -158,32 +150,32 @@ data is not bundled with the app.
       built.
     - Full text: rapidjson-1.1.0-LICENSE.txt
 
-16. X11 keysym definitions
-    - Source: include/X11/keysym.h and keysymdef.h vendored in librime 1.17.0
+15. X11 keysym definitions
+    - Source: include/X11/keysym.h and keysymdef.h vendored in librime 1.19.2
     - License: X11 / MIT-style; Copyright 1987, 1994, 1998 The Open Group;
       Copyright 1987 by Digital Equipment Corporation
     - Role: key codes and key names used by the engine's key table.
     - Full text: X11-keysym-NOTICE.txt
 
-17. UTF8-CPP
-    - Source: include/utf8.h and include/utf8/ vendored in librime 1.17.0
+16. UTF8-CPP
+    - Source: include/utf8.h and include/utf8/ vendored in librime 1.19.2
     - License: Boost Software License 1.0; Copyright 2006 Nemanja Trifunovic
     - Role: UTF-8 iteration inside librime (header only).
     - Full text: boost-1.89.0-LICENSE_1_0.txt (same license)
 
-18. rime-kagiroi (Japanese input scheme)
+17. rime-kagiroi (Japanese input scheme)
     - Upstream: https://github.com/rimeinn/rime-kagiroi
     - Pinned: commit 808a195415e6d7bd3a41b1747039d8459bfde207
     - License: GPL-3.0; full text: GPL-3.0.txt (also the repository root
       LICENSE).
     - Role: Japanese scheme with its Lua components in optional imported
       packages. The package carries the Mozc-derived dictionaries and
-      connection data of component 19; it also carries default.yaml,
+      connection data of component 18; it also carries default.yaml,
       key_bindings.yaml and punctuation.yaml derived from rime-prelude
-      (component 14, LGPL-3.0). The kagiroi.nico dictionary is not part of the
+      (component 13, LGPL-3.0). The kagiroi.nico dictionary is not part of the
       package.
 
-19. Mozc dictionary data
+18. Mozc dictionary data
     - Upstream: https://github.com/google/mozc
     - Pinned: commit 006ed69bf545548a8a3596b13f58cb22cf3d8a2f (dictionary
       data under src/data/dictionary_oss)
@@ -203,7 +195,7 @@ data is not bundled with the app.
       (kagiroi_kanji.dict.yaml, kagiroi_symbols.dict.yaml,
       kagiroi_matrix.dict.yaml); not bundled with the app.
 
-20. QuickJS-ng 0.18.0 (script engine)
+19. QuickJS-ng 0.18.0 (script engine)
     - Upstream: https://github.com/quickjs-ng/quickjs
     - Pinned: tag v0.18.0; source archive sha256
       28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd
@@ -217,9 +209,9 @@ data is not bundled with the app.
 Distribution note
 -----------------
 The engine components above are merged into a single static library
-(librime, glog, LevelDB, marisa-trie, OpenCC, RapidJSON, darts-clone,
+(librime, LevelDB, marisa-trie, OpenCC, RapidJSON, darts-clone,
 yaml-cpp, Boost.Regex, librime-lua, Lua, librime-octagram, and the project's
-C bridge). The script engine named in component 20 is built
+C bridge). The script engine named in component 19 is built
 as its own static library and linked into the script bridge, not into the Rime
 engine library. The final binary only contains the object files the linker
 pulls in; these notices list the linked components and bundled data.
@@ -235,14 +227,14 @@ dictionary data ships.
 The app bundles OpenCC 1.1.9 conversion data: 16 compiled dictionaries and 14
 JSON configs sourced from the pinned OpenCC release. The upstream project
 distributes these under Apache-2.0, whose full text is
-opencc-1.1.9-LICENSE.txt. The built-in schemes do not activate OpenCC;
+opencc-1.4.2-LICENSE.txt. The built-in schemes do not activate OpenCC;
 imported schemes may use these data files.
 
 The nine-key t9_processor (rime_t9_processor.cc and rime_t9_keys.h in the
 engine sources) is original project code licensed under GPL-3.0-only (root
 LICENSE). It is compiled into the bundled engine and uses the public
-Processor, Speller and module registry interfaces of librime 1.17.0
-(BSD 3-Clause, librime-1.17.0-LICENSE.txt).
+Processor, Speller and module registry interfaces of librime 1.19.2
+(BSD 3-Clause, librime-1.19.2-LICENSE.txt).
 
 ===== Appendix: Verbatim license texts =====
 
@@ -282,7 +274,7 @@ DEALINGS IN THE SOFTWARE.
 
 # darts-clone COPYING (verbatim copy of the upstream text)
 
-> Note: the `deps/darts-clone-0.32/darts.h` embedded in the pinned OpenCC checkout is a **single header**,
+> Note: the `deps/darts-clone-0.32h/darts.h` embedded in the pinned OpenCC checkout is a **single header**,
 > and that checkout contains no license text. The text below is a verbatim copy of `COPYING.md`
 > from the upstream repository https://github.com/s-yata/darts-clone (master), kept for the
 > distribution record. It belongs to the same darts-clone by Susumu Yata as the version embedded in
@@ -299,40 +291,6 @@ Redistribution and use in source and binary forms, with or without modification,
 * Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-
-================================================================
-% licenses/glog-0.7.1-COPYING.txt
-================================================================
-
-Copyright (c) 2024, Google Inc.
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-    * Redistributions of source code must retain the above copyright
-notice, this list of conditions and the following disclaimer.
-    * Redistributions in binary form must reproduce the above
-copyright notice, this list of conditions and the following disclaimer
-in the documentation and/or other materials provided with the
-distribution.
-    * Neither the name of Google Inc. nor the names of its
-contributors may be used to endorse or promote products derived from
-this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
-"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
-A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
-OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
-LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
-THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================
@@ -369,7 +327,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================
-% licenses/librime-1.17.0-LICENSE.txt
+% licenses/librime-1.19.2-LICENSE.txt
 ================================================================
 
 Copyright (c) 2014, RIME Developers
@@ -562,7 +520,7 @@ Public Domain Dataです。使用・変更・配布に関しては一切の制�
 
 
 ================================================================
-% licenses/opencc-1.1.9-LICENSE.txt
+% licenses/opencc-1.4.2-LICENSE.txt
 ================================================================
 
 Apache License
@@ -623,7 +581,7 @@ END OF TERMS AND CONDITIONS
 
 
 ================================================================
-% licenses/yaml-cpp-2f86d137-LICENSE.txt
+% licenses/yaml-cpp-0.9.0-LICENSE.txt
 ================================================================
 
 Copyright (c) 2008-2015 Jesse Beder.

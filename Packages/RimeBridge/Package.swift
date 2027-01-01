@@ -1,7 +1,7 @@
 // swift-tools-version: 6.0
 //
 // RimeBridge — thin Swift wrapper over the vendored RimeKit XCFramework
-// (static librime 1.17.0 + the rb_* C bridge), including its API contract and
+// (static librime 1.19.2 + the rb_* C bridge), including its API contract and
 // concurrency model.
 //
 // The prebuilt XCFramework is committed under Vendored/, so app builds need no

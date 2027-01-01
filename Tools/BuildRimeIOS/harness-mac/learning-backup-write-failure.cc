@@ -50,11 +50,7 @@ class FixtureAccessor : public rime::DbAccessor {
     return true;
   }
   bool exhausted() override { return position_ == rows_.size(); }
-  bool HasError() const
-#ifdef LEARNING_IO_CANDIDATE
-      override
-#endif
-  { return error_; }
+  bool failed() override { return error_; }
  private:
   Rows rows_;
   int fail_after_;
@@ -66,7 +62,7 @@ class FixtureDb : public rime::Db {
  public:
   explicit FixtureDb(const fs::path& root) : Db(rime::path(root / "source.userdb"), "learning_failures") {
     metadata = {{"/db_name", "learning_failures"}, {"/db_type", "userdb"},
-                {"/rime_version", "1.17.0"}, {"/tick", "0"}, {"/user_id", "test-source"}};
+                {"/rime_version", "1.19.2"}, {"/tick", "0"}, {"/user_id", "test-source"}};
     data = {{"a \tpositive", "c=1 d=1 t=0"}, {"b \tzero", "c=0 d=0 t=0"},
             {"z \tdeleted", "c=-2 d=0.5 t=0"}};
     loaded_ = true;
@@ -151,7 +147,7 @@ int main(int argc, char** argv) {
     const bool candidate = std::string(argv[1]) == "candidate";
     check(candidate || std::string(argv[1]) == "baseline", "known build mode");
     const fs::path repository = fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
-    const fs::path allowed = fs::canonical(repository / ".scratch/learning-backup-io-candidate");
+    const fs::path allowed = fs::canonical(repository / ".scratch/learning-backup-io");
     const fs::path root = fs::absolute(argv[2]).lexically_normal();
     check(root.string().find(allowed.string() + "/") == 0 &&
           fs::weakly_canonical(root) == root && !fs::exists(root), "only a verified fresh scratch subtree");
@@ -179,7 +175,7 @@ int main(int argc, char** argv) {
 
     const fs::path bad_open = root / "open.userdb.txt";
     check(fs::create_directory(bad_open), "open-failure target is an owned directory");
-    check(db.Backup(rime::path(bad_open)) == !candidate, "open failure follows expected real UniformBackup result");
+    check(!db.Backup(rime::path(bad_open)), "open failure propagates");
 
     const size_t boundary = complete.find("z \tdeleted\t");
     check(boundary != std::string::npos && boundary > 0 && complete[boundary - 1] == '\n',
@@ -193,33 +189,30 @@ int main(int argc, char** argv) {
       if (setrlimit(RLIMIT_FSIZE, &limit) != 0) _exit(30);
       bool result = db.Backup(rime::path(limited));
       std::cout << "BOUNDARY UniformBackup=" << result << " max_bytes=" << boundary << std::endl;
-      _exit(result == !candidate ? 0 : 31);
+      _exit(result ? 31 : 0);
     }
     int status = 0;
     check(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0,
-          "complete-line write failure follows expected real UniformBackup result");
-    const auto prefix = contents(limited);
-    check(prefix.size() == boundary && prefix == complete.substr(0, boundary) &&
-          body_rows(prefix) == 2 && prefix.find("c=-2") == std::string::npos,
-          "failed output is an intact metadata-and-row prefix missing only deleted learning");
-    std::cout << "PREFIX valid_complete_lines=1 rows=2 source_rows=3 export_count=2" << std::endl;
+          "complete-line write failure propagates");
+    check(!fs::exists(limited) && !fs::exists(limited.string() + ".tmp"),
+          "a failed backup leaves no partial snapshot behind");
 
     for (bool close : {false, true}) {
       const auto file = root / (close ? "close.userdb.txt" : "flush.userdb.txt");
-      learning_fault_configure(file.c_str(), close ? 2 : 1);
+      learning_fault_configure((file.string() + ".tmp").c_str(), close ? 2 : 1);
       bool result = db.Backup(rime::path(file));
       const bool was_injected = learning_fault_was_injected() != 0;
       learning_fault_configure("", 0);
       check(was_injected, close ? "controlled close failure reached real stream" : "controlled flush failure reached real stream");
-      check(result == !candidate, close ? "close failure propagates" : "flush failure propagates");
+      check(!result, close ? "close failure propagates" : "flush failure propagates");
     }
 
     db.fail_data_after = 2;
-    check(db.Backup(rime::path(root / "cursor.userdb.txt")) == !candidate,
+    check(!db.Backup(rime::path(root / "cursor.userdb.txt")),
           "source data iteration error is not mistaken for normal EOF");
     db.fail_data_after = -1;
     db.fail_metadata_after = 3;
-    check(db.Backup(rime::path(root / "metadata-error.userdb.txt")) == !candidate,
+    check(!db.Backup(rime::path(root / "metadata-error.userdb.txt")),
           "source metadata iteration error propagates");
     db.fail_metadata_after = -1;
     db.data.emplace_back("invalid key without tab", "c=1 d=1 t=0");
@@ -230,7 +223,7 @@ int main(int argc, char** argv) {
     rime::TableDb table(rime::path(root / "table-source.txt"), "table_fixture");
     check(table.Open(), "real TableDb fixture opens");
     check(table.Update("a \tpositive", "c=1 d=1 t=0"), "real table fixture populated");
-    check(table.Backup(rime::path(bad_open)) == !candidate,
+    check(!table.Backup(rime::path(bad_open)),
           "real TextDb SaveToFile propagates output failure");
     std::cout << "ALL PASS " << (candidate ? "candidate" : "baseline reproduction") << std::endl;
     return 0;

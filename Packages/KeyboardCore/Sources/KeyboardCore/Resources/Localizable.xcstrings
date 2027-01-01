@@ -4542,25 +4542,25 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "引擎：RimeBridge（真实 librime 1.17.0）"
+            "value": "引擎：RimeBridge（真实 librime 1.19.2）"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "エンジン：RimeBridge（librime 1.17.0）"
+            "value": "エンジン：RimeBridge（librime 1.19.2）"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "引擎：RimeBridge（真實 librime 1.17.0）"
+            "value": "引擎：RimeBridge（真實 librime 1.19.2）"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Engine: RimeBridge (native librime 1.17.0)"
+            "value": "Engine: RimeBridge (native librime 1.19.2)"
           }
         }
       }

@@ -80,7 +80,7 @@ int rb_engine_ready(const rb_engine* engine) { return engine && engine->ready; }
 
 const char* rb_engine_version(const rb_engine* engine) {
   (void)engine;
-  return "1.17.0";
+  return "1.19.2";
 }
 
 uintptr_t rb_session_create(rb_engine* engine) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Reproduce the pinned writer defect and test a review-only candidate patch.
+"""Check that a failed learning backup is reported, on the pinned sources and with our patch.
 
-Never changes the source checkout, delivered XCFramework, or artifact identity.
+The pinned librime drops a record it cannot write; the patch makes that an error. Never changes the source checkout, delivered XCFramework, or artifact identity.
 Only native components are compiled; this does not produce an App engine slice.
 """
 import hashlib
@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 TOOLS = ROOT / "Tools/BuildRimeIOS"
 SOURCE = ROOT / ".local/engine/src/librime"
-PATCH = TOOLS / "patches/librime-tsv-write-failures.patch"
+PATCH = TOOLS / "patches/librime-strict-userdb-backup.patch"
 HARNESS = TOOLS / "harness-mac/learning-backup-write-failure.cc"
 
 
@@ -60,7 +60,7 @@ def main():
         config = configs[0]
     if not config.is_file():
         raise SystemExit("generated build_config.h missing")
-    parent = ROOT / ".scratch/learning-backup-io-candidate"
+    parent = ROOT / ".scratch/learning-backup-io"
     parent.mkdir(parents=True, exist_ok=True)
     if parent.resolve() != parent.absolute():
         raise SystemExit("candidate parent contains a symlink; refusing to write")
@@ -78,13 +78,13 @@ def main():
     if not changed_paths or any(digest(baseline / path) == digest(candidate / path) for path in changed_paths):
         raise RuntimeError("patch did not change every declared candidate input")
     # Use the real generated config and upstream logging-disabled profile for this
-    # isolated component link. No glog implementation or native engine is mocked.
+    # isolated component link. No native engine is mocked.
     guard = run / "component-profile.h"
     guard.write_text("#include <rime/build_config.h>\n#undef RIME_ENABLE_LOGGING\n", encoding="utf-8")
     sdk = invoke(["xcrun", "--sdk", "macosx", "--show-sdk-path"], environment).strip()
-    common = ["xcrun", "--sdk", "macosx", "clang++", "-std=c++17", "-O1", "-Wall", "-Wextra",
+    common = ["xcrun", "--sdk", "macosx", "clang++", "-std=c++20", "-O1", "-Wall", "-Wextra",
               "-ffunction-sections", "-fdata-sections", "-mmacosx-version-min=13.0",
-              "-isysroot", sdk, "-DBOOST_DLL_USE_STD_FS", '-DRIME_VERSION="1.17.0"',
+              "-isysroot", sdk, "-DBOOST_DLL_USE_STD_FS", '-DRIME_VERSION="1.19.2"',
               "-include", guard, "-I", config.parent.parent, "-I", boost]
     interposer = run / "libwriter-faults.dylib"
     invoke([*common, "-I", baseline / "src", "-I", baseline / "include",

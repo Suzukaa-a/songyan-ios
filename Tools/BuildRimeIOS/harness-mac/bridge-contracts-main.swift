@@ -319,6 +319,7 @@ struct BridgeContractsMain {
                 - simplifier@hk
                 - simplifier@tw
                 - simplifier@emoji
+                - simplifier@plugin
             speller:
               alphabet: abcdefghijklmnopqrstuvwxyz
             translator:
@@ -336,6 +337,9 @@ struct BridgeContractsMain {
             emoji:
               option_name: faces
               opencc_config: arbitrary-d.json
+            plugin:
+              option_name: faces
+              opencc_config: arbitrary-e.json
             """)
         for (config, name, entry) in [
             ("arbitrary-a", "Simplified Chinese to Traditional Chinese", "汉\t漢\n"),
@@ -351,6 +355,15 @@ struct BridgeContractsMain {
                  "conversion_chain":[{"dict":{"type":"text","file":"\(config).txt"}}]}
                 """)
         }
+        let environment = ProcessInfo.processInfo.environment
+        let library = environment["OPENCC_PLUGIN_LIBRARY"]!
+        let loaded = environment["OPENCC_PLUGIN_MARKER"]!
+        write(
+            "opencc/arbitrary-e.json",
+            """
+            {"name":"Native","segmentation":{"type":"fixture","__plugin_library":"\(library)"},
+             "conversion_chain":[{"dict":{"type":"text","file":"arbitrary-a.txt"}}]}
+            """)
         let backend = RimeBackend(
             sharedDirectory: shared, userDirectory: root.appendingPathComponent("user"),
             resourceID: "options", optionStore: OptionStore(directory: root.appendingPathComponent("preferences")))
@@ -379,6 +392,9 @@ struct BridgeContractsMain {
         for key in "kaixin" { _ = try! backend.processKey(String(key)) }
         let emoji = try! backend.setOption("faces", value: true)
         check(emoji.candidates.contains(where: { $0.text == "😄" }), "custom OpenCC config produces emoji candidates")
+        check(
+            !FileManager.default.fileExists(atPath: loaded),
+            "a scheme's OpenCC config cannot load a native library")
         let off = try! backend.setOption("faces", value: false)
         check(
             !off.candidates.contains(where: { $0.text == "😄" }) && off.rawInput == "kaixin",

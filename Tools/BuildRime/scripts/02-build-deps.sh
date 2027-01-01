@@ -6,19 +6,15 @@
 #
 #   * boost  : headers + static libboost_regex (only compiled boost lib the
 #              engine references; remaining boost usage is header-only)
-#   * glog, leveldb, marisa-trie, opencc, yaml-cpp : static libs
+#   * leveldb, marisa-trie, opencc, yaml-cpp : static libs
 #     (recipes mirror librime's own deps.mk so behaviour matches upstream CI)
 #
 # marisa single-source contract: the shipped binary must contain only the
 # marisa version its license notices declare. OpenCC is configured with
 # USE_SYSTEM_MARISA=ON and compiles against the EXTERNAL marisa-trie 0.3.1 that
 # was installed into the same prefix just above, so it neither builds nor
-# installs its bundled `deps/marisa-0.2.6` archive and the prefix
-# keeps exactly ONE libmarisa.a (the pinned marisa-trie 0.3.1) and librime +
-# OpenCC share it at final link. OpenCC hardcodes -std=c++14; the 0.3.1
-# headers compile under C++14 on Apple clang/libc++ (std::string_view is
-# available as an extension; only benign "C++17 extension" warnings appear),
-# so no extra -std flag is required. The prefix include dir must be added
+# installs its bundled copy and the prefix keeps exactly ONE libmarisa.a, which
+# librime + OpenCC share at final link. The prefix include dir must be added
 # because OpenCC adds its marisa include path solely in the non-system branch.
 #
 # macOS deployment target: common.sh exports MACOSX_DEPLOYMENT_TARGET
@@ -70,19 +66,6 @@ else
   [[ -f "${BOOST_REGEX_LIB}" ]] || die "boost_regex build produced no library at ${BOOST_REGEX_LIB}"
 fi
 
-# --- glog -------------------------------------------------------------------
-if [[ -f "${ENGINE_PREFIX}/lib/libglog.a" ]]; then
-  say "skip glog (already installed)"
-else
-  say "build glog"
-  cmake_build_install "${LIBRIME_SRC}/deps/glog" \
-    -DBUILD_SHARED_LIBS:BOOL=OFF \
-    -DBUILD_TESTING:BOOL=OFF \
-    -DWITH_GFLAGS:BOOL=OFF \
-    -DCMAKE_BUILD_TYPE:STRING=Release \
-    -DCMAKE_INSTALL_PREFIX:PATH="${ENGINE_PREFIX}"
-fi
-
 # --- leveldb -----------------------------------------------------------------
 if [[ -f "${ENGINE_PREFIX}/lib/libleveldb.a" ]]; then
   say "skip leveldb (already installed)"
@@ -110,10 +93,9 @@ fi
 
 # --- opencc ------------------------------------------------------------------
 # OpenCC must use the pinned EXTERNAL marisa-trie installed above
-# (USE_SYSTEM_MARISA=ON), not its bundled deps/marisa-0.2.6: the bundled build
-# installs its own libmarisa.a over the pinned 0.3.1 archive, leaving a
-# "declared 0.3.1 / actual 0.2.6" mismatch in the final link that the license
-# notices would not match.
+# (USE_SYSTEM_MARISA=ON): the bundled build installs its own libmarisa.a over
+# the pinned archive. The Jieba plugin, on by default on macOS, is a separate
+# loadable library nothing here uses.
 # CMAKE_PREFIX_PATH makes find_library(marisa) resolve to ${ENGINE_PREFIX}/lib;
 # CMAKE_CXX_FLAGS adds the 0.3.1 marisa.h include dir (system mode does not add
 # any marisa include path itself). With USE_SYSTEM_MARISA=ON the install step
@@ -128,6 +110,7 @@ else
     -DCMAKE_INSTALL_PREFIX:PATH="${ENGINE_PREFIX}" \
     -DCMAKE_PREFIX_PATH:PATH="${ENGINE_PREFIX}" \
     -DUSE_SYSTEM_MARISA:BOOL=ON \
+    -DBUILD_OPENCC_JIEBA_PLUGIN:BOOL=OFF \
     -DCMAKE_CXX_FLAGS:STRING="-I${ENGINE_PREFIX}/include"
 fi
 
@@ -145,10 +128,10 @@ else
 fi
 
 say "verify installed static libs"
-for lib in libglog.a libleveldb.a libmarisa.a libopencc.a libyaml-cpp.a; do
+for lib in libleveldb.a libmarisa.a libopencc.a libyaml-cpp.a; do
   [[ -f "${ENGINE_PREFIX}/lib/${lib}" ]] || die "missing ${ENGINE_PREFIX}/lib/${lib}"
 done
-for hdr in glog/logging.h leveldb/db.h marisa.h opencc/opencc.h yaml-cpp/yaml.h; do
+for hdr in leveldb/db.h marisa.h opencc/opencc.h yaml-cpp/yaml.h; do
   [[ -f "${ENGINE_PREFIX}/include/${hdr}" ]] || die "missing ${ENGINE_PREFIX}/include/${hdr}"
 done
 say "deps build complete"

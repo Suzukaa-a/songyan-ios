@@ -39,7 +39,6 @@ clang++ -std=c++17 -O2 \
   "${SRC}" \
   -o "${OUT}" \
   "${ENGINE_PREFIX}/lib/librime.a" \
-  "${ENGINE_PREFIX}/lib/libglog.a" \
   "${ENGINE_PREFIX}/lib/libleveldb.a" \
   "${ENGINE_PREFIX}/lib/libmarisa.a" \
   "${ENGINE_PREFIX}/lib/libopencc.a" \

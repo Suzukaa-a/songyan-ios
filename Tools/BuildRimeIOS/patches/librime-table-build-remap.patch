@@ -1,7 +1,7 @@
 diff --git a/src/rime/dict/table.cc b/src/rime/dict/table.cc
 --- a/src/rime/dict/table.cc
 +++ b/src/rime/dict/table.cc
-@@ -251,6 +251,13 @@ bool Table::OnBuildFinish() {
+@@ -268,6 +268,13 @@ bool Table::OnBuildFinish() {
      return false;
    }
    string_table_builder_->Dump(image, image_size);
@@ -14,4 +14,4 @@ diff --git a/src/rime/dict/table.cc b/src/rime/dict/table.cc
 +  index_ = metadata_->index.get();
    metadata_->string_table = image;
    metadata_->string_table_size = image_size;
-   return true;
+   string_table_builder_.reset();

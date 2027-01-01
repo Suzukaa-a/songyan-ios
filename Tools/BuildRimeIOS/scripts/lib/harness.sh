@@ -54,15 +54,14 @@ prepare_native_bridge() {
   cp "${IOS_TOOLS_DIR}/harness-mac/RimeKit.h" "${RUN_DIR}/RimeKitModule/"
   MAC_CXX_FLAGS=(
     -std=c++17 -O2 -c -isysroot "${MACOS_SDK}" -mmacosx-version-min=13.0
-    -DBOOST_DLL_USE_STD_FS '-DGLOG_DEPRECATED=__attribute__((deprecated))'
-    -DGLOG_EXPORT= -DGLOG_NO_EXPORT= -DOpencc_BUILT_AS_STATIC
-    -DYAML_CPP_STATIC_DEFINE '-DRIME_VERSION="1.17.0"'
+    -DBOOST_DLL_USE_STD_FS -DOpencc_BUILT_AS_STATIC
+    -DYAML_CPP_STATIC_DEFINE "-DRIME_VERSION=\"${LIBRIME_VERSION}\""
     -I"${SHIM_SRC_DIR}" -I"${MAC_PREFIX}/include"
     -I"${LIBRIME_SRC}/src" -I"${LIBRIME_SRC}/include" -I"${BOOST_SRC}" -I"${GEN_INCLUDE}"
   )
   MAC_LINK_FLAGS=()
   local library
-  for library in rime glog leveldb marisa opencc yaml-cpp; do
+  for library in rime leveldb marisa opencc yaml-cpp; do
     MAC_LINK_FLAGS+=(-Xlinker "${MAC_PREFIX}/lib/lib${library}.a")
   done
   MAC_LINK_FLAGS+=(

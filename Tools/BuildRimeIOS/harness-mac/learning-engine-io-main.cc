@@ -123,7 +123,7 @@ int main(int argc, char** argv) {
     const auto complete = read_file(snapshot_file);
     const auto snapshot = parse_snapshot(complete);
     check(snapshot.metadata.at("/db_name") == "normal" && snapshot.metadata.at("/db_type") == "userdb" &&
-          snapshot.metadata.at("/rime_version") == "1.17.0" && snapshot.metadata.at("/user_id") == api->get_user_id(),
+          snapshot.metadata.at("/rime_version") == "1.19.2" && snapshot.metadata.at("/user_id") == api->get_user_id(),
           "normal snapshot contains native metadata and actual installation UUID");
     check(snapshot.rows == std::vector<std::string>{"a \tpositive\tc=1 d=1 t=1", "b \tzero\tc=0 d=2 t=1", "z \tdeleted\tc=-2 d=0.5 t=1"},
           "real raw backup preserves positive zero deleted commits and d/t");
@@ -147,12 +147,12 @@ int main(int argc, char** argv) {
     check(setrlimit(RLIMIT_FSIZE, &prior) == 0, "original file-size limit restored");
     limited = false;
     check(signal(SIGXFSZ, old_signal) != SIG_ERR, "original SIGXFSZ disposition restored");
-    const auto prefix = read_file(snapshot_file);
-    std::cout << "BOUNDARY public_backup=" << result << " limit=" << boundary << " actual_bytes=" << prefix.size() << std::endl;
-    check(prefix.size() == boundary && prefix == complete.substr(0, boundary) && parse_snapshot(prefix).rows.size() == 2,
-          "actual native output reached exact intact prefix missing the deleted row");
+    std::cout << "BOUNDARY public_backup=" << result << " limit=" << boundary << std::endl;
     check(result == 0, "real public backup rejects complete-line truncated output");
-    write_file(root / "normal-prefix.userdb.txt", prefix);
+    check(read_file(snapshot_file) == complete, "failed backup keeps the previous complete snapshot");
+    size_t left = 0;
+    for (const auto& entry : fs::directory_iterator(sync)) left += entry.path() != snapshot_file;
+    check(left == 0, "failed backup leaves no partial file beside the snapshot");
     check(levers->backup_user_dict("normal") != 0 && read_file(snapshot_file) == complete,
           "normal backup still succeeds after real write fault and limit restoration");
 
@@ -160,7 +160,8 @@ int main(int argc, char** argv) {
     check(levers->backup_user_dict("empty") != 0, "real empty userdb backup succeeds");
     const auto empty = parse_snapshot(read_file(sync / "empty.userdb.txt"));
     check(empty.rows.empty() && empty.metadata.at("/db_name") == "empty" && empty.metadata.at("/db_type") == "userdb" &&
-          empty.metadata.count("/tick") == 1 && empty.metadata.at("/user_id") == api->get_user_id(),
+          // Merging no rows stores no tick; the dictionary starts its own when it is first loaded.
+          empty.metadata.count("/tick") == 0 && empty.metadata.at("/user_id") == api->get_user_id(),
           "empty native backup retains genuine metadata without invented rows");
     const auto empty_export = root / "empty-export.tsv";
     check(levers->export_user_dict("empty", empty_export.c_str()) == 0 && parse_snapshot(read_file(empty_export)).rows.empty(),

@@ -4,7 +4,7 @@ import XCTest
 
 /// Regression: "clear / cancel" during an active composition must not rely on a synthetic `Esc`.
 ///
-/// Real librime (pinned 1.17.0) semantics:
+/// Real librime (pinned 1.19.2) semantics:
 ///   * `Esc` → `Editor::CancelComposition`（`src/rime/gear/editor.cc`）：
 ///         if (!ctx->ClearPreviousSegment()) ctx->Clear();
 ///     When a previous segment exists (e.g. remaining syllables keep composing after a partial commit) only that segment is rolled back,

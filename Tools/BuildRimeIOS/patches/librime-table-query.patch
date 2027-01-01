@@ -1,10 +1,11 @@
 diff --git a/src/rime/dict/table.cc b/src/rime/dict/table.cc
+index e782c76..11ae7b5 100644
 --- a/src/rime/dict/table.cc
 +++ b/src/rime/dict/table.cc
-@@ -565,65 +565,77 @@
+@@ -664,65 +664,77 @@ TableAccessor Table::QueryPhrases(const Code& code) {
    return query.Access(-1);
  }
-
+ 
 -// log(0.05) ≈ -3.0
 -const double kPenaltyForAmbiguousSyllable = -2.995732274;
 -
@@ -46,36 +47,18 @@ diff --git a/src/rime/dict/table.cc b/src/rime/dict/table.cc
 -      TableAccessor accessor(query.Access(-1));
 -      if (!accessor.exhausted()) {
 -        (*result)[current_pos].push_back(accessor);
+-      }
 +    path.assign(cursor.code, cursor.code + cursor.depth);
 +    if (cursor.depth == Code::kIndexCodeMaxLength) {
 +      auto& tail = cursor.index->tail();
 +      if (tail.size)
 +        (*result)[cursor.pos].emplace_back(path, &tail, cursor.credibility,
 +                                           cursor.quality);
-+      continue;
-+    }
-+    for (const auto& [id, spellings] : index->second) {
-+      const List<table::Entry>* words;
-+      table::PhraseIndex* next;
-+      if (cursor.depth == 0) {
-+        if (id < 0 || id >= static_cast<SyllableId>(index_->size))
-+          continue;
-+        auto& node = index_->at[id];
-+        words = &node.entries;
-+        next = node.next_level.get();
-+      } else {
-+        auto& trunk = cursor.index->trunk();
-+        auto* node = find_node(trunk.begin(), trunk.end(), id);
-+        if (node == trunk.end())
-+          continue;
-+        words = &node->entries;
-+        next = node->next_level.get();
-       }
--      continue;
--    }
+       continue;
+     }
 -    for (const auto& spellings : index->second) {
 -      SyllableId syll_id = spellings.first;
--      for (auto props : spellings.second) {
+-      for (const auto* props : spellings.second) {
 -        size_t end_pos = props->end_pos;
 -
 -        double penalty = 0.0;
@@ -103,6 +86,23 @@ diff --git a/src/rime/dict/table.cc b/src/rime/dict/table.cc
 -                          current_pos)) {
 -          q.push({end_pos, query});
 -          query.Backdate();
++    for (const auto& [id, spellings] : index->second) {
++      const List<table::Entry>* words;
++      table::PhraseIndex* next;
++      if (cursor.depth == 0) {
++        if (id < 0 || id >= static_cast<SyllableId>(index_->size))
++          continue;
++        auto& node = index_->at[id];
++        words = &node.entries;
++        next = node.next_level.get();
++      } else {
++        auto& trunk = cursor.index->trunk();
++        auto* node = find_node(trunk.begin(), trunk.end(), id);
++        if (node == trunk.end())
++          continue;
++        words = &node->entries;
++        next = node->next_level.get();
++      }
 +      path.push_back(id);
 +      cursor.code[cursor.depth] = id;
 +      for (const auto* props : spellings) {
