@@ -73,6 +73,6 @@ jobs:
           source Tools/CI/scripts/lib/sim.sh
           simulator_id="$(resolve_sim_udid)"
           if [[ -n "$simulator_id" ]]; then
-            xcrun simctl shutdown "$simulator_id"
+            xcrun simctl shutdown "$simulator_id" 2>/dev/null || true
             xcrun simctl delete "$simulator_id"
           fi
