@@ -25,8 +25,9 @@
 
 ### 改进
 
-- 脚本设置和脚本编辑器有未保存的修改时，退出前会先确认。
-- 可以用旁白调整键盘高度和单手模式宽度。
+- 脚本设置、脚本编辑器和常用语有未保存的修改时，退出前会先确认。
+- 切换输入方案失败时，键盘会说明原因。
+- 可以用旁白调整键盘高度和单手模式宽度，也可以移动光标和选择长按选项。
 - 语言模型或语法模型无法加载时，设置页会说明原因并提供重试、重新下载或重新导入。
 - 删除语言模型前会先确认；常用语和已导入的字体不会一滑到底就删除。
 - 默认键盘换了新外观。
@@ -67,6 +68,7 @@
 - 「快捷内容」的搜索结果会被键盘挡住。
 - 已安装的输入方案仍显示「下载」。
 - 没有允许完全访问时，脚本面板的「复制」会误报已复制。
+- 没有允许完全访问时，在键盘上调整的高度不会保存。
 
 ### New
 
@@ -91,8 +93,9 @@
 
 ### Improved
 
-- Script settings and the script editor ask before discarding unsaved changes.
-- Adjust the keyboard height and one-handed width with VoiceOver.
+- Script settings, the script editor and phrases ask before discarding unsaved changes.
+- When switching input schemes fails, the keyboard says why.
+- With VoiceOver, adjust the keyboard height and one-handed width, move the cursor and choose long-press options.
 - When a language or grammar model fails to load, Settings explains why and offers Retry, Download again, or Import again.
 - Deleting a language model asks first, and a full swipe no longer deletes a phrase or imported font.
 - The default keyboard has a new look.
@@ -133,6 +136,7 @@
 - The keyboard covered search results in Quick Content.
 - Installed input schemes still showed Download.
 - Without Full Access, Copy in the script panel reported success without copying.
+- Without Full Access, a height set on the keyboard was not saved.
 
 ## 0.2.0 (2026-11-20)
 
