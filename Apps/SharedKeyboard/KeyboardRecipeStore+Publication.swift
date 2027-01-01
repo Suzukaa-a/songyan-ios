@@ -502,7 +502,9 @@ extension KeyboardRecipeStore {
         expectedGeneration: String?, rootURL: URL? = nil
     ) throws {
         guard canWriteSharedContainer else {
-            throw StoreError(message: String(localized: "保存切换需要开启「允许完全访问」；已保留上次的选择"))
+            throw StoreError(
+                kind: .fullAccessRequired,
+                message: String(localized: "保存切换需要开启「允许完全访问」；已保留上次的选择"))
         }
         let root = try rootURL ?? root()
         let lock = try ActiveLock(root: root)
@@ -510,7 +512,9 @@ extension KeyboardRecipeStore {
         guard let current = try activation(rootURL: root),
             expectedGeneration == nil || current.generation == expectedGeneration
         else {
-            throw StoreError(message: String(localized: "输入方案配置版本已更新，请刷新后重试"))
+            throw StoreError(
+                kind: .staleConfiguration,
+                message: String(localized: "输入方案配置版本已更新，请刷新后重试"))
         }
         let next = try keptPackageActivation(from: current, rosterKey: targetKey, keyboard: keyboard, root: root)
         try canonicalJSONEncoder().encode(next).write(
@@ -531,12 +535,16 @@ extension KeyboardRecipeStore {
                 atPath: generationDirectory(root: root, generation: generation)
                     .appendingPathComponent("resources/build/default.yaml").path)
         else {
-            throw StoreError(message: String(localized: "找不到这个输入方案的已保存版本，请在「松烟」App 中重新使用它"))
+            throw StoreError(
+                kind: .hostAppReactivationRequired,
+                message: String(localized: "找不到这个输入方案的已保存版本，请在「松烟」App 中重新使用它"))
         }
         guard let roster = current.keyboardsBySource?[targetKey], roster.contains(keyboard),
             target.requiredSchemaIDs.contains(keyboard.schemaID)
         else {
-            throw StoreError(message: String(localized: "这个键盘已不在我的键盘中，请刷新后重试"))
+            throw StoreError(
+                kind: .staleConfiguration,
+                message: String(localized: "这个键盘已不在我的键盘中，请刷新后重试"))
         }
         var rosters = current.keyboardsBySource ?? [:]
         var kept = current.keptGenerations ?? [:]
@@ -667,13 +675,17 @@ extension KeyboardRecipeStore {
         defer { lock.unlock() }
         let current = try writeBaseline(rootURL: root)
         if let expectedGeneration, current?.generation != expectedGeneration {
-            throw StoreError(message: String(localized: "输入方案配置版本已更新，请刷新后重试"))
+            throw StoreError(
+                kind: .staleConfiguration,
+                message: String(localized: "输入方案配置版本已更新，请刷新后重试"))
         }
         // Choosing builtin does not require any installed recipe or working build.
         // Choosing the recipe needs an existing publication.
         if enabled {
             guard let current, !current.generation.isEmpty else {
-                throw StoreError(message: String(localized: "尚未选择输入方案，请先在「松烟」App 中添加并选择方案"))
+                throw StoreError(
+                    kind: .hostAppReactivationRequired,
+                    message: String(localized: "尚未选择输入方案，请先在「松烟」App 中添加并选择方案"))
             }
         }
         // No record means built-in pinyin; a damaged one is removed to mean the same.
