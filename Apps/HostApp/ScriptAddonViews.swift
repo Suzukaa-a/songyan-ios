@@ -18,6 +18,17 @@ enum ScriptAddonURLValidation {
             return songyan_script_address_allowed(pointer, nil, &values, 1) != 0
         }
     }
+
+    static func invalidURLSettingKeys(
+        in settings: [ScriptDeclarations.Setting],
+        values: [String: String]
+    ) -> [String] {
+        settings.compactMap { setting in
+            guard setting.kind == .url else { return nil }
+            let value = values[setting.key]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return value.isEmpty || isReachableSettingURL(value) ? nil : setting.key
+        }
+    }
 }
 
 @MainActor
@@ -181,12 +192,8 @@ struct ScriptAddonConfirmationView: View {
     }
 
     private var invalidURLSettingKeys: [String] {
-        draft.declarations.settings.compactMap { setting in
-            guard setting.kind == .url else { return nil }
-            let value = settings[setting.key]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return value.isEmpty || ScriptAddonURLValidation.isReachableSettingURL(value)
-                ? nil : setting.key
-        }
+        ScriptAddonURLValidation.invalidURLSettingKeys(
+            in: draft.declarations.settings, values: settings)
     }
 }
 
@@ -214,9 +221,7 @@ struct ScriptSettingField: View {
             } else {
                 textField
             }
-            if setting.kind == .url, !value.isEmpty,
-                !ScriptAddonURLValidation.isReachableSettingURL(value)
-            {
+            if isInvalidURL {
                 Text(String(localized: "请输入 HTTPS 地址，或局域网里的 http 地址"))
                     .font(.caption)
                     .foregroundStyle(.red)
@@ -224,9 +229,21 @@ struct ScriptSettingField: View {
         }
     }
 
+    private var isInvalidURL: Bool {
+        guard setting.kind == .url else { return false }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && !ScriptAddonURLValidation.isReachableSettingURL(trimmed)
+    }
+
     private var textField: some View {
         TextField("", text: $value)
             .textFieldStyle(.roundedBorder)
+            .overlay {
+                if isInvalidURL {
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(Color.red, lineWidth: 1)
+                }
+            }
             .keyboardType(setting.kind == .url ? .URL : .default)
             .textInputAutocapitalization(setting.kind == .url ? .never : .sentences)
             .autocorrectionDisabled(setting.kind == .url)
@@ -370,8 +387,12 @@ struct ScriptAddonSettingsView: View {
     let addon: ScriptAddonStore.Addon
     @Environment(\.dismiss) private var dismiss
     @State private var settings: [String: String] = [:]
+    @State private var initialSettings: [String: String] = [:]
     @State private var secrets: [String: String] = [:]
+    @State private var initialSecrets: [String: String] = [:]
     @State private var declarations: ScriptDeclarations?
+    @State private var hasLoaded = false
+    @State private var showDiscard = false
 
     var body: some View {
         Form {
@@ -417,39 +438,83 @@ struct ScriptAddonSettingsView: View {
             }
         }
         .navigationTitle(String(localized: "脚本设置"))
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(hasChanges)
+        .interactiveDismissDisabled(hasChanges)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button(String(localized: "完成")) { dismiss() }
+                Button(
+                    hasChanges
+                        ? String(localized: "取消")
+                        : String(localized: "script.settings.close")
+                ) {
+                    if hasChanges { showDiscard = true } else { dismiss() }
+                }
             }
         }
+        .confirmationDialog(
+            String(localized: "放弃未保存的更改？"),
+            isPresented: $showDiscard,
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "放弃"), role: .destructive) { dismiss() }
+            Button(String(localized: "继续编辑"), role: .cancel) {}
+        }
         .safeAreaInset(edge: .bottom) {
-            Button {
-                center.saveSettings(addon: addon, settings: settings, secrets: secrets)
-                dismiss()
-            } label: {
-                Text(String(localized: "保存")).frame(maxWidth: .infinity)
+            VStack(spacing: 8) {
+                if !invalidURLSettingKeys.isEmpty {
+                    Text(String(localized: "请先修正无效的网址后再保存"))
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                }
+                Button {
+                    center.saveSettings(addon: addon, settings: settings, secrets: secrets)
+                    initialSettings = settings
+                    initialSecrets = secrets
+                    dismiss()
+                } label: {
+                    Text(String(localized: "保存")).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(!hasChanges || !invalidURLSettingKeys.isEmpty)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(!hasChanges)
             .padding(.horizontal)
             .padding(.vertical, 8)
             .background(.bar)
         }
         .onAppear {
-            declarations = try? center.declarations(for: addon.state.id)
+            guard !hasLoaded else { return }
+            hasLoaded = true
+            let loadedDeclarations = try? center.declarations(for: addon.state.id)
+            declarations = loadedDeclarations
             settings = addon.state.settings
-            for secret in declarations?.secrets ?? [] {
-                secrets[secret.key] = center.secretValue(secret.key, addon: addon)
+            initialSettings = addon.state.settings
+            var loadedSecrets: [String: String] = [:]
+            for secret in loadedDeclarations?.secrets ?? [] {
+                loadedSecrets[secret.key] = center.secretValue(secret.key, addon: addon)
             }
+            secrets = loadedSecrets
+            initialSecrets = loadedSecrets
         }
     }
 
+    private var invalidURLSettingKeys: [String] {
+        ScriptAddonURLValidation.invalidURLSettingKeys(
+            in: declarations?.settings ?? [], values: settings)
+    }
+
     private var hasChanges: Bool {
-        if settings != addon.state.settings { return true }
+        for setting in declarations?.settings ?? [] {
+            if (settings[setting.key] ?? "") != (initialSettings[setting.key] ?? "") {
+                return true
+            }
+        }
         for secret in declarations?.secrets ?? [] {
-            let original = center.secretValue(secret.key, addon: addon)
-            if (secrets[secret.key] ?? "") != original { return true }
+            if (secrets[secret.key] ?? "") != (initialSecrets[secret.key] ?? "") {
+                return true
+            }
         }
         return false
     }
@@ -531,6 +596,7 @@ struct ScriptAddonEditorView: View {
                 Button(String(localized: "好")) { center.errorMessage = nil }
             }
         }
+        .interactiveDismissDisabled(hasUnsavedChanges)
     }
 
     private var editor: some View {
