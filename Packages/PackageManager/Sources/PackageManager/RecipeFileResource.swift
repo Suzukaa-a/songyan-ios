@@ -11,10 +11,15 @@ public enum RecipeResourceBudget {
     public static let archiveFile = 1536 * 1024 * 1024
     public static let bufferBytes = 1024 * 1024
     /// Large binary resources passed by file reference, never loaded as Data: grammar models
-    /// (`*.gram` / `*.sygr`) and root-level prediction databases (`*.db`, checked by `Prediction`).
+    /// (`*.gram` / `*.sygr`) and root-level databases (`*.db`).
     public static func isModel(_ path: String) -> Bool {
         path == SongyanPinyinScheme.spellingIndex || path.hasSuffix(".gram") || path.hasSuffix(".sygr")
-            || Prediction.isDatabasePath(path)
+            || isDatabase(path)
+    }
+    /// A root-level `*.db`, which schemes ship for librime-predict. The engine has no such plugin, so the
+    /// file travels with its package unread: nothing may require, inspect or refuse it.
+    static func isDatabase(_ path: String) -> Bool {
+        path.hasSuffix(".db") && path.count > 3 && !path.contains("/") && !path.hasPrefix(".")
     }
     public static func maximumFileBytes(_ path: String) -> Int { isModel(path) ? modelFile : sourceFile }
 
@@ -34,7 +39,7 @@ public enum RecipeResourceBudget {
     }
 
     /// Only source catalogs add this namespace; ordinary installed nested *.db
-    /// files must not be reclassified as root prediction databases.
+    /// files must not be reclassified as root databases.
     static func sourceArchiveLogicalPath(_ path: String) -> String {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count >= 4, parts[0] == "source-repositories" else { return path }

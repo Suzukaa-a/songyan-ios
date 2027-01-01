@@ -128,6 +128,8 @@ public struct DeclarativeRecipe: Sendable {
                 parts.count == 2
                 ? parts[0] : String(value.split(separator: "/", omittingEmptySubsequences: false).last ?? "")
             try RecipePlanSupport.checkPath(filename)
+            // Nothing reads the file, so the user is not asked to fetch it.
+            if RecipeResourceBudget.isDatabase(filename) { continue }
             guard downloadPaths.insert(filename).inserted else {
                 throw RecipeInstallError.invalidManifest(PackageText.format("recipe.error.duplicateDownload", filename))
             }
@@ -266,10 +268,6 @@ public struct DeclarativeRecipePlan: Sendable {
                 }
             }
         }
-        // Newly supplied prediction databases must be real librime-predict files; the existing
-        // installation's resources were checked when they were installed.
-        try Prediction.validateDatabases(in: packageFileResources)
-        try Prediction.validateDatabases(in: providedDownloadFiles)
         guard Set(packageFiles.keys).isDisjoint(with: packageFileResources.keys),
             Set(existingFiles.keys).isDisjoint(with: existingFileResources.keys),
             Set(providedDownloads.keys).isDisjoint(with: providedDownloadFiles.keys)
@@ -347,7 +345,7 @@ public struct DeclarativeRecipePlan: Sendable {
             let matches = availablePaths.filter { path in
                 pattern.withCString { p in path.withCString { fnmatch(p, $0, FNM_PATHNAME | FNM_PERIOD) == 0 } }
             }.sorted()
-            guard !matches.isEmpty else {
+            guard !matches.isEmpty || RecipeResourceBudget.isDatabase(pattern) else {
                 throw RecipeInstallError.invalidResource(PackageText.format("recipe.error.noMatchedFiles", pattern))
             }
             for path in matches {

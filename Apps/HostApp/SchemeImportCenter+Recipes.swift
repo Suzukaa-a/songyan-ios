@@ -259,10 +259,8 @@ extension SchemeImportCenter {
     /// nothing about engine loading, so no "ready/loaded" wording here.
     private static func appendModelNotes(to summary: inout [String], plan: DeclarativeRecipePlan) {
         for (path, file) in plan.fileResources.sorted(by: { $0.key < $1.key }) {
-            guard RecipeResourceBudget.isModel(path) else { continue }
-            let kind =
-                Prediction.isDatabasePath(path)
-                ? String(localized: "联想词库") : String(localized: "语法模型")
+            guard RecipeResourceBudget.isModel(path), !path.hasSuffix(".db") else { continue }
+            let kind = String(localized: "语法模型")
             summary.append(
                 String(localized: "已提供\(kind)（\(HostStorePaths.fileSizeText(file.size))）"))
         }

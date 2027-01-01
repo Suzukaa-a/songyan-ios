@@ -132,10 +132,15 @@ extension RimeEngine {
         throw RimeEngineError.operationFailed(RimeText.format("engine.error.engineComponentUnavailable", component))
     }
 
+    /// librime-predict's components, which the engine does not include. librime leaves out a component it
+    /// cannot create, and without these a scheme only loses its own suggestions after a commit.
+    static let optionalComponents: Set<String> = ["predictor", "predict_translator"]
+
     /// Query the live registry, not a bundled capability list or schema-name heuristic.
     public func unavailableComponents(schemaID: String) -> [String] {
         schemaComponents(schemaID).filter { component in
             let name = String(component.split(separator: "@", omittingEmptySubsequences: false).first ?? "")
+            if Self.optionalComponents.contains(name) { return false }
             return !queue.sync { engine != nil && name.withCString { rb_component_available($0) != 0 } }
         }
     }

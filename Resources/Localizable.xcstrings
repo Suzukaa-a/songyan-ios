@@ -42165,34 +42165,6 @@
         }
       }
     },
-    "联想词库": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "予測変換辞書"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "联想词库"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "聯想詞庫"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prediction database"
-          }
-        }
-      }
-    },
     "联网的脚本": {
       "localizations": {
         "ja": {
@@ -47616,34 +47588,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Input method"
-          }
-        }
-      }
-    },
-    "输入方式「%@」在%@上的联想词设置与原方案不一致": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "入力方式「%@」の%@での予測変換の設定が元のパックと一致しません"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "输入方式「%@」在%@上的联想词设置与原方案不一致"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "輸入方式「%@」在%@上的聯想詞設定與原方案不一致"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Next-word suggestion settings for \"%@\" on %@ differ from the original scheme"
           }
         }
       }
@@ -54290,34 +54234,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Requires Allow Full Access."
-          }
-        }
-      }
-    },
-    "需要联想词库文件（.db）。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "予測変換辞書のファイル（.db）が必要です。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "需要联想词库文件（.db）。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "需要聯想詞庫檔案（.db）。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Requires a prediction database file (.db)."
           }
         }
       }

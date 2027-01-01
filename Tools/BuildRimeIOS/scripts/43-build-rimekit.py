@@ -134,8 +134,8 @@ def build_plugins_and_link(out, env, boost, jobs):
     cache = ENGINE / "plugin-sources"
     native = out / "src/librime"
     lua_source, lua_plugin = cache / "src/lua-5.4.9", cache / "src/librime-lua"
-    grammar_source, predict_source = cache / "src/librime-octagram", cache / "src/librime-predict"
-    for source in (lua_source, lua_plugin, grammar_source, predict_source):
+    grammar_source = cache / "src/librime-octagram"
+    for source in (lua_source, lua_plugin, grammar_source):
         if not source.is_dir():
             raise RuntimeError("plugin source missing: " + str(source))
     if (lua_plugin / ".git").exists() and \
@@ -177,12 +177,8 @@ def build_plugins_and_link(out, env, boost, jobs):
                "-I", generated, "-I", prefix / "include", "-I", boost, "-I", TOOLS / "src",
                "-target", target, "-isysroot", sdk]
         objs = []
-        for name in ("predict_db", "predict_engine", "predict_module", "predict_translator", "predictor"):
-            obj = objects / (name + ".cc.o")
-            run([*cxx, "-I", predict_source / "src", predict_source / "src" / (name + ".cc"), "-o", obj], env, log)
-            objs.append(obj)
         for name in ("rime_spelling", "rime_display_map", "rime_t9_processor",
-                     "rime_lua_link", "rime_grammar_link", "rime_predict_link"):
+                     "rime_lua_link", "rime_grammar_link"):
             obj = objects / (name + ".o")
             run([*cxx, TOOLS / "src" / (name + ".cc"), "-o", obj], env, log)
             objs.append(obj)
@@ -216,7 +212,7 @@ def build_plugins_and_link(out, env, boost, jobs):
             objs.append(ime_obj)
         bridge = objects / "rime_bridge.o"
         run([clang, "-std=c11", "-O2", "-fapplication-extension", PATH_MAP, "-c", "-DRB_WITH_LUA=1",
-             "-DRB_WITH_GRAMMAR=1", "-DRB_WITH_T9=1", "-DRB_WITH_PREDICT=1", "-DRB_WITH_SONGYAN_LM=1",
+             "-DRB_WITH_GRAMMAR=1", "-DRB_WITH_T9=1", "-DRB_WITH_SONGYAN_LM=1",
              "-DRB_WITH_SONGYAN_IME=1", "-I", TOOLS / "src", "-I", songyan_lm_dir, "-I", songyan_ime_dir,
              "-I", prefix / "include", "-target", target, "-isysroot", sdk,
              TOOLS / "src/rime_bridge.c", "-o", bridge], env, log)

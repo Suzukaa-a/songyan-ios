@@ -318,10 +318,6 @@ struct ThirdPartyLicensesView: View {
                     LicenseTextView(
                         title: "librime-octagram", resource: "EngineResources/licenses/librime-octagram-LICENSE")
                 }
-                NavigationLink("librime-predict · BSD-3-Clause") {
-                    LicenseTextView(
-                        title: "librime-predict", resource: "EngineResources/licenses/librime-predict-LICENSE")
-                }
                 NavigationLink("ZIPFoundation · MIT") {
                     LicenseTextView(
                         title: "ZIPFoundation", resource: "Legal/ios/licenses/ZIPFoundation-0.9.20-LICENSE.txt")

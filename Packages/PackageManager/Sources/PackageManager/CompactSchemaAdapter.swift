@@ -219,8 +219,8 @@ public enum CompactSchemaAdapter {
                 root["songyan_grammar"] = grammar
             }
         }
-        // Post-commit prediction (predictor / predict_translator and their config) is inherited
-        // as is: it keys on commits, not on the spelling, so compact input predicts the same.
+        // Post-commit prediction components and their config are inherited as they are: they key on
+        // commits, not on the spelling, so compact input predicts the same.
         root[producer.namespace] = translator
         for (auxNamespace, auxPrismID) in adaptedAuxiliaryPrisms {
             guard var auxSection = root[auxNamespace] as? [String: Any] else { continue }

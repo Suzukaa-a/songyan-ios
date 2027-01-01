@@ -251,7 +251,7 @@ public extension EngineBackend {
     func setRawInput(_ input: String) throws -> EngineSnapshot? { nil }
     /// Dismisses post-commit prediction (`EngineSnapshot.isPrediction`) without committing
     /// any candidate. Default: return unchanged when there is none, otherwise hand Esc to
-    /// the scheme (librime-predict's predictor dismisses on Esc).
+    /// the scheme (its predicting processor dismisses on Esc).
     func dismissPrediction() throws -> EngineSnapshot {
         let snapshot = currentSnapshot()
         guard snapshot.isPrediction else { return snapshot }

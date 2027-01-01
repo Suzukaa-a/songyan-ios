@@ -261,7 +261,7 @@ public struct AcquiredRimeSource: Sendable {
             // Match install_files_from_package, including its exclusion of user custom.
             var paths = sizes.keys.filter { path in
                 if !path.contains("/") {
-                    return path.hasSuffix(".txt") || path.hasSuffix(".gram") || Prediction.isDatabasePath(path)
+                    return path.hasSuffix(".txt") || path.hasSuffix(".gram") || RecipeResourceBudget.isDatabase(path)
                         || (path.hasSuffix(".yaml") && path != "recipe.yaml" && !path.hasSuffix(".custom.yaml")
                             && !path.hasSuffix(".recipe.yaml"))
                 }

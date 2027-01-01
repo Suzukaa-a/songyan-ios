@@ -8,10 +8,8 @@ import Yams
 /// turns it off. librime's patch syntax cannot delete a list item, so a switched-off
 /// component is removed by assigning the affected `engine/<list>` in a managed Rx block of
 /// `<schema>.custom.yaml`, computed from a recorded **baseline** (the source's own lists,
-/// without our managed prediction components). Keys of a custom `patch` map are applied in
-/// key order, so `engine/processors` is assigned before `engine/processors/@before 0` from the
-/// prediction block: the two managed blocks compose in either order. With nothing switched
-/// off the block records only `songyan_lua_managed: false`, which pins no list.
+/// without the components of an older managed prediction block). With nothing switched off the
+/// block records only `songyan_lua_managed: false`, which pins no list.
 public enum LuaComponents {
     public static let recipeName = "lua_components"
     /// Source lists at the time the first component was switched off (read back from the
@@ -46,8 +44,11 @@ public enum LuaComponents {
     }
 
     public static func isLua(_ prescription: String) -> Bool {
-        let kind = Prediction.component(prescription)
-        return ["lua_processor", "lua_segmentor", "lua_translator", "lua_filter"].contains(kind)
+        ["lua_processor", "lua_segmentor", "lua_translator", "lua_filter"].contains(kind(of: prescription))
+    }
+
+    private static func kind(of prescription: String) -> String {
+        String(prescription.prefix { $0 != "@" })
     }
 
     /// Reads the compiled schema. `nil` when unreadable or not the schema asked for (fail closed).
@@ -88,13 +89,14 @@ public enum LuaComponents {
         return SchemaState(schemaID: schemaID, name: name, components: components, baseline: baseline)
     }
 
-    /// Our prediction block inserts its components on top of whatever lists are assigned, so
-    /// they never belong to a Lua baseline.
+    /// Earlier versions could write a `songyan_prediction` block that puts librime-predict's components
+    /// on top of whatever lists are assigned. Installed configurations still carry it, so its components
+    /// stay out of a Lua baseline and of the check against one.
     static func withoutManagedPrediction(_ lists: [String: [String]], root: [String: Any]) -> [String: [String]] {
-        guard root[Prediction.markerKey] as? Bool == true else { return lists }
+        guard root["songyan_prediction"] as? Bool == true else { return lists }
         var result = lists
-        result["processors"] = lists["processors"]?.filter { Prediction.component($0) != Prediction.processor }
-        result["translators"] = lists["translators"]?.filter { Prediction.component($0) != Prediction.translator }
+        result["processors"] = lists["processors"]?.filter { kind(of: $0) != "predictor" }
+        result["translators"] = lists["translators"]?.filter { kind(of: $0) != "predict_translator" }
         return result
     }
 

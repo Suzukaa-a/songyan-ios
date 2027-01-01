@@ -53,15 +53,10 @@ extension SchemeImportCenter {
         }
         invalidatePlannedRecipeForResourceEdit()
         let isModel = RecipeResourceBudget.isModel(requirementPath)
-        let expectsDatabase = Prediction.isDatabasePath(requirementPath)
         let ext = url.pathExtension.lowercased()
-        let validModelExt = expectsDatabase ? (ext == "db") : (ext == "gram" || ext == "sygr")
-        if isModel, !validModelExt {
+        if isModel, ext != "gram", ext != "sygr" {
             HostLog.append("external resource type mismatch: \(requirementPath) <- \(url.lastPathComponent)")
-            error =
-                expectsDatabase
-                ? String(localized: "需要联想词库文件（.db）。")
-                : String(localized: "需要语法模型文件（.sygr 或 .gram）。")
+            error = String(localized: "需要语法模型文件（.sygr 或 .gram）。")
             return
         }
         busy = true

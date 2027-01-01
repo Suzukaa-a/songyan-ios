@@ -345,7 +345,7 @@ public final class RimeEngine: @unchecked Sendable {
         queue.sync { destroyWordSessionOnQueue() }
     }
 
-    /// librime-predict's switch (`predictor` checks it on every context update).
+    /// The switch schemes' own prediction scripts conventionally check.
     static let predictionOption = "prediction"
 
     /// Completions of `prefix` from a read-only session on `schemaID` (candidate
@@ -366,10 +366,8 @@ public final class RimeEngine: @unchecked Sendable {
                     rb_session_destroy(engine, created)
                     return nil
                 }
-                // A read-only lookup session never predicts: librime-predict's engine state is
-                // shared per database across sessions, so a second predicting session would
-                // disturb the keyboard's own predictions (and crashed the simplifier behind
-                // them on device). The option is the one `predictor` consults; absent → no-op.
+                // A read-only lookup session never predicts: a prediction script may share its
+                // state across sessions and would disturb the keyboard's own predictions.
                 Self.predictionOption.withCString { _ = rb_set_option(engine, created, $0, 0) }
                 api.pointee.clear_composition(created)
                 wordSession = created

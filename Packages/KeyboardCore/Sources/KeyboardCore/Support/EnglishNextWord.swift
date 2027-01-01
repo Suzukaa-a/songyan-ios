@@ -2,7 +2,7 @@ import Foundation
 
 /// Learned English single-word frequency + next-word bigrams for ABC and guarded mixed-English input.
 ///
-/// The engine's own post-commit prediction (librime-predict, or a scheme's) works on engine commits
+/// The engine's own post-commit prediction (Songyan's language model, or a scheme's) works on engine commits
 /// only, never on letters typed directly on the ABC page, so the keyboard carries a small built-in
 /// table alongside guarded user learning (words and word pairs). Callers persist snapshots
 /// asynchronously off the main thread through `EnglishMemoryStore`. Pure value.

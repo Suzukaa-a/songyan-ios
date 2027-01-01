@@ -1117,7 +1117,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
         return snap
     }
 
-    /// Dismisses post-commit prediction: Esc goes to the schema (librime-predict's predictor dismisses on Esc and
+    /// Dismisses post-commit prediction: Esc goes to the schema (a predicting processor dismisses on Esc and
     /// does not immediately predict again); only if the schema does not handle it, falls back to an unconditional
     /// clear. Produces no commit.
     public func dismissPrediction() throws -> EngineSnapshot {
@@ -1149,7 +1149,7 @@ public final class RimeBackend: EngineBackend, Tier3OnDemandTriggering, @uncheck
     }
 
     /// librime reports a composition whose input is empty only for placeholder
-    /// segments such as librime-predict's post-commit prediction.
+    /// segments such as a post-commit prediction.
     static func isPrediction(_ state: RimeState) -> Bool {
         state.isComposing && state.input.isEmpty
     }

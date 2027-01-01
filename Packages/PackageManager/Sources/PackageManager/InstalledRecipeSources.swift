@@ -80,7 +80,6 @@ public struct InstalledRecipeSources: Sendable {
                         PackageText.format("resource.error.invalidModelReference", path))
                 }
                 if !SchemeSourceCheck.isCompiledBuildFile(path) {
-                    try Prediction.validateDatabases(in: [logical: file])
                     try file.copy(to: target, maximumBytes: RecipeResourceBudget.maximumFileBytes(logical))
                 }
                 models.append(.init(path: path, sha256: file.sha256, size: file.size))

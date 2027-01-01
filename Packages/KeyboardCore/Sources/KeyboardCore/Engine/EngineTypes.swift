@@ -108,7 +108,7 @@ public struct EngineSnapshot: Equatable, Sendable {
     /// (may fall back to the engine preedit).
     public var hidesNumericTransportCode: Bool = false
     /// Post-commit prediction: candidates the engine offers when there is no input code
-    /// (librime-predict's placeholder segment, or an equivalent in the scheme).
+    /// (a placeholder segment from Songyan's language model or a scheme's script).
     /// `isComposing == false` then (nothing to confirm or display; the host sets no marked
     /// text), candidates can still be tapped, and any other key first dismisses the
     /// prediction and is then handled with idle semantics (see `InputSession`).

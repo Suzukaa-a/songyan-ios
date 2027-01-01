@@ -19,8 +19,8 @@ PACKAGE = ROOT / "Packages/RimeBridge"
 INSTALLED = PACKAGE / "Vendored/RimeKit.xcframework"
 MANIFEST = PACKAGE / "RimeKitArtifact.json"
 SLICES = ("ios-arm64", "ios-arm64-simulator")
-REQUIRED_SYMBOLS = ("_rb_require_lua", "_rb_require_grammar", "_rb_require_t9", "_rb_require_predict",
-                    "_rb_predict_components_registered", "_rb_lm_load_model", "_rb_lm_load_grammar")
+REQUIRED_SYMBOLS = ("_rb_require_lua", "_rb_require_grammar", "_rb_require_t9", "_rb_component_available",
+                    "_rb_lm_load_model", "_rb_lm_load_grammar")
 FORBIDDEN_PATHS = (str(ROOT).encode(), b"/Users/")
 
 
@@ -54,7 +54,7 @@ def manifest_for(framework):
         "generator": "Tools/BuildRimeIOS/scripts/43-build-rimekit.py",
         "export": "Tools/BuildRimeIOS/scripts/export-rimekit.py",
         "pins": ["Tools/BuildRime/VERSIONS.env", "Tools/BuildRimeIOS/LUA-VERSIONS.env",
-                 "Tools/BuildRimeIOS/GRAMMAR-VERSIONS.env", "Tools/BuildRimeIOS/PREDICT-VERSIONS.env"],
+                 "Tools/BuildRimeIOS/GRAMMAR-VERSIONS.env"],
         "slices": {name: {"archive": name + "/libRimeKit.a",
                           "sha256": sha256(archive_path(framework, name))} for name in SLICES},
     }

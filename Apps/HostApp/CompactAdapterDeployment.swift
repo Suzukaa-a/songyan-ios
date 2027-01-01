@@ -255,15 +255,6 @@ enum CompactAdapterDeployment {
                     try? fm.removeItem(at: generated)
                     continue
                 }
-                // Prediction follows the source exactly (whoever wired it).
-                guard Prediction.sameWiring(engine.schemaComponents(source), engine.schemaComponents(target)),
-                    engine.schemaValue(source, key: "predictor/db") == engine.schemaValue(target, key: "predictor/db")
-                else {
-                    throw RecipeInstallError.deployment(
-                        String(
-                            localized:
-                                "输入方式「\(source)」在\(layout.userTitle)上的联想词设置与原方案不一致"))
-                }
                 adapters.append(
                     .init(
                         sourceSchemaID: source, schemaID: target, layout: layout,

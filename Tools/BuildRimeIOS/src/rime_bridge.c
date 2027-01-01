@@ -31,12 +31,6 @@ void rb_require_t9(void);
 #else
 #define RB_T9_MODULE
 #endif
-#ifdef RB_WITH_PREDICT
-void rb_require_predict(void);
-#define RB_PREDICT_MODULE "predict",
-#else
-#define RB_PREDICT_MODULE
-#endif
 #ifdef RB_WITH_SONGYAN_LM
 #include "songyan_lm_rime.h"
 #define RB_SONGYAN_LM_MODULE "songyan_lm",
@@ -257,28 +251,25 @@ static rb_engine* rb_engine_create_impl(const char* shared_data_dir,
   }
 #if defined(RB_WITH_LUA) && defined(RB_WITH_GRAMMAR)
   extern void rb_require_grammar(void);
-  static const char* modules[] = {"default", "lua", "octagram", RB_T9_MODULE RB_PREDICT_MODULE RB_SONGYAN_LM_MODULE NULL};
+  static const char* modules[] = {"default", "lua", "octagram", RB_T9_MODULE RB_SONGYAN_LM_MODULE NULL};
   rb_require_lua();
   rb_require_grammar();
   traits.modules = modules;
 #elif defined(RB_WITH_GRAMMAR)
   extern void rb_require_grammar(void);
-  static const char* modules[] = {"default", "octagram", RB_T9_MODULE RB_PREDICT_MODULE RB_SONGYAN_LM_MODULE NULL};
+  static const char* modules[] = {"default", "octagram", RB_T9_MODULE RB_SONGYAN_LM_MODULE NULL};
   rb_require_grammar();
   traits.modules = modules;
 #elif defined(RB_WITH_LUA)
-  static const char* modules[] = {"default", "lua", RB_T9_MODULE RB_PREDICT_MODULE RB_SONGYAN_LM_MODULE NULL};
+  static const char* modules[] = {"default", "lua", RB_T9_MODULE RB_SONGYAN_LM_MODULE NULL};
   rb_require_lua();
   traits.modules = modules;
 #elif defined(RB_WITH_T9)
-  static const char* modules[] = {"default", RB_T9_MODULE RB_PREDICT_MODULE RB_SONGYAN_LM_MODULE NULL};
+  static const char* modules[] = {"default", RB_T9_MODULE RB_SONGYAN_LM_MODULE NULL};
   traits.modules = modules;
 #endif
 #ifdef RB_WITH_T9
   rb_require_t9();
-#endif
-#ifdef RB_WITH_PREDICT
-  rb_require_predict();
 #endif
 #ifdef RB_WITH_SONGYAN_LM
   sylm_rime_register_module();

@@ -350,17 +350,16 @@ final class MultiArchiveSchemeInstallTests: XCTestCase {
         XCTAssertFalse(prepared.sourceFiles.keys.contains { $0.hasSuffix(".userdb.txt") })
     }
 
-    /// Models keep travelling as file references (never in-memory Data) and a root prediction
-    /// database is validated before it may be installed.
-    func testModelFilesStayFileReferencesAndDatabasesAreValidated() async throws {
+    /// Models and root databases keep travelling as file references (never in-memory Data).
+    func testModelFilesAndRootDatabasesStayFileReferences() async throws {
         let root = try temporaryDirectory()
         let store = root.appendingPathComponent("store")
         let manager = RecipePackageManager(rootURL: store)
         let entry = try archive(Self.bopomofoArchive, named: "rime-bopomofo.zip", in: root)
         var dependency = Self.terraPinyinArchive
         dependency["model.gram"] = Data(repeating: 7, count: 4096)
-        dependency["songyan-predict.db"] = Self.predictionDatabase()
-        // A nested .db is an ordinary source file, not a root prediction database.
+        dependency["songyan-predict.db"] = Data("any content".utf8)
+        // A nested .db is an ordinary source file, not a root database.
         dependency["lua/lunar.db"] = Data("nested".utf8)
         let url = try archive(dependency, named: "dependency.zip", in: root)
         let prepared = try manager.prepareSync([entry, url])
@@ -373,13 +372,6 @@ final class MultiArchiveSchemeInstallTests: XCTestCase {
         let active = try XCTUnwrap(current)
         XCTAssertEqual(
             try Data(contentsOf: active.resourceURL.appendingPathComponent("model.gram")).count, 4096)
-        var invalid = Self.terraPinyinArchive
-        invalid["songyan-predict.db"] = Data("not a prediction database".utf8)
-        let invalidURL = try archive(invalid, named: "dependency-invalid.zip", in: root)
-        XCTAssertThrowsError(try manager.prepareSync([entry, invalidURL])) { error in
-            let description = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
-            XCTAssertTrue(description.contains("联想词库"), description)
-        }
     }
 
     /// Several archives share one compressed budget; the second transfer may only use what the
@@ -432,20 +424,6 @@ final class MultiArchiveSchemeInstallTests: XCTestCase {
     /// Minimal Rime user dictionary export: a header, the dictionary name and one entry.
     private static let snapshotText =
         "# Rime user dictionary\n#@/db_name\tterra_pinyin.userdb\n# no comment\n你\tni\t100\n"
-
-    /// Structurally valid `Rime::Predict/1.0` header, as `Prediction.validateDatabases` reads it.
-    private static func predictionDatabase() -> Data {
-        var bytes = [UInt8](repeating: 0, count: 128)
-        for (index, byte) in Array("Rime::Predict/1.0".utf8).enumerated() { bytes[index] = byte }
-        func set(_ offset: Int, _ value: UInt32) {
-            for index in 0..<4 { bytes[offset + index] = UInt8((value >> (8 * UInt32(index))) & 0xFF) }
-        }
-        set(36, 16)  // double-array units start right after the metadata
-        set(40, 4)  // four units
-        set(44, 32)  // string table starts after the units
-        set(48, 8)  // eight bytes of strings
-        return Data(bytes)
-    }
 
     // MARK: - Helpers
 

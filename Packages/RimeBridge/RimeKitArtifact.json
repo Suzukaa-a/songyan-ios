@@ -7,17 +7,16 @@
   "pins": [
     "Tools/BuildRime/VERSIONS.env",
     "Tools/BuildRimeIOS/LUA-VERSIONS.env",
-    "Tools/BuildRimeIOS/GRAMMAR-VERSIONS.env",
-    "Tools/BuildRimeIOS/PREDICT-VERSIONS.env"
+    "Tools/BuildRimeIOS/GRAMMAR-VERSIONS.env"
   ],
   "slices": {
     "ios-arm64": {
       "archive": "ios-arm64/libRimeKit.a",
-      "sha256": "dbcfe1d6508ad17ac1c2368130c22827c6d38b289f38b011b47ff305060482ca"
+      "sha256": "a6d3efaa7e3822d1e8021d78abde5a95e12c02897ae928d294ea14a865a253a1"
     },
     "ios-arm64-simulator": {
       "archive": "ios-arm64-simulator/libRimeKit.a",
-      "sha256": "5eda37ebb91e7e9360c7d5bf4b91cc105cc59074bd43a121fb402e8d9ae62057"
+      "sha256": "b563ad0d682660ac93fbed15ae2e2c5cfb6772eab2d484f8234fdb13232b9ce7"
     }
   }
 }

@@ -468,8 +468,7 @@ public extension RecipePackageManager {
                 }
                 if RecipeResourceBudget.isModel(logicalPath) {
                     // Models travel by file reference exactly as a single package's do: extracted
-                    // once, snapshotted on disk, and a root prediction database is validated before
-                    // it may be installed.
+                    // once and snapshotted on disk.
                     guard modelBytes + size <= RecipeResourceBudget.modelTotal else {
                         throw RecipeInstallError.invalidResource(PackageText.string("schemeImport.error.totalTooLarge"))
                     }
@@ -489,7 +488,6 @@ public extension RecipePackageManager {
                     modelBytes += resource.size
                     fileResources[logicalPath] = resource
                     claimedPaths[logicalPath.lowercased()] = (logicalPath, label)
-                    try Prediction.validateDatabases(in: [logicalPath: resource])
                     continue
                 }
                 guard sourceBytes + size <= RecipeResourceBudget.sourceTotal else {
@@ -759,7 +757,6 @@ public extension RecipePackageManager {
                     maximumBytes: min(RecipeResourceBudget.modelFile, RecipeResourceBudget.modelTotal - modelTotal))
                 modelTotal += fileResources[file.path]!.size
                 try RecipeResourceBudget.validate(fileResources.mapValues(\.size))
-                try Prediction.validateDatabases(in: [file.path: fileResources[file.path]!])
                 continue
             }
             if SchemeSourceCheck.isCompiledBuildFile(file.path) {
@@ -1170,7 +1167,7 @@ enum SchemeSourceCheck {
         let lower = path.lowercased()
         return path == SongyanPinyinScheme.spellingIndex
             || [".yaml", ".lua", ".txt", ".json", ".gram", ".ocd", ".ocd2"].contains(where: lower.hasSuffix)
-            || Prediction.isDatabasePath(path)
+            || RecipeResourceBudget.isDatabase(path)
     }
     /// librime's compiled deployment artifacts: `build/<dictionary>.{table,reverse}.bin` and
     /// `build/<schema>.prism.bin`. They are products of a deploy, not source text, and belong to
@@ -1557,7 +1554,8 @@ enum SchemeSourceCheck {
 
     /// Engine component classes this checker can reason about. A class outside this set may remap
     /// its config namespace the way reverse_lookup_translator does, so nothing is relaxed for a
-    /// schema mounting one. Keep in sync with the pinned librime / librime-lua build.
+    /// schema mounting one. Keep in sync with the pinned librime / librime-lua build; `predictor` and
+    /// `predict_translator` are not in it, but a scheme may mount them and they read no dictionary.
     private static let knownEngineComponents: Set<String> = [
         "abc_segmentor", "affix_segmentor", "ascii_composer", "ascii_segmentor", "charset_filter",
         "chord_composer", "cjk_minifier", "echo_translator", "express_editor", "fallback_segmentor",

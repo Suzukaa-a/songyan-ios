@@ -7,7 +7,7 @@ or otherwise distributed with the app). The same list applies to every
 platform build; components that only one platform ships are listed in that
 platform's own notice file.
 
-License texts for components 1-8 and 20 are reproduced in the appendix below.
+License texts for components 1-8 and 19 are reproduced in the appendix below.
 The additional full terms for the remaining components are bundled with the
 app as the license files named in each entry; the project's own GPL-3.0-only
 terms are in the repository root LICENSE. Components 19 and 20 belong to
@@ -139,15 +139,7 @@ data is not bundled with the app.
     - Role: Flypy algebra reference for the adapted songyan_flypy schema;
       no upstream dictionary files are bundled.
 
-14. librime-predict
-    - Upstream: https://github.com/rime/librime-predict
-    - Pinned: commit 920bd41ebf6f9bf6855d14fbe80212e54e749791
-    - License: BSD 3-Clause; Copyright (c) 2023, RIME Developers
-    - Role: next-word prediction (predictor, predict_translator) statically
-      linked into the engine. No prediction database is bundled.
-    - Full text: librime-predict-LICENSE
-
-15. rime-prelude
+14. rime-prelude
     - Upstream: https://github.com/rime/rime-prelude
     - Pinned: commit 082425ea0684bca36474415d4a0e8db9b016487e
     - License: LGPL-3.0; authors listed in the bundled AUTHORS file
@@ -156,7 +148,7 @@ data is not bundled with the app.
     - Full text: the LICENSE (LGPL-3.0) and COPYING (GPL-3.0) files
       shipped with the prelude files; PROVENANCE.md there records the source.
 
-16. RapidJSON 1.1.0
+15. RapidJSON 1.1.0
     - Upstream: https://github.com/Tencent/rapidjson
     - Pinned inside OpenCC checkout: deps/rapidjson-1.1.0 (headers only)
     - License: MIT; Copyright (C) 2015 THL A29 Limited, a Tencent company,
@@ -166,32 +158,32 @@ data is not bundled with the app.
       built.
     - Full text: rapidjson-1.1.0-LICENSE.txt
 
-17. X11 keysym definitions
+16. X11 keysym definitions
     - Source: include/X11/keysym.h and keysymdef.h vendored in librime 1.17.0
     - License: X11 / MIT-style; Copyright 1987, 1994, 1998 The Open Group;
       Copyright 1987 by Digital Equipment Corporation
     - Role: key codes and key names used by the engine's key table.
     - Full text: X11-keysym-NOTICE.txt
 
-18. UTF8-CPP
+17. UTF8-CPP
     - Source: include/utf8.h and include/utf8/ vendored in librime 1.17.0
     - License: Boost Software License 1.0; Copyright 2006 Nemanja Trifunovic
     - Role: UTF-8 iteration inside librime (header only).
     - Full text: boost-1.89.0-LICENSE_1_0.txt (same license)
 
-19. rime-kagiroi (Japanese input scheme)
+18. rime-kagiroi (Japanese input scheme)
     - Upstream: https://github.com/rimeinn/rime-kagiroi
     - Pinned: commit 808a195415e6d7bd3a41b1747039d8459bfde207
     - License: GPL-3.0; full text: GPL-3.0.txt (also the repository root
       LICENSE).
     - Role: Japanese scheme with its Lua components in optional imported
       packages. The package carries the Mozc-derived dictionaries and
-      connection data of component 20; it also carries default.yaml,
+      connection data of component 19; it also carries default.yaml,
       key_bindings.yaml and punctuation.yaml derived from rime-prelude
-      (component 15, LGPL-3.0). The kagiroi.nico dictionary is not part of the
+      (component 14, LGPL-3.0). The kagiroi.nico dictionary is not part of the
       package.
 
-20. Mozc dictionary data
+19. Mozc dictionary data
     - Upstream: https://github.com/google/mozc
     - Pinned: commit 006ed69bf545548a8a3596b13f58cb22cf3d8a2f (dictionary
       data under src/data/dictionary_oss)
@@ -211,7 +203,7 @@ data is not bundled with the app.
       (kagiroi_kanji.dict.yaml, kagiroi_symbols.dict.yaml,
       kagiroi_matrix.dict.yaml); not bundled with the app.
 
-21. QuickJS-ng 0.18.0 (script engine)
+20. QuickJS-ng 0.18.0 (script engine)
     - Upstream: https://github.com/quickjs-ng/quickjs
     - Pinned: tag v0.18.0; source archive sha256
       28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd
@@ -226,8 +218,8 @@ Distribution note
 -----------------
 The engine components above are merged into a single static library
 (librime, glog, LevelDB, marisa-trie, OpenCC, RapidJSON, darts-clone,
-yaml-cpp, Boost.Regex, librime-lua, Lua, librime-octagram, librime-predict,
-and the project's C bridge). The script engine named in component 21 is built
+yaml-cpp, Boost.Regex, librime-lua, Lua, librime-octagram, and the project's
+C bridge). The script engine named in component 20 is built
 as its own static library and linked into the script bridge, not into the Rime
 engine library. The final binary only contains the object files the linker
 pulls in; these notices list the linked components and bundled data.

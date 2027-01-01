@@ -46,6 +46,7 @@
 - 设置搜索可以找到「语音输入」「输入方案」和「脚本」。
 - 「快捷内容」里的常用语可以用拼音或首字母搜索。
 - 移除「在网页上编辑外观」。
+- 不再支持输入方案自带的联想词库（predict.db）；这类方案仍可导入和打字，只是上屏后不再联想。
 
 ### 修复
 
@@ -114,6 +115,7 @@
 - Settings search finds Voice input, Input Schemes and Scripts.
 - Search phrases in Quick Content by pinyin or initials.
 - Removed the web appearance editor.
+- Prediction databases that come with a scheme (predict.db) are no longer supported. Such schemes still import and type, without predictions after a commit.
 
 ### Fixed
 

@@ -260,11 +260,6 @@ struct SchemePackageImportView: View {
                                     label: String(localized: "语法模型"),
                                     value: String(localized: "\(grams) 个"))
                             }
-                            if workspace.snapshot.fileResources.keys.contains(where: Prediction.isDatabasePath) {
-                                LabeledRow(
-                                    label: String(localized: "联想词库"),
-                                    value: String(localized: "已安装"))
-                            }
                         }
                     }
                 }

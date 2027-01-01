@@ -301,8 +301,8 @@ public extension CompactSchemaAdapter {
         // Never inherit the source's typo-correction switch on merged/numeric keys.
         if translator[TypoCorrection.configLeaf] != nil { translator[TypoCorrection.configLeaf] = false }
         Self.addExactTokenPreedit(fold.exactTokenPreedit, to: &translator)
-        // Post-commit prediction (predictor / predict_translator and their config) is inherited
-        // as is: it keys on commits, not on the spelling, so compact input predicts the same.
+        // Post-commit prediction components and their config are inherited as they are: they key on
+        // commits, not on the spelling, so compact input predicts the same.
         root[producer.namespace] = translator
 
         var algebra = root["speller"].flatMap { ($0 as? [String: Any])?["algebra"] as? [String] } ?? []
