@@ -541,54 +541,36 @@ struct AlternateCharacterKey: UIViewRepresentable {
             alternateHint.text = hints.corner
             // Hint policy: every hint is one line (`KeyHintLayoutPolicy`).
             alternateHint.font = .systemFont(ofSize: phoneKey ? 11 : 9)
-            accessibilityLabel = cap.title
+            let ax = AlternateCharacterKeyAccessibility.resolve(
+                cap: cap, alternates: alternates, letterGroup: letterGroup, letterSwipe: self.letterSwipe,
+                holdsCursor: holdsCursor, slidesFreely: slidesFreely,
+                requiresExplicitAlternateSelection: requiresExplicitAlternateSelection,
+                layoutPicker: layoutPicker, accessibilityHintOverride: accessibilityHintOverride,
+                otherPackageName: \.otherPackageName)
+            accessibilityLabel = ax.label
             accessibilityValue = cap.subtitle
-            accessibilityHint =
-                accessibilityHintOverride
-                ?? (alternates.isEmpty ? nil : String(localized: "长按并滑动选择副键，也可使用辅助功能操作"))
-            let adjustsCursor = holdsCursor || slidesFreely
-            accessibilityTraits = adjustsCursor ? [.keyboardKey, .adjustable] : .keyboardKey
-            if holdsCursor, accessibilityHintOverride == nil {
-                accessibilityHint =
-                    alternates.isEmpty
-                    ? String(localized: "长按后左右滑动移动光标") : String(localized: "长按后左右滑动移动光标，上滑选择其他选项。")
-            }
+            accessibilityTraits = ax.isAdjustable ? [.keyboardKey, .adjustable] : .keyboardKey
+            accessibilityHint = ax.hint
             if letterGroup.count > 1 {
-                accessibilityLabel = letterGroup.joined(separator: " ")
                 let described = zip(letterGroup, groupHints).compactMap { letter, hint in
                     hint.map { InterfacePunctuation.labeled(letter, $0) }
                 }
                 accessibilityValue = described.isEmpty ? nil : InterfacePunctuation.clauses(described)
-                if !self.letterSwipe.isEmpty, alternates.isEmpty, accessibilityHintOverride == nil {
-                    accessibilityHint = String(localized: "向左或向右滑动可输入对应的字母，也可使用辅助功能操作")
-                }
             }
-            if layoutPicker {
-                // The spoken name comes from the owner: every caller passes the label table's value
-                // for this key's real action (toggle the language or return to letters), and that
-                // name follows the scheme's input language. Guessing it from the visible face here
-                // announced Chinese for Japanese schemes, and treated one wording as the action.
-                // Final assignment: the long-press list contains the added keyboards and, at the end, More tools.
-                accessibilityHint =
-                    alternates.isEmpty
-                    ? UserTerminology.userKeyboardSwitcherEmpty
-                    : String(localized: "长按滑选已添加的键盘或更多工具，按住列表边缘滚动；也可使用辅助功能操作")
-            }
-            accessibilityCustomActions = (self.letterSwipe + alternates).map { alternate in
-                let actionName: String
-                if requiresExplicitAlternateSelection {
-                    actionName = String(localized: "设为快捷符号：\(alternate.title)")
-                } else if layoutPicker, let package = alternate.otherPackageName {
-                    actionName = String(localized: "切换到「\(package)」的「\(alternate.title)」")
-                } else if layoutPicker {
-                    actionName = String(localized: "切换键盘：\(alternate.title)")
-                } else {
-                    actionName = String(localized: "输入 \(alternate.title)")
-                }
-                return UIAccessibilityCustomAction(name: actionName) { [weak self] _ in
-                    guard let self, self.isEnabled else { return false }
-                    self.onSelect?(alternate)
-                    return true
+            accessibilityCustomActions = ax.actions.map { action in
+                switch action {
+                case .select(let name, let alternate):
+                    return UIAccessibilityCustomAction(name: name) { [weak self] _ in
+                        guard let self, self.isEnabled else { return false }
+                        self.onSelect?(alternate)
+                        return true
+                    }
+                case .moveCursor(let name, let step):
+                    return UIAccessibilityCustomAction(name: name) { [weak self] _ in
+                        guard let self, self.isEnabled, let moveCursor = self.moveCursor else { return false }
+                        moveCursor(step)
+                        return true
+                    }
                 }
             }
             updateAppearance(in: bounds)
@@ -1598,5 +1580,83 @@ private extension KeyAction {
         case .code(_), .literal(_), .letterVariant(_): return true
         default: return false
         }
+    }
+}
+
+/// Pure VoiceOver presentation for `AlternateCharacterKey`: spoken label, `.adjustable` trait
+/// gating, VoiceOver-accurate hint, and ordered custom actions.
+struct AlternateCharacterKeyAccessibility: Equatable {
+    enum Action: Equatable {
+        case select(name: String, cap: KeyCap)
+        case moveCursor(name: String, step: Int)
+    }
+
+    let label: String
+    let hint: String?
+    let isAdjustable: Bool
+    let actions: [Action]
+
+    static func resolve(
+        cap: KeyCap,
+        alternates: [KeyCap],
+        letterGroup: [String] = [],
+        letterSwipe: [KeyCap] = [],
+        holdsCursor: Bool = false,
+        slidesFreely: Bool = false,
+        requiresExplicitAlternateSelection: Bool = false,
+        layoutPicker: Bool = false,
+        accessibilityHintOverride: String? = nil,
+        otherPackageName: (KeyCap) -> String? = { _ in nil }
+    ) -> Self {
+        let label = letterGroup.count > 1 ? letterGroup.joined(separator: " ") : (cap.accessibilityLabel ?? cap.title)
+        let selectable = letterSwipe + alternates
+        let adjustsCursor = holdsCursor || slidesFreely
+        let isAdjustable = adjustsCursor && selectable.isEmpty
+
+        let hint: String?
+        if layoutPicker {
+            // The spoken name comes from the owner: every caller passes the label table's value
+            // for this key's real action (toggle the language or return to letters), and that
+            // name follows the scheme's input language. Guessing it from the visible face here
+            // announced Chinese for Japanese schemes, and treated one wording as the action.
+            // Final assignment: the long-press list contains the added keyboards and, at the end, More tools.
+            hint =
+                alternates.isEmpty
+                ? UserTerminology.userKeyboardSwitcherEmpty
+                : String(localized: "长按滑选已添加的键盘或更多工具，按住列表边缘滚动；也可使用辅助功能操作")
+        } else if let accessibilityHintOverride {
+            hint = accessibilityHintOverride
+        } else if isAdjustable {
+            hint = String(localized: "上下轻扫移动光标")
+        } else if adjustsCursor {
+            hint = String(localized: "使用辅助功能操作移动光标或选择其他选项")
+        } else if letterGroup.count > 1, !letterSwipe.isEmpty, alternates.isEmpty {
+            hint = String(localized: "向左或向右滑动可输入对应的字母，也可使用辅助功能操作")
+        } else if !alternates.isEmpty {
+            hint = String(localized: "长按并滑动选择副键，也可使用辅助功能操作")
+        } else {
+            hint = nil
+        }
+
+        var actions: [Action] = selectable.map { alternate in
+            let actionName: String
+            if let explicitName = alternate.accessibilityActionName, !explicitName.isEmpty {
+                actionName = explicitName
+            } else if requiresExplicitAlternateSelection {
+                actionName = String(localized: "设为快捷符号：\(alternate.title)")
+            } else if layoutPicker, let package = otherPackageName(alternate) {
+                actionName = String(localized: "切换到「\(package)」的「\(alternate.title)」")
+            } else if layoutPicker {
+                actionName = String(localized: "切换键盘：\(alternate.title)")
+            } else {
+                actionName = String(localized: "输入 \(alternate.title)")
+            }
+            return .select(name: actionName, cap: alternate)
+        }
+        if adjustsCursor, !selectable.isEmpty {
+            actions.append(.moveCursor(name: String(localized: "向右移动光标"), step: 1))
+            actions.append(.moveCursor(name: String(localized: "向左移动光标"), step: -1))
+        }
+        return Self(label: label, hint: hint, isAdjustable: isAdjustable, actions: actions)
     }
 }

@@ -306,16 +306,22 @@ public struct KeyCap: Identifiable, Equatable, Sendable {
     public let subtitle: String?  // secondary label (small text, e.g. shuangpin final hint, 9-key letters)
     public let action: KeyAction
     public let width: Int  // relative width unit (1 = regular key)
+    public let accessibilityLabel: String?
+    public let accessibilityActionName: String?
 
     public init(
         id: String, title: String, subtitle: String? = nil,
-        action: KeyAction, width: Int = 1
+        action: KeyAction, width: Int = 1,
+        accessibilityLabel: String? = nil,
+        accessibilityActionName: String? = nil
     ) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
         self.action = action
         self.width = width
+        self.accessibilityLabel = accessibilityLabel
+        self.accessibilityActionName = accessibilityActionName
     }
 }
 
