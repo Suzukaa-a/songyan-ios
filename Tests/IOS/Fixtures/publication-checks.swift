@@ -35,6 +35,19 @@ func publicationChecks(_ base: URL) throws {
     let second = PublishedKeyboard(schemaID: "double_pinyin_flypy", layout: .qwerty26)
     let kbs = [first, second]
 
+    // Only the version librime wrote into the build decides whether this app's engine opens it.
+    let engineBuild = base.appendingPathComponent("engine-build")
+    try fm.createDirectory(at: engineBuild, withIntermediateDirectories: true)
+    check(!KeyboardRecipeStore.builtByCurrentEngine(engineBuild), "a missing build is not current")
+    for (version, isCurrent) in [("2.0.0", true), ("1.17.0", false), ("2.0.01", false)] {
+        try Data("__build_info:\n  rime_version: \(version)\nschema_list:\n  - schema: a\n".utf8)
+            .write(to: engineBuild.appendingPathComponent("default.yaml"))
+        check(
+            KeyboardRecipeStore.builtByCurrentEngine(engineBuild) == isCurrent,
+            "a build by \(version) on engine 2.0.0")
+    }
+    check(!KeyboardRecipeStore.builtByCurrentEngine(build), "a build without a version is not current")
+
     // Publish a real multi-item publication (two 26-key keyboards need no adapter).
     try KeyboardRecipeStore.publish(
         resources: resources, compiledBuild: build, revision: "multi",

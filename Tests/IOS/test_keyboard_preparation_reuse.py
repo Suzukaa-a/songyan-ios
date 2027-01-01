@@ -23,6 +23,10 @@ struct SchemePackageDeclaration: Decodable {
     let bindings: [Binding]
 }
 enum CompactSchemaAdapter { static let displayGeneratorVersion = 6 }
+enum KeyboardRecipeStore {
+    nonisolated(unsafe) static var engineIsCurrent = true
+    static func builtByCurrentEngine(_ build: URL) -> Bool { engineIsCurrent }
+}
 enum CompactAdapterDeployment {
     static let generatorVersionFileName = "keyboard-adapter-generator.txt"
 // METHODS
@@ -57,6 +61,9 @@ enum CompactAdapterDeployment {
         precondition(CompactAdapterDeployment.generatorIsCurrent(build: build), "The current stamp is up to date")
         try Data("schema: custom".utf8).write(to: build.appendingPathComponent("custom.schema.yaml"))
         precondition(try reusable([native]), "Native keyboard must skip full reinstall")
+        KeyboardRecipeStore.engineIsCurrent = false
+        precondition(try !reusable([native]), "Another engine's build must be deployed again")
+        KeyboardRecipeStore.engineIsCurrent = true
         precondition(try !reusable([compact]), "New compact keyboard must generate")
         precondition(try !reusable([PublishedKeyboard(schemaID: "absent", layout: .qwerty26)]))
         let record = KeyboardResourceSet.EncodingAdapter(sourceSchemaID: "custom", schemaID: "custom_t9", layout: .phone9)
@@ -117,6 +124,17 @@ enum CompactAdapterDeployment {
         precondition(!rebuild(true, [native]), "26-key keyboards have no adapters to rebuild")
         try Data("6".utf8).write(to: published.appendingPathComponent("keyboard-adapter-generator.txt"))
         precondition(!rebuild(true, [compact]), "A current published build needs nothing")
+        KeyboardRecipeStore.engineIsCurrent = false
+        precondition(rebuild(true, [native]), "Another engine's build must be republished, whatever its keyboards")
+        precondition(!rebuild(false, [native]), "A stopped scheme waits until it is used again")
+
+        var attempts = CompactAdapterDeployment.RebuildAttempts()
+        precondition(attempts.allows("g1"))
+        attempts.record("g1", succeeded: false)
+        precondition(!attempts.allows("g1"), "Opening the app again must not repeat a failed deployment")
+        precondition(attempts.allows("g2"), "Another source or publication gets its own try")
+        attempts.reset()
+        precondition(attempts.allows("g1"), "Retry tries again")
         print("preparation reuse behavior passed")
     }
 }

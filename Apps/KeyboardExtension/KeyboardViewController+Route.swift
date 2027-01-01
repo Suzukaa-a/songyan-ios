@@ -263,6 +263,8 @@ extension KeyboardViewController {
         enum Outcome: Sendable {
             case resource(KeyboardResourceSet)
             case unconfigured
+            /// Compiled by the app before its update; only the host app compiles it again.
+            case outdatedBuild
             case failed(category: String, code: Int, userMessage: String)
         }
         var outcome: Outcome
@@ -297,6 +299,11 @@ extension KeyboardViewController {
         do {
             let snapshot = try KeyboardRecipeStore.snapshot(selection: selection, selectedOnly: true)
             if let snapshot {
+                guard KeyboardRecipeStore.builtByCurrentEngine(snapshot.build) else {
+                    return ResolvedRoute(
+                        outcome: .outdatedBuild, key: "builtin", reason: reason, notice: nil,
+                        schemeName: ProductionInputAvailability.runtimeUnconfiguredSchemeName)
+                }
                 guard
                     let user = RimePaths.recipeUserDirectory(
                         kind: snapshot.activation.kind,
@@ -434,6 +441,14 @@ extension KeyboardViewController {
             desired = resource
         case .unconfigured:
             desired = nil
+        case .outdatedBuild:
+            let message = String(localized: "打开一次「松烟」，就能继续用这个输入方案。")
+            route.message = message
+            route.notice = message
+            route.recovery = .openHostApp
+            session.controller?.awaitsOtherPackage = false
+            session.start()
+            return
         case .failed(let category, let code, let userMessage):
             Self.diagnosticLogger.error(
                 """

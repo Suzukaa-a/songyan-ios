@@ -54,7 +54,7 @@ enum CompactAdapterDeployment {
     ) throws -> Bool {
         let build = userDataURL.appendingPathComponent("build")
         let tasks = PublishedKeyboard.companionTasks(for: requested, folds: folds)
-        guard generatorIsCurrent(build: build),
+        guard KeyboardRecipeStore.builtByCurrentEngine(build), generatorIsCurrent(build: build),
             Set(try registeredRequests(build: build).map(\.key)) == Set(tasks.map(\.key))
         else { return false }
         return requested.allSatisfy { keyboard in
@@ -311,13 +311,26 @@ enum CompactAdapterDeployment {
         return (native, tasks.filter { $0 != native })
     }
 
-    /// Whether the launch-time rebuild applies: an enabled publication with compact keyboards
-    /// whose published build predates the current generator. The published copy is checked, not
-    /// the installed one, so a publication that failed after preparation is retried next launch.
+    /// Whether the launch-time rebuild applies: an enabled publication compiled by another engine
+    /// version, or one with compact keyboards whose published build predates the current generator.
+    /// The published copy is checked, not the installed one, so a publication that failed after
+    /// preparation is retried.
     static func publicationNeedsRebuild(enabled: Bool, keyboards: [PublishedKeyboard], publishedBuild: URL)
         -> Bool
     {
-        enabled && keyboards.contains(where: \.needsGeneratedAdapter) && !generatorIsCurrent(build: publishedBuild)
+        enabled
+            && (!KeyboardRecipeStore.builtByCurrentEngine(publishedBuild)
+                || keyboards.contains(where: \.needsGeneratedAdapter) && !generatorIsCurrent(build: publishedBuild))
+    }
+
+    /// The source the app failed to deploy again by itself. Opening the app over and over does not
+    /// repeat a long deployment that fails: the next launch or 「重试」 does.
+    struct RebuildAttempts {
+        private var failed: String?
+
+        func allows(_ source: String) -> Bool { failed != source }
+        mutating func record(_ source: String, succeeded: Bool) { failed = succeeded ? nil : source }
+        mutating func reset() { failed = nil }
     }
 
     /// Whether a requested combination (input method × layout) is satisfied by THIS

@@ -128,38 +128,70 @@ extension SchemeImportCenter {
     }
 
     private static var outdatedAdapterRebuild: Task<Void, Never>?
+    private static var outdatedAdapterRebuildEnded = false
 
-    /// Keyboards saved before the current adapter generator keep their old adapters until they are
-    /// regenerated, so once per launch the source in use is regenerated and republished when its
-    /// published build carries an older generator. Silent unless it fails. Returns the launch's single run so
-    /// other automatic changes can wait for it instead of contending for the installer.
+    /// The keyboard opens only builds of its own engine version, and keyboards saved before the
+    /// current adapter generator keep their old adapters until they are regenerated. So each time
+    /// the app is opened, the source in use is deployed again and republished if its published
+    /// build is older. Silent unless it fails. Returns the single run for this opening so other
+    /// automatic changes can wait for it instead of contending for the installer.
     func rebuildOutdatedAdapters() -> Task<Void, Never> {
         if let run = Self.outdatedAdapterRebuild { return run }
-        let run = Task { await rebuildAdaptersIfOutdated() }
+        Self.outdatedAdapterRebuildEnded = false
+        let run = Task {
+            if await rebuildAdaptersIfOutdated() {
+                Self.outdatedAdapterRebuildEnded = true
+            } else {
+                Self.outdatedAdapterRebuild = nil
+            }
+        }
         Self.outdatedAdapterRebuild = run
         return run
     }
 
-    private func rebuildAdaptersIfOutdated() async {
-        guard !busy else { return }
+    /// The app was opened again: the keyboard may have switched to another source meanwhile.
+    func recheckOutdatedAdapters() {
+        if Self.outdatedAdapterRebuildEnded { Self.outdatedAdapterRebuild = nil }
+    }
+
+    func retryFailedRebuild() {
+        rebuildAttempts.reset()
+        rebuildFailure = nil
+        recheckOutdatedAdapters()
+    }
+
+    /// Returns false when another operation was running, so nothing was checked.
+    private func rebuildAdaptersIfOutdated() async -> Bool {
+        guard !busy else { return false }
         busy = true
         defer { busy = false }
-        guard let shared = try? await loadSharedActivation(), shared.kind == .userScheme,
-            let packageID = shared.packageID,
+        let activation = try? await loadSharedActivation()
+        if let activation, activation.recipeEnabled, !rebuildAttempts.allows(activation.generation) { return true }
+        rebuildFailure = nil
+        guard let shared = activation, shared.kind == .userScheme, let packageID = shared.packageID,
             let active = try? await activeRecipe(packageID: packageID),
-            // A pending update the user has not chosen is never applied silently.
-            shared.revision == active.installation.revision,
-            (try? await KeyboardResourceReadQueue.async({
-                let published = try KeyboardRecipeStore.snapshot(for: shared, root: KeyboardRecipeStore.root())
-                return CompactAdapterDeployment.publicationNeedsRebuild(
-                    enabled: shared.recipeEnabled, keyboards: shared.keyboards, publishedBuild: published.build)
-            })) == true
-        else { return }
+            let published = try? await KeyboardResourceReadQueue.async({
+                let build = try KeyboardRecipeStore.snapshot(for: shared, root: KeyboardRecipeStore.root()).build
+                return (
+                    outdated: CompactAdapterDeployment.publicationNeedsRebuild(
+                        enabled: shared.recipeEnabled, keyboards: shared.keyboards, publishedBuild: build),
+                    opens: KeyboardRecipeStore.builtByCurrentEngine(build)
+                )
+            }), published.outdated,
+            // A pending update the user has not chosen is never applied silently, except when the
+            // version in use no longer opens: only the installed one can be deployed.
+            shared.revision == active.installation.revision || !published.opens
+        else { return true }
+        func failed(_ state: OperationFailureState, _ failure: Error) {
+            fail(state, failure)
+            rebuildFailure = error
+            rebuildAttempts.record(shared.generation, succeeded: false)
+        }
         do {
             try await prepareCompactKeyboards(packageID: packageID, requested: shared.keyboards, announce: false)
         } catch {
-            fail(.nothingCommitted, error)
-            return
+            failed(.nothingCommitted, error)
+            return true
         }
         do {
             // Keep whatever the user selected meanwhile, e.g. from the keyboard itself.
@@ -168,8 +200,9 @@ extension SchemeImportCenter {
                 prepare: false, added: nil, baseline: .publication(shared), preservingSelection: true)
             HostLog.append("rebuilt keyboard adapters for generator \(CompactSchemaAdapter.displayGeneratorVersion)")
         } catch {
-            fail(.installedNotApplied, error)
+            failed(.installedNotApplied, error)
         }
+        return true
     }
 
     /// How applying the 「Rime 配置」 folder ended.
@@ -490,10 +523,16 @@ extension SchemeImportCenter {
         refused: RefusedKeyboards? = nil
     ) async throws {
         var plan = (roster: requested, selection: requestedSelection)
-        if prepare {
+        let installed = try await activeRecipe(packageID: packageID)
+        let opens = try await KeyboardResourceReadQueue.async {
+            KeyboardRecipeStore.builtByCurrentEngine(installed.userDataURL.appendingPathComponent("build"))
+        }
+        // A scheme installed before an app update is deployed again when it is switched to.
+        if prepare || !opens {
             try await prepareCompactKeyboards(
                 packageID: packageID, requested: requested,
-                packageName: installedPackages.first { $0.id == packageID }?.name, refused: refused)
+                packageName: installedPackages.first { $0.id == packageID }?.name, announce: prepare,
+                refused: refused)
             if let dropped = refused?.keyboards, !dropped.isEmpty {
                 guard
                     let kept = PublishedKeyboard.withoutRefused(

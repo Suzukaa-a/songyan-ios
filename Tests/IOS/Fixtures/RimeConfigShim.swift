@@ -1,7 +1,7 @@
 // Test-only double for the librime config C API. The real `rime_get_api` lives in the
 // RimeKit XCFramework (iOS-only), so the offline state-machine probe implements the few
-// `config_*` entry points the store's `resolvedSchemas`/`deployedSchemas` use. This is a
-// fixture, not a copy of any production implementation.
+// entry points the store's `resolvedSchemas`/`deployedSchemas` and `builtByCurrentEngine` use.
+// This is a fixture, not a copy of any production implementation.
 final class RimeConfigBox {
     var list: [String] = []  // schema_list order
     var values: [String: String] = [:]  // flattened key -> value
@@ -12,6 +12,9 @@ struct RimeConfig {
 }
 
 struct RimeApi {
+    static let version = strdup("2.0.0")!
+
+    let get_version: () -> UnsafePointer<CChar>?
     let config_close: (inout RimeConfig) -> Bool
     let config_load_string: (inout RimeConfig, UnsafePointer<CChar>) -> Int32
     let config_list_size: (inout RimeConfig, UnsafePointer<CChar>) -> Int32
@@ -55,6 +58,7 @@ private let _rbRimeApi: UnsafeMutablePointer<RimeApi> = {
     let pointer = UnsafeMutablePointer<RimeApi>.allocate(capacity: 1)
     pointer.initialize(
         to: RimeApi(
+            get_version: { UnsafePointer(RimeApi.version) },
             config_close: { config in
                 config.box = nil
                 return true

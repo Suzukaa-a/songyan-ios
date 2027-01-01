@@ -51,6 +51,9 @@ final class DictionaryImportCenter: ObservableObject {
     @Published private(set) var installed: ActiveRecipe?
     @Published private(set) var installedSummary: Summary?
     @Published private(set) var selectionRevision = UUID()
+    /// Why the imported dictionary could not be deployed again after an app update.
+    @Published private(set) var rebuildFailure: String?
+    private var rebuildAttempts = CompactAdapterDeployment.RebuildAttempts()
     private let manager: RecipePackageManager
     private let downloads: Downloads
     private var root: ScopedSource?
@@ -197,19 +200,26 @@ final class DictionaryImportCenter: ObservableObject {
     }
 
     /// Imported dictionaries carry generated 14/18/9-key adapters too. An installation built by
-    /// an older generator is redeployed, and the publication in use is republished while its copy
-    /// is older, so a failed republish is retried on the next refresh. Silent unless it fails.
+    /// another engine version or an older generator is redeployed, and the publication in use is
+    /// republished while its copy is older, so a failed republish is tried again at the next launch
+    /// or with 「重试」. Silent unless it fails.
     func rebuildOutdatedAdapters() async {
         guard !busy else { return }
         busy = true
         defer { busy = false }
+        var source: String?
         do {
-            guard let active = try await manager.activeInstallation() else { return }
+            guard let active = try await manager.activeInstallation(),
+                rebuildAttempts.allows(active.installation.revision)
+            else { return }
+            source = active.installation.revision
+            rebuildFailure = nil
             let build = active.userDataURL.appendingPathComponent("build")
             let resources = active.resourceURL
             let (installedCurrent, summary) = try await KeyboardResourceReadQueue.async {
                 (
-                    CompactAdapterDeployment.generatorIsCurrent(build: build),
+                    KeyboardRecipeStore.builtByCurrentEngine(build)
+                        && CompactAdapterDeployment.generatorIsCurrent(build: build),
                     try Data(contentsOf: resources.appendingPathComponent("host-import-summary.json"))
                 )
             }
@@ -234,7 +244,8 @@ final class DictionaryImportCenter: ObservableObject {
                 shared.revision == current.installation.revision,
                 try await KeyboardResourceReadQueue.async({
                     let published = try KeyboardRecipeStore.snapshot(for: shared, root: KeyboardRecipeStore.root())
-                    return !CompactAdapterDeployment.generatorIsCurrent(build: published.build)
+                    return !KeyboardRecipeStore.builtByCurrentEngine(published.build)
+                        || !CompactAdapterDeployment.generatorIsCurrent(build: published.build)
                 })
             else { return }
             try await EngineOpQueue.async {
@@ -246,7 +257,17 @@ final class DictionaryImportCenter: ObservableObject {
                     preservingSelection: true, baseline: .publication(shared))
             }
             selectionRevision = UUID()
-        } catch { report(error) }
+        } catch {
+            report(error)
+            guard let source else { return }
+            rebuildFailure = self.error
+            rebuildAttempts.record(source, succeeded: false)
+        }
+    }
+
+    func retryFailedRebuild() {
+        rebuildAttempts.reset()
+        rebuildFailure = nil
     }
 
     func refresh() async {

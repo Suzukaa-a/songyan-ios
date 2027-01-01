@@ -41,6 +41,7 @@
 - 自定义布局只要有完整的 26 个字母，就能显示双拼提示。
 - 9 键左侧的常用标点增加到四个。
 - 从 GitHub 下载输入方案更快。
+- 更新 App 后打开一次「松烟」，正在使用的输入方案会自动更新；在这之前，键盘会提示你打开。
 - 英文模式查找拼写建议时，不再拖慢后面的按键。
 - 输入网址时，空格旁边有「.」和「/」。
 - 设置搜索可以找到「语音输入」「输入方案」和「脚本」。
@@ -110,6 +111,7 @@
 - Any custom layout with all 26 letters can show double pinyin hints.
 - The 9-key side column now shows four common punctuation marks.
 - Input schemes download faster from GitHub.
+- After updating the app, open Songyan once and the input scheme in use updates by itself; until then the keyboard asks you to open it.
 - Looking up spelling suggestions in English mode no longer delays the next key.
 - Web address fields have "." and "/" beside the space bar.
 - Settings search finds Voice input, Input Schemes and Scripts.

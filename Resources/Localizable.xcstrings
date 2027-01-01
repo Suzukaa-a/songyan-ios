@@ -47985,6 +47985,34 @@
         }
       }
     },
+    "输入方案未能更新": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力パックを更新できませんでした"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入方案未能更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入方案未能更新"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input scheme was not updated"
+          }
+        }
+      }
+    },
     "输入方案来源信息不完整，无法保存已添加的键盘": {
       "localizations": {
         "ja": {
@@ -55320,6 +55348,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Use accessibility actions to move the cursor or choose other options"
+          }
+        }
+      }
+    },
+    "打开一次「松烟」，就能继续用这个输入方案。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「松煙」アプリを一度開くと、この入力パックを引き続き使えます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开一次「松烟」，就能继续用这个输入方案。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟一次「松煙」，就能繼續用這個輸入方案。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Songyan once to keep using this input scheme."
           }
         }
       }

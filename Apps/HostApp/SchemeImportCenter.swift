@@ -125,6 +125,9 @@ final class SchemeImportCenter: ObservableObject {
     @Published var failureState: OperationFailureState?
     @Published var message: String?
     @Published var selectionRevision = UUID()
+    /// Why the source in use could not be deployed again after an app update.
+    @Published var rebuildFailure: String?
+    var rebuildAttempts = CompactAdapterDeployment.RebuildAttempts()
     // Recipe configuration state.
     @Published var acquiredSources: [AcquiredRimeSource] = []
     @Published var sourceTarget = ""

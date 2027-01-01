@@ -41,6 +41,19 @@ struct MainTabView: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
+                } else if let failure = schemeImports.rebuildFailure ?? imports.rebuildFailure {
+                    Section {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(String(localized: "输入方案未能更新"))
+                            Text(failure).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                        Button(String(localized: "重试")) {
+                            schemeImports.retryFailedRebuild()
+                            imports.retryFailedRebuild()
+                            refreshTick &+= 1
+                        }
+                    }
                 }
                 // Mirrors the Android home: what you type with first, then what feeds it. Settings
                 // a new user looks for (sound, correction, height) sit here, not behind the gear.
@@ -168,7 +181,7 @@ struct MainTabView: View {
                 // On launch / foreground, converge a previously interrupted deletion (removes leftover trash inside the lease).
                 await schemeImports.recoverInterruptedDeletions()
                 // Typo correction is on by default: converge once for the source in use (one automatic attempt per publish revision),
-                // after keyboards saved by an older adapter generator are rebuilt (once per launch).
+                // after a source built by an older engine or adapter generator is rebuilt (once per opening).
                 // The built-in scheme is installed first so the adapter rebuild sees its current version.
                 let builtin = schemeImports.installBuiltinPackage()
                 TypoCorrectionCenter.shared.scheduleReconcile(
@@ -185,7 +198,9 @@ struct MainTabView: View {
                 }
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { refreshTick &+= 1 }
+                guard phase == .active else { return }
+                schemeImports.recheckOutdatedAdapters()
+                refreshTick &+= 1
             }
             .onChange(of: center.applicationPhase) { _, _ in refreshTick &+= 1 }
             .onChange(of: imports.selectionRevision) { _, _ in refreshTick &+= 1 }

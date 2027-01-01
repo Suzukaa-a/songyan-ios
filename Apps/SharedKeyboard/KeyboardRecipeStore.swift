@@ -339,6 +339,20 @@ public enum KeyboardRecipeStore {
         return Snapshot(activation: activation, resources: resources, build: build)
     }
 
+    /// Whether the librime of this app compiled `build`. Another version's build does not open: the
+    /// host app compiles the scheme again after an update.
+    public static func builtByCurrentEngine(_ build: URL) -> Bool {
+        guard let yaml = try? String(contentsOf: build.appendingPathComponent("default.yaml"), encoding: .utf8),
+            let api = rime_get_api(), let version = api.pointee.get_version()
+        else { return false }
+        var config = RimeConfig()
+        defer { _ = api.pointee.config_close(&config) }
+        guard yaml.withCString({ api.pointee.config_load_string(&config, $0) }) != 0,
+            let built = "__build_info/rime_version".withCString({ api.pointee.config_get_cstring(&config, $0) })
+        else { return false }
+        return String(cString: built) == String(cString: version)
+    }
+
     /// Without schema metadata only the deployed default is authoritative, never layout aliases
     /// or the set of compiled dependency files. Nonempty publication metadata stays restrictive.
     static func resolvedSchemas(_ metadata: [KeyboardSchemaDescriptor]?, build: URL) throws
@@ -499,7 +513,8 @@ extension KeyboardRecipeStore {
 
     /// Keeps a switch to `keyboard` of the kept package `rosterKey` that the shared record cannot
     /// take. Switching back to the package the shared record names drops the switch instead. False
-    /// when the switch is not possible (the package is no longer kept, or the keyboard was removed).
+    /// when the switch is not possible (the package is no longer kept, its build predates an app
+    /// update, or the keyboard was removed).
     @discardableResult
     public static func savePrivatePackageSwitch(
         rosterKey: String, keyboard: PublishedKeyboard,
@@ -521,7 +536,7 @@ extension KeyboardRecipeStore {
                 schemaID: keyboard.schemaID, layout: keyboard.layout, board: keyboard.board,
                 defaults: defaults, rootURL: rootURL)
         }
-        guard (try? keptPackageActivation(from: shared, rosterKey: rosterKey, keyboard: keyboard, root: root)) != nil
+        guard privateSwitchTarget(from: shared, rosterKey: rosterKey, keyboard: keyboard, root: root) != nil
         else { return false }
         let record = PrivatePackageSwitch(
             baseGeneration: shared.generation, baseEnabled: shared.recipeEnabled,
@@ -532,6 +547,18 @@ extension KeyboardRecipeStore {
         // A pick inside the package being left no longer means anything.
         clearPrivateSelection(defaults: defaults)
         return true
+    }
+
+    /// The switched record, if its build opens. The host app never learns of a switch kept here, so
+    /// it would not deploy an outdated package again the way it does for the shared record.
+    private static func privateSwitchTarget(
+        from shared: Activation, rosterKey: String, keyboard: PublishedKeyboard, root: URL
+    ) -> Activation? {
+        guard
+            let next = try? keptPackageActivation(from: shared, rosterKey: rosterKey, keyboard: keyboard, root: root),
+            let target = try? snapshot(for: next, root: root), builtByCurrentEngine(target.build)
+        else { return nil }
+        return next
     }
 
     public static func clearPrivatePackageSwitch(defaults: UserDefaults = .standard) {
@@ -549,7 +576,7 @@ extension KeyboardRecipeStore {
             let record = try? JSONDecoder().decode(PrivatePackageSwitch.self, from: stored)
         else { return read }
         guard record.isBased(on: shared),
-            let next = try? keptPackageActivation(
+            let next = privateSwitchTarget(
                 from: shared, rosterKey: record.rosterKey, keyboard: record.keyboard, root: root),
             let rewritten = try? canonicalJSONEncoder().encode(next)
         else {

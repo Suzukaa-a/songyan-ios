@@ -15,8 +15,14 @@ func privatePackageSwitchChecks(_ base: URL) throws {
     for schema in ["rime_ice", "luna_pinyin"] {
         try Data("schema: fixture".utf8).write(to: build.appendingPathComponent("\(schema).schema.yaml"))
     }
-    try Data("schema_list:\n  - schema: rime_ice\n  - schema: luna_pinyin\n".utf8)
+    func writeDefault(engine: String, to build: URL) throws {
+        try Data(
+            "__build_info:\n  rime_version: \(engine)\nschema_list:\n  - schema: rime_ice\n  - schema: luna_pinyin\n"
+                .utf8
+        )
         .write(to: build.appendingPathComponent("default.yaml"))
+    }
+    try writeDefault(engine: "2.0.0", to: build)
     let ice = PublishedKeyboard(schemaID: "rime_ice", layout: .qwerty26)
     let lunaInA = PublishedKeyboard(schemaID: "luna_pinyin", layout: .qwerty26)
     let luna = PublishedKeyboard(schemaID: "luna_pinyin", layout: .qwerty26)
@@ -77,6 +83,21 @@ func privatePackageSwitchChecks(_ base: URL) throws {
     KeyboardRecipeStore.canWriteSharedContainer = false
     check(seen().rosterKey == keyB, "a later host publication wins")
     check(defaults.data(forKey: KeyboardRecipeStore.privatePackageSwitchKey) == nil, "the stale switch is forgotten")
+
+    // The host app cannot see this switch, so a package it has not deployed since an update is not
+    // switched to, and a switch made before the update goes back to the package the host app runs.
+    KeyboardRecipeStore.savePrivatePackageSwitch(rosterKey: keyA, keyboard: ice, defaults: defaults, rootURL: root)
+    check(seen().rosterKey == keyA, "package A is in use")
+    let keptBuild = KeyboardRecipeStore.generationDirectory(
+        root: root, generation: shared().keptGenerations![keyA]!
+    ).appendingPathComponent("resources/build")
+    try writeDefault(engine: "1.17.0", to: keptBuild)
+    check(seen().rosterKey == keyB, "an outdated package A is left")
+    check(
+        !KeyboardRecipeStore.savePrivatePackageSwitch(
+            rosterKey: keyA, keyboard: ice, defaults: defaults, rootURL: root),
+        "an outdated package A is not switched to")
+    try writeDefault(engine: "2.0.0", to: keptBuild)
 
     // With Full Access back, the kept switch and pick become the shared record.
     KeyboardRecipeStore.savePrivatePackageSwitch(rosterKey: keyA, keyboard: ice, defaults: defaults, rootURL: root)
