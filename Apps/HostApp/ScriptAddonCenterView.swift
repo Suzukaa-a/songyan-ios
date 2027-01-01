@@ -20,6 +20,8 @@ struct ScriptAddonCenterView: View {
     /// Set by the guide sheet's add button; staged once the sheet is gone, so the confirm sheet
     /// does not compete with a sheet that is still dismissing.
     @State private var stageExampleAfterGuide = false
+    @State private var copiedGuide = false
+    @State private var copyFeedbackTask: Task<Void, Never>?
 
     var body: some View {
         List {
@@ -71,6 +73,9 @@ struct ScriptAddonCenterView: View {
         .sheet(
             isPresented: $showGuide,
             onDismiss: {
+                copiedGuide = false
+                copyFeedbackTask?.cancel()
+                copyFeedbackTask = nil
                 guard stageExampleAfterGuide else { return }
                 stageExampleAfterGuide = false
                 center.stageMinimalExample()
@@ -112,6 +117,10 @@ struct ScriptAddonCenterView: View {
                 default: break
                 }
             #endif
+        }
+        .onDisappear {
+            copyFeedbackTask?.cancel()
+            copyFeedbackTask = nil
         }
         .confirmationDialog(
             String(localized: "删除脚本？"),
@@ -159,9 +168,11 @@ struct ScriptAddonCenterView: View {
         }
         Section {
             Button {
-                UIPasteboard.general.string = ScriptAddonCenter.aiGuide()
+                copyAIGuide()
             } label: {
-                Label(String(localized: "复制给 AI 的说明"), systemImage: "doc.on.doc")
+                Label(
+                    copiedGuide ? String(localized: "已复制") : String(localized: "复制给 AI 的说明"),
+                    systemImage: copiedGuide ? "checkmark" : "doc.on.doc")
             }
             Menu {
                 addActions
@@ -177,16 +188,22 @@ struct ScriptAddonCenterView: View {
     }
 
     private func addonRow(_ addon: ScriptAddonStore.Addon) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let declarations = try? center.declarations(for: addon.state.id)
+        let title = declarations?.name ?? String(localized: "未命名脚本")
+        let availabilityNote = center.availabilityNote(addon)
+        let needsReconfirmation = center.needsReconfirmation(addon)
+        let summary = availabilityNote != nil ? String(localized: "录音不可用") : declarations?.summary
+
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 NavigationLink {
                     ScriptAddonDetailView(center: center, addon: addon)
                 } label: {
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(title(of: addon))
+                            Text(title)
                                 .foregroundStyle(.primary)
-                            if center.needsReconfirmation(addon) {
+                            if needsReconfirmation {
                                 Label {
                                     Text(String(localized: "脚本要求有变化，需要重新确认"))
                                 } icon: {
@@ -195,11 +212,11 @@ struct ScriptAddonCenterView: View {
                                 .font(.caption)
                                 .foregroundStyle(.orange)
                             }
-                            if let summary = summaryLine(of: addon) {
+                            if let summary {
                                 Text(summary)
                                     .font(.caption)
                                     .foregroundStyle(
-                                        center.availabilityNote(addon) == nil
+                                        availabilityNote == nil
                                             ? Color.secondary : Color.orange)
                             }
                         }
@@ -209,7 +226,7 @@ struct ScriptAddonCenterView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(
-                    String(format: String(localized: "打开 %@ 的详情"), title(of: addon))
+                    String(format: String(localized: "打开 %@ 的详情"), title)
                 )
                 .accessibilityHint(String(localized: "查看它能读取的内容和会连接的网站"))
                 Toggle(
@@ -220,22 +237,22 @@ struct ScriptAddonCenterView: View {
                 )
                 .labelsHidden()
                 .accessibilityLabel(
-                    String(format: String(localized: "启用 %@"), title(of: addon))
+                    String(format: String(localized: "启用 %@"), title)
                 )
                 .accessibilityValue(
-                    center.availabilityNote(addon) != nil
+                    availabilityNote != nil
                         ? String(localized: "不可用")
                         : addon.state.enabled
                             ? String(localized: "已启用") : String(localized: "已停用")
                 )
-                .opacity(center.availabilityNote(addon) == nil ? 1 : 0.35)
-                .disabled(center.availabilityNote(addon) != nil)
+                .opacity(availabilityNote == nil ? 1 : 0.35)
+                .disabled(availabilityNote != nil)
                 .accessibilityHint(
-                    center.availabilityNote(addon) != nil
+                    availabilityNote != nil
                         ? String(localized: "此脚本需要录音，键盘里会标为不可用")
                         : String(localized: "打开或关闭这个脚本"))
             }
-            if center.needsReconfirmation(addon) {
+            if needsReconfirmation {
                 Button(String(localized: "重新确认")) { center.reconfirm(addon: addon) }
                     .font(.footnote)
             }
@@ -260,7 +277,7 @@ struct ScriptAddonCenterView: View {
             Button(String(localized: "设置与密钥")) { settingsTarget = addon }
             Button(String(localized: "检查更新")) { center.checkForUpdate(addon: addon) }
             if let data = center.exportData(addon: addon) {
-                ShareLink(item: scriptFile(data, title: title(of: addon))) {
+                ShareLink(item: scriptFile(data, title: title)) {
                     Text(String(localized: "导出脚本"))
                 }
             }
@@ -270,13 +287,6 @@ struct ScriptAddonCenterView: View {
 
     private func title(of addon: ScriptAddonStore.Addon) -> String {
         (try? center.declarations(for: addon.state.id).name) ?? String(localized: "未命名脚本")
-    }
-
-    private func summaryLine(of addon: ScriptAddonStore.Addon) -> String? {
-        if center.availabilityNote(addon) != nil {
-            return String(localized: "录音不可用")
-        }
-        return (try? center.declarations(for: addon.state.id).summary) ?? nil
     }
 
     private var pasteSheet: some View {
@@ -412,11 +422,30 @@ struct ScriptAddonCenterView: View {
                     Button(String(localized: "完成")) { showGuide = false }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button(String(localized: "复制说明")) {
-                        UIPasteboard.general.string = ScriptAddonCenter.aiGuide()
+                    Button {
+                        copyAIGuide()
+                    } label: {
+                        if copiedGuide {
+                            Label(String(localized: "已复制"), systemImage: "checkmark")
+                                .labelStyle(.titleAndIcon)
+                        } else {
+                            Text(String(localized: "复制说明"))
+                        }
                     }
                 }
             }
+        }
+    }
+
+    private func copyAIGuide() {
+        UIPasteboard.general.string = ScriptAddonCenter.aiGuide()
+        copiedGuide = true
+        UIAccessibility.post(notification: .announcement, argument: String(localized: "已复制"))
+        copyFeedbackTask?.cancel()
+        copyFeedbackTask = Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            copiedGuide = false
         }
     }
 }

@@ -37,7 +37,8 @@ class ScriptAddonUXContractTests(unittest.TestCase):
         self.assertIn("NavigationLink {", view)
         self.assertIn("ScriptAddonDetailView(center: center, addon: addon)", view)
         self.assertIn("String(format: String(localized: \"启用 %@\")", view)
-        self.assertIn(".disabled(center.availabilityNote(addon) != nil)", view)
+        self.assertIn("let availabilityNote = center.availabilityNote(addon)", view)
+        self.assertIn(".disabled(availabilityNote != nil)", view)
         self.assertIn("String(localized: \"重新确认\")", view)
         self.assertIn(".accessibilityValue(", view)
 

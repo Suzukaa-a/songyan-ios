@@ -143,6 +143,31 @@ func settle(_ model: LocalQuickContentModel) async {
         await blank.save(dismiss: { dismissed += 1 })
         precondition(dismissed == 0)
         print("PASS: blank, oversized and long-shortcut drafts cannot be saved and never dismiss")
+
+        // Unsaved-change tracking: new, edited, and reverted drafts report hasChanges accurately.
+        let newDraft = CommonPhraseDraft(phrase: CommonPhrase(text: ""), persist: { _ in nil })
+        precondition(!newDraft.hasChanges, "a new blank draft has no unsaved changes")
+        newDraft.phrase.text = "临时草稿"
+        precondition(newDraft.hasChanges, "typing into a new draft marks it dirty")
+        newDraft.phrase.text = ""
+        precondition(!newDraft.hasChanges, "clearing a new draft back to blank clears hasChanges")
+        newDraft.phrase.shortcut = "cg"
+        precondition(newDraft.hasChanges, "typing a shortcut marks a new draft dirty")
+        newDraft.phrase.shortcut = ""
+        precondition(!newDraft.hasChanges, "clearing the shortcut restores hasChanges to false")
+
+        let existingDraft = CommonPhraseDraft(
+            phrase: CommonPhrase(text: "你好", shortcut: "nh"), persist: { _ in nil })
+        precondition(!existingDraft.hasChanges, "an unmodified existing phrase has no changes")
+        existingDraft.phrase.text = "你好，世界"
+        precondition(existingDraft.hasChanges, "editing text marks an existing draft dirty")
+        existingDraft.phrase.shortcut = "nhsj"
+        precondition(existingDraft.hasChanges, "editing both text and shortcut keeps the draft dirty")
+        existingDraft.phrase.text = "你好"
+        precondition(existingDraft.hasChanges, "reverting only text while shortcut differs stays dirty")
+        existingDraft.phrase.shortcut = "nh"
+        precondition(!existingDraft.hasChanges, "reverting both text and shortcut clears hasChanges")
+        print("PASS: hasChanges tracks new, edited, and reverted drafts accurately")
     }
 }
 '''

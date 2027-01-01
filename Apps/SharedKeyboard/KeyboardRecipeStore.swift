@@ -188,15 +188,23 @@ public enum KeyboardRecipeStore {
         }
     }
 
-    public struct StoreError: LocalizedError {
+    public struct StoreError: LocalizedError, Sendable {
         public let message: String
+        public let needsHostApp: Bool
         public var errorDescription: String? { message }
+
+        public init(message: String, needsHostApp: Bool = false) {
+            self.message = message
+            self.needsHostApp = needsHostApp
+        }
     }
 
     /// Resolves the App Group container and creates the recipe directory. Writers use this; readers use `readRoot()`.
     public static func root() throws -> URL {
         guard let container = sharedContainerURL() else {
-            throw StoreError(message: String(localized: "无法访问共享数据，请在系统设置中开启「允许完全访问」"))
+            throw StoreError(
+                message: String(localized: "无法访问共享数据，请在系统设置中开启「允许完全访问」"),
+                needsHostApp: true)
         }
         let root = container.appendingPathComponent("KeyboardRecipes", isDirectory: true)
         do {
@@ -214,7 +222,9 @@ public enum KeyboardRecipeStore {
     public static func readRoot() throws -> URL {
         if let cached = cachedReadRoot.withLock({ $0 }) { return cached }
         guard let container = sharedContainerURL() else {
-            throw StoreError(message: String(localized: "无法访问共享数据，请在系统设置中开启「允许完全访问」"))
+            throw StoreError(
+                message: String(localized: "无法访问共享数据，请在系统设置中开启「允许完全访问」"),
+                needsHostApp: true)
         }
         let resolved = container.appendingPathComponent("KeyboardRecipes", isDirectory: true)
         cachedReadRoot.withLock { $0 = resolved }

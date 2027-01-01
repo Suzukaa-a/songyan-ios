@@ -312,8 +312,7 @@ public struct KeyboardPanelHost: View {
                 }
             }
             .onAppear { onAppearanceChange?(appearance) }
-            .onChange(of: appearanceSnapshot) { onAppearanceChange?(appearance) }
-            .onChange(of: colorScheme) { onAppearanceChange?(appearance) }
+            .onChange(of: appearance) { _, updated in onAppearanceChange?(updated) }
             .onAppear(perform: reloadStoredLayouts)
             .onAppear(perform: reloadAppearance)
             .onAppear(perform: reloadShuangpinHints)
@@ -894,32 +893,16 @@ public struct KeyboardPanelHost: View {
         let keyColor = appearance.color("key")
         let panelColor = appearance.color("panel")
         return GeometryReader { geo in
-            ZStack(alignment: .top) {
-                Color.black.opacity(0.28)
-                    .overlay {
-                        Text(String(localized: "上下拖动调整键盘高度"))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(textColor)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .background(
-                                Capsule().fill(keyColor.opacity(0.92))
-                            )
-                            .padding(.top, 22)
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    KeyboardToolsDismissButton(
+                        title: String(localized: "取消"),
+                        minHeight: 44,
+                        weight: .regular
+                    ) {
+                        cancelHeightResize()
                     }
-
-                HStack {
-                    Button(String(localized: "恢复默认")) {
-                        applyLiveHeightPercent(KeyboardHeightPreset.defaultPercent)
-                        UIAccessibility.post(
-                            notification: .announcement,
-                            argument: "\(KeyboardHeightPreset.defaultPercent)%")
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(textColor)
-                    .buttonStyle(.plain)
-
-                    Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                     VStack(spacing: 3) {
                         Capsule()
@@ -944,21 +927,65 @@ public struct KeyboardPanelHost: View {
                         }
                     }
 
-                    Spacer()
-
-                    Button(String(localized: "完成")) {
+                    Button {
                         endHeightResize()
+                    } label: {
+                        Text(String(localized: "完成"))
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .fixedSize()
+                            .foregroundStyle(accentText)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(accent))
+                            .padding(.horizontal, 6)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(accentText)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(accent))
                     .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 6)
                 .frame(height: 44)
                 .background(panelColor)
+
+                Color.black.opacity(0.28)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay {
+                        VStack(spacing: 10) {
+                            Text(String(localized: "上下拖动调整键盘高度"))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(textColor)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .background(
+                                    Capsule().fill(keyColor.opacity(0.92))
+                                )
+
+                            if storedHeightPercent != KeyboardHeightPreset.defaultPercent {
+                                Button {
+                                    applyLiveHeightPercent(KeyboardHeightPreset.defaultPercent)
+                                    UIAccessibility.post(
+                                        notification: .announcement,
+                                        argument: "\(KeyboardHeightPreset.defaultPercent)%")
+                                } label: {
+                                    Label(
+                                        String(localized: "恢复默认"),
+                                        systemImage: "arrow.counterclockwise"
+                                    )
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(textColor)
+                                    .padding(.horizontal, 16)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .background(
+                                        Capsule().fill(keyColor.opacity(0.92))
+                                    )
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
             }
             .overlay(
                 Rectangle()

@@ -515,6 +515,310 @@ final class HTTPSResourceReaderTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
     }
 
+    // MARK: - BoundedHTTPSDownloader.downloadBatch
+
+    func testBoundedDownloaderBatchReusesSharedSessionAndBoundsConcurrency() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bounded-batch-shared-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let bodies = (0..<7).map { index in Data(repeating: UInt8(0x30 + index), count: 512) }
+        FixtureTransport.plan = bodies.enumerated().map { index, body in
+            .init(
+                path: "/batch-shared/\(index)", status: 200, declaredLength: body.count,
+                body: body, chunkCount: 2, chunkDelay: 0.04)
+        }
+        let requests = bodies.indices.map { index in
+            BoundedHTTPSDownloader.Request(
+                url: FixtureTransport.url("/batch-shared/\(index)"),
+                destination: directory.appendingPathComponent("archive-\(index).zip"))
+        }
+        let progress = BatchProgressRecorder()
+        let responses = try await BoundedHTTPSDownloader.downloadBatch(
+            requests: requests,
+            maximumTotalBytes: 8192,
+            maxConcurrentTransfers: 3,
+            configuration: FixtureTransport.configuration()
+        ) { total in
+            progress.record(total)
+        }
+
+        XCTAssertEqual(responses.count, requests.count)
+        for (index, response) in responses.enumerated() {
+            let http = try XCTUnwrap(response as? HTTPURLResponse)
+            XCTAssertEqual(http.statusCode, 200)
+            XCTAssertEqual(try Data(contentsOf: requests[index].destination), bodies[index])
+        }
+        XCTAssertEqual(FixtureTransport.transportMarkers.count, requests.count)
+        XCTAssertTrue(
+            FixtureTransport.transportMarkers.allSatisfy { $0 == FixtureTransport.marker },
+            "all batch downloads must flow through the shared session configuration")
+        XCTAssertEqual(
+            Set(FixtureTransport.taskIdentifiers).count, requests.count,
+            "one shared URLSession assigns distinct taskIdentifier values to each transfer")
+        XCTAssertLessThanOrEqual(
+            FixtureTransport.peakActiveTransfers, 3,
+            "peak concurrency must respect maxConcurrentTransfers")
+        XCTAssertGreaterThanOrEqual(
+            FixtureTransport.peakActiveTransfers, 2,
+            "batch transfers should run concurrently rather than serially")
+        let totals = progress.values
+        XCTAssertFalse(totals.isEmpty)
+        XCTAssertTrue(
+            zip(totals, totals.dropFirst()).allSatisfy { $0 <= $1 },
+            "aggregated batch progress must be monotonically non-decreasing: \(totals)")
+        let expectedTotal = Int64(bodies.reduce(0) { $0 + $1.count })
+        XCTAssertTrue(totals.allSatisfy { $0 <= expectedTotal })
+    }
+
+    func testBoundedDownloaderBatchPreservesRequestOrderOnOutOfOrderCompletion() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bounded-batch-order-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let delays: [TimeInterval] = [0.12, 0.09, 0.06, 0.03, 0.005]
+        let bodies = delays.indices.map { index in Data("archive-\(index)".utf8) }
+        FixtureTransport.plan = delays.enumerated().map { index, delay in
+            .init(
+                path: "/batch-order/\(index)", status: 200, declaredLength: bodies[index].count,
+                body: bodies[index], chunkCount: 1, chunkDelay: delay)
+        }
+        let requests = delays.indices.map { index in
+            BoundedHTTPSDownloader.Request(
+                url: FixtureTransport.url("/batch-order/\(index)"),
+                destination: directory.appendingPathComponent("ordered-\(index).zip"))
+        }
+
+        let responses = try await BoundedHTTPSDownloader.downloadBatch(
+            requests: requests,
+            maximumTotalBytes: 4096,
+            maxConcurrentTransfers: 5,
+            configuration: FixtureTransport.configuration())
+
+        XCTAssertEqual(responses.map { $0.url?.path }, delays.indices.map { "/batch-order/\($0)" })
+        for index in delays.indices {
+            XCTAssertEqual(try Data(contentsOf: requests[index].destination), bodies[index])
+        }
+    }
+
+    func testBoundedDownloaderBatchEnforcesCombinedMaximumTotalBytes() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bounded-batch-budget-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let body = Data(repeating: 0x51, count: 600)
+        FixtureTransport.plan = (0..<3).map { index in
+            .init(
+                path: "/batch-budget/\(index)", status: 200, declaredLength: nil,
+                body: body, chunkCount: 6, chunkDelay: 0.005)
+        }
+        let requests = (0..<3).map { index in
+            BoundedHTTPSDownloader.Request(
+                url: FixtureTransport.url("/batch-budget/\(index)"),
+                destination: directory.appendingPathComponent("budget-\(index).zip"))
+        }
+        let progress = BatchProgressRecorder()
+        do {
+            _ = try await BoundedHTTPSDownloader.downloadBatch(
+                requests: requests,
+                maximumTotalBytes: 1000,
+                maxConcurrentTransfers: 3,
+                configuration: FixtureTransport.configuration()
+            ) { total in
+                progress.record(total)
+            }
+            XCTFail("Over-budget batch download was accepted")
+        } catch let error as BoundedHTTPSDownloader.Failure {
+            XCTAssertEqual(error, .tooLarge)
+        }
+        XCTAssertTrue(
+            progress.values.allSatisfy { $0 <= 1000 },
+            "overflowing batch writes must not report progress beyond maximumTotalBytes")
+        for request in requests {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: request.destination.path))
+        }
+    }
+
+    func testBoundedDownloaderBatchCancelsSiblingsOnFirstError() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bounded-batch-error-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        FixtureTransport.plan = [
+            .init(path: "/batch-err/0", status: 302, redirectTo: "http://fixture.test/insecure"),
+            .init(
+                path: "/batch-err/1", status: 200, declaredLength: nil,
+                body: Data(repeating: 0x52, count: 4096), chunkCount: 64, chunkDelay: 0.02),
+            .init(
+                path: "/batch-err/2", status: 200, declaredLength: nil,
+                body: Data(repeating: 0x53, count: 4096), chunkCount: 64, chunkDelay: 0.02),
+            .init(
+                path: "/batch-err/3", status: 200, declaredLength: nil,
+                body: Data(repeating: 0x54, count: 4096), chunkCount: 64, chunkDelay: 0.02),
+        ]
+        let requests = (0..<4).map { index in
+            BoundedHTTPSDownloader.Request(
+                url: FixtureTransport.url("/batch-err/\(index)"),
+                destination: directory.appendingPathComponent("err-\(index).zip"))
+        }
+
+        do {
+            _ = try await BoundedHTTPSDownloader.downloadBatch(
+                requests: requests,
+                maximumTotalBytes: 1024 * 1024,
+                maxConcurrentTransfers: 4,
+                configuration: FixtureTransport.configuration())
+            XCTFail("Batch with unsafe redirect unexpectedly succeeded")
+        } catch let error as BoundedHTTPSDownloader.Failure {
+            XCTAssertEqual(error, .unsafeRedirect)
+        }
+        try await Task.sleep(nanoseconds: 250_000_000)
+        let deliveredAfterError = FixtureTransport.servedBodyBytes
+        try await Task.sleep(nanoseconds: 250_000_000)
+        XCTAssertEqual(
+            FixtureTransport.servedBodyBytes, deliveredAfterError,
+            "sibling transfers must stop after the first batch error")
+        XCTAssertLessThan(deliveredAfterError, 3 * 4096)
+        for request in requests {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: request.destination.path))
+        }
+    }
+
+    func testBoundedDownloaderBatchCancelsSiblingsOnTaskCancellation() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bounded-batch-cancel-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        FixtureTransport.plan = (0..<4).map { index in
+            .init(
+                path: "/batch-cancel/\(index)", status: 200, declaredLength: nil,
+                body: Data(repeating: UInt8(0x60 + index), count: 4096), chunkCount: 64, chunkDelay: 0.02)
+        }
+        let requests = (0..<4).map { index in
+            BoundedHTTPSDownloader.Request(
+                url: FixtureTransport.url("/batch-cancel/\(index)"),
+                destination: directory.appendingPathComponent("cancel-\(index).zip"))
+        }
+
+        let task = Task {
+            try await BoundedHTTPSDownloader.downloadBatch(
+                requests: requests,
+                maximumTotalBytes: 1024 * 1024,
+                maxConcurrentTransfers: 4,
+                configuration: FixtureTransport.configuration())
+        }
+        try await FixtureTransport.waitForFirstChunk()
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled batch download returned responses")
+        } catch is CancellationError {}
+        try await Task.sleep(nanoseconds: 250_000_000)
+        let deliveredAtCancel = FixtureTransport.servedBodyBytes
+        try await Task.sleep(nanoseconds: 250_000_000)
+        XCTAssertEqual(FixtureTransport.servedBodyBytes, deliveredAtCancel)
+        XCTAssertLessThan(deliveredAtCancel, 4 * 4096)
+        for request in requests {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: request.destination.path))
+        }
+    }
+
+    func testBoundedDownloaderBatchFailsImmediatelyWhenOffline() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bounded-batch-offline-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        FixtureTransport.plan = (0..<3).map { index in
+            .init(path: "/batch-offline/\(index)", status: 0, error: .notConnectedToInternet)
+        }
+        let configuration = BoundedHTTPSDownloader.standaloneConfiguration()
+        configuration.protocolClasses = [FixtureTransport.self]
+        XCTAssertFalse(configuration.waitsForConnectivity)
+        let requests = (0..<3).map { index in
+            BoundedHTTPSDownloader.Request(
+                url: FixtureTransport.url("/batch-offline/\(index)"),
+                destination: directory.appendingPathComponent("offline-\(index).zip"))
+        }
+
+        do {
+            _ = try await BoundedHTTPSDownloader.downloadBatch(
+                requests: requests,
+                maximumTotalBytes: 4096,
+                configuration: configuration)
+            XCTFail("Offline batch download unexpectedly succeeded")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .notConnectedToInternet)
+        }
+        for request in requests {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: request.destination.path))
+        }
+    }
+
+    /// Compares wall-clock latency on a 7-archive fixture matching `rime-cantonese`
+    /// between serial per-archive `download` calls and shared-session `downloadBatch`.
+    func testBoundedDownloaderBatchWallClockSpeedupOverSerialFixture() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bounded-batch-bench-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let archiveCount = 7
+        let bodies = (0..<archiveCount).map { index in Data(repeating: UInt8(0x70 + index), count: 256) }
+        let plan: [FixtureTransport.Response] = bodies.enumerated().map { index, body in
+            .init(
+                path: "/cantonese-bench/\(index)", status: 200, declaredLength: body.count,
+                body: body, chunkCount: 1, chunkDelay: 0.08)
+        }
+        let clock = ContinuousClock()
+
+        FixtureTransport.plan = plan
+        let serialStart = clock.now
+        for index in 0..<archiveCount {
+            let destination = directory.appendingPathComponent("serial-\(index).zip")
+            _ = try await BoundedHTTPSDownloader.download(
+                from: FixtureTransport.url("/cantonese-bench/\(index)"),
+                to: destination,
+                maximumBytes: 8192,
+                configuration: FixtureTransport.configuration())
+        }
+        let serialElapsed = serialStart.duration(to: clock.now)
+
+        FixtureTransport.reset()
+        FixtureTransport.plan = plan
+        let batchRequests = (0..<archiveCount).map { index in
+            BoundedHTTPSDownloader.Request(
+                url: FixtureTransport.url("/cantonese-bench/\(index)"),
+                destination: directory.appendingPathComponent("batch-\(index).zip"))
+        }
+        let batchStart = clock.now
+        let responses = try await BoundedHTTPSDownloader.downloadBatch(
+            requests: batchRequests,
+            maximumTotalBytes: 8192,
+            maxConcurrentTransfers: BoundedHTTPSDownloader.defaultMaxConcurrentTransfers,
+            configuration: FixtureTransport.configuration())
+        let batchElapsed = batchStart.duration(to: clock.now)
+
+        XCTAssertEqual(responses.count, archiveCount)
+        for index in 0..<archiveCount {
+            XCTAssertEqual(try Data(contentsOf: batchRequests[index].destination), bodies[index])
+        }
+        let serialSeconds =
+            Double(serialElapsed.components.seconds)
+            + Double(serialElapsed.components.attoseconds) / 1e18
+        let batchSeconds =
+            Double(batchElapsed.components.seconds)
+            + Double(batchElapsed.components.attoseconds) / 1e18
+        XCTAssertLessThan(
+            batchSeconds, serialSeconds * 0.6,
+            "shared-session batch (\(batchSeconds)s) should be significantly faster than serial (\(serialSeconds)s)")
+    }
+
     // MARK: - Helpers
 
     /// Thread-safe sink for the transport's internal buffer observations.
@@ -534,6 +838,12 @@ final class HTTPSResourceReaderTests: XCTestCase {
         func record(written: Int64, expected: Int64?) {
             recorded.withLock { $0.append(Event(written: written, expected: expected)) }
         }
+    }
+
+    fileprivate final class BatchProgressRecorder: Sendable {
+        private let recorded = OSAllocatedUnfairLock(initialState: [Int64]())
+        var values: [Int64] { recorded.withLock { $0 } }
+        func record(_ value: Int64) { recorded.withLock { $0.append(value) } }
     }
 }
 
@@ -572,12 +882,15 @@ private final class FixtureTransport: URLProtocol, @unchecked Sendable {
         var requestedPaths: [String] = []
         var servedBodyBytes = 0
         var markers: [String] = []
+        var taskIdentifiers: [Int] = []
+        var activeTransfers = 0
+        var peakActiveTransfers = 0
         var firstChunk: CheckedContinuation<Void, Never>?
         var sawFirstChunk = false
     }
     private static let shared = OSAllocatedUnfairLock(initialState: Shared())
     // URLProtocol object addresses can be reused between successive file requests.
-    private let delivery = OSAllocatedUnfairLock(initialState: (isStopped: false, generation: 0))
+    private let delivery = OSAllocatedUnfairLock(initialState: (isStopped: false, generation: 0, isActive: false))
 
     static var plan: [Response] {
         get { shared.withLock { $0.plan } }
@@ -586,6 +899,8 @@ private final class FixtureTransport: URLProtocol, @unchecked Sendable {
     static var requestedPaths: [String] { shared.withLock { $0.requestedPaths } }
     static var servedBodyBytes: Int { shared.withLock { $0.servedBodyBytes } }
     static var transportMarkers: [String] { shared.withLock { $0.markers } }
+    static var taskIdentifiers: [Int] { shared.withLock { $0.taskIdentifiers } }
+    static var peakActiveTransfers: Int { shared.withLock { $0.peakActiveTransfers } }
 
     static func reset() {
         shared.withLock { $0 = Shared() }
@@ -615,6 +930,33 @@ private final class FixtureTransport: URLProtocol, @unchecked Sendable {
         delivery.withLock { $0.isStopped || $0.generation != generation }
     }
 
+    private func markActive() {
+        let becameActive = delivery.withLock { state -> Bool in
+            guard !state.isActive else { return false }
+            state.isActive = true
+            return true
+        }
+        guard becameActive else { return }
+        Self.shared.withLock { state in
+            state.activeTransfers += 1
+            if state.activeTransfers > state.peakActiveTransfers {
+                state.peakActiveTransfers = state.activeTransfers
+            }
+        }
+    }
+
+    private func markInactive() {
+        let wasActive = delivery.withLock { state -> Bool in
+            guard state.isActive else { return false }
+            state.isActive = false
+            return true
+        }
+        guard wasActive else { return }
+        Self.shared.withLock { state in
+            state.activeTransfers = max(0, state.activeTransfers - 1)
+        }
+    }
+
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
@@ -626,9 +968,11 @@ private final class FixtureTransport: URLProtocol, @unchecked Sendable {
         }
         let path = request.url?.path ?? ""
         let marker = request.value(forHTTPHeaderField: Self.markerHeader)
+        let taskIdentifier = task?.taskIdentifier
         let plan = Self.shared.withLock { state in
             state.requestedPaths.append(path)
             if let marker { state.markers.append(marker) }
+            if let taskIdentifier { state.taskIdentifiers.append(taskIdentifier) }
             return state.plan.first { plan in
                 // `prefetch` builds raw.githubusercontent.com URLs, so match on the suffix.
                 path == plan.path || path.hasSuffix(plan.path)
@@ -663,7 +1007,9 @@ private final class FixtureTransport: URLProtocol, @unchecked Sendable {
         // `stopLoading()` can actually preempt the remaining chunks. A synchronous loop
         // would drain the whole body before any cancel could be observed.
         let chunks = Self.split(plan.body, into: plan.chunkCount)
+        markActive()
         DispatchQueue.global().async { [weak self] in
+            defer { self?.markInactive() }
             for chunk in chunks {
                 guard let self, !self.stopped(generation: generation) else { return }
                 if plan.chunkDelay > 0 { Thread.sleep(forTimeInterval: plan.chunkDelay) }
@@ -680,6 +1026,7 @@ private final class FixtureTransport: URLProtocol, @unchecked Sendable {
                 self.client?.urlProtocol(self, didLoad: chunk)
             }
             guard let self, !self.stopped(generation: generation) else { return }
+            self.markInactive()
             self.client?.urlProtocolDidFinishLoading(self)
         }
     }
@@ -689,6 +1036,7 @@ private final class FixtureTransport: URLProtocol, @unchecked Sendable {
             state.isStopped = true
             state.generation &+= 1
         }
+        markInactive()
     }
 
     private static func split(_ data: Data, into count: Int) -> [Data] {

@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-.PHONY: help fast test extended release structure lint format clean build-simulator build-device prune-scratch sim-stage sim-log sim-state sim-layout sim-probe sim-perf s0-probe s0-quickjs script-tests rimebridge-tests benchmark
+.PHONY: help fast test extended release structure ime-tests fixtures lint format clean build-simulator build-device prune-scratch sim-stage sim-log sim-state sim-layout sim-probe sim-perf s0-probe s0-quickjs script-tests rimebridge-tests benchmark
 
 help:
 	@echo "Targets:"
@@ -9,6 +9,8 @@ help:
 	@echo "  extended         fast + native harnesses + Debug simulator/device builds"
 	@echo "  release          extended + installed RimeKit check + Release builds (output under CI_OUTPUT_ROOT, default .local/ci)"
 	@echo "  structure        ProjectStructure tests only"
+	@echo "  ime-tests        Standalone C++20 songyan_ime host test suite (no librime needed)"
+	@echo "  fixtures         Built-in package schema and fixture static validator"
 	@echo "  lint             swift-format --strict, shellcheck and ruff on tracked sources"
 	@echo "  format           Rewrite Swift sources with swift-format and apply ruff fixes"
 	@echo "  clean            Remove Swift package .build directories and .local/ci"
@@ -40,6 +42,12 @@ release:
 
 structure:
 	python3 -m unittest discover -s Tests/ProjectStructure -p 'test_*.py' -v
+
+ime-tests:
+	Tools/CI/ci.sh ime-tests
+
+fixtures:
+	Tools/CI/ci.sh fixtures
 
 lint:
 	Tools/CI/ci.sh lint

@@ -460,12 +460,19 @@ final class CommonPhraseDraft: ObservableObject {
     @Published var phrase: CommonPhrase
     @Published private(set) var saving = false
     @Published private(set) var error: String?
+    private let initial: CommonPhrase
     /// Receives a frozen snapshot of the draft and returns `nil` only when it really reached disk.
     private let persist: (CommonPhrase) async -> String?
 
     init(phrase: CommonPhrase, persist: @escaping (CommonPhrase) async -> String?) {
         self.phrase = phrase
+        self.initial = phrase
         self.persist = persist
+    }
+
+    /// True when the current text or shortcut differs from the draft's initial values.
+    var hasChanges: Bool {
+        phrase.text != initial.text || phrase.shortcut != initial.shortcut
     }
 
     /// Why the current draft cannot be saved, said the way the user can act on it; `nil` when it can.
@@ -504,6 +511,7 @@ struct CommonPhraseEditor: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var draft: CommonPhraseDraft
     @FocusState private var focused: Bool
+    @State private var confirmingDiscard = false
     private let isNew: Bool
 
     init(phrase: CommonPhrase, isNew: Bool, save: @escaping (CommonPhrase) async -> String?) {
@@ -540,7 +548,10 @@ struct CommonPhraseEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "取消")) { dismiss() }.disabled(draft.saving)
+                    Button(String(localized: "取消")) {
+                        if draft.hasChanges { confirmingDiscard = true } else { dismiss() }
+                    }
+                    .disabled(draft.saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if draft.saving {
@@ -555,8 +566,14 @@ struct CommonPhraseEditor: View {
                     }
                 }
             }
-            // A swipe while the write is in flight must not drop the editor that owns the result.
-            .interactiveDismissDisabled(draft.saving)
+            .confirmationDialog(
+                String(localized: "放弃未保存的更改？"), isPresented: $confirmingDiscard, titleVisibility: .visible
+            ) {
+                Button(String(localized: "放弃更改"), role: .destructive) { dismiss() }
+                Button(String(localized: "继续编辑"), role: .cancel) {}
+            }
+            // Guard unsaved edits and in-flight writes against accidental swipe dismissal.
+            .interactiveDismissDisabled(draft.hasChanges || draft.saving)
         }
         .task { focused = true }
     }

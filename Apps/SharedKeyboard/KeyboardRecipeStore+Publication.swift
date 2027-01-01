@@ -502,7 +502,9 @@ extension KeyboardRecipeStore {
         expectedGeneration: String?, rootURL: URL? = nil
     ) throws {
         guard canWriteSharedContainer else {
-            throw StoreError(message: String(localized: "保存切换需要开启「允许完全访问」；已保留上次的选择"))
+            throw StoreError(
+                message: String(localized: "保存切换需要开启「允许完全访问」；已保留上次的选择"),
+                needsHostApp: true)
         }
         let root = try rootURL ?? root()
         let lock = try ActiveLock(root: root)
@@ -531,7 +533,9 @@ extension KeyboardRecipeStore {
                 atPath: generationDirectory(root: root, generation: generation)
                     .appendingPathComponent("resources/build/default.yaml").path)
         else {
-            throw StoreError(message: String(localized: "找不到这个输入方案的已保存版本，请在「松烟」App 中重新使用它"))
+            throw StoreError(
+                message: String(localized: "找不到这个输入方案的已保存版本，请在「松烟」App 中重新使用它"),
+                needsHostApp: true)
         }
         guard let roster = current.keyboardsBySource?[targetKey], roster.contains(keyboard),
             target.requiredSchemaIDs.contains(keyboard.schemaID)
@@ -673,7 +677,9 @@ extension KeyboardRecipeStore {
         // Choosing the recipe needs an existing publication.
         if enabled {
             guard let current, !current.generation.isEmpty else {
-                throw StoreError(message: String(localized: "尚未选择输入方案，请先在「松烟」App 中添加并选择方案"))
+                throw StoreError(
+                    message: String(localized: "尚未选择输入方案，请先在「松烟」App 中添加并选择方案"),
+                    needsHostApp: true)
             }
         }
         // No record means built-in pinyin; a damaged one is removed to mean the same.

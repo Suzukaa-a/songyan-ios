@@ -67,88 +67,47 @@ extension SchemeImportCenter {
         packageID: String, address: String,
         applyingAfterInstall: Bool = true
     ) async -> SchemeUpdateOutcome {
-        guard !busy, !schemeUpdateActive else {
-            error = String(localized: "另一项操作正在进行，请稍后再试。")
-            return .busy
-        }
-        guard let item = installedPackages.first(where: { $0.id == packageID }) else {
-            error = String(localized: "未找到要更新的输入方案。")
-            return .unchanged
-        }
-        // Reserve the update before the first await: two updates for one package must never overlap.
-        schemeUpdateActive = true
-        defer { schemeUpdateActive = false }
-        let attempt = Task {
-            await runUpdateInstalledPackage(
-                packageID: packageID, address: address,
-                applyingAfterInstall: applyingAfterInstall, item: item)
-        }
-        schemeUpdateTask = attempt
-        return await attempt.value
-    }
-
-    private func runUpdateInstalledPackage(
-        packageID: String, address: String,
-        applyingAfterInstall: Bool, item: InstalledPackage
-    ) async -> SchemeUpdateOutcome {
-        defer { schemeUpdateTask = nil }
-        error = nil
-        userNotice = nil
-        let previousRevision = item.active.installation.revision
-        // Baseline and publication are captured first so concurrent changes are refused, not overwritten.
-        let baseline: String?
-        do { baseline = try await manager(packageID).activeInstallation()?.installation.generation } catch {
-            fail(.nothingCommitted, error)
-            return .unchanged
-        }
-        let publication = await captureKeyboardPublication(packageID: packageID)
-        let download: SchemeURLDownloadService.Result
-        do {
-            download = try await SchemeURLDownloadService.shared.download(address: address)
-        } catch is CancellationError { return .unchanged } catch {
-            fail(.nothingCommitted, error)
-            return .unchanged
-        }
-        // Keep the download's temporary-file lease alive for the whole install.
-        defer { withExtendedLifetime(download) {} }
-        // Recognition shares the import page's state; restore it when nothing was installed.
-        let importPage = (prepared, preparedSourceURL, diagnostics)
-        var installed = false
-        defer {
-            if !installed { (prepared, preparedSourceURL, diagnostics) = importPage }
-        }
-        // Recognition rejects a package that declares another scheme.
-        guard
-            await prepareRecognizedImport(
-                download.localFileURLs,
-                capture: ImportCapture(
-                    target: item, sourceURL: download.requestedURL, recommendation: download.recommendation)),
-            let recognized = prepared
-        else {
-            return .unchanged
-        }
-        // Unchanged content is not reinstalled as an empty new version.
-        guard recognized.manifest.revision != previousRevision else {
-            userNotice = String(localized: "已是最新版本，无需更新。")
-            return .unchanged
-        }
-        guard !Task.isCancelled else { return .unchanged }
-        guard let revision = await performInstall(recognized, expectedGeneration: baseline) else { return .unchanged }
-        installed = true
-        guard revision != previousRevision else {
-            userNotice = String(localized: "已是最新版本，无需更新。")
-            return .unchanged
-        }
-        guard applyingAfterInstall, publication.isCurrent, !Task.isCancelled else { return .installedOnly }
-        do {
-            try await applyInstalledRevision(packageID: packageID, publication: publication)
-            return .applied
-        } catch {
-            // The install is committed; the keyboard did not move.
-            HostLog.append("scheme update keyboard switch failed: \(error.localizedDescription)")
-            userNotice = String(
-                localized: "方案已更新。要让键盘改用新版本，请轻点「使用新版本」。")
-            return .installedOnly
+        await runDirectUpdate(
+            packageID: packageID,
+            applyingAfterInstall: applyingAfterInstall,
+            switchFailureLogPrefix: "scheme update keyboard switch failed"
+        ) { [self] item, previousRevision, baseline in
+            let download: SchemeURLDownloadService.Result
+            do {
+                download = try await SchemeURLDownloadService.shared.download(address: address)
+            } catch is CancellationError { return .aborted } catch {
+                fail(.nothingCommitted, error)
+                return .aborted
+            }
+            // Keep the download's temporary-file lease alive for the whole install.
+            defer { withExtendedLifetime(download) {} }
+            // Recognition shares the import page's state; restore it when nothing was installed.
+            let importPage = (prepared, preparedSourceURL, diagnostics)
+            var installed = false
+            defer {
+                if !installed { (prepared, preparedSourceURL, diagnostics) = importPage }
+            }
+            // Recognition rejects a package that declares another scheme.
+            guard
+                await prepareRecognizedImport(
+                    download.localFileURLs,
+                    capture: ImportCapture(
+                        target: item, sourceURL: download.requestedURL, recommendation: download.recommendation)),
+                let recognized = prepared
+            else {
+                return .aborted
+            }
+            // Unchanged content is not reinstalled as an empty new version.
+            guard recognized.manifest.revision != previousRevision else {
+                userNotice = String(localized: "已是最新版本，无需更新。")
+                return .aborted
+            }
+            guard !Task.isCancelled else { return .aborted }
+            guard let revision = await performInstall(recognized, expectedGeneration: baseline) else {
+                return .aborted
+            }
+            installed = true
+            return .installed(revision: revision)
         }
     }
 
@@ -188,12 +147,16 @@ extension SchemeImportCenter {
             viewedSourceKey: Self.rosterKey(packageID: packageID))
     }
 
-    /// Update an installed scheme that came from a Rime source expression, in one action: drive the
-    /// existing acquire, plan and install steps in order, then keep the keyboard on the new version.
-    @discardableResult
-    func updateInstalledRimeSource(
-        packageID: String, target: String,
-        applyingAfterInstall: Bool = true
+    private enum SchemeUpdateInstallResult {
+        case aborted
+        case installed(revision: String?)
+    }
+
+    private func runDirectUpdate(
+        packageID: String,
+        applyingAfterInstall: Bool,
+        switchFailureLogPrefix: String,
+        install: @escaping @MainActor (InstalledPackage, String, String?) async -> SchemeUpdateInstallResult
     ) async -> SchemeUpdateOutcome {
         guard !busy, !schemeUpdateActive else {
             error = String(localized: "另一项操作正在进行，请稍后再试。")
@@ -206,60 +169,70 @@ extension SchemeImportCenter {
         // Reserve the update before the first await: two updates for one package must never overlap.
         schemeUpdateActive = true
         defer { schemeUpdateActive = false }
-        let attempt = Task {
-            await runUpdateInstalledRimeSource(
-                packageID: packageID, target: target,
-                applyingAfterInstall: applyingAfterInstall, item: item)
+        let attempt = Task<SchemeUpdateOutcome, Never> {
+            defer { schemeUpdateTask = nil }
+            error = nil
+            userNotice = nil
+            let previousRevision = item.active.installation.revision
+            // Baseline and publication are captured first so concurrent changes are refused, not overwritten.
+            let baseline: String?
+            do { baseline = try await manager(packageID).activeInstallation()?.installation.generation } catch {
+                fail(.nothingCommitted, error)
+                return .unchanged
+            }
+            let publication = await captureKeyboardPublication(packageID: packageID)
+            let result = await install(item, previousRevision, baseline)
+            guard case .installed(let revision) = result else { return .unchanged }
+            guard let revision, revision != previousRevision else {
+                userNotice = String(localized: "已是最新版本，无需更新。")
+                return .unchanged
+            }
+            guard applyingAfterInstall, publication.isCurrent, !Task.isCancelled else { return .installedOnly }
+            do {
+                try await applyInstalledRevision(packageID: packageID, publication: publication)
+                return .applied
+            } catch {
+                // The install is committed; the keyboard did not move.
+                HostLog.append("\(switchFailureLogPrefix): \(error.localizedDescription)")
+                userNotice = String(
+                    localized: "方案已更新。要让键盘改用新版本，请轻点「使用新版本」。")
+                return .installedOnly
+            }
         }
         schemeUpdateTask = attempt
         return await attempt.value
     }
 
-    private func runUpdateInstalledRimeSource(
+    /// Update an installed scheme that came from a Rime source expression, in one action: drive the
+    /// existing acquire, plan and install steps in order, then keep the keyboard on the new version.
+    @discardableResult
+    func updateInstalledRimeSource(
         packageID: String, target: String,
-        applyingAfterInstall: Bool, item: InstalledPackage
+        applyingAfterInstall: Bool = true
     ) async -> SchemeUpdateOutcome {
-        defer { schemeUpdateTask = nil }
-        error = nil
-        userNotice = nil
-        let previousRevision = item.active.installation.revision
-        // Baseline and publication are captured first so concurrent changes are refused, not overwritten.
-        let baseline: String?
-        do { baseline = try await manager(packageID).activeInstallation()?.installation.generation } catch {
-            fail(.nothingCommitted, error)
-            return .unchanged
-        }
-        let publication = await captureKeyboardPublication(packageID: packageID)
-        guard let acquireStep = acquireSource(target, updatingPackageID: packageID),
-            await waitForSourceStep(acquireStep), error == nil,
-            sourcePackageID == packageID, !acquiredSources.isEmpty
-        else { return .unchanged }
-        // A plan built from another baseline is not this update's plan.
-        guard let checkStep = checkSourcePlan(entrySchemaID: ""),
-            await waitForSourceStep(checkStep), error == nil, let plan = sourcePlan
-        else { return .unchanged }
-        guard plan.expectedGeneration == baseline, sourcePackageID == packageID else {
-            error = String(localized: "更新时输入方案发生了变化，请重试。")
-            return .unchanged
-        }
-        guard !Task.isCancelled else { return .unchanged }
-        guard let installStep = installSourcePlan(),
-            await waitForSourceStep(installStep), error == nil, lastInstalledPackageID == packageID
-        else { return .unchanged }
-        let revision = installedPackages.first { $0.id == packageID }?.active.installation.revision
-        guard let revision, revision != previousRevision else {
-            userNotice = String(localized: "已是最新版本，无需更新。")
-            return .unchanged
-        }
-        guard applyingAfterInstall, publication.isCurrent, !Task.isCancelled else { return .installedOnly }
-        do {
-            try await applyInstalledRevision(packageID: packageID, publication: publication)
-            return .applied
-        } catch {
-            HostLog.append("source update keyboard switch failed: \(error.localizedDescription)")
-            userNotice = String(
-                localized: "方案已更新。要让键盘改用新版本，请轻点「使用新版本」。")
-            return .installedOnly
+        await runDirectUpdate(
+            packageID: packageID,
+            applyingAfterInstall: applyingAfterInstall,
+            switchFailureLogPrefix: "source update keyboard switch failed"
+        ) { [self] _, _, baseline in
+            guard let acquireStep = acquireSource(target, updatingPackageID: packageID),
+                await waitForSourceStep(acquireStep), error == nil,
+                sourcePackageID == packageID, !acquiredSources.isEmpty
+            else { return .aborted }
+            // A plan built from another baseline is not this update's plan.
+            guard let checkStep = checkSourcePlan(entrySchemaID: ""),
+                await waitForSourceStep(checkStep), error == nil, let plan = sourcePlan
+            else { return .aborted }
+            guard plan.expectedGeneration == baseline, sourcePackageID == packageID else {
+                error = String(localized: "更新时输入方案发生了变化，请重试。")
+                return .aborted
+            }
+            guard !Task.isCancelled else { return .aborted }
+            guard let installStep = installSourcePlan(),
+                await waitForSourceStep(installStep), error == nil, lastInstalledPackageID == packageID
+            else { return .aborted }
+            let revision = installedPackages.first { $0.id == packageID }?.active.installation.revision
+            return .installed(revision: revision)
         }
     }
 

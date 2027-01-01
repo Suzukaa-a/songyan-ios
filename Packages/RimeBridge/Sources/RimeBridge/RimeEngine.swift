@@ -911,11 +911,6 @@ public final class RimeEngine: @unchecked Sendable {
     // MARK: - SongyanLM (.sylm) & Songyan Grammar (.sygr)
 
     @discardableResult
-    public func loadNeuralModel(at url: URL) -> Bool {
-        loadNeuralModelWithStatus(at: url) == .ok
-    }
-
-    @discardableResult
     public func loadNeuralModelWithStatus(at url: URL) -> SongyanLMRuntime.ModelLoadStatus? {
         queue.sync {
             let signature = Self.modelSignature(for: url)
@@ -951,10 +946,6 @@ public final class RimeEngine: @unchecked Sendable {
             let mtime = attrs[.modificationDate] as? Date
         else { return nil }
         return LoadedModelSignature(path: url.path, size: size, mtime: mtime.timeIntervalSince1970)
-    }
-
-    public func isNeuralModelLoaded() -> Bool {
-        queue.sync { rb_lm_is_loaded() != 0 }
     }
 
     public func enqueueNeuralEnabled(_ enabled: Bool) {
@@ -1007,11 +998,6 @@ public final class RimeEngine: @unchecked Sendable {
             rb_lm_trim_memory()
             malloc_zone_pressure_relief(nil, 0)
         }
-    }
-
-    @discardableResult
-    public func loadSongyanGrammar(at url: URL) -> Bool {
-        loadSongyanGrammarWithStatus(at: url) == .ok
     }
 
     @discardableResult
@@ -1205,18 +1191,6 @@ public final class RimeEngine: @unchecked Sendable {
                 let target = nativeImeIndexOnQueue(index, displayed: displayed, pageOffset: pageOffset)
             else { return false }
             return rb_ime_select_candidate(session, target) != 0
-        }
-    }
-
-    @discardableResult
-    public func nativeImeDeleteCandidate(
-        at index: Int, displayed: NativeImeSnapshot? = nil, pageOffset: Int = 0
-    ) -> Bool {
-        queue.sync {
-            guard engine != nil, session != 0, !snapshotRecoveryRequired, index >= 0,
-                let target = nativeImeIndexOnQueue(index, displayed: displayed, pageOffset: pageOffset)
-            else { return false }
-            return rb_ime_delete_candidate(session, target) != 0
         }
     }
 
