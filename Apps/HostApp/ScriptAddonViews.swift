@@ -238,12 +238,6 @@ struct ScriptSettingField: View {
     private var textField: some View {
         TextField("", text: $value)
             .textFieldStyle(.roundedBorder)
-            .overlay {
-                if isInvalidURL {
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(Color.red, lineWidth: 1)
-                }
-            }
             .keyboardType(setting.kind == .url ? .URL : .default)
             .textInputAutocapitalization(setting.kind == .url ? .never : .sentences)
             .autocorrectionDisabled(setting.kind == .url)
@@ -461,25 +455,17 @@ struct ScriptAddonSettingsView: View {
             Button(String(localized: "继续编辑"), role: .cancel) {}
         }
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 8) {
-                if !invalidURLSettingKeys.isEmpty {
-                    Text(String(localized: "请先修正无效的网址后再保存"))
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                        .multilineTextAlignment(.center)
-                }
-                Button {
-                    center.saveSettings(addon: addon, settings: settings, secrets: secrets)
-                    initialSettings = settings
-                    initialSecrets = secrets
-                    dismiss()
-                } label: {
-                    Text(String(localized: "保存")).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(!hasChanges || !invalidURLSettingKeys.isEmpty)
+            Button {
+                center.saveSettings(addon: addon, settings: settings, secrets: secrets)
+                initialSettings = settings
+                initialSecrets = secrets
+                dismiss()
+            } label: {
+                Text(String(localized: "保存")).frame(maxWidth: .infinity)
             }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(!hasChanges || !invalidURLSettingKeys.isEmpty)
             .padding(.horizontal)
             .padding(.vertical, 8)
             .background(.bar)

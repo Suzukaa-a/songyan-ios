@@ -25,7 +25,7 @@
 
 ### 改进
 
-- 脚本设置和脚本编辑器在有未保存修改时会阻止误触返回或下滑关闭并先确认，脚本设置会拦截无效网址，复制 AI 说明后会显示已复制提示。
+- 脚本设置和脚本编辑器有未保存的修改时，退出前会先确认。
 - 可以用旁白调整键盘高度和单手模式宽度。
 - 语言模型或语法模型无法加载时，设置页会说明原因并提供重试、重新下载或重新导入。
 - 删除语言模型前会先确认；常用语和已导入的字体不会一滑到底就删除。
@@ -91,7 +91,7 @@
 
 ### Improved
 
-- Script settings and the script editor guard unsaved edits against accidental back or swipe dismissal, block saving invalid URLs in script settings, and show confirmation feedback after copying the AI guide.
+- Script settings and the script editor ask before discarding unsaved changes.
 - Adjust the keyboard height and one-handed width with VoiceOver.
 - When a language or grammar model fails to load, Settings explains why and offers Retry, Download again, or Import again.
 - Deleting a language model asks first, and a full swipe no longer deletes a phrase or imported font.
