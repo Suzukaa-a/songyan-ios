@@ -35,6 +35,7 @@ if "--backend" in sys.argv[2:]:
         *sorted((root / "Packages/KeyboardCore/Sources/KeyboardCore").rglob("*.swift")),
         *sorted((root / "Packages/RimeBridge/Sources/RimeBridge").glob("*.swift")),
         keyboard / "RimeBackend.swift",
+        keyboard / "KeyboardLog.swift",
         keyboard / "OptionStore.swift",
         keyboard / "EngineOpQueue.swift",
     ]
