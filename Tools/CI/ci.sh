@@ -6,12 +6,14 @@ ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
 usage() {
   cat <<'EOF'
-Usage: Tools/CI/ci.sh <fast|packages|probes|extended|release|lint|format>
+Usage: Tools/CI/ci.sh <fast|packages|probes|ime-tests|fixtures|extended|release|lint|format>
 
   fast      Clean-checkout tests without RimeKit or a simulator runtime
             (packages + probes).
   packages  Project-structure checks and the Swift package tests.
   probes    Production-source probes in Tests/IOS, run in parallel.
+  ime-tests Standalone C++20 songyan_ime host test suite (no librime needed).
+  fixtures  Built-in package schema and fixture static validator.
   extended  fast + serialized native harnesses + unsigned Debug app builds.
   release   extended + installed RimeKit check + unsigned Release builds.
   lint      swift-format (strict), shellcheck and ruff on tracked sources.
@@ -53,7 +55,7 @@ probes() {
   local logs
   logs="$(mktemp -d)"
   # shellcheck disable=SC2016 # the inner script reads its arguments as $2 and $3
-  find "${ROOT}/Tests/IOS" -maxdepth 1 -name 'test_*.py' -exec basename {} .py \; | sort |
+  find "${ROOT}/Tests/IOS" -maxdepth 1 \( -name 'test_*.py' -o -name 'extended_*.py' \) -exec basename {} .py \; | sort |
     xargs -P "${PROBE_JOBS:-$(sysctl -n hw.ncpu)}" -I{} sh -c '
       cd "$1" || exit 1
       python3 -m unittest -v "$2" >"$3/$2.log" 2>&1
@@ -69,11 +71,20 @@ fast() {
   probes
 }
 
+ime_tests() {
+  "${SCRIPT_DIR}/scripts/test-songyan-ime.sh"
+}
+
+fixtures() {
+  if [[ -n "${CI:-}" ]]; then
+    python3 "${ROOT}/Tests/EngineFixtures/Builtin/validate_fixtures.py" --require-yaml
+  else
+    python3 "${ROOT}/Tests/EngineFixtures/Builtin/validate_fixtures.py"
+  fi
+}
+
 extended() {
   fast
-  # Compile and exercise the production quick-symbol model and the shared
-  # cross-process store. These probes need Xcode/Combine, not a Simulator.
-  python3 -m unittest discover -s "${ROOT}/Tests/IOS" -p 'extended_*.py' -v
   "${SCRIPT_DIR}/scripts/run-native-harnesses.sh"
   "${SCRIPT_DIR}/scripts/build-app.sh" Debug simulator
   "${SCRIPT_DIR}/scripts/build-app.sh" Debug device
@@ -170,6 +181,12 @@ case "$1" in
     ;;
   probes)
     probes
+    ;;
+  ime-tests)
+    ime_tests
+    ;;
+  fixtures)
+    fixtures
     ;;
   extended)
     extended
