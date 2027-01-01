@@ -21,13 +21,13 @@ public enum KeyboardHeightPreferences {
     public static let presetKey = "keyboard.heightPreset.v1"
     public static var defaults: UserDefaults { KeyboardRecipeStore.sharedDefaults() ?? .standard }
     public static var current: KeyboardHeightPreset {
-        KeyboardHeightPreset.resolve(defaults.string(forKey: presetKey))
+        KeyboardHeightPreset.resolve(SharedPreferences.object(forKey: presetKey, in: defaults) as? String)
     }
     public static var currentPercent: Int {
-        KeyboardHeightPreset.resolvePercent(defaults.string(forKey: presetKey))
+        KeyboardHeightPreset.resolvePercent(SharedPreferences.object(forKey: presetKey, in: defaults) as? String)
     }
     public static func setPercent(_ percent: Int) {
-        defaults.set(KeyboardHeightPreset.wireValue(percent: percent), forKey: presetKey)
+        SharedPreferences.set(KeyboardHeightPreset.wireValue(percent: percent), forKey: presetKey, in: defaults)
     }
 }
 
