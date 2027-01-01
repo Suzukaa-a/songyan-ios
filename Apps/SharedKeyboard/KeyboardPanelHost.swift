@@ -312,8 +312,7 @@ public struct KeyboardPanelHost: View {
                 }
             }
             .onAppear { onAppearanceChange?(appearance) }
-            .onChange(of: appearanceSnapshot) { onAppearanceChange?(appearance) }
-            .onChange(of: colorScheme) { onAppearanceChange?(appearance) }
+            .onChange(of: appearance) { _, updated in onAppearanceChange?(updated) }
             .onAppear(perform: reloadStoredLayouts)
             .onAppear(perform: reloadAppearance)
             .onAppear(perform: reloadShuangpinHints)

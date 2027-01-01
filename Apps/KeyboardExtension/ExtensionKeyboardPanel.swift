@@ -16,14 +16,15 @@ final class ExtensionPresentationStatus: ObservableObject {
 }
 
 final class ExtensionRouteStatus: ObservableObject {
-    enum Recovery {
-        case reloadConfiguration, saveBuiltin, applyRecipe
+    enum Recovery: Equatable, Sendable {
+        case reloadConfiguration, saveBuiltin, applyRecipe, openHostApp
 
         var title: String {
             switch self {
             case .reloadConfiguration: return String(localized: "重新载入设置")
             case .saveBuiltin: return String(localized: "重新保存选择")
             case .applyRecipe: return String(localized: "重新使用输入方案")
+            case .openHostApp: return UserTerminology.openHostApp
             }
         }
     }
@@ -81,6 +82,7 @@ struct ExtensionKeyboardPanel: View {
     let toolPanelEntry: ((@escaping () -> Void) -> AnyView)?
     let voiceDocument: VoiceDocument
     @State private var showsRouteDetails = false
+    @State private var activeAppearance = KeyboardAppearance()
 
     var body: some View {
         KeyboardPanelHost(
@@ -92,7 +94,10 @@ struct ExtensionKeyboardPanel: View {
             onStatusDetails: { showsRouteDetails = true },
             onPresentationBudgetChange: onPresentationBudgetChange,
             initialPresentation: initialPresentation,
-            onAppearanceChange: onAppearanceChange,
+            onAppearanceChange: { appearance in
+                if activeAppearance != appearance { activeAppearance = appearance }
+                onAppearanceChange(appearance)
+            },
             systemTraitKnown: route.hasResolvedSystemColorScheme,
             hostBindingTick: route.hostBindingTick,
             layoutSourceSettled: route.layoutReadSettled,
@@ -108,7 +113,13 @@ struct ExtensionKeyboardPanel: View {
         .environment(\.voiceDocument, voiceDocument)
         .disabled(showsRouteDetails)
         .accessibilityHidden(showsRouteDetails)
-        .overlay { if showsRouteDetails { routeDetails } }
+        .overlay {
+            if showsRouteDetails {
+                routeDetails
+                    .environment(\.keyboardAppearance, activeAppearance)
+                    .environment(\.colorScheme, route.systemColorScheme)
+            }
+        }
         // Covers the route-details scroller too; the panel host covers its own.
         .sharpCandidateScrollEdges()
         // Neutral transition: when the pinyin-row grant changes, the host height and the UIKit shell height are not
@@ -155,47 +166,17 @@ struct ExtensionKeyboardPanel: View {
     }
 
     private var routeDetails: some View {
-        VStack(spacing: 4) {
-            HStack {
-                if route.needsInputModeSwitchKey {
-                    NativeInputModeKey(
-                        handleEvent: systemKeyboardSwitch,
-                        accessibilitySwitch: { session.host?.switchKeyboard() }
-                    )
-                    .frame(width: 44, height: 44)
-                }
-                Button(String(localized: "返回键盘")) { showsRouteDetails = false }.frame(minHeight: 44)
-                Spacer()
-                if let recovery = route.recovery {
-                    Button(recovery.title) { retryRoute(recovery) }.frame(minHeight: 44)
-                } else {
-                    Button(String(localized: "重新载入布局"), action: reloadLayouts).frame(minHeight: 44)
-                }
-            }
-            ScrollView {
-                Text(
-                    [
-                        route.notice, route.layoutNotice,
-                        route.notice == nil ? nil : route.message,
-                        route.layoutNotice == nil ? nil : route.layoutMessage,
-                        noticeSummary == nil ? String(localized: "一切正常，可以返回键盘继续输入。") : nil,
-                    ]
-                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
-                )
-                .font(.callout)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
-            }
-            Button(String(localized: "暂时改用\(ProductionInputAvailability.fallbackInputMethodName)")) {
-                restoreBuiltin()
-                showsRouteDetails = false
-            }
-            .frame(minHeight: 44)
-        }
-        .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(uiColor: .secondarySystemBackground))
-        .accessibilityAction(.escape) { showsRouteDetails = false }
+        ExtensionRouteDetailsView(
+            session: session,
+            route: route,
+            noticeSummary: noticeSummary,
+            systemKeyboardSwitch: systemKeyboardSwitch,
+            retryRoute: retryRoute,
+            restoreBuiltin: restoreBuiltin,
+            reloadLayouts: reloadLayouts,
+            openHostApp: openHostApp,
+            dismiss: { showsRouteDetails = false }
+        )
     }
 
     private var noticeSummary: String? {
@@ -205,5 +186,136 @@ struct ExtensionKeyboardPanel: View {
         case (false, true): return String(localized: "自定义布局不可用 · 暂用内置")
         case (false, false): return nil
         }
+    }
+}
+
+private struct ExtensionRouteDetailsView: View {
+    @ObservedObject var session: KeyboardPadSession
+    @ObservedObject var route: ExtensionRouteStatus
+    @Environment(\.keyboardAppearance) private var appearance
+    let noticeSummary: String?
+    let systemKeyboardSwitch: (UIView, UIEvent) -> Void
+    let retryRoute: (ExtensionRouteStatus.Recovery) -> Void
+    let restoreBuiltin: () -> Void
+    let reloadLayouts: () -> Void
+    let openHostApp: (URL, @escaping @MainActor (Bool) -> Void) -> Void
+    let dismiss: () -> Void
+    @State private var hostAppUnavailable = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            KeyboardToolsTitleBar {
+                HStack(spacing: 6) {
+                    if route.needsInputModeSwitchKey {
+                        NativeInputModeKey(
+                            handleEvent: systemKeyboardSwitch,
+                            accessibilitySwitch: { session.host?.switchKeyboard() }
+                        )
+                        .frame(width: 44, height: 44)
+                    }
+                    KeyboardToolsTitle(text: String(localized: "状态详情"))
+                }
+            } trailing: {
+                KeyboardToolsDismissButton(
+                    title: String(localized: "完成"),
+                    accessibilityHint: String(localized: "返回键盘"),
+                    minHeight: 44
+                ) { dismiss() }
+            }
+            .frame(minHeight: 44)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    KeyboardToolsCard {
+                        Text(detailsText)
+                            .font(.callout)
+                            .foregroundStyle(Color(uiColor: appearance.text(on: "key")))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, KeyboardToolsStyle.contentHorizontalInset)
+                            .padding(.vertical, 12)
+                            .textSelection(.enabled)
+                    }
+                    .padding(.top, 4)
+
+                    KeyboardToolsSection(title: String(localized: "操作")) {
+                        primaryRecoveryRow
+                        KeyboardToolsSeparator()
+                        KeyboardToolsRow(
+                            icon: "keyboard",
+                            title: String(localized: "暂时改用\(ProductionInputAvailability.fallbackInputMethodName)")
+                        ) {
+                            restoreBuiltin()
+                            dismiss()
+                        }
+                    }
+                }
+                .padding(.bottom, 12)
+            }
+            .sharpCandidateScrollEdges()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(appearance.color("panel"))
+        .dynamicTypeSize(.small ... .accessibility3)
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(.escape) { dismiss() }
+    }
+
+    private var primaryRecoveryRow: some View {
+        let recovery = route.recovery
+        let failedHostApp = recovery == .openHostApp && hostAppUnavailable
+        let icon: String =
+            switch recovery {
+            case .openHostApp: failedHostApp ? "exclamationmark.circle" : "arrow.up.forward.app"
+            case .applyRecipe: "arrow.uturn.backward"
+            case .reloadConfiguration, .saveBuiltin, nil: "arrow.clockwise"
+            }
+        return KeyboardToolsRow(
+            icon: icon,
+            iconTint: failedHostApp ? appearance.accentForeground : nil,
+            title: recovery?.title ?? String(localized: "重新载入布局"),
+            detail: failedHostApp ? String(localized: "没能打开，请回到主屏幕，轻点「松烟」。") : nil,
+            detailLineLimit: 2
+        ) {
+            switch recovery {
+            case .openHostApp: openHostAppForRecovery()
+            case .some(let action):
+                hostAppUnavailable = false
+                retryRoute(action)
+            case nil: reloadLayouts()
+            }
+        }
+    }
+
+    private func openHostAppForRecovery() {
+        hostAppUnavailable = false
+        guard let url = HostAppLink.settingsURL else {
+            hostAppUnavailable = true
+            route.notice = String(localized: "没能打开，请回到主屏幕，轻点「松烟」。")
+            return
+        }
+        openHostApp(url) { accepted in
+            hostAppUnavailable = !accepted
+            if !accepted {
+                route.notice = String(localized: "没能打开，请回到主屏幕，轻点「松烟」。")
+            }
+        }
+    }
+
+    private var detailsText: String {
+        let candidates: [String?] = [
+            route.notice,
+            route.layoutNotice,
+            route.notice == nil ? nil : route.message,
+            route.layoutNotice == nil ? nil : route.layoutMessage,
+            noticeSummary == nil ? String(localized: "一切正常，可以返回键盘继续输入。") : nil,
+        ]
+        var lines: [String] = []
+        for entry in candidates {
+            guard let text = entry?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
+                continue
+            }
+            if !lines.contains(text) { lines.append(text) }
+        }
+        return lines.joined(separator: "\n")
     }
 }
