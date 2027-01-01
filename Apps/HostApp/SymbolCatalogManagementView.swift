@@ -360,6 +360,7 @@ struct QuickContentManagementView: View {
     @State private var showingExporter = false
     @State private var confirmingImport = false
     @State private var importURL: URL?
+    @State private var pendingDelete: CommonPhrase?
 
     var body: some View {
         List {
@@ -386,6 +387,25 @@ struct QuickContentManagementView: View {
             }
         } message: {
             Text("导入会替换现有常用语。你可以先导出一份备份。")
+        }
+        .confirmationDialog(
+            String(localized: "删除「\(pendingDelete.map(Self.deletePreview(for:)) ?? "")」？"),
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }),
+            titleVisibility: .visible,
+            presenting: pendingDelete
+        ) { phrase in
+            Button(String(localized: "删除"), role: .destructive) {
+                pendingDelete = nil
+                model.deletePhrase(phrase.id)
+            }
+            .disabled(model.isBusy)
+            Button(String(localized: "取消"), role: .cancel) {
+                pendingDelete = nil
+            }
+        } message: { _ in
+            Text("删除后无法恢复。")
         }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.json]) { result in
             switch result {
@@ -427,7 +447,8 @@ struct QuickContentManagementView: View {
                 }
                 .accessibilityIdentifier("quickContent.editPhrase.\(phrase.id.uuidString)")
                 .swipeActions(allowsFullSwipe: false) {
-                    Button(String(localized: "删除"), role: .destructive) { model.deletePhrase(phrase.id) }
+                    Button(String(localized: "删除")) { pendingDelete = phrase }
+                        .tint(.red)
                 }
             }
             if model.content.phrases.isEmpty {
@@ -450,6 +471,17 @@ struct QuickContentManagementView: View {
         }
         .disabled(model.isBusy || !model.isAvailable)
     }
+
+    private static func deletePreview(for phrase: CommonPhrase) -> String {
+        let singleLine = phrase.text
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        let preview = singleLine.isEmpty ? phrase.shortcut : singleLine
+        let limit = 40
+        guard preview.count > limit else { return preview }
+        return String(preview.prefix(limit)) + "…"
+    }
 }
 
 // MARK: - Common phrase editing
@@ -460,12 +492,19 @@ final class CommonPhraseDraft: ObservableObject {
     @Published var phrase: CommonPhrase
     @Published private(set) var saving = false
     @Published private(set) var error: String?
+    private let initial: CommonPhrase
     /// Receives a frozen snapshot of the draft and returns `nil` only when it really reached disk.
     private let persist: (CommonPhrase) async -> String?
 
     init(phrase: CommonPhrase, persist: @escaping (CommonPhrase) async -> String?) {
         self.phrase = phrase
+        self.initial = phrase
         self.persist = persist
+    }
+
+    /// True when the current text or shortcut differs from the draft's initial values.
+    var hasChanges: Bool {
+        phrase.text != initial.text || phrase.shortcut != initial.shortcut
     }
 
     /// Why the current draft cannot be saved, said the way the user can act on it; `nil` when it can.
@@ -504,6 +543,7 @@ struct CommonPhraseEditor: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var draft: CommonPhraseDraft
     @FocusState private var focused: Bool
+    @State private var confirmingDiscard = false
     private let isNew: Bool
 
     init(phrase: CommonPhrase, isNew: Bool, save: @escaping (CommonPhrase) async -> String?) {
@@ -540,7 +580,10 @@ struct CommonPhraseEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "取消")) { dismiss() }.disabled(draft.saving)
+                    Button(String(localized: "取消")) {
+                        if draft.hasChanges { confirmingDiscard = true } else { dismiss() }
+                    }
+                    .disabled(draft.saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if draft.saving {
@@ -555,8 +598,14 @@ struct CommonPhraseEditor: View {
                     }
                 }
             }
-            // A swipe while the write is in flight must not drop the editor that owns the result.
-            .interactiveDismissDisabled(draft.saving)
+            .confirmationDialog(
+                String(localized: "放弃未保存的更改？"), isPresented: $confirmingDiscard, titleVisibility: .visible
+            ) {
+                Button(String(localized: "放弃更改"), role: .destructive) { dismiss() }
+                Button(String(localized: "继续编辑"), role: .cancel) {}
+            }
+            // Guard unsaved edits and in-flight writes against accidental swipe dismissal.
+            .interactiveDismissDisabled(draft.hasChanges || draft.saving)
         }
         .task { focused = true }
     }
