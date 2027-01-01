@@ -1774,6 +1774,189 @@ inline float dot_f32(const float* a, const float* b, size_t n) {
   return sum;
 }
 
+struct PreparedQuantAct {
+  Q8ActBatch x_q8;
+  std::vector<float> x_rot;
+  const float* x_eff = nullptr;
+  bool use_q8 = false;
+
+  PreparedQuantAct() = default;
+  PreparedQuantAct(const float* x_batch, size_t batch, size_t cols, bool hadamard = false) {
+    prepare(x_batch, batch, cols, hadamard);
+  }
+
+  void prepare(const float* x_batch, size_t batch, size_t cols, bool hadamard = false) {
+    x_eff = x_batch;
+    use_q8 = false;
+#if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
+    if (cpu_has_dotprod()) {
+      use_q8 = true;
+      x_q8.prepare(x_batch, batch, cols, hadamard);
+    }
+#endif
+    if (!use_q8 && hadamard) {
+      const size_t ng = cols / 32;
+      x_rot.assign(x_batch, x_batch + batch * cols);
+      for (size_t bi = 0; bi < batch; ++bi) {
+        for (size_t g = 0; g < ng; ++g) {
+          fwht32_inplace(x_rot.data() + bi * cols + g * 32);
+        }
+      }
+      x_eff = x_rot.data();
+    }
+  }
+};
+
+template <TensorDtype Dtype>
+struct QuantLinearTraits;
+
+template <>
+struct QuantLinearTraits<TensorDtype::Q4G32> {
+  static constexpr size_t packed_row_stride(size_t cols) { return cols / 2; }
+
+#if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
+  static inline void dot_4rows_sdot(
+      const uint16_t* sc0, const uint8_t* pk0,
+      const uint16_t* sc1, const uint8_t* pk1,
+      const uint16_t* sc2, const uint8_t* pk2,
+      const uint16_t* sc3, const uint8_t* pk3,
+      const Q8ActView* x,
+      size_t cols,
+      float out4[4]) {
+    dot_q4_g32_4rows_sdot(sc0, pk0, sc1, pk1, sc2, pk2, sc3, pk3, x, cols, out4);
+  }
+
+  static inline void dot_row_sdot_4x(
+      const uint16_t* scales_f16,
+      const uint8_t* packed,
+      const Q8ActView* x0,
+      const Q8ActView* x1,
+      const Q8ActView* x2,
+      const Q8ActView* x3,
+      size_t cols,
+      float out4[4]) {
+    dot_q4_g32_row_sdot_4x(scales_f16, packed, x0, x1, x2, x3, cols, out4);
+  }
+#endif
+
+  static inline float dot_row(
+      const uint16_t* scales_f16,
+      const uint8_t* packed,
+      const float* x,
+      const Q8ActView* x_q8,
+      size_t cols) {
+    return dot_q4_g32_row(scales_f16, packed, x, x_q8, cols);
+  }
+};
+
+template <>
+struct QuantLinearTraits<TensorDtype::Q3G32> {
+  static constexpr size_t packed_row_stride(size_t cols) { return (cols / 32) * 12; }
+
+#if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
+  static inline void dot_4rows_sdot(
+      const uint16_t* sc0, const uint8_t* pk0,
+      const uint16_t* sc1, const uint8_t* pk1,
+      const uint16_t* sc2, const uint8_t* pk2,
+      const uint16_t* sc3, const uint8_t* pk3,
+      const Q8ActView* x,
+      size_t cols,
+      float out4[4]) {
+    dot_q3_g32_4rows_sdot(sc0, pk0, sc1, pk1, sc2, pk2, sc3, pk3, x, cols, out4);
+  }
+
+  static inline void dot_row_sdot_4x(
+      const uint16_t* scales_f16,
+      const uint8_t* packed,
+      const Q8ActView* x0,
+      const Q8ActView* x1,
+      const Q8ActView* x2,
+      const Q8ActView* x3,
+      size_t cols,
+      float out4[4]) {
+    dot_q3_g32_row_sdot_4x(scales_f16, packed, x0, x1, x2, x3, cols, out4);
+  }
+#endif
+
+  static inline float dot_row(
+      const uint16_t* scales_f16,
+      const uint8_t* packed,
+      const float* x,
+      const Q8ActView* x_q8,
+      size_t cols) {
+    return dot_q3_g32_row(scales_f16, packed, x, x_q8, cols);
+  }
+};
+
+template <TensorDtype Dtype>
+void linear_quant_batch(
+    const TensorView& w,
+    const float* b,
+    const float* x_batch,
+    float* y_batch,
+    size_t batch,
+    ThreadPool& pool,
+    bool hadamard_q4) {
+  using Traits = QuantLinearTraits<Dtype>;
+  const size_t rows = w.shape[0];
+  const size_t cols = w.shape[1];
+  const size_t ng = cols / 32;
+  const size_t pk_stride = Traits::packed_row_stride(cols);
+  const uint16_t* scales_base = reinterpret_cast<const uint16_t*>(w.data);
+  const uint8_t* packed_base = w.data + rows * ng * sizeof(uint16_t);
+  PreparedQuantAct act(x_batch, batch, cols, hadamard_q4);
+
+  // Read each quantized weight row ONCE from DRAM and reuse across 4-token or 4-row NEON register tiles!
+  pool.parallel_for(rows, [&](size_t r0, size_t r1) {
+    size_t r = r0;
+#if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
+    if (act.use_q8 && batch == 1) {
+      const Q8ActView v0 = act.x_q8.view(0);
+      for (; r + 4 <= r1; r += 4) {
+        float o4[4];
+        Traits::dot_4rows_sdot(
+            scales_base + (r + 0) * ng, packed_base + (r + 0) * pk_stride,
+            scales_base + (r + 1) * ng, packed_base + (r + 1) * pk_stride,
+            scales_base + (r + 2) * ng, packed_base + (r + 2) * pk_stride,
+            scales_base + (r + 3) * ng, packed_base + (r + 3) * pk_stride,
+            &v0, cols, o4);
+        y_batch[r + 0] = o4[0] + (b ? b[r + 0] : 0.0f);
+        y_batch[r + 1] = o4[1] + (b ? b[r + 1] : 0.0f);
+        y_batch[r + 2] = o4[2] + (b ? b[r + 2] : 0.0f);
+        y_batch[r + 3] = o4[3] + (b ? b[r + 3] : 0.0f);
+      }
+    }
+#endif
+    for (; r < r1; ++r) {
+      const uint16_t* sc_r = scales_base + r * ng;
+      const uint8_t* pk_r = packed_base + r * pk_stride;
+      const float br = b ? b[r] : 0.0f;
+      size_t bi = 0;
+#if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
+      if (act.use_q8) {
+        for (; bi + 4 <= batch; bi += 4) {
+          float o4[4];
+          const Q8ActView v0 = act.x_q8.view(bi + 0);
+          const Q8ActView v1 = act.x_q8.view(bi + 1);
+          const Q8ActView v2 = act.x_q8.view(bi + 2);
+          const Q8ActView v3 = act.x_q8.view(bi + 3);
+          Traits::dot_row_sdot_4x(sc_r, pk_r, &v0, &v1, &v2, &v3, cols, o4);
+          y_batch[(bi + 0) * rows + r] = o4[0] + br;
+          y_batch[(bi + 1) * rows + r] = o4[1] + br;
+          y_batch[(bi + 2) * rows + r] = o4[2] + br;
+          y_batch[(bi + 3) * rows + r] = o4[3] + br;
+        }
+      }
+#endif
+      for (; bi < batch; ++bi) {
+        const Q8ActView v = act.use_q8 ? act.x_q8.view(bi) : Q8ActView{};
+        float val = Traits::dot_row(sc_r, pk_r, act.x_eff + bi * cols, act.use_q8 ? &v : nullptr, cols);
+        y_batch[bi * rows + r] = val + br;
+      }
+    }
+  });
+}
+
 void linear_batch(
     const TensorView& w,
     const TensorView* bias,
@@ -1788,150 +1971,9 @@ void linear_batch(
   const float* b = (bias && bias->valid()) ? bias->f32() : nullptr;
 
   if (w.dtype == TensorDtype::Q4G32) {
-    const size_t ng = cols / 32;
-    const uint16_t* scales_base = reinterpret_cast<const uint16_t*>(w.data);
-    const uint8_t* packed_base = w.data + rows * ng * sizeof(uint16_t);
-    Q8ActBatch x_q8;
-    std::vector<float> x_rot;
-    const float* x_eff = x_batch;
-    bool use_q8 = false;
-#if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
-    if (cpu_has_dotprod()) {
-      use_q8 = true;
-      x_q8.prepare(x_batch, batch, cols, hadamard_q4);
-    }
-#endif
-    if (!use_q8 && hadamard_q4) {
-      x_rot.assign(x_batch, x_batch + batch * cols);
-      for (size_t bi = 0; bi < batch; ++bi) {
-        for (size_t g = 0; g < ng; ++g) {
-          fwht32_inplace(x_rot.data() + bi * cols + g * 32);
-        }
-      }
-      x_eff = x_rot.data();
-    }
-    // Read each 4bg32 weight row ONCE from DRAM and reuse across 4-token or 4-row NEON register tiles!
-    pool.parallel_for(rows, [&](size_t r0, size_t r1) {
-      size_t r = r0;
-#if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
-      if (use_q8 && batch == 1) {
-        const size_t pk_stride = cols / 2;
-        const Q8ActView v0 = x_q8.view(0);
-        for (; r + 4 <= r1; r += 4) {
-          float o4[4];
-          dot_q4_g32_4rows_sdot(
-              scales_base + (r + 0) * ng, packed_base + (r + 0) * pk_stride,
-              scales_base + (r + 1) * ng, packed_base + (r + 1) * pk_stride,
-              scales_base + (r + 2) * ng, packed_base + (r + 2) * pk_stride,
-              scales_base + (r + 3) * ng, packed_base + (r + 3) * pk_stride,
-              &v0, cols, o4);
-          y_batch[r + 0] = o4[0] + (b ? b[r + 0] : 0.0f);
-          y_batch[r + 1] = o4[1] + (b ? b[r + 1] : 0.0f);
-          y_batch[r + 2] = o4[2] + (b ? b[r + 2] : 0.0f);
-          y_batch[r + 3] = o4[3] + (b ? b[r + 3] : 0.0f);
-        }
-      }
-#endif
-      for (; r < r1; ++r) {
-        const uint16_t* sc_r = scales_base + r * ng;
-        const uint8_t* pk_r = packed_base + r * (cols / 2);
-        const float br = b ? b[r] : 0.0f;
-        size_t bi = 0;
-#if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
-        if (use_q8) {
-          for (; bi + 4 <= batch; bi += 4) {
-            float o4[4];
-            const Q8ActView v0 = x_q8.view(bi + 0);
-            const Q8ActView v1 = x_q8.view(bi + 1);
-            const Q8ActView v2 = x_q8.view(bi + 2);
-            const Q8ActView v3 = x_q8.view(bi + 3);
-            dot_q4_g32_row_sdot_4x(sc_r, pk_r, &v0, &v1, &v2, &v3, cols, o4);
-            y_batch[(bi + 0) * rows + r] = o4[0] + br;
-            y_batch[(bi + 1) * rows + r] = o4[1] + br;
-            y_batch[(bi + 2) * rows + r] = o4[2] + br;
-            y_batch[(bi + 3) * rows + r] = o4[3] + br;
-          }
-        }
-#endif
-        for (; bi < batch; ++bi) {
-          const Q8ActView v = use_q8 ? x_q8.view(bi) : Q8ActView{};
-          float val = dot_q4_g32_row(sc_r, pk_r, x_eff + bi * cols, use_q8 ? &v : nullptr, cols);
-          y_batch[bi * rows + r] = val + br;
-        }
-      }
-    });
+    linear_quant_batch<TensorDtype::Q4G32>(w, b, x_batch, y_batch, batch, pool, hadamard_q4);
   } else if (w.dtype == TensorDtype::Q3G32) {
-    const size_t ng = cols / 32;
-    const size_t pk_stride = ng * 12;
-    const uint16_t* scales_base = reinterpret_cast<const uint16_t*>(w.data);
-    const uint8_t* packed_base = w.data + rows * ng * sizeof(uint16_t);
-    Q8ActBatch x_q8;
-    std::vector<float> x_rot;
-    const float* x_eff = x_batch;
-    bool use_q8 = false;
-#if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
-    if (cpu_has_dotprod()) {
-      use_q8 = true;
-      x_q8.prepare(x_batch, batch, cols, hadamard_q4);
-    }
-#endif
-    if (!use_q8 && hadamard_q4) {
-      x_rot.assign(x_batch, x_batch + batch * cols);
-      for (size_t bi = 0; bi < batch; ++bi) {
-        for (size_t g = 0; g < ng; ++g) {
-          fwht32_inplace(x_rot.data() + bi * cols + g * 32);
-        }
-      }
-      x_eff = x_rot.data();
-    }
-    pool.parallel_for(rows, [&](size_t r0, size_t r1) {
-      size_t r = r0;
-#if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
-      if (use_q8 && batch == 1) {
-        const Q8ActView v0 = x_q8.view(0);
-        for (; r + 4 <= r1; r += 4) {
-          float o4[4];
-          dot_q3_g32_4rows_sdot(
-              scales_base + (r + 0) * ng, packed_base + (r + 0) * pk_stride,
-              scales_base + (r + 1) * ng, packed_base + (r + 1) * pk_stride,
-              scales_base + (r + 2) * ng, packed_base + (r + 2) * pk_stride,
-              scales_base + (r + 3) * ng, packed_base + (r + 3) * pk_stride,
-              &v0, cols, o4);
-          y_batch[r + 0] = o4[0] + (b ? b[r + 0] : 0.0f);
-          y_batch[r + 1] = o4[1] + (b ? b[r + 1] : 0.0f);
-          y_batch[r + 2] = o4[2] + (b ? b[r + 2] : 0.0f);
-          y_batch[r + 3] = o4[3] + (b ? b[r + 3] : 0.0f);
-        }
-      }
-#endif
-      for (; r < r1; ++r) {
-        const uint16_t* sc_r = scales_base + r * ng;
-        const uint8_t* pk_r = packed_base + r * pk_stride;
-        const float br = b ? b[r] : 0.0f;
-        size_t bi = 0;
-#if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
-        if (use_q8) {
-          for (; bi + 4 <= batch; bi += 4) {
-            float o4[4];
-            const Q8ActView v0 = x_q8.view(bi + 0);
-            const Q8ActView v1 = x_q8.view(bi + 1);
-            const Q8ActView v2 = x_q8.view(bi + 2);
-            const Q8ActView v3 = x_q8.view(bi + 3);
-            dot_q3_g32_row_sdot_4x(sc_r, pk_r, &v0, &v1, &v2, &v3, cols, o4);
-            y_batch[(bi + 0) * rows + r] = o4[0] + br;
-            y_batch[(bi + 1) * rows + r] = o4[1] + br;
-            y_batch[(bi + 2) * rows + r] = o4[2] + br;
-            y_batch[(bi + 3) * rows + r] = o4[3] + br;
-          }
-        }
-#endif
-        for (; bi < batch; ++bi) {
-          const Q8ActView v = use_q8 ? x_q8.view(bi) : Q8ActView{};
-          float val = dot_q3_g32_row(sc_r, pk_r, x_eff + bi * cols, use_q8 ? &v : nullptr, cols);
-          y_batch[bi * rows + r] = val + br;
-        }
-      }
-    });
+    linear_quant_batch<TensorDtype::Q3G32>(w, b, x_batch, y_batch, batch, pool, hadamard_q4);
   } else if (w.dtype == TensorDtype::F32) {
     const float* wf = w.f32();
     pool.parallel_for(rows, [&](size_t r0, size_t r1) {
@@ -2203,33 +2245,15 @@ void linear_pair_q4_batch(
   const uint16_t* sc_b_base = reinterpret_cast<const uint16_t*>(w_b.data);
   const uint8_t* pk_b_base = w_b.data + rows_b * ng * sizeof(uint16_t);
 
-  Q8ActBatch x_q8;
-  std::vector<float> x_rot;
-  const float* x_eff = x_batch;
-  bool use_q8 = false;
-#if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
-  if (cpu_has_dotprod()) {
-    use_q8 = true;
-    x_q8.prepare(x_batch, batch, cols, hadamard_q4);
-  }
-#endif
-  if (!use_q8 && hadamard_q4) {
-    x_rot.assign(x_batch, x_batch + batch * cols);
-    for (size_t bi = 0; bi < batch; ++bi) {
-      for (size_t g = 0; g < ng; ++g) {
-        fwht32_inplace(x_rot.data() + bi * cols + g * 32);
-      }
-    }
-    x_eff = x_rot.data();
-  }
+  PreparedQuantAct act(x_batch, batch, cols, hadamard_q4);
   const size_t total_rows = rows_a + rows_b;
   pool.parallel_for(total_rows, [&](size_t idx0, size_t idx1) {
     auto run_range = [&](size_t start, size_t end, const uint16_t* sc_base, const uint8_t* pk_base,
                          size_t nrows, float* dst) {
       size_t r = start;
 #if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
-      if (use_q8 && batch == 1) {
-        const Q8ActView v0 = x_q8.view(0);
+      if (act.use_q8 && batch == 1) {
+        const Q8ActView v0 = act.x_q8.view(0);
         for (; r + 4 <= end; r += 4) {
           float o4[4];
           if (both_q4) {
@@ -2259,13 +2283,13 @@ void linear_pair_q4_batch(
         const uint8_t* pk_r = pk_base + r * pk_stride;
         size_t bi = 0;
 #if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
-        if (use_q8) {
+        if (act.use_q8) {
           for (; bi + 4 <= batch; bi += 4) {
             float o4[4];
-            const Q8ActView v0 = x_q8.view(bi + 0);
-            const Q8ActView v1 = x_q8.view(bi + 1);
-            const Q8ActView v2 = x_q8.view(bi + 2);
-            const Q8ActView v3 = x_q8.view(bi + 3);
+            const Q8ActView v0 = act.x_q8.view(bi + 0);
+            const Q8ActView v1 = act.x_q8.view(bi + 1);
+            const Q8ActView v2 = act.x_q8.view(bi + 2);
+            const Q8ActView v3 = act.x_q8.view(bi + 3);
             if (both_q4) {
               dot_q4_g32_row_sdot_4x(sc_r, pk_r, &v0, &v1, &v2, &v3, cols, o4);
             } else {
@@ -2279,10 +2303,10 @@ void linear_pair_q4_batch(
         }
 #endif
         for (; bi < batch; ++bi) {
-          const Q8ActView v = use_q8 ? x_q8.view(bi) : Q8ActView{};
+          const Q8ActView v = act.use_q8 ? act.x_q8.view(bi) : Q8ActView{};
           dst[bi * nrows + r] = both_q4
-              ? dot_q4_g32_row(sc_r, pk_r, x_eff + bi * cols, use_q8 ? &v : nullptr, cols)
-              : dot_q3_g32_row(sc_r, pk_r, x_eff + bi * cols, use_q8 ? &v : nullptr, cols);
+              ? dot_q4_g32_row(sc_r, pk_r, act.x_eff + bi * cols, act.use_q8 ? &v : nullptr, cols)
+              : dot_q3_g32_row(sc_r, pk_r, act.x_eff + bi * cols, act.use_q8 ? &v : nullptr, cols);
         }
       }
     };
@@ -2324,30 +2348,12 @@ void linear_swiglu_batch(
   const uint16_t* sc_u_base = reinterpret_cast<const uint16_t*>(w_up.data);
   const uint8_t* pk_u_base = w_up.data + rows * ng * sizeof(uint16_t);
 
-  Q8ActBatch x_q8;
-  std::vector<float> x_rot;
-  const float* x_eff = x_batch;
-  bool use_q8 = false;
-#if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
-  if (cpu_has_dotprod()) {
-    use_q8 = true;
-    x_q8.prepare(x_batch, batch, cols, hadamard_q4);
-  }
-#endif
-  if (!use_q8 && hadamard_q4) {
-    x_rot.assign(x_batch, x_batch + batch * cols);
-    for (size_t bi = 0; bi < batch; ++bi) {
-      for (size_t g = 0; g < ng; ++g) {
-        fwht32_inplace(x_rot.data() + bi * cols + g * 32);
-      }
-    }
-    x_eff = x_rot.data();
-  }
+  PreparedQuantAct act(x_batch, batch, cols, hadamard_q4);
   pool.parallel_for(rows, [&](size_t r0, size_t r1) {
     size_t r = r0;
 #if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
-    if (use_q8 && batch == 1) {
-      const Q8ActView v0 = x_q8.view(0);
+    if (act.use_q8 && batch == 1) {
+      const Q8ActView v0 = act.x_q8.view(0);
       for (; r + 4 <= r1; r += 4) {
         float g4[4], u4[4];
         if (both_q4) {
@@ -2391,13 +2397,13 @@ void linear_swiglu_batch(
       const uint8_t* pk_u = pk_u_base + r * pk_stride;
       size_t bi = 0;
 #if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
-      if (use_q8) {
+      if (act.use_q8) {
         for (; bi + 4 <= batch; bi += 4) {
           float g4[4], u4[4];
-          const Q8ActView v0 = x_q8.view(bi + 0);
-          const Q8ActView v1 = x_q8.view(bi + 1);
-          const Q8ActView v2 = x_q8.view(bi + 2);
-          const Q8ActView v3 = x_q8.view(bi + 3);
+          const Q8ActView v0 = act.x_q8.view(bi + 0);
+          const Q8ActView v1 = act.x_q8.view(bi + 1);
+          const Q8ActView v2 = act.x_q8.view(bi + 2);
+          const Q8ActView v3 = act.x_q8.view(bi + 3);
           if (both_q4) {
             dot_q4_g32_row_sdot_4x(sc_g, pk_g, &v0, &v1, &v2, &v3, cols, g4);
             dot_q4_g32_row_sdot_4x(sc_u, pk_u, &v0, &v1, &v2, &v3, cols, u4);
@@ -2413,13 +2419,13 @@ void linear_swiglu_batch(
       }
 #endif
       for (; bi < batch; ++bi) {
-        const Q8ActView v = use_q8 ? x_q8.view(bi) : Q8ActView{};
+        const Q8ActView v = act.use_q8 ? act.x_q8.view(bi) : Q8ActView{};
         const float gv = both_q4
-            ? dot_q4_g32_row(sc_g, pk_g, x_eff + bi * cols, use_q8 ? &v : nullptr, cols)
-            : dot_q3_g32_row(sc_g, pk_g, x_eff + bi * cols, use_q8 ? &v : nullptr, cols);
+            ? dot_q4_g32_row(sc_g, pk_g, act.x_eff + bi * cols, act.use_q8 ? &v : nullptr, cols)
+            : dot_q3_g32_row(sc_g, pk_g, act.x_eff + bi * cols, act.use_q8 ? &v : nullptr, cols);
         const float uv = both_q4
-            ? dot_q4_g32_row(sc_u, pk_u, x_eff + bi * cols, use_q8 ? &v : nullptr, cols)
-            : dot_q3_g32_row(sc_u, pk_u, x_eff + bi * cols, use_q8 ? &v : nullptr, cols);
+            ? dot_q4_g32_row(sc_u, pk_u, act.x_eff + bi * cols, act.use_q8 ? &v : nullptr, cols)
+            : dot_q3_g32_row(sc_u, pk_u, act.x_eff + bi * cols, act.use_q8 ? &v : nullptr, cols);
         out_batch[bi * rows + r] = silu_fn(gv) * uv;
       }
     }
@@ -2507,14 +2513,7 @@ void argmax_q8_row_batch(
     const size_t ng = cols / 32;
     const uint16_t* scales_base = reinterpret_cast<const uint16_t*>(emb.data);
     const uint8_t* packed_base = emb.data + rows * ng * sizeof(uint16_t);
-    Q8ActBatch x_q8;
-    bool use_q8 = false;
-#if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
-    if (use_sdot) {
-      use_q8 = true;
-      x_q8.prepare(x_batch, batch, cols, /*hadamard=*/false);
-    }
-#endif
+    PreparedQuantAct act(x_batch, batch, cols, /*hadamard=*/false);
     pool.parallel_for(static_cast<size_t>(n_chunks), [&](size_t c0, size_t c1) {
       const size_t pk_stride = cols / 2;
       for (size_t ci = c0; ci < c1; ++ci) {
@@ -2523,8 +2522,8 @@ void argmax_q8_row_batch(
         ArgmaxTop3* lt = chunk_top3.data() + ci * batch;
         size_t r = r0;
 #if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
-        if (use_q8 && batch == 1) {
-          const Q8ActView v0 = x_q8.view(0);
+        if (act.use_q8 && batch == 1) {
+          const Q8ActView v0 = act.x_q8.view(0);
           for (; r + 4 <= r1; r += 4) {
             float o4[4];
             dot_q4_g32_4rows_sdot(
@@ -2544,13 +2543,13 @@ void argmax_q8_row_batch(
           const uint8_t* pk_r = packed_base + r * pk_stride;
           size_t bi = 0;
 #if defined(__aarch64__) && (defined(__ARM_FEATURE_DOTPROD) || defined(SYASR_RUNTIME_DOTPROD))
-          if (use_q8) {
+          if (act.use_q8) {
             for (; bi + 4 <= batch; bi += 4) {
               float o4[4];
-              const Q8ActView v0 = x_q8.view(bi + 0);
-              const Q8ActView v1 = x_q8.view(bi + 1);
-              const Q8ActView v2 = x_q8.view(bi + 2);
-              const Q8ActView v3 = x_q8.view(bi + 3);
+              const Q8ActView v0 = act.x_q8.view(bi + 0);
+              const Q8ActView v1 = act.x_q8.view(bi + 1);
+              const Q8ActView v2 = act.x_q8.view(bi + 2);
+              const Q8ActView v3 = act.x_q8.view(bi + 3);
               dot_q4_g32_row_sdot_4x(sc_r, pk_r, &v0, &v1, &v2, &v3, cols, o4);
               for (size_t k = 0; k < 4; ++k) {
                 lt[bi + k].push(static_cast<int32_t>(r), o4[k]);
@@ -2559,8 +2558,8 @@ void argmax_q8_row_batch(
           }
 #endif
           for (; bi < batch; ++bi) {
-            const Q8ActView v = use_q8 ? x_q8.view(bi) : Q8ActView{};
-            const float sc = dot_q4_g32_row(sc_r, pk_r, x_batch + bi * cols, use_q8 ? &v : nullptr, cols);
+            const Q8ActView v = act.use_q8 ? act.x_q8.view(bi) : Q8ActView{};
+            const float sc = dot_q4_g32_row(sc_r, pk_r, act.x_eff + bi * cols, act.use_q8 ? &v : nullptr, cols);
             lt[bi].push(static_cast<int32_t>(r), sc);
           }
         }
