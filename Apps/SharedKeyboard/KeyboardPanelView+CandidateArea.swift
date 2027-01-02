@@ -537,7 +537,7 @@ extension KeyboardPanelView {
         .accessibilityLabel(String(localized: "选择读音 \(MicrosoftPinyinFinal.ing.title)"))
         .accessibilityInputLabels([
             Text(verbatim: MicrosoftPinyinFinal.ing.title),
-            Text("选择读音 \(MicrosoftPinyinFinal.ing.title)")
+            Text("选择读音 \(MicrosoftPinyinFinal.ing.title)"),
         ])
         switch content {
         case .empty:
