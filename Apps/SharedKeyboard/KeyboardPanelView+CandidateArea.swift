@@ -139,47 +139,51 @@ extension KeyboardPanelView {
     /// Compact post-commit undo pill shown briefly in the idle candidate bar after committing a Chinese composition.
     private func commitUndoPill(_ offer: CommitUndoOffer) -> some View {
         HStack(spacing: 4) {
-            HStack(spacing: 0) {
-                Button {
-                    selectionFeedbackAfterEffect { controller.undoLastCommit() }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.uturn.backward")
-                            .font(appearance.font(12))
-                        Text(
-                            InterfacePunctuation.adjoined(
-                                String(localized: "撤销"), InterfacePunctuation.quoted(offer.label()))
-                        )
-                        .font(appearance.candidateFont(appearance.skin.typography.secondarySize))
-                        .lineLimit(1)
-                    }
-                    .padding(.leading, 10)
-                    .padding(.trailing, 6)
-                    .frame(minHeight: 28)
-                    .contentShape(Rectangle())
+            Button {
+                selectionFeedbackAfterEffect { controller.undoLastCommit() }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(appearance.font(12))
+                    Text(
+                        InterfacePunctuation.adjoined(
+                            String(localized: "撤销"), InterfacePunctuation.quoted(offer.label()))
+                    )
+                    .font(appearance.candidateFont(appearance.skin.typography.secondarySize))
+                    .lineLimit(1)
                 }
-                .buttonStyle(KeyboardPressStyle())
-                .accessibilityLabel("\(String(localized: "撤销")) \(offer.committedText)")
-
-                Button {
-                    controller.dismissCommitUndo()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(appearance.font(10))
-                        .foregroundStyle(Color(uiColor: appearance.text(on: "key", secondary: true)))
-                        .padding(.horizontal, 8)
-                        .frame(minHeight: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(KeyboardPressStyle())
-                .accessibilityLabel(String(localized: "关闭提示"))
+                .foregroundStyle(Color(uiColor: appearance.text(on: "key")))
+                .padding(.horizontal, 10)
+                .frame(minHeight: 28)
+                .background(Capsule().fill(appearance.color("key")).opacity(0.95))
+                .overlay(
+                    Capsule().strokeBorder(
+                        appearance.color("border"), lineWidth: appearance.skin.keycap.borderWidth)
+                )
+                .frame(minWidth: 44, minHeight: candidateRowHeight)
+                .contentShape(Rectangle())
             }
-            .foregroundStyle(Color(uiColor: appearance.text(on: "key")))
-            .background(Capsule().fill(appearance.color("key")).opacity(0.95))
-            .overlay(
-                Capsule().strokeBorder(
-                    appearance.color("border"), lineWidth: appearance.skin.keycap.borderWidth)
-            )
+            .buttonStyle(KeyboardPressStyle())
+            .accessibilityLabel("\(String(localized: "撤销")) \(offer.committedText)")
+
+            Button {
+                controller.dismissCommitUndo()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(appearance.font(10))
+                    .foregroundStyle(Color(uiColor: appearance.text(on: "key", secondary: true)))
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(appearance.color("key")).opacity(0.95))
+                    .overlay(
+                        Circle().strokeBorder(
+                            appearance.color("border"), lineWidth: appearance.skin.keycap.borderWidth)
+                    )
+                    .frame(minWidth: 44, minHeight: candidateRowHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(KeyboardPressStyle())
+            .accessibilityLabel(String(localized: "关闭提示"))
+
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 8)
@@ -206,6 +210,7 @@ extension KeyboardPanelView {
                 Capsule().strokeBorder(
                     appearance.color("border"), lineWidth: appearance.skin.keycap.borderWidth)
             )
+            .frame(minWidth: 44, minHeight: candidateRowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(KeyboardPressStyle())
@@ -527,6 +532,11 @@ extension KeyboardPanelView {
         let finalKey = readingRowCell(height: height, interactive: interactive, action: appendMicrosoftIng) {
             Text(verbatim: MicrosoftPinyinFinal.ing.title).font(font)
         }
+        .accessibilityLabel(String(localized: "选择读音 \(MicrosoftPinyinFinal.ing.title)"))
+        .accessibilityInputLabels([
+            Text(verbatim: MicrosoftPinyinFinal.ing.title),
+            Text("选择读音 \(MicrosoftPinyinFinal.ing.title)")
+        ])
         switch content {
         case .empty:
             if offersIng { finalKey }
