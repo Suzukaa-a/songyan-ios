@@ -239,4 +239,173 @@ final class DictionaryImportTests: XCTestCase {
         let status = try await manager.status()
         XCTAssertNil(status.active)
     }
+
+    func testWeightValidationAndColumnLayoutEdgeCases() async throws {
+        let root = try workspace()
+        let manager = RecipePackageManager(rootURL: root.appendingPathComponent("store"))
+        let template = try templates(in: root)
+
+        let validWeights = [
+            "0", "1", "42", "1234567890123456",
+            "0.5", "12.345", "100%", "12.5%", "123456789012345%",
+        ]
+        for weight in validWeights {
+            let input = try source("name: w\n...\n你\tni\t\(weight)\n", name: "w.dict.yaml", in: root)
+            let prepared = try await manager.prepareDictionaryImport(root: input, builtinResources: template)
+            let generated = String(decoding: prepared.resources["songyan_imported.dict.yaml"]!, as: UTF8.self)
+            XCTAssertTrue(generated.contains("你\tni\t\(weight)\n"), "Expected valid weight \(weight)")
+        }
+
+        // Default layout allows omitted weight and defaults it to 1.
+        let omittedWeight = try source("name: w\n...\n你\tni\n", name: "w.dict.yaml", in: root)
+        let omittedPrepared = try await manager.prepareDictionaryImport(root: omittedWeight, builtinResources: template)
+        let omittedGenerated = String(
+            decoding: omittedPrepared.resources["songyan_imported.dict.yaml"]!, as: UTF8.self)
+        XCTAssertTrue(omittedGenerated.contains("你\tni\t1\n"))
+
+        // Explicit reordered columns and explicit 2-column layout.
+        let reordered = try source(
+            "name: w\ncolumns: [code, text, weight]\n...\nni hao\t你好\t7.5%\n", name: "w.dict.yaml", in: root)
+        let reorderedPrepared = try await manager.prepareDictionaryImport(root: reordered, builtinResources: template)
+        let reorderedGenerated = String(
+            decoding: reorderedPrepared.resources["songyan_imported.dict.yaml"]!, as: UTF8.self)
+        XCTAssertTrue(reorderedGenerated.contains("你好\tni hao\t7.5%\n"))
+
+        let explicitTwo = try source(
+            "name: w\ncolumns: [text, code]\n...\n你好\tni hao\n", name: "w.dict.yaml", in: root)
+        let explicitTwoPrepared = try await manager.prepareDictionaryImport(
+            root: explicitTwo, builtinResources: template)
+        let explicitTwoGenerated = String(
+            decoding: explicitTwoPrepared.resources["songyan_imported.dict.yaml"]!, as: UTF8.self)
+        XCTAssertTrue(explicitTwoGenerated.contains("你好\tni hao\t1\n"))
+
+        let invalidWeights = [
+            "", "1.", ".5", "1..2", "1.2.3", "%", "1%%", "-1", "+1", " 1", "1 ",
+            "1.5%1", "12345678901234567", "1234567890123456%", "١", "１", "NaN", "1e5",
+        ]
+        for weight in invalidWeights {
+            let input = try source("name: w\n...\n你\tni\t\(weight)\n", name: "w.dict.yaml", in: root)
+            do {
+                _ = try await manager.inspectDictionary(input)
+                XCTFail("Accepted invalid weight: '\(weight)'")
+            } catch {}
+        }
+
+        // Empty columns and explicit column count mismatches must still be rejected.
+        for badDoc in [
+            "name: w\n...\n\tni\t1\n",
+            "name: w\n...\n你\t\t1\n",
+            "name: w\n...\n你\tni\t1\t\n",
+            "name: w\ncolumns: [text, code, weight]\n...\n你\tni\n",
+            "name: w\ncolumns: [text, code]\n...\n你\tni\t1\n",
+        ] {
+            let input = try source(badDoc, name: "w.dict.yaml", in: root)
+            do {
+                _ = try await manager.inspectDictionary(input)
+                XCTFail("Accepted invalid column structure: \(badDoc)")
+            } catch {}
+        }
+    }
+
+    func testSyllableNormalizationFastPathAndUnicodeFallback() async throws {
+        let root = try workspace()
+        let manager = RecipePackageManager(rootURL: root.appendingPathComponent("store"))
+        let template = try templates(in: root)
+
+        // Plain lowercase ASCII stays unchanged and reports normalizesToneMarks == false.
+        let plain = try source(
+            "name: plain\n...\n你好\tni hao\t10\n装\tzhuang\t5\n绿\tlv\t3\n女\tnv\t2\n",
+            name: "plain.dict.yaml", in: root)
+        let plainInfo = try await manager.inspectDictionary(plain)
+        XCTAssertEqual(plainInfo.entryCount, 4)
+        XCTAssertFalse(plainInfo.normalizesToneMarks)
+
+        // Normalization cases: uppercase, tone numbers, u:, r, jv/qv/xv/yv, precomposed & decomposed Unicode.
+        let cases: [(word: String, input: String, expected: String)] = [
+            ("你好", "NI HAO", "ni hao"),
+            ("中国", "zhong1 guo2", "zhong guo"),
+            ("吗", "ma5", "ma"),
+            ("二", "er2", "er"),
+            ("绿", "lu:", "lv"),
+            ("女", "nu:3", "nv"),
+            ("绿", "LU:4", "lv"),
+            ("略", "lu:e4", "lve"),
+            ("虐", "nu:e4", "nve"),
+            ("儿", "r", "er"),
+            ("儿", "R", "er"),
+            ("儿", "r5", "er"),
+            ("儿", "R2", "er"),
+            ("居", "jv", "ju"),
+            ("区", "qv", "qu"),
+            ("虚", "xv", "xu"),
+            ("鱼", "yv", "yu"),
+            ("绝", "jve", "jue"),
+            ("全", "qvan", "quan"),
+            ("寻", "xvn", "xun"),
+            ("月", "yve4", "yue"),
+            ("举", "ju:3", "ju"),
+            ("区", "QU:2", "qu"),
+            ("学", "xu:e2", "xue"),
+            ("元", "YU:AN2", "yuan"),
+            ("绿", "lǜ", "lv"),
+            ("绿", "LǛ", "lv"),
+            ("女", "nǚ", "nv"),
+            ("局", "jǘ", "ju"),
+            ("区", "qǖ", "qu"),
+            ("许", "xǚ", "xu"),
+            ("玉", "yǜ", "yu"),
+            ("中国", "zhōng guó", "zhong guo"),
+            ("二", "èr", "er"),
+            ("女", "nu\u{0308}", "nv"),
+            ("绿", "lu\u{0308}\u{0300}", "lv"),
+            ("八", "ba\u{0304}", "ba"),
+            ("局", "ju\u{0308}\u{0301}", "ju"),
+        ]
+        let body = cases.map { "\($0.word)\t\($0.input)\t1\n" }.joined()
+        let normalizedSource = try source("name: norm\n...\n" + body, name: "norm.dict.yaml", in: root)
+        let info = try await manager.inspectDictionary(normalizedSource)
+        XCTAssertEqual(info.entryCount, cases.count)
+        XCTAssertTrue(info.normalizesToneMarks)
+
+        let prepared = try await manager.prepareDictionaryImport(root: normalizedSource, builtinResources: template)
+        let generated = String(decoding: prepared.resources["songyan_imported.dict.yaml"]!, as: UTF8.self)
+        for item in cases {
+            XCTAssertTrue(
+                generated.contains("\(item.word)\t\(item.expected)\t1\n"),
+                "Expected '\(item.input)' to normalize to '\(item.expected)'")
+        }
+
+        for invalidCode in ["ni0", "ni6", "ni12", "r12", "u:", "v", "xyz", "jü12"] {
+            let bad = try source("name: bad\n...\n你\t\(invalidCode)\t1\n", name: "bad.dict.yaml", in: root)
+            do {
+                _ = try await manager.inspectDictionary(bad)
+                XCTFail("Accepted invalid syllable: \(invalidCode)")
+            } catch {}
+        }
+    }
+
+    func testLargeSyntheticDictionaryParsePerformance() async throws {
+        let root = try workspace()
+        let manager = RecipePackageManager(rootURL: root.appendingPathComponent("store"))
+        let rowCount = 100_000
+        let sampleRows = [
+            "你好\tni hao\t100\n",
+            "中国\tzhong guo\t250\n",
+            "图书馆\ttu shu guan\t42\n",
+            "绿色\tlv se\t12.5%\n",
+            "软件\truan3 jian4\t80\n",
+        ]
+        var content = "name: synthetic\nversion: '1'\n...\n"
+        content.reserveCapacity(rowCount * 24)
+        for i in 0..<rowCount {
+            content += sampleRows[i % sampleRows.count]
+        }
+        let file = try source(content, name: "synthetic.dict.yaml", in: root)
+        let start = ContinuousClock.now
+        let info = try await manager.inspectDictionary(file)
+        let elapsed = ContinuousClock.now - start
+        XCTAssertEqual(info.entryCount, rowCount)
+        XCTAssertTrue(info.normalizesToneMarks)
+        XCTAssertGreaterThan(elapsed, .zero)
+    }
 }
