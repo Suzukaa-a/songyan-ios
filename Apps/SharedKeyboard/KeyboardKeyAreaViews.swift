@@ -781,7 +781,6 @@ struct KeyboardPhoneDigitPad<Expanded: View, Trailing: View, Bottom: View>: View
 /// the leading rail, the open category's symbols in a grid of digit-pad-height keys that scrolls
 /// vertically, then the trailing column and the phone-pad control row.
 struct KeyboardCategorySymbolPad<Key: View, Trailing: View, Bottom: View>: View {
-    @Environment(\.keyboardAppearance) private var appearance
     let categories: [SymbolPageTable.PhoneSymbolCategory]
     let open: SymbolPageTable.PhoneSymbolCategory
     /// The open category's split, already resolved against the keyboard width.
@@ -804,9 +803,7 @@ struct KeyboardCategorySymbolPad<Key: View, Trailing: View, Bottom: View>: View 
             main: { metrics in
                 let keys = open.keys
                 if keys.isEmpty {
-                    Text("还没有符号。")
-                        .font(.footnote)
-                        .foregroundStyle(Color(uiColor: appearance.text(on: "panel", secondary: true)))
+                    Text("还没有符号。").font(.footnote).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     KeyboardCategoryGrid(keys: keys, columns: open.columns, split: split, key: key)

@@ -443,34 +443,29 @@ public struct KeyboardPanelHost: View {
         VStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
-            Text("键盘暂时无法使用")
-                .font(.headline)
-                .foregroundStyle(Color(uiColor: appearance.text(on: "panel")))
-            KeyboardPanelSecondaryText(
+            Text("键盘暂时无法使用").font(.headline)
+            Text(
                 session.controller?.session.inputUnavailableReason != nil
                     ? String(localized: "当前输入状态无法确认。重试将放弃尚未上屏的输入，已上屏文字保留。")
                     : String(localized: "请重试后继续输入。")
             )
-            .multilineTextAlignment(.center)
-            KeyboardToolsRecoveryActionBar(
-                primaryTitle: retryTitle,
-                primaryAction: { session.retry() },
-                secondaryTitle: session.resourceSet != nil ? restoreBuiltinTitle : nil,
-                secondaryAction: session.resourceSet != nil
-                    ? {
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            HStack {
+                Button(retryTitle) {
+                    session.retry()
+                }
+                .buttonStyle(.borderedProminent)
+                if session.resourceSet != nil {
+                    Button(restoreBuiltinTitle) {
                         if let onRestoreBuiltin { onRestoreBuiltin() } else { session.restoreConfiguredRoute() }
-                    } : nil
-            )
-            Button {
-                showsErrorDetails = true
-            } label: {
-                Text(String(localized: "错误详情"))
-                    .font(.subheadline)
-                    .padding(.horizontal, 8)
-                    .frame(minWidth: 44, minHeight: KeyboardToolsStyle.rowMinHeight)
-                    .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.bordered)
+                }
             }
-            .buttonStyle(KeyboardToolsTextButtonStyle())
+            .frame(minHeight: 44)
+            Button(String(localized: "错误详情")) { showsErrorDetails = true }
+                .frame(minHeight: 44)
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -736,17 +731,15 @@ public struct KeyboardPanelHost: View {
                     )
                     .frame(width: 44, height: 44)
                 }
-                KeyboardToolsDismissButton(
-                    title: String(localized: "返回键盘"),
-                    minHeight: KeyboardToolsStyle.rowMinHeight
-                ) {
+                Button(String(localized: "返回键盘")) {
                     showsLayoutErrorDetails = false
                     showsErrorDetails = false
                     showsTransitionDetails = false
                 }
+                .frame(minWidth: 72, minHeight: 44)
                 Spacer()
                 if !inputError {
-                    Button {
+                    Button(String(localized: "重试")) {
                         if layoutError {
                             reloadStoredLayouts()
                             reloadAppearance()
@@ -754,25 +747,14 @@ public struct KeyboardPanelHost: View {
                             showsErrorDetails = false
                             session.retry()
                         }
-                    } label: {
-                        Text(String(localized: "重试"))
-                            .font(.body)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, 6)
-                            .frame(minWidth: 44, minHeight: KeyboardToolsStyle.rowMinHeight)
-                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(KeyboardToolsTextButtonStyle())
+                    .frame(minWidth: 44, minHeight: 44)
                 }
             }
-            Text(errorSurfaceTitle(layoutError: layoutError, inputError: inputError))
-                .font(.headline)
-                .foregroundStyle(Color(uiColor: appearance.text(on: "panel")))
+            Text(errorSurfaceTitle(layoutError: layoutError, inputError: inputError)).font(.headline)
             ScrollView {
                 Text(message)
                     .font(.callout)
-                    .foregroundStyle(Color(uiColor: appearance.text(on: "panel")))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
