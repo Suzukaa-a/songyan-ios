@@ -254,12 +254,6 @@ public enum SongyanLMRuntime {
         }
     }
 
-    public enum ModelImportError: Error, Sendable, Equatable {
-        case invalidModelFile
-        case copyFailed
-        case saveSettingsFailed
-    }
-
     public static func loadSettings(in directory: URL) -> Settings {
         let file = directory.appendingPathComponent("settings.json")
         guard let data = try? Data(contentsOf: file),
@@ -272,118 +266,6 @@ public enum SongyanLMRuntime {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let data = try JSONEncoder().encode(settings)
         try data.write(to: directory.appendingPathComponent("settings.json"), options: .atomic)
-    }
-
-    /// Validates, copies, and registers an imported `.sylm` model atomically.
-    /// Removes the copied file if persisting `settings.json` fails, and removes superseded inactive
-    /// duplicates only after `settings.json` is saved.
-    @discardableResult
-    public static func importModelFile(
-        from source: URL,
-        displayName: String,
-        in directory: URL
-    ) throws -> Settings {
-        try importModelFile(
-            from: source,
-            displayName: displayName,
-            in: directory,
-            save: { try saveSettings($0, in: $1) }
-        )
-    }
-
-    @discardableResult
-    static func importModelFile(
-        from source: URL,
-        displayName: String,
-        in directory: URL,
-        save: (Settings, URL) throws -> Void
-    ) throws -> Settings {
-        guard validateModelFile(at: source) else {
-            throw ModelImportError.invalidModelFile
-        }
-        let fm = FileManager.default
-        let storedName: String
-        let dest: URL
-        let size: Int64
-        var createdDest: URL?
-        do {
-            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-            var candidateName = "songyan-lm-\(UUID().uuidString.prefix(8)).sylm"
-            var candidateURL = directory.appendingPathComponent(candidateName)
-            while fm.fileExists(atPath: candidateURL.path) {
-                candidateName = "songyan-lm-\(UUID().uuidString.prefix(8)).sylm"
-                candidateURL = directory.appendingPathComponent(candidateName)
-            }
-            storedName = candidateName
-            dest = candidateURL
-            createdDest = candidateURL
-            try fm.copyItem(at: source, to: dest)
-            let attrs = try fm.attributesOfItem(atPath: dest.path)
-            size = (attrs[.size] as? Int64) ?? 0
-        } catch {
-            if let createdDest {
-                try? fm.removeItem(at: createdDest)
-            }
-            throw ModelImportError.copyFailed
-        }
-
-        var next = loadSettings(in: directory)
-        let superseded = next.models.filter { $0.displayName == displayName && $0.name != next.activeModel }
-        next.models.removeAll { $0.displayName == displayName && $0.name != next.activeModel }
-        next.models.append(StoredModel(name: storedName, displayName: displayName, size: size))
-        do {
-            try save(next, directory)
-        } catch {
-            try? fm.removeItem(at: dest)
-            throw ModelImportError.saveSettingsFailed
-        }
-
-        for old in superseded {
-            try? fm.removeItem(at: directory.appendingPathComponent(old.name))
-        }
-        clearNeuralFailure(in: directory)
-        return next
-    }
-
-    /// Removes a stored model from `settings.json` first and deletes its `.sylm` file only after
-    /// persistence succeeds (when `removeFile` is `true`). Disk removal failures after a committed
-    /// save are treated as non-fatal so settings remain consistent.
-    @discardableResult
-    public static func deleteModel(
-        named name: String,
-        in directory: URL,
-        removeFile: Bool = true
-    ) throws -> Settings {
-        try deleteModel(
-            named: name,
-            in: directory,
-            removeFile: removeFile,
-            save: { try saveSettings($0, in: $1) }
-        )
-    }
-
-    @discardableResult
-    static func deleteModel(
-        named name: String,
-        in directory: URL,
-        removeFile: Bool = true,
-        save: (Settings, URL) throws -> Void
-    ) throws -> Settings {
-        var next = loadSettings(in: directory)
-        let wasActive = next.activeModel == name
-        let removedFailedModel = loadRuntimeReceipt(in: directory)?.neural?.modelName == name
-        next.models.removeAll { $0.name == name }
-        if next.activeModel == name {
-            next.activeModel = nil
-        }
-        try save(next, directory)
-        if removeFile {
-            if wasActive || removedFailedModel {
-                clearNeuralFailure(in: directory)
-            }
-            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
-        }
-        return next
     }
 
     static let runtimeReceiptFileName = "runtime-status.json"

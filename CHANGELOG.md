@@ -25,7 +25,8 @@
 
 ### 改进
 
-- 导入和删除语言模型时不再阻塞界面，失败时会给出明确提示并保持配置与模型文件一致。
+- 导入语言模型时不再阻塞界面，导入和删除只在设置保存成功后再移除旧文件。
+- 上屏后撤销提示和关闭按钮更容易点按，旁白也能朗读微软双拼的「ing」读音。
 - 脚本设置、脚本编辑器和常用语有未保存的修改时，退出前会先确认。
 - 切换输入方案失败时，键盘会说明原因。
 - 可以用旁白调整键盘高度和单手模式宽度，也可以移动光标和选择长按选项。
@@ -96,6 +97,8 @@
 
 ### Improved
 
+- Importing a language model no longer blocks the interface, and importing or deleting removes old model files only after settings are saved.
+- The post-commit undo and dismiss buttons are easier to tap, and VoiceOver announces the Microsoft double pinyin "ing" reading.
 - Script settings, the script editor and phrases ask before discarding unsaved changes.
 - When switching input schemes fails, the keyboard says why.
 - With VoiceOver, adjust the keyboard height and one-handed width, move the cursor and choose long-press options.

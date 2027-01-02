@@ -317,126 +317,102 @@ struct NeuralModelSettingsView: View {
 
     private func deleteModel(_ model: SongyanLMRuntime.StoredModel) {
         guard !busy else { return }
-        let previous = settings
-        let modelName = model.name
-        let wasActive = modelName == settings.activeModel
-        let removedFailedModel = modelName == runtimeReceipt?.neural?.modelName
-        let dir = directory
-        applying = true
-        applyingMessage = nil
-        errorMessage = nil
-        notice = nil
-        Task {
-            if !wasActive {
-                do {
-                    let next = try await Task.detached(priority: .userInitiated) {
-                        try SongyanLMRuntime.deleteModel(named: modelName, in: dir, removeFile: true)
-                    }.value
-                    applying = false
-                    settings = next
-                    if removedFailedModel {
-                        runtimeReceipt?.neural = nil
-                    }
-                } catch {
-                    applying = false
-                    errorMessage = String(localized: "删除语言模型失败，请重试。")
-                }
-                return
-            }
-
-            let next: SongyanLMRuntime.Settings
-            do {
-                next = try await Task.detached(priority: .userInitiated) {
-                    try SongyanLMRuntime.deleteModel(named: modelName, in: dir, removeFile: false)
-                }.value
-            } catch {
-                applying = false
-                errorMessage = String(localized: "删除语言模型失败，请重试。")
-                return
-            }
-
-            let ok = await center.applyNeuralModelWiring(enabled: false, prediction: next.predictionEnabled)
-            if ok {
-                await Task.detached(priority: .userInitiated) {
-                    SongyanLMRuntime.clearNeuralFailure(in: dir)
-                    try? FileManager.default.removeItem(at: dir.appendingPathComponent(modelName))
-                }.value
-                applying = false
-                settings = next
+        var next = settings
+        let wasActive = model.name == next.activeModel
+        let removedFailedModel = model.name == runtimeReceipt?.neural?.modelName
+        next.models.removeAll { $0.name == model.name }
+        if next.activeModel == model.name {
+            next.activeModel = nil
+        }
+        do {
+            try SongyanLMRuntime.saveSettings(next, in: directory)
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(model.name))
+            if wasActive || removedFailedModel {
+                SongyanLMRuntime.clearNeuralFailure(in: directory)
                 runtimeReceipt?.neural = nil
-                reload()
-            } else {
-                await Task.detached(priority: .userInitiated) {
-                    try? SongyanLMRuntime.saveSettings(previous, in: dir)
-                }.value
-                applying = false
-                settings = previous
-                reload()
-                errorMessage = center.error ?? String(localized: "删除语言模型失败，请重试。")
             }
+            settings = next
+            if wasActive {
+                applying = true
+                Task {
+                    _ = await center.applyNeuralModelWiring(enabled: false, prediction: next.predictionEnabled)
+                    applying = false
+                }
+            }
+        } catch {
+            errorMessage = String(localized: "删除语言模型失败，请重试。")
         }
     }
 
     private func handleImport(_ result: Result<[URL], Error>) {
-        guard !busy else { return }
-        switch result {
-        case .failure(let error):
-            guard !Self.isUserCancellation(error) else { return }
-            notice = nil
-            errorMessage = String(localized: "无法打开所选的文件，请重新选择。")
-        case .success(let urls):
-            guard let picked = urls.first else { return }
-            let dir = directory
-            let displayName = picked.lastPathComponent
-            notice = nil
-            errorMessage = nil
-            applying = true
-            applyingMessage = String(localized: "正在导入…")
-            Task {
-                do {
-                    let updated = try await Task.detached(priority: .userInitiated) {
-                        let scoped = picked.startAccessingSecurityScopedResource()
-                        defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
-                        return try SongyanLMRuntime.importModelFile(
-                            from: picked,
-                            displayName: displayName,
-                            in: dir
-                        )
-                    }.value
-                    applying = false
-                    applyingMessage = nil
-                    settings = updated
-                    runtimeReceipt?.neural = nil
-                    notice = String(localized: "模型已导入，轻点列表中的模型即可启用。")
-                } catch {
-                    applying = false
-                    applyingMessage = nil
-                    errorMessage = Self.importErrorMessage(for: error)
-                }
+        guard !busy, case .success(let urls) = result, let picked = urls.first else { return }
+        let dir = directory
+        let displayName = picked.lastPathComponent
+        let invalidMessage = String(localized: "无法读取语言模型，请选择 .sylm 文件。")
+        notice = nil
+        errorMessage = nil
+        applying = true
+        applyingMessage = String(localized: "正在导入…")
+        Task {
+            do {
+                let updated = try await Task.detached(priority: .userInitiated) {
+                    let scoped = picked.startAccessingSecurityScopedResource()
+                    defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
+                    return try Self.storeModelFile(
+                        from: picked,
+                        displayName: displayName,
+                        in: dir,
+                        invalidMessage: invalidMessage
+                    )
+                }.value
+                applying = false
+                applyingMessage = nil
+                runtimeReceipt?.neural = nil
+                settings = updated
+                notice = String(localized: "模型已导入，轻点列表中的模型即可启用。")
+            } catch {
+                applying = false
+                applyingMessage = nil
+                errorMessage = error.localizedDescription
             }
         }
     }
 
-    /// fileImporter's `.failure` for a plain Cancel is a user action, not a failure to report.
-    private static func isUserCancellation(_ failure: Error) -> Bool {
-        if failure is CancellationError { return true }
-        if let cocoa = failure as? CocoaError, cocoa.code == .userCancelled { return true }
-        if let underlying = (failure as NSError).userInfo[NSUnderlyingErrorKey] as? NSError,
-            underlying.code == NSUserCancelledError
-        {
-            return true
+    private nonisolated static func storeModelFile(
+        from source: URL,
+        displayName: String,
+        in directory: URL,
+        invalidMessage: String
+    ) throws -> SongyanLMRuntime.Settings {
+        guard SongyanLMRuntime.validateModelFile(at: source) else {
+            throw NSError(
+                domain: "SongyanLM", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: invalidMessage])
         }
-        return false
-    }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let storedName = "songyan-lm-\(UUID().uuidString.prefix(8)).sylm"
+        let dest = directory.appendingPathComponent(storedName)
+        if FileManager.default.fileExists(atPath: dest.path) {
+            try FileManager.default.removeItem(at: dest)
+        }
+        try FileManager.default.copyItem(at: source, to: dest)
+        let attrs = try FileManager.default.attributesOfItem(atPath: dest.path)
+        let size = (attrs[.size] as? Int64) ?? 0
 
-    private static func importErrorMessage(for error: Error) -> String {
-        switch error as? SongyanLMRuntime.ModelImportError {
-        case .invalidModelFile:
-            return String(localized: "无法读取语言模型，请选择 .sylm 文件。")
-        case .saveSettingsFailed:
-            return String(localized: "无法保存语言模型设置，请重试。")
-        case .copyFailed, nil:
-            return String(localized: "导入语言模型失败，请重试。")
+        var next = SongyanLMRuntime.loadSettings(in: directory)
+        let superseded = next.models.filter { $0.displayName == displayName && $0.name != next.activeModel }
+        next.models.removeAll { $0.displayName == displayName && $0.name != next.activeModel }
+        next.models.append(SongyanLMRuntime.StoredModel(name: storedName, displayName: displayName, size: size))
+        do {
+            try SongyanLMRuntime.saveSettings(next, in: directory)
+        } catch {
+            try? FileManager.default.removeItem(at: dest)
+            throw error
         }
+        for old in superseded {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(old.name))
+        }
+        SongyanLMRuntime.clearNeuralFailure(in: directory)
+        return next
     }
 }
