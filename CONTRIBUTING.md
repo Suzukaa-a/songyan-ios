@@ -26,13 +26,14 @@ Thanks for helping. Songyan (松烟) is an iOS keyboard built on the RIME engine
 
 ## Gates
 
-Run the gate that matches your change. CI runs `make lint`, `make ime-tests`, `make fixtures` (with `pyyaml`), `make fast`, simulator XCTest suites (`script-tests`, `rimebridge-tests`), and an unsigned Release device build on every pull request (changes that touch only docs are skipped), and all of them must pass. The Debug device build runs when CI is started by hand and for every release.
+Run the gate that matches your change. CI runs `make lint`, `make ime-tests`, `make fixtures` (with `pyyaml`), `make fast`, `make grammar-window`, simulator XCTest suites (`script-tests`, `rimebridge-tests`), and an unsigned Release device build on every pull request (changes that touch only docs are skipped), and all of them must pass. The Debug device build runs when CI is started by hand and for every release.
 
 | Command | Runs | Use it when |
 | --- | --- | --- |
 | `make fast` (or `make test`) | structure tests, Swift package tests, offline iOS probes (`test_*.py` and `extended_*.py`) | before every pull request |
 | `make ime-tests` | standalone C++20 `songyan_ime` host tests ([test_songyan_ime.cc](Tools/BuildRimeIOS/tests/test_songyan_ime.cc)) | native `songyan_ime` C++ engine changes |
 | `make fixtures` | built-in package schema and fixture static validator ([validate_fixtures.py](Tests/EngineFixtures/Builtin/validate_fixtures.py); pass `--require-yaml` with `pyyaml` for full YAML checks) | built-in schema, dictionary, or fixture changes |
+| `make grammar-window` | plain and ASan+UBSan grammar-window bounds harness ([36-grammar-window-harness.sh](Tools/BuildRimeIOS/scripts/36-grammar-window-harness.sh)) | grammar validation or [rime_grammar_bounds.h](Tools/BuildRimeIOS/src/rime_grammar_bounds.h) changes |
 | `make lint` | `swift-format lint --strict`, `shellcheck`, `ruff check` on tracked files | before every pull request; `make format` fixes most findings |
 | `make structure` | only `Tests/ProjectStructure` | project file, identity, documentation or Info.plist changes |
 | `make rimebridge-tests` | `RimeBridgeTests` in an arm64 iOS Simulator (`xcodebuild test`) | `Packages/RimeBridge` or engine bridge changes |
