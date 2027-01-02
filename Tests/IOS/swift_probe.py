@@ -102,44 +102,30 @@ def run(command, **kwargs):
     return result.stdout
 
 
-def run_rime_bridge_swiftpm_tests(
-    test_case,
-    *,
-    prefix,
-    package_name,
-    source_files,
-    test_files,
-    expected_test_class,
-    summary_label,
-    build_guard_name="PureFormatBuildGuard.swift",
-    build_guard_error="The pure format gate must not import RimeKit",
-    no_tests_message=None,
-    missing_class_message=None,
-):
-    with scratch_directory(prefix) as directory:
+def run_rime_bridge_swiftpm_tests(test_case, name):
+    test_class = f"{name}Tests"
+    with scratch_directory(name.lower()) as directory:
         source = directory / "Sources/RimeBridge"
         tests = directory / "Tests/RimeBridgeTests"
         source.mkdir(parents=True)
         tests.mkdir(parents=True)
-        for filename in source_files:
-            shutil.copyfile(
-                ROOT / "Packages/RimeBridge/Sources/RimeBridge" / filename,
-                source / filename,
-            )
-        for filename in test_files:
-            shutil.copyfile(
-                ROOT / "Packages/RimeBridge/Tests/RimeBridgeTests" / filename,
-                tests / filename,
-            )
-        (source / build_guard_name).write_text(
-            f'#if canImport(RimeKit)\n#error("{build_guard_error}")\n#endif\n',
+        shutil.copyfile(
+            ROOT / "Packages/RimeBridge/Sources/RimeBridge" / f"{name}.swift",
+            source / f"{name}.swift",
+        )
+        shutil.copyfile(
+            ROOT / "Packages/RimeBridge/Tests/RimeBridgeTests" / f"{test_class}.swift",
+            tests / f"{test_class}.swift",
+        )
+        (source / "PureRimeBridgeBuildGuard.swift").write_text(
+            '#if canImport(RimeKit)\n#error("The pure RimeBridge gate must not import RimeKit")\n#endif\n',
             encoding="utf-8",
         )
         (directory / "Package.swift").write_text(
             f"""// swift-tools-version: 5.9
 import PackageDescription
 let package = Package(
-    name: "{package_name}",
+    name: "{name}Gate",
     platforms: [.macOS(.v13)],
     targets: [
         .target(name: "RimeBridge"),
@@ -173,12 +159,10 @@ let package = Package(
             r"^RimeBridgeTests\.([A-Za-z_][A-Za-z0-9_]*)/(test[A-Za-z0-9_]+)$",
             discovery.stdout, flags=re.MULTILINE,
         )
-        empty_message = no_tests_message or f"No {summary_label} tests were discovered"
-        test_case.assertTrue(discovered, f"{empty_message}\n" + discovery_output)
+        test_case.assertTrue(discovered, f"No {name} tests were discovered\n" + discovery_output)
         test_case.assertEqual(len(set(discovered)), len(discovered), discovery_output)
-        classes = {name for name, _ in discovered}
-        missing_message = missing_class_message or f"{expected_test_class} must be discovered"
-        test_case.assertIn(expected_test_class, classes, f"{missing_message}\n" + discovery_output)
+        classes = {suite for suite, _ in discovered}
+        test_case.assertIn(test_class, classes, f"{test_class} must be discovered\n" + discovery_output)
         result = subprocess.run([*command, "--skip-build"], capture_output=True, text=True,
                                 env=environment, timeout=180)
         output = result.stdout + result.stderr
@@ -192,7 +176,7 @@ let package = Package(
         test_case.assertEqual(len(set(passed)), len(passed), "Duplicate test execution\n" + output)
         test_case.assertEqual(set(passed), set(discovered), "Test discovery/execution mismatch\n" + output)
         test_case.assertIn(f"Executed {len(discovered)} tests, with 0 failures (0 unexpected)", output)
-        print(f"Verified {len(discovered)} real {summary_label} tests across {len(classes)} suites")
+        print(f"Verified {len(discovered)} real {name} tests across {len(classes)} suites")
         print(output, end="" if output.endswith("\n") else "\n")
 
 
