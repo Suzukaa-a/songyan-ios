@@ -25,6 +25,7 @@ struct NeuralModelSettingsView: View {
     @State private var showingImporter = false
     @State private var pendingDeleteModel: SongyanLMRuntime.StoredModel?
     @State private var applying = false
+    @State private var applyingMessage: String?
     @State private var notice: String?
     @State private var errorMessage: String?
 
@@ -78,7 +79,7 @@ struct NeuralModelSettingsView: View {
 
             if applying {
                 Section {
-                    ProgressView(String(localized: "正在保存…"))
+                    ProgressView(applyingMessage ?? String(localized: "正在保存…"))
                 }
             } else if let notice {
                 Section {
@@ -323,9 +324,9 @@ struct NeuralModelSettingsView: View {
         if next.activeModel == model.name {
             next.activeModel = nil
         }
-        try? FileManager.default.removeItem(at: directory.appendingPathComponent(model.name))
         do {
             try SongyanLMRuntime.saveSettings(next, in: directory)
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(model.name))
             if wasActive || removedFailedModel {
                 SongyanLMRuntime.clearNeuralFailure(in: directory)
                 runtimeReceipt?.neural = nil
@@ -344,22 +345,49 @@ struct NeuralModelSettingsView: View {
     }
 
     private func handleImport(_ result: Result<[URL], Error>) {
-        guard case .success(let urls) = result, let picked = urls.first else { return }
-        let scoped = picked.startAccessingSecurityScopedResource()
-        defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
-        do {
-            try storeModelFile(from: picked, displayName: picked.lastPathComponent)
-            notice = String(localized: "模型已导入，轻点列表中的模型即可启用。")
-        } catch {
-            errorMessage = error.localizedDescription
+        guard !busy, case .success(let urls) = result, let picked = urls.first else { return }
+        let dir = directory
+        let displayName = picked.lastPathComponent
+        let invalidMessage = String(localized: "无法读取语言模型，请选择 .sylm 文件。")
+        notice = nil
+        errorMessage = nil
+        applying = true
+        applyingMessage = String(localized: "正在导入…")
+        Task {
+            do {
+                let updated = try await Task.detached(priority: .userInitiated) {
+                    let scoped = picked.startAccessingSecurityScopedResource()
+                    defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
+                    return try Self.storeModelFile(
+                        from: picked,
+                        displayName: displayName,
+                        in: dir,
+                        invalidMessage: invalidMessage
+                    )
+                }.value
+                applying = false
+                applyingMessage = nil
+                runtimeReceipt?.neural = nil
+                settings = updated
+                notice = String(localized: "模型已导入，轻点列表中的模型即可启用。")
+            } catch {
+                applying = false
+                applyingMessage = nil
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
-    private func storeModelFile(from source: URL, displayName: String) throws {
+    private nonisolated static func storeModelFile(
+        from source: URL,
+        displayName: String,
+        in directory: URL,
+        invalidMessage: String
+    ) throws -> SongyanLMRuntime.Settings {
         guard SongyanLMRuntime.validateModelFile(at: source) else {
             throw NSError(
                 domain: "SongyanLM", code: 1,
-                userInfo: [NSLocalizedDescriptionKey: String(localized: "无法读取语言模型，请选择 .sylm 文件。")])
+                userInfo: [NSLocalizedDescriptionKey: invalidMessage])
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let storedName = "songyan-lm-\(UUID().uuidString.prefix(8)).sylm"
@@ -371,16 +399,20 @@ struct NeuralModelSettingsView: View {
         let attrs = try FileManager.default.attributesOfItem(atPath: dest.path)
         let size = (attrs[.size] as? Int64) ?? 0
 
-        var next = settings
-        for old in next.models where old.displayName == displayName && old.name != next.activeModel {
-            try? FileManager.default.removeItem(at: directory.appendingPathComponent(old.name))
-        }
+        var next = SongyanLMRuntime.loadSettings(in: directory)
+        let superseded = next.models.filter { $0.displayName == displayName && $0.name != next.activeModel }
         next.models.removeAll { $0.displayName == displayName && $0.name != next.activeModel }
         next.models.append(SongyanLMRuntime.StoredModel(name: storedName, displayName: displayName, size: size))
-        try SongyanLMRuntime.saveSettings(next, in: directory)
+        do {
+            try SongyanLMRuntime.saveSettings(next, in: directory)
+        } catch {
+            try? FileManager.default.removeItem(at: dest)
+            throw error
+        }
+        for old in superseded {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(old.name))
+        }
         SongyanLMRuntime.clearNeuralFailure(in: directory)
-        runtimeReceipt?.neural = nil
-        settings = next
-        errorMessage = nil
+        return next
     }
 }
