@@ -34,6 +34,10 @@ public struct AppearanceDocument: Codable, Equatable, Identifiable, Sendable {
     public var skin: SkinDefinition
     public var candidateBar: CandidateBarDefinition
 
+    private enum CodingKeys: String, CodingKey {
+        case formatVersion, id, name, author, appearance, skin, candidateBar
+    }
+
     /// Construction enforces identity lockstep: the given skin and candidate area are re-attached to
     /// this project's identity (only id/name change), so a mixed-generation document cannot be built.
     public init(
@@ -49,6 +53,109 @@ public struct AppearanceDocument: Codable, Equatable, Identifiable, Sendable {
         self.candidateBar = Self.reidentified(
             candidateBar ?? CandidateBarDefinition(id: id, name: name),
             id: id, name: name)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let rawContainer: KeyedDecodingContainer<AppearanceAnyCodingKey>
+        do {
+            rawContainer = try decoder.container(keyedBy: AppearanceAnyCodingKey.self)
+        } catch is DecodingError {
+            throw AppearanceError(String(localized: "appearance.error.notAnObject", bundle: .module))
+        }
+        for key in rawContainer.allKeys where !Self.topLevelFields.contains(key.stringValue) {
+            throw AppearanceError(
+                String(
+                    format: String(localized: "appearance.error.unknownField", bundle: .module),
+                    key.stringValue))
+        }
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let declared: Int
+        do {
+            guard let value = try container.decodeIfPresent(Int.self, forKey: .formatVersion),
+                Self.supportedFormatVersions.contains(value)
+            else {
+                throw AppearanceError(
+                    String(localized: "appearance.error.unsupportedVersion", bundle: .module))
+            }
+            declared = value
+        } catch is DecodingError {
+            throw AppearanceError(
+                String(localized: "appearance.error.unsupportedVersion", bundle: .module))
+        }
+        let id: String
+        do {
+            guard let value = try container.decodeIfPresent(String.self, forKey: .id), !value.isEmpty else {
+                throw AppearanceError(String(localized: "appearance.error.missingID", bundle: .module))
+            }
+            id = value
+        } catch is DecodingError {
+            throw AppearanceError(String(localized: "appearance.error.missingID", bundle: .module))
+        }
+        let name: String
+        do {
+            guard let value = try container.decodeIfPresent(String.self, forKey: .name),
+                !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else {
+                throw AppearanceError(String(localized: "appearance.error.missingName", bundle: .module))
+            }
+            name = value
+        } catch is DecodingError {
+            throw AppearanceError(String(localized: "appearance.error.missingName", bundle: .module))
+        }
+        let author: String?
+        do {
+            author = try container.decodeIfPresent(String.self, forKey: .author)
+        } catch is DecodingError {
+            throw AppearanceError(String(localized: "appearance.error.authorNotString", bundle: .module))
+        }
+        let appearance: SkinAppearance
+        if container.contains(.appearance), !(try container.decodeNil(forKey: .appearance)) {
+            do {
+                appearance = try container.decode(SkinAppearance.self, forKey: .appearance)
+            } catch is DecodingError {
+                throw AppearanceError(String(localized: "appearance.error.invalidAppearance", bundle: .module))
+            }
+        } else {
+            appearance = .system
+        }
+        guard container.contains(.skin), container.contains(.candidateBar),
+            !(try container.decodeNil(forKey: .skin)), !(try container.decodeNil(forKey: .candidateBar))
+        else {
+            throw AppearanceError(String(localized: "appearance.error.missingParts", bundle: .module))
+        }
+        let skin = try container.decode(SkinDefinition.self, forKey: .skin)
+        // A version 1 document cannot hold a version 2 part.
+        if skin.formatVersion > declared {
+            throw AppearanceError(
+                String(
+                    format: String(localized: "appearance.error.invalidValue", bundle: .module),
+                    "$.skin.formatVersion"))
+        }
+        let bar = try container.decode(CandidateBarDefinition.self, forKey: .candidateBar)
+        if bar.formatVersion > declared {
+            throw AppearanceError(
+                String(
+                    format: String(localized: "appearance.error.invalidValue", bundle: .module),
+                    "$.candidateBar.formatVersion"))
+        }
+        // Mixed generations must be rejected: skin/candidate-area identities in the file must match the project's.
+        // (The programmatic `init` re-attaches identities, but persisted content must not be inconsistent.)
+        guard skin.id == id else {
+            throw AppearanceError(
+                String(
+                    format: String(localized: "appearance.error.skinIDMismatch", bundle: .module),
+                    "$.skin.id"))
+        }
+        guard bar.id == id else {
+            throw AppearanceError(
+                String(
+                    format: String(localized: "appearance.error.barIDMismatch", bundle: .module),
+                    "$.candidateBar.id"))
+        }
+        var document = AppearanceDocument(id: id, name: name, appearance: appearance, skin: skin, candidateBar: bar)
+        document.author = author
+        document.formatVersion = declared
+        self = document.normalized()
     }
 
     /// Built-in system default appearance: system default skin + system default candidate layout (read-only; duplicate to edit).
@@ -188,80 +295,13 @@ public struct AppearanceDocument: Codable, Equatable, Identifiable, Sendable {
     /// the host already verified); the data-URL shape is still checked.
     public static func decode(_ data: Data, verifyImage: Bool = true) throws -> Self {
         try checkSize(data)
-        guard let source = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw AppearanceError(String(localized: "appearance.error.notAnObject", bundle: .module))
-        }
-        guard let declared = source["formatVersion"] as? Int, supportedFormatVersions.contains(declared) else {
-            throw AppearanceError(
-                String(localized: "appearance.error.unsupportedVersion", bundle: .module))
-        }
-        // Known fields are kept, unknown fields rejected; nested content is validated by each package's strict decoding.
-        var payload: [String: Any] = [:]
-        for (key, value) in source {
-            guard topLevelFields.contains(key) else {
-                throw AppearanceError(
-                    String(
-                        format: String(localized: "appearance.error.unknownField", bundle: .module), key))
-            }
-            payload[key] = value
-        }
-        guard let id = payload["id"] as? String, !id.isEmpty else {
-            throw AppearanceError(String(localized: "appearance.error.missingID", bundle: .module))
-        }
-        guard let name = payload["name"] as? String, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else {
-            throw AppearanceError(String(localized: "appearance.error.missingName", bundle: .module))
-        }
-        guard let skinObject = payload["skin"], let barObject = payload["candidateBar"] else {
-            throw AppearanceError(String(localized: "appearance.error.missingParts", bundle: .module))
-        }
-        // Skin and candidate area each go through their own package's strict decoding (unknown fields, invalid values, wrong versions are rejected).
-        // A version 1 document cannot hold a version 2 part.
-        for (key, part) in [("skin", skinObject), ("candidateBar", barObject)] {
-            if let partVersion = (part as? [String: Any])?["formatVersion"] as? Int, partVersion > declared {
-                throw AppearanceError(
-                    String(
-                        format: String(localized: "appearance.error.invalidValue", bundle: .module),
-                        "$.\(key).formatVersion"))
-            }
-        }
-        guard let skinSource = skinObject as? [String: Any] else {
-            throw AppearanceError(String(localized: "appearance.error.notAnObject", bundle: .module))
-        }
-        let skin = try SkinDefinition.decode(object: skinSource, verifyImage: verifyImage)
-        guard data.count <= maximumBytes || skin.usesImage else {
+        let decoder = JSONDecoder()
+        decoder.userInfo[SkinDefinition.verifyImageUserInfoKey] = verifyImage
+        let document = try decoder.decode(Self.self, from: data)
+        guard data.count <= maximumBytes || document.skin.usesImage else {
             throw AppearanceError(String(localized: "appearance.error.fileTooLarge", bundle: .module))
         }
-        let bar = try CandidateBarDefinition.decode(try JSONSerialization.data(withJSONObject: barObject))
-        // Mixed generations must be rejected: skin/candidate-area identities in the file must match the project's.
-        // (The programmatic `init` re-attaches identities, but persisted content must not be inconsistent.)
-        guard skin.id == id else {
-            throw AppearanceError(
-                String(
-                    format: String(localized: "appearance.error.skinIDMismatch", bundle: .module),
-                    "$.skin.id"))
-        }
-        guard bar.id == id else {
-            throw AppearanceError(
-                String(
-                    format: String(localized: "appearance.error.barIDMismatch", bundle: .module),
-                    "$.candidateBar.id"))
-        }
-        var document = AppearanceDocument(id: id, name: name, skin: skin, candidateBar: bar)
-        if let author = payload["author"] {
-            guard let author = author as? String else {
-                throw AppearanceError(String(localized: "appearance.error.authorNotString", bundle: .module))
-            }
-            document.author = author
-        }
-        if let appearance = payload["appearance"] {
-            guard let raw = appearance as? String, let parsed = SkinAppearance(rawValue: raw) else {
-                throw AppearanceError(String(localized: "appearance.error.invalidAppearance", bundle: .module))
-            }
-            document.appearance = parsed
-        }
-        try document.validate(verifyImage: verifyImage)
-        return document.normalized()
+        return document
     }
 
     public func encoded() throws -> Data {
@@ -350,6 +390,13 @@ public struct AppearanceError: LocalizedError {
     public let message: String
     public init(_ message: String) { self.message = message }
     public var errorDescription: String? { message }
+}
+
+private struct AppearanceAnyCodingKey: CodingKey {
+    let stringValue: String
+    var intValue: Int? { nil }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
 }
 
 // MARK: - Built-in preset appearances (read-only; duplicate to edit)

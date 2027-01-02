@@ -28,9 +28,79 @@ public struct SkinDefinition: Codable, Equatable, Identifiable, Sendable {
     public var typography = Typography()
     public var keycap = Keycap()
     public var spacing = Spacing()
+    /// Decoder `userInfo` key controlling whether `SkinDefinition` verifies base64/ImageIO image payloads.
+    public static let verifyImageUserInfoKey = CodingUserInfoKey(rawValue: "songyan.skin.verifyImage")!
+
+    private enum CodingKeys: String, CodingKey {
+        case formatVersion, id, name, author, variants, typography, keycap, spacing
+    }
+
+    private static let topLevelFields: Set<String> = [
+        "formatVersion", "id", "name", "author", "variants", "typography", "keycap", "spacing",
+    ]
+    fileprivate static let allowedColorNames: Set<String> = Set(colorNames)
+
     public init(id: String, name: String) {
         self.id = id
         self.name = name
+    }
+
+    public init(from decoder: Decoder) throws {
+        let rawContainer: KeyedDecodingContainer<SkinAnyCodingKey>
+        do {
+            rawContainer = try decoder.container(keyedBy: SkinAnyCodingKey.self)
+        } catch is DecodingError {
+            throw SkinError(String(localized: "skin.error.notAnObject", bundle: .module))
+        }
+        try Self.rejectUnknownKeys(in: rawContainer, allowed: Self.topLevelFields, codingPath: decoder.codingPath)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let declared: Int
+        do {
+            guard let value = try container.decodeIfPresent(Int.self, forKey: .formatVersion),
+                Self.supportedFormatVersions.contains(value)
+            else {
+                throw SkinError(String(localized: "skin.error.unsupportedVersion", bundle: .module))
+            }
+            declared = value
+        } catch is DecodingError {
+            throw SkinError(String(localized: "skin.error.unsupportedVersion", bundle: .module))
+        }
+        self.formatVersion = declared
+        self.id = try container.decode(String.self, forKey: .id)
+        self.name = try container.decode(String.self, forKey: .name)
+        self.author = try container.decodeIfPresent(String.self, forKey: .author)
+        self.variants =
+            container.contains(.variants) ? try container.decode(Variants.self, forKey: .variants) : Variants()
+        self.typography =
+            container.contains(.typography) ? try container.decode(Typography.self, forKey: .typography) : Typography()
+        self.keycap = container.contains(.keycap) ? try container.decode(Keycap.self, forKey: .keycap) : Keycap()
+        self.spacing = container.contains(.spacing) ? try container.decode(Spacing.self, forKey: .spacing) : Spacing()
+        // A version 1 file must stay within version 1 features.
+        if declared == 1, let path = firstVersion2FeaturePath {
+            throw SkinError(
+                String(format: String(localized: "skin.error.invalidValue", bundle: .module), path))
+        }
+        let verifyImage = (decoder.userInfo[Self.verifyImageUserInfoKey] as? Bool) ?? true
+        try validate(verifyImage: verifyImage)
+    }
+
+    fileprivate static func jsonPath(from codingPath: [any CodingKey], appending key: String? = nil) -> String {
+        var parts = codingPath.map(\.stringValue)
+        if let key { parts.append(key) }
+        return parts.isEmpty ? "$" : "$." + parts.joined(separator: ".")
+    }
+
+    fileprivate static func rejectUnknownKeys(
+        in container: KeyedDecodingContainer<SkinAnyCodingKey>,
+        allowed: Set<String>,
+        codingPath: [any CodingKey]
+    ) throws {
+        for key in container.allKeys where !allowed.contains(key.stringValue) {
+            throw SkinError(
+                String(
+                    format: String(localized: "skin.error.unknownField", bundle: .module),
+                    key.stringValue, jsonPath(from: codingPath, appending: key.stringValue)))
+        }
     }
     /// Stable identity of the built-in default skin.
     public static let systemDefaultID = "system-default"
@@ -75,11 +145,46 @@ public struct SkinDefinition: Codable, Equatable, Identifiable, Sendable {
         public var light: Variant?
         public var dark: Variant?
         public init() {}
+
+        private enum CodingKeys: String, CodingKey { case light, dark }
+        private static let allowedFields: Set<String> = ["light", "dark"]
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.container(keyedBy: SkinAnyCodingKey.self)
+            try SkinDefinition.rejectUnknownKeys(in: raw, allowed: Self.allowedFields, codingPath: decoder.codingPath)
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.light = try container.decodeIfPresent(Variant.self, forKey: .light)
+            self.dark = try container.decodeIfPresent(Variant.self, forKey: .dark)
+        }
     }
     public struct Variant: Codable, Equatable, Sendable {
         public var colors: [String: String]?
         public var background: Background?
         public init() {}
+
+        private enum CodingKeys: String, CodingKey { case colors, background }
+        private static let allowedFields: Set<String> = ["colors", "background"]
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.container(keyedBy: SkinAnyCodingKey.self)
+            try SkinDefinition.rejectUnknownKeys(in: raw, allowed: Self.allowedFields, codingPath: decoder.codingPath)
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            if container.contains(.colors), !(try container.decodeNil(forKey: .colors)) {
+                let rawColors = try container.nestedContainer(keyedBy: SkinAnyCodingKey.self, forKey: .colors)
+                let colorPath = decoder.codingPath + [CodingKeys.colors]
+                try SkinDefinition.rejectUnknownKeys(
+                    in: rawColors, allowed: SkinDefinition.allowedColorNames, codingPath: colorPath)
+                var decoded: [String: String] = [:]
+                decoded.reserveCapacity(rawColors.allKeys.count)
+                for key in rawColors.allKeys {
+                    decoded[key.stringValue] = try rawColors.decode(String.self, forKey: key)
+                }
+                self.colors = decoded
+            } else {
+                self.colors = nil
+            }
+            self.background = try container.decodeIfPresent(Background.self, forKey: .background)
+        }
     }
     public struct Background: Codable, Equatable, Sendable {
         public var type = "solid"
@@ -94,6 +199,27 @@ public struct SkinDefinition: Codable, Equatable, Identifiable, Sendable {
         /// Version 2: `top`, `center` or `bottom`.
         public var align: String?
         public init() {}
+
+        private enum CodingKeys: String, CodingKey {
+            case type, color, from, to, direction, colors, image, align
+        }
+        private static let allowedFields: Set<String> = [
+            "type", "color", "from", "to", "direction", "colors", "image", "align",
+        ]
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.container(keyedBy: SkinAnyCodingKey.self)
+            try SkinDefinition.rejectUnknownKeys(in: raw, allowed: Self.allowedFields, codingPath: decoder.codingPath)
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.type = container.contains(.type) ? try container.decode(String.self, forKey: .type) : "solid"
+            self.color = try container.decodeIfPresent(String.self, forKey: .color)
+            self.from = try container.decodeIfPresent(String.self, forKey: .from)
+            self.to = try container.decodeIfPresent(String.self, forKey: .to)
+            self.direction = try container.decodeIfPresent(String.self, forKey: .direction)
+            self.colors = try container.decodeIfPresent([String].self, forKey: .colors)
+            self.image = try container.decodeIfPresent(String.self, forKey: .image)
+            self.align = try container.decodeIfPresent(String.self, forKey: .align)
+        }
     }
     public struct Typography: Codable, Equatable, Sendable {
         public var family = "system"
@@ -102,17 +228,64 @@ public struct SkinDefinition: Codable, Equatable, Identifiable, Sendable {
         public var secondarySize: Double = 11
         public var candidateSize: Double = 20
         public init() {}
+
+        private enum CodingKeys: String, CodingKey {
+            case family, weight, keySize, secondarySize, candidateSize
+        }
+        private static let allowedFields: Set<String> = [
+            "family", "weight", "keySize", "secondarySize", "candidateSize",
+        ]
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.container(keyedBy: SkinAnyCodingKey.self)
+            try SkinDefinition.rejectUnknownKeys(in: raw, allowed: Self.allowedFields, codingPath: decoder.codingPath)
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.family = container.contains(.family) ? try container.decode(String.self, forKey: .family) : "system"
+            self.weight = container.contains(.weight) ? try container.decode(String.self, forKey: .weight) : "medium"
+            self.keySize = container.contains(.keySize) ? try container.decode(Double.self, forKey: .keySize) : 22
+            self.secondarySize =
+                container.contains(.secondarySize) ? try container.decode(Double.self, forKey: .secondarySize) : 11
+            self.candidateSize =
+                container.contains(.candidateSize) ? try container.decode(Double.self, forKey: .candidateSize) : 20
+        }
     }
     public struct Keycap: Codable, Equatable, Sendable {
         public var cornerRadius: Double = 6
         public var borderWidth: Double = 0
         public var shadow = "subtle"
         public init() {}
+
+        private enum CodingKeys: String, CodingKey { case cornerRadius, borderWidth, shadow }
+        private static let allowedFields: Set<String> = ["cornerRadius", "borderWidth", "shadow"]
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.container(keyedBy: SkinAnyCodingKey.self)
+            try SkinDefinition.rejectUnknownKeys(in: raw, allowed: Self.allowedFields, codingPath: decoder.codingPath)
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.cornerRadius =
+                container.contains(.cornerRadius) ? try container.decode(Double.self, forKey: .cornerRadius) : 6
+            self.borderWidth =
+                container.contains(.borderWidth) ? try container.decode(Double.self, forKey: .borderWidth) : 0
+            self.shadow = container.contains(.shadow) ? try container.decode(String.self, forKey: .shadow) : "subtle"
+        }
     }
     public struct Spacing: Codable, Equatable, Sendable {
         public var visualInsetX: Double = 2
         public var visualInsetY: Double = 2
         public init() {}
+
+        private enum CodingKeys: String, CodingKey { case visualInsetX, visualInsetY }
+        private static let allowedFields: Set<String> = ["visualInsetX", "visualInsetY"]
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.container(keyedBy: SkinAnyCodingKey.self)
+            try SkinDefinition.rejectUnknownKeys(in: raw, allowed: Self.allowedFields, codingPath: decoder.codingPath)
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.visualInsetX =
+                container.contains(.visualInsetX) ? try container.decode(Double.self, forKey: .visualInsetX) : 2
+            self.visualInsetY =
+                container.contains(.visualInsetY) ? try container.decode(Double.self, forKey: .visualInsetY) : 2
+        }
     }
     public static let colorNames = [
         "panel", "key", "control", "accent", "text", "secondaryText", "accentText", "pressed", "selected", "border",
@@ -133,65 +306,21 @@ public struct SkinDefinition: Codable, Equatable, Identifiable, Sendable {
         else {
             throw SkinError(String(localized: "skin.error.fileTooLarge", bundle: .module))
         }
-        guard let source = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw SkinError(String(localized: "skin.error.notAnObject", bundle: .module))
-        }
-        let skin = try decode(object: source, verifyImage: verifyImage)
+        let decoder = JSONDecoder()
+        decoder.userInfo[verifyImageUserInfoKey] = verifyImage
+        let skin = try decoder.decode(Self.self, from: data)
         guard data.count <= maximumBytes || skin.usesImage else {
             throw SkinError(String(localized: "skin.error.fileTooLarge", bundle: .module))
         }
-        return skin
+        return skin.normalized()
     }
 
     /// Decodes an already parsed object; the caller owns the file size limit.
     public static func decode(object source: [String: Any], verifyImage: Bool = true) throws -> Self {
-        // Imported skins retain the format's original omitted-field defaults.
-        var defaults =
-            try JSONSerialization.jsonObject(with: JSONEncoder().encode(SkinDefinition(id: "", name: "")))
-            as! [String: Any]
-        defaults.removeValue(forKey: "id")
-        defaults.removeValue(forKey: "name")
-        func merge(_ input: [String: Any], _ base: [String: Any], _ path: String) throws -> [String: Any] {
-            let allowed: Set<String>
-            switch path {
-            case "$":
-                allowed = ["formatVersion", "id", "name", "author", "variants", "typography", "keycap", "spacing"]
-            case "$.variants": allowed = ["light", "dark"]
-            case "$.variants.light", "$.variants.dark": allowed = ["colors", "background"]
-            case let p where p.hasSuffix(".colors"): allowed = Set(colorNames)
-            case let p where p.hasSuffix(".background"):
-                allowed = ["type", "color", "from", "to", "direction", "colors", "image", "align"]
-            default: allowed = Set(base.keys)
-            }
-            var result = base
-            for (key, value) in input {
-                guard allowed.contains(key) else {
-                    throw SkinError(
-                        String(
-                            format: String(localized: "skin.error.unknownField", bundle: .module),
-                            key, "\(path).\(key)"))
-                }
-                if let object = value as? [String: Any] {
-                    result[key] = try merge(object, base[key] as? [String: Any] ?? [:], "\(path).\(key)")
-                } else {
-                    result[key] = value
-                }
-            }
-            return result
-        }
-        guard let declared = source["formatVersion"] as? Int, supportedFormatVersions.contains(declared) else {
-            throw SkinError(
-                String(localized: "skin.error.unsupportedVersion", bundle: .module))
-        }
-        let skin = try JSONDecoder().decode(
-            Self.self, from: JSONSerialization.data(withJSONObject: merge(source, defaults, "$")))
-        // A version 1 file must stay within version 1 features.
-        if declared == 1, let path = skin.firstVersion2FeaturePath {
-            throw SkinError(
-                String(format: String(localized: "skin.error.invalidValue", bundle: .module), path))
-        }
-        try skin.validate(verifyImage: verifyImage)
-        return skin.normalized()
+        let data = try JSONSerialization.data(withJSONObject: source, options: [.withoutEscapingSlashes])
+        let decoder = JSONDecoder()
+        decoder.userInfo[verifyImageUserInfoKey] = verifyImage
+        return try decoder.decode(Self.self, from: data).normalized()
     }
     public func validate(verifyImage: Bool = true) throws {
         func require(_ test: Bool, _ path: String) throws {
@@ -471,4 +600,11 @@ public struct SkinColor: Equatable, Sendable {
         let black = Self(hex: "#000000")!, white = Self(hex: "#FFFFFF")!
         return black.contrast(on: backing) >= white.contrast(on: backing) ? black : white
     }
+}
+
+private struct SkinAnyCodingKey: CodingKey {
+    let stringValue: String
+    var intValue: Int? { nil }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
 }

@@ -1,6 +1,8 @@
 import CandidateKit
+import Darwin
 import Foundation
 import SkinKit
+import os
 
 /// Unified appearance snapshot: selection + content commit atomically.
 /// `selectedID == document.id` and the document's internal identities agree
@@ -9,9 +11,50 @@ public struct AppearanceSnapshot: Codable, Equatable, Sendable {
     public var selectedID: String
     public var document: AppearanceDocument
 
+    private enum CodingKeys: String, CodingKey { case selectedID, document }
+    private static let allowedFields: Set<String> = ["selectedID", "document"]
+
     public init(document: AppearanceDocument = .systemDefault) {
         self.document = document
         self.selectedID = document.id
+    }
+
+    public init(from decoder: Decoder) throws {
+        let rawContainer: KeyedDecodingContainer<SnapshotAnyCodingKey>
+        do {
+            rawContainer = try decoder.container(keyedBy: SnapshotAnyCodingKey.self)
+        } catch is DecodingError {
+            throw AppearanceError(String(localized: "appearance.error.snapshotMalformed", bundle: .module))
+        }
+        for key in rawContainer.allKeys where !Self.allowedFields.contains(key.stringValue) {
+            throw AppearanceError(String(localized: "appearance.error.snapshotMalformed", bundle: .module))
+        }
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let selectedID: String
+        do {
+            guard let value = try container.decodeIfPresent(String.self, forKey: .selectedID) else {
+                throw AppearanceError(String(localized: "appearance.error.snapshotMalformed", bundle: .module))
+            }
+            selectedID = value
+        } catch is DecodingError {
+            throw AppearanceError(String(localized: "appearance.error.snapshotMalformed", bundle: .module))
+        }
+        guard container.contains(.document), !(try container.decodeNil(forKey: .document)) else {
+            throw AppearanceError(String(localized: "appearance.error.snapshotMalformed", bundle: .module))
+        }
+        let document = try container.decode(AppearanceDocument.self, forKey: .document)
+        guard selectedID == document.id else {
+            throw AppearanceError(
+                String(localized: "appearance.error.snapshotSelectionMismatch", bundle: .module))
+        }
+        guard document.identityIsConsistent else {
+            throw AppearanceError(
+                String(
+                    format: String(localized: "appearance.error.snapshotIdentityMismatch", bundle: .module),
+                    document.identityDescription))
+        }
+        self.selectedID = selectedID
+        self.document = document
     }
 
     /// Runtime consistency check (shared by the read path and tests).
@@ -79,6 +122,14 @@ public struct AppearanceStore: Sendable {
     }
 
     private var active: URL { directory.appendingPathComponent("active.json") }
+
+    private var activeCacheKey: String {
+        Self.canonicalActivePath(for: directory)
+    }
+
+    private static func canonicalActivePath(for directory: URL) -> String {
+        directory.standardizedFileURL.resolvingSymlinksInPath().appendingPathComponent("active.json").path
+    }
 
     // MARK: - List / save / delete
 
@@ -182,61 +233,75 @@ public struct AppearanceStore: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes]
         try encoder.encode(AppearanceSnapshot(document: validated)).write(to: active, options: .atomic)
+        Self.invalidateCache(forKey: activeCacheKey)
     }
 
     // MARK: - Read
 
     /// Strict read: a missing snapshot is the built-in default; a corrupt one throws.
     public func readSnapshot() throws -> AppearanceSnapshot {
-        guard FileManager.default.fileExists(atPath: active.path) else { return .init() }
-        return try decodeSnapshot(active)
+        try readCachedResult()?.snapshot ?? .init()
     }
 
     /// Runtime read entry: never throws; an unreadable snapshot yields the built-in default plus an error.
     public func read() -> AppearanceReadResult {
-        guard FileManager.default.fileExists(atPath: active.path) else {
-            return AppearanceReadResult(snapshot: .init(), source: .systemDefault)
-        }
         do {
-            return AppearanceReadResult(snapshot: try decodeSnapshot(active), source: .applied)
+            return try readCachedResult() ?? AppearanceReadResult(snapshot: .init(), source: .systemDefault)
         } catch {
             return AppearanceReadResult(snapshot: .init(), source: .systemDefault, error: error.localizedDescription)
         }
     }
 
-    private func decodeSnapshot(_ file: URL) throws -> AppearanceSnapshot {
-        let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+    private func readCachedResult() throws -> AppearanceReadResult? {
+        let file = active
+        let cacheKey = activeCacheKey
+        let metadata: SnapshotFileMetadata?
+        do {
+            metadata = try Self.fileMetadata(atPath: file.path)
+        } catch {
+            Self.invalidateCache(forKey: cacheKey)
+            throw error
+        }
+        guard let metadata else {
+            Self.invalidateCache(forKey: cacheKey)
+            return nil
+        }
+        if let cached = Self.cachedResult(forKey: cacheKey, matching: metadata) {
+            return cached
+        }
         // A document with an image background is up to `maximumBytesWithImage`.
-        guard size <= AppearanceDocument.maximumBytesWithImage + 64 * 1024 else {
+        let limit = AppearanceDocument.maximumBytesWithImage + 64 * 1024
+        guard metadata.byteSize >= 0, metadata.byteSize <= Int64(limit) else {
+            Self.invalidateCache(forKey: cacheKey)
             throw AppearanceError(String(localized: "appearance.error.snapshotTooLarge", bundle: .module))
         }
-        return try decodeSnapshot(data: Data(contentsOf: file))
+        do {
+            Self.recordDiskRead(forKey: cacheKey)
+            let data = try Data(contentsOf: file)
+            guard data.count <= limit else {
+                throw AppearanceError(String(localized: "appearance.error.snapshotTooLarge", bundle: .module))
+            }
+            Self.recordDecode(forKey: cacheKey)
+            let snapshot = try decodeSnapshot(data: data)
+            let result = AppearanceReadResult(snapshot: snapshot, source: .applied)
+            if let postMetadata = try? Self.fileMetadata(atPath: file.path), postMetadata == metadata {
+                Self.storeCachedResult(result, metadata: metadata, forKey: cacheKey)
+            } else {
+                Self.invalidateCache(forKey: cacheKey)
+            }
+            return result
+        } catch {
+            Self.invalidateCache(forKey: cacheKey)
+            throw error
+        }
     }
 
     private func decodeSnapshot(data: Data) throws -> AppearanceSnapshot {
-        let value = try JSONDecoder().decode(AppearanceSnapshot.self, from: data)
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let document = object["document"]
-        else { throw AppearanceError(String(localized: "appearance.error.snapshotMalformed", bundle: .module)) }
-        // Strict decoding (unknown fields, wrong versions, invalid values, mixed identities are rejected) before any use.
+        // Strict single-pass decoding (unknown fields, wrong versions, invalid values, mixed identities are rejected).
         // The host verified the image when applying; the keyboard extension never decodes it.
-        let decoded = try AppearanceDocument.decode(
-            JSONSerialization.data(withJSONObject: document, options: [.withoutEscapingSlashes]),
-            verifyImage: false)
-        guard decoded == value.document.normalized() else {
-            throw AppearanceError(
-                String(localized: "appearance.error.snapshotContentMismatch", bundle: .module))
-        }
-        guard value.selectedID == value.document.id else {
-            throw AppearanceError(
-                String(localized: "appearance.error.snapshotSelectionMismatch", bundle: .module))
-        }
-        guard value.document.identityIsConsistent else {
-            throw AppearanceError(
-                String(
-                    format: String(localized: "appearance.error.snapshotIdentityMismatch", bundle: .module),
-                    value.document.identityDescription))
-        }
+        let decoder = JSONDecoder()
+        decoder.userInfo[SkinDefinition.verifyImageUserInfoKey] = false
+        let value = try decoder.decode(AppearanceSnapshot.self, from: data)
         // Built-ins are read-only, so a snapshot of one only contributes its light/dark mode; resolving
         // the rest from code lets palette updates reach users who applied the built-in earlier.
         if var builtin = AppearanceDocument.builtin(id: value.document.id) {
@@ -245,4 +310,110 @@ public struct AppearanceStore: Sendable {
         }
         return value
     }
+
+    // MARK: - Process-local file-metadata cache
+
+    internal struct SnapshotCacheMetrics: Equatable, Sendable {
+        var hits = 0
+        var misses = 0
+        var diskReads = 0
+        var decodes = 0
+    }
+
+    private struct SnapshotFileMetadata: Equatable, Sendable {
+        let modificationSeconds: Int64
+        let modificationNanoseconds: Int64
+        let byteSize: Int64
+        let inode: UInt64
+        let device: Int64
+    }
+
+    private struct CachedSnapshotEntry: Sendable {
+        let metadata: SnapshotFileMetadata
+        let result: AppearanceReadResult
+    }
+
+    private struct SnapshotCacheState: Sendable {
+        var entries: [String: CachedSnapshotEntry] = [:]
+        var metrics: [String: SnapshotCacheMetrics] = [:]
+    }
+
+    private static let snapshotCache = OSAllocatedUnfairLock(initialState: SnapshotCacheState())
+
+    private static func fileMetadata(atPath path: String) throws -> SnapshotFileMetadata? {
+        var info = stat()
+        let status = path.withCString { Darwin.stat($0, &info) }
+        if status != 0 {
+            let code = errno
+            if code == ENOENT || code == ENOTDIR {
+                return nil
+            }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+        }
+        return SnapshotFileMetadata(
+            modificationSeconds: Int64(info.st_mtimespec.tv_sec),
+            modificationNanoseconds: Int64(info.st_mtimespec.tv_nsec),
+            byteSize: Int64(info.st_size),
+            inode: UInt64(info.st_ino),
+            device: Int64(info.st_dev)
+        )
+    }
+
+    private static func cachedResult(
+        forKey key: String, matching metadata: SnapshotFileMetadata
+    ) -> AppearanceReadResult? {
+        snapshotCache.withLock { state in
+            if let entry = state.entries[key], entry.metadata == metadata {
+                state.metrics[key, default: SnapshotCacheMetrics()].hits += 1
+                return entry.result
+            }
+            state.metrics[key, default: SnapshotCacheMetrics()].misses += 1
+            return nil
+        }
+    }
+
+    private static func storeCachedResult(
+        _ result: AppearanceReadResult, metadata: SnapshotFileMetadata, forKey key: String
+    ) {
+        snapshotCache.withLock { state in
+            state.entries[key] = CachedSnapshotEntry(metadata: metadata, result: result)
+        }
+    }
+
+    private static func invalidateCache(forKey key: String) {
+        snapshotCache.withLock { state in
+            state.entries.removeValue(forKey: key)
+        }
+    }
+
+    private static func recordDiskRead(forKey key: String) {
+        snapshotCache.withLock { state in
+            state.metrics[key, default: SnapshotCacheMetrics()].diskReads += 1
+        }
+    }
+
+    private static func recordDecode(forKey key: String) {
+        snapshotCache.withLock { state in
+            state.metrics[key, default: SnapshotCacheMetrics()].decodes += 1
+        }
+    }
+
+    internal static func snapshotCacheMetrics(for directory: URL) -> SnapshotCacheMetrics {
+        let key = canonicalActivePath(for: directory)
+        return snapshotCache.withLock { $0.metrics[key] ?? SnapshotCacheMetrics() }
+    }
+
+    internal static func clearSnapshotCache() {
+        snapshotCache.withLock { state in
+            state.entries.removeAll()
+            state.metrics.removeAll()
+        }
+    }
+}
+
+private struct SnapshotAnyCodingKey: CodingKey {
+    let stringValue: String
+    var intValue: Int? { nil }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
 }

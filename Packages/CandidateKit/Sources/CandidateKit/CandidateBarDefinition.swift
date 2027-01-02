@@ -29,9 +29,68 @@ public struct CandidateBarDefinition: Codable, Equatable, Identifiable, Sendable
     public var expanded = Expanded()
     public var controls = Controls()
 
+    private enum CodingKeys: String, CodingKey {
+        case formatVersion, id, name, author, compositionRow, collapsed, expanded, controls
+    }
+
     public init(id: String, name: String) {
         self.id = id
         self.name = name
+    }
+
+    public init(from decoder: Decoder) throws {
+        let rawContainer: KeyedDecodingContainer<CandidateBarAnyCodingKey>
+        do {
+            rawContainer = try decoder.container(keyedBy: CandidateBarAnyCodingKey.self)
+        } catch is DecodingError {
+            throw CandidateBarError(String(localized: "candidate.error.notAnObject", bundle: .module))
+        }
+        try Self.rejectUnknownKeys(in: rawContainer, allowed: Self.topLevelFields, codingPath: decoder.codingPath)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let declared: Int
+        do {
+            guard let value = try container.decodeIfPresent(Int.self, forKey: .formatVersion),
+                (1...2).contains(value)
+            else {
+                throw CandidateBarError(String(localized: "candidate.error.unsupportedVersion", bundle: .module))
+            }
+            declared = value
+        } catch is DecodingError {
+            throw CandidateBarError(String(localized: "candidate.error.unsupportedVersion", bundle: .module))
+        }
+        self.formatVersion = declared
+        self.id = try container.decode(String.self, forKey: .id)
+        self.name = try container.decode(String.self, forKey: .name)
+        self.author = try container.decodeIfPresent(String.self, forKey: .author)
+        self.compositionRow =
+            container.contains(.compositionRow)
+            ? try container.decode(CompositionRow.self, forKey: .compositionRow) : CompositionRow()
+        self.collapsed =
+            container.contains(.collapsed) ? try container.decode(Collapsed.self, forKey: .collapsed) : Collapsed()
+        self.expanded =
+            container.contains(.expanded) ? try container.decode(Expanded.self, forKey: .expanded) : Expanded()
+        self.controls =
+            container.contains(.controls) ? try container.decode(Controls.self, forKey: .controls) : Controls()
+        try validate()
+    }
+
+    fileprivate static func jsonPath(from codingPath: [any CodingKey], appending key: String? = nil) -> String {
+        var parts = codingPath.map(\.stringValue)
+        if let key { parts.append(key) }
+        return parts.isEmpty ? "$" : "$." + parts.joined(separator: ".")
+    }
+
+    fileprivate static func rejectUnknownKeys(
+        in container: KeyedDecodingContainer<CandidateBarAnyCodingKey>,
+        allowed: Set<String>,
+        codingPath: [any CodingKey]
+    ) throws {
+        for key in container.allKeys where !allowed.contains(key.stringValue) {
+            throw CandidateBarError(
+                String(
+                    format: String(localized: "candidate.error.unknownField", bundle: .module),
+                    key.stringValue, jsonPath(from: codingPath, appending: key.stringValue)))
+        }
     }
 
     public static let systemDefaultID = "system-default"
@@ -72,6 +131,17 @@ public struct CandidateBarDefinition: Codable, Equatable, Identifiable, Sendable
         }
         public var visible = Visibility.composingOnly
         public init() {}
+
+        private enum CodingKeys: String, CodingKey { case visible }
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.container(keyedBy: CandidateBarAnyCodingKey.self)
+            try CandidateBarDefinition.rejectUnknownKeys(
+                in: raw, allowed: CandidateBarDefinition.compositionRowFields, codingPath: decoder.codingPath)
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.visible =
+                container.contains(.visible) ? try container.decode(Visibility.self, forKey: .visible) : .composingOnly
+        }
     }
 
     // MARK: Collapsed strip
@@ -87,6 +157,24 @@ public struct CandidateBarDefinition: Codable, Equatable, Identifiable, Sendable
         /// nil is the legacy config's even-split strategy; false uses natural text width. Preserved through copy/save.
         public var fillsAvailableWidth: Bool? = nil
         public init() {}
+
+        private enum CodingKeys: String, CodingKey {
+            case height, cellPaddingX, cellSpacing, fillsAvailableWidth
+        }
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.container(keyedBy: CandidateBarAnyCodingKey.self)
+            try CandidateBarDefinition.rejectUnknownKeys(
+                in: raw, allowed: CandidateBarDefinition.collapsedFields, codingPath: decoder.codingPath)
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            // V1 imports that omit height retain their original 44pt default.
+            self.height = container.contains(.height) ? try container.decode(Double.self, forKey: .height) : 44
+            self.cellPaddingX =
+                container.contains(.cellPaddingX) ? try container.decode(Double.self, forKey: .cellPaddingX) : 12
+            self.cellSpacing =
+                container.contains(.cellSpacing) ? try container.decode(Double.self, forKey: .cellSpacing) : 4
+            self.fillsAvailableWidth = try container.decodeIfPresent(Bool.self, forKey: .fillsAvailableWidth)
+        }
     }
 
     // MARK: Expanded list / grid
@@ -115,6 +203,26 @@ public struct CandidateBarDefinition: Codable, Equatable, Identifiable, Sendable
         public var fullRowTextLength: Int = 8
         public init() {}
 
+        private enum CodingKeys: String, CodingKey {
+            case mode, columns, rowSpacing, columnSpacing, fullRowTextLength
+        }
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.container(keyedBy: CandidateBarAnyCodingKey.self)
+            try CandidateBarDefinition.rejectUnknownKeys(
+                in: raw, allowed: CandidateBarDefinition.expandedFields, codingPath: decoder.codingPath)
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.mode = container.contains(.mode) ? try container.decode(Mode.self, forKey: .mode) : .adaptive
+            self.columns = container.contains(.columns) ? try container.decode(Int.self, forKey: .columns) : 2
+            self.rowSpacing =
+                container.contains(.rowSpacing) ? try container.decode(Double.self, forKey: .rowSpacing) : 4
+            self.columnSpacing =
+                container.contains(.columnSpacing) ? try container.decode(Double.self, forKey: .columnSpacing) : 4
+            self.fullRowTextLength =
+                container.contains(.fullRowTextLength)
+                ? try container.decode(Int.self, forKey: .fullRowTextLength) : 8
+        }
+
         /// Whether the expanded layout adapts to text width (not a fixed column count).
         public var isAdaptive: Bool { mode == .adaptive }
 
@@ -138,6 +246,20 @@ public struct CandidateBarDefinition: Codable, Equatable, Identifiable, Sendable
         /// Whether to show the "expand/collapse current page candidates" button. Default true.
         public var showsExpand = true
         public init() {}
+
+        private enum CodingKeys: String, CodingKey { case pagePosition, showsExpand }
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.container(keyedBy: CandidateBarAnyCodingKey.self)
+            try CandidateBarDefinition.rejectUnknownKeys(
+                in: raw, allowed: CandidateBarDefinition.controlsFields, codingPath: decoder.codingPath)
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.pagePosition =
+                container.contains(.pagePosition)
+                ? try container.decode(PagePosition.self, forKey: .pagePosition) : .both
+            self.showsExpand =
+                container.contains(.showsExpand) ? try container.decode(Bool.self, forKey: .showsExpand) : true
+        }
     }
 
     // MARK: Derived (render budget)
@@ -178,59 +300,7 @@ public struct CandidateBarDefinition: Codable, Equatable, Identifiable, Sendable
         guard data.count <= 128 * 1024 else {
             throw CandidateBarError(String(localized: "candidate.error.fileTooLarge", bundle: .module))
         }
-        guard let source = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw CandidateBarError(String(localized: "candidate.error.notAnObject", bundle: .module))
-        }
-        // V1 imports that omit height retain their original 44pt default.
-        var defaults =
-            try JSONSerialization.jsonObject(
-                with: JSONEncoder().encode(CandidateBarDefinition(id: "", name: ""))) as! [String: Any]
-        if var collapsed = defaults["collapsed"] as? [String: Any] {
-            collapsed["height"] = 44
-            defaults["collapsed"] = collapsed
-        }
-        defaults.removeValue(forKey: "id")
-        defaults.removeValue(forKey: "name")
-        func merge(
-            _ input: [String: Any], _ base: [String: Any], _ path: String,
-            _ allowed: (String) -> Set<String>
-        ) throws -> [String: Any] {
-            var result = base
-            for (key, value) in input {
-                guard allowed(path).contains(key) else {
-                    throw CandidateBarError(
-                        String(
-                            format: String(localized: "candidate.error.unknownField", bundle: .module),
-                            key, "\(path).\(key)"))
-                }
-                if let object = value as? [String: Any] {
-                    result[key] = try merge(object, base[key] as? [String: Any] ?? [:], "\(path).\(key)", allowed)
-                } else {
-                    result[key] = value
-                }
-            }
-            return result
-        }
-        func allowedFields(at path: String) -> Set<String> {
-            switch path {
-            case "$": return topLevelFields
-            case "$.compositionRow": return compositionRowFields
-            case "$.collapsed": return collapsedFields
-            case "$.expanded": return expandedFields
-            case "$.controls": return controlsFields
-            default: return []
-            }
-        }
-        guard let declared = source["formatVersion"] as? Int, (1...2).contains(declared) else {
-            throw CandidateBarError(
-                String(localized: "candidate.error.unsupportedVersion", bundle: .module))
-        }
-        let bar = try JSONDecoder().decode(
-            Self.self,
-            from: JSONSerialization.data(withJSONObject: merge(source, defaults, "$", allowedFields))
-        )
-        try bar.validate()
-        return bar
+        return try JSONDecoder().decode(Self.self, from: data)
     }
 
     public func validate() throws {
@@ -290,4 +360,11 @@ extension CandidateBarDefinition.Collapsed {
         let safeCandidateSize = candidateSize.isFinite ? max(0, candidateSize) : 17
         return max(clampedHeight(value), max(ceil(safeCandidateSize * 1.25 + 3), minimumSurfaceHeight))
     }
+}
+
+private struct CandidateBarAnyCodingKey: CodingKey {
+    let stringValue: String
+    var intValue: Int? { nil }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
 }
