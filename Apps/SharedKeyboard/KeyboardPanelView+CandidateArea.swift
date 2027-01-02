@@ -155,7 +155,7 @@ extension KeyboardPanelView {
                     }
                     .padding(.leading, 10)
                     .padding(.trailing, 6)
-                    .frame(minHeight: 28)
+                    .frame(minWidth: 44, minHeight: candidateRowHeight)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(KeyboardPressStyle())
@@ -168,18 +168,24 @@ extension KeyboardPanelView {
                         .font(appearance.font(10))
                         .foregroundStyle(Color(uiColor: appearance.text(on: "key", secondary: true)))
                         .padding(.horizontal, 8)
-                        .frame(minHeight: 28)
+                        .frame(minWidth: 44, minHeight: candidateRowHeight)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(KeyboardPressStyle())
                 .accessibilityLabel(String(localized: "关闭提示"))
             }
             .foregroundStyle(Color(uiColor: appearance.text(on: "key")))
-            .background(Capsule().fill(appearance.color("key")).opacity(0.95))
-            .overlay(
-                Capsule().strokeBorder(
-                    appearance.color("border"), lineWidth: appearance.skin.keycap.borderWidth)
-            )
+            .background {
+                Capsule()
+                    .fill(appearance.color("key"))
+                    .opacity(0.95)
+                    .overlay(
+                        Capsule().strokeBorder(
+                            appearance.color("border"), lineWidth: appearance.skin.keycap.borderWidth)
+                    )
+                    .frame(height: 28)
+                    .allowsHitTesting(false)
+            }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 8)
@@ -206,6 +212,7 @@ extension KeyboardPanelView {
                 Capsule().strokeBorder(
                     appearance.color("border"), lineWidth: appearance.skin.keycap.borderWidth)
             )
+            .frame(minWidth: 44, minHeight: candidateRowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(KeyboardPressStyle())
@@ -527,6 +534,11 @@ extension KeyboardPanelView {
         let finalKey = readingRowCell(height: height, interactive: interactive, action: appendMicrosoftIng) {
             Text(verbatim: MicrosoftPinyinFinal.ing.title).font(font)
         }
+        .accessibilityLabel(String(localized: "选择读音 \(MicrosoftPinyinFinal.ing.title)"))
+        .accessibilityInputLabels([
+            Text(verbatim: MicrosoftPinyinFinal.ing.title),
+            Text("选择读音 \(MicrosoftPinyinFinal.ing.title)")
+        ])
         switch content {
         case .empty:
             if offersIng { finalKey }

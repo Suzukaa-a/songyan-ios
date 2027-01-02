@@ -4,7 +4,6 @@ import KeyboardCore
 import LayoutKit
 import SkinKit
 import SwiftUI
-import UIKit
 
 /// Placeholder/status view for the panel: starting / failed with retry / keyboard panel once ready.
 /// Shared by the host app's typing area and the keyboard extension so startup and error behavior match.
@@ -525,18 +524,7 @@ public struct KeyboardPanelHost: View {
                                 OneHandModeRow(mode: oneHandMode) { setOneHandMode($0) }
                             }
                         }
-                        KeyboardOptionsView(
-                            controller: controller,
-                            openSettings: openHostApp.map { openURL in
-                                { completion in
-                                    guard let url = URL(string: UIApplication.openSettingsURLString) else {
-                                        completion(false)
-                                        return
-                                    }
-                                    openURL(url, completion)
-                                }
-                            }
-                        )
+                        KeyboardOptionsView(controller: controller)
                         if let additionalTools { additionalTools }
                     }),
                 insertTools: AnyView(QuickInsertView(state: session.quickInsert)),

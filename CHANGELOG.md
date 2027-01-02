@@ -25,7 +25,8 @@
 
 ### 改进
 
-- 未开启「允许完全访问」时，键盘设置里的按键声音与触感选项会置灰不可用，并可直接前往系统设置开启（When Full Access is off, key sound and haptic controls in Keyboard Settings are disabled and include a direct action to open System Settings.）。
+- 未开启「允许完全访问」时，键盘设置里的按键声音与触感选项会置灰不可用。
+- 上屏后撤销提示和关闭按钮更容易点按，旁白也能朗读微软双拼的「ing」读音。
 - 脚本设置、脚本编辑器和常用语有未保存的修改时，退出前会先确认。
 - 切换输入方案失败时，键盘会说明原因。
 - 可以用旁白调整键盘高度和单手模式宽度，也可以移动光标和选择长按选项。
@@ -96,6 +97,8 @@
 
 ### Improved
 
+- Key sound and haptic controls in Keyboard Settings are disabled when Full Access is off.
+- The post-commit undo and dismiss buttons are easier to tap, and VoiceOver announces the Microsoft double pinyin "ing" reading.
 - Script settings, the script editor and phrases ask before discarding unsaved changes.
 - When switching input schemes fails, the keyboard says why.
 - With VoiceOver, adjust the keyboard height and one-handed width, move the cursor and choose long-press options.
