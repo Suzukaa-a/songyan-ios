@@ -1650,6 +1650,6 @@ struct SkinBackgroundTray: View {
         guard let dataURL, let comma = dataURL.firstIndex(of: ","),
             let data = Data(base64Encoded: String(dataURL[dataURL.index(after: comma)...]))
         else { return nil }
-        return UIImage(data: data)
+        return SkinDefinition.reducedImage(data).map { UIImage(cgImage: $0) } ?? UIImage(data: data)
     }
 }
