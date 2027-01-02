@@ -59,10 +59,13 @@ extension CandidateReadingRowContent {
         guard offeringMicrosoftIng else { return items }
         let index = items.firstIndex { $0.action != nil }.map { $0 + 1 } ?? items.endIndex
         let label = MicrosoftPinyinFinal.ing.title
+        let accessibilityLabel = String(
+            format: String(localized: "candidate.reading.chooseReading", bundle: .module), label)
         items.insert(
             InlineReadingItem(
                 label: label, kind: .choice, action: .appendMicrosoftIng,
-                accessibilityLabel: label, accessibilityHint: nil, inputLabels: [label]),
+                accessibilityLabel: accessibilityLabel, accessibilityHint: nil,
+                inputLabels: [label, accessibilityLabel]),
             at: index)
         return items
     }

@@ -674,6 +674,8 @@ struct KeyboardMainLayoutPreview: View {
     }
 
     private func candidateArea(expanded: Bool) -> some View {
+        // Expanded candidates take the key area's place, over the skin band when that is drawn.
+        let appearance = expanded && framed && appearance.drawsSkinBackground ? appearance.onPanel : appearance
         let state = CandidatePresentationState(
             preedit: "ni hao", rawInput: "nihao",
             candidates: [
@@ -693,9 +695,9 @@ struct KeyboardMainLayoutPreview: View {
         .environment(
             \.candidateSkinToken,
             CandidateSkinToken(
-                candidateColor: Color(uiColor: appearance.text(on: "panel")),
-                secondaryColor: Color(uiColor: appearance.text(on: "panel", secondary: true)),
-                accentColor: appearance.accentForeground, panelColor: appearance.color("panel"),
+                candidateColor: Color(uiColor: appearance.text(on: "surface")),
+                secondaryColor: Color(uiColor: appearance.text(on: "surface", secondary: true)),
+                accentColor: appearance.accentOnSurface, panelColor: appearance.color("panel"),
                 fontFamily: appearance.candidateFontFamily, fontWeight: appearance.skin.typography.weight))
     }
 }

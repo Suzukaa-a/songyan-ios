@@ -255,6 +255,7 @@ private struct ExtensionRouteDetailsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(appearance.color("panel"))
+        .environment(\.keyboardAppearance, appearance.onPanel)
         .dynamicTypeSize(.small ... .accessibility3)
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { dismiss() }
