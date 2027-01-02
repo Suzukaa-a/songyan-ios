@@ -25,6 +25,7 @@
 
 ### 改进
 
+- 上屏后撤销提示和关闭按钮更容易点按，旁白也能朗读微软双拼的「ing」读音。
 - 脚本设置、脚本编辑器和常用语有未保存的修改时，退出前会先确认。
 - 切换输入方案失败时，键盘会说明原因。
 - 可以用旁白调整键盘高度和单手模式宽度，也可以移动光标和选择长按选项。
@@ -71,6 +72,8 @@
 - 已安装的输入方案仍显示「下载」。
 - 没有允许完全访问时，脚本面板的「复制」会误报已复制。
 - 没有允许完全访问时，在键盘上调整的高度不会保存。
+- 背景图片很大时，键盘占用的内存过多。
+- 自定义外观的底色较深或较浅时，候选词和工具栏图标可能看不清。
 
 ### New
 
@@ -95,6 +98,7 @@
 
 ### Improved
 
+- The post-commit undo and dismiss buttons are easier to tap, and VoiceOver announces the Microsoft double pinyin "ing" reading.
 - Script settings, the script editor and phrases ask before discarding unsaved changes.
 - When switching input schemes fails, the keyboard says why.
 - With VoiceOver, adjust the keyboard height and one-handed width, move the cursor and choose long-press options.
@@ -141,6 +145,8 @@
 - Installed input schemes still showed Download.
 - Without Full Access, Copy in the script panel reported success without copying.
 - Without Full Access, a height set on the keyboard was not saved.
+- A very large background image made the keyboard use too much memory.
+- With a dark or light custom appearance, candidates and toolbar icons could be hard to read.
 
 ## 0.2.0 (2026-11-20)
 

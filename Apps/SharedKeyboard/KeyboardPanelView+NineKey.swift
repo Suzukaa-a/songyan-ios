@@ -319,7 +319,7 @@ extension KeyboardPanelView {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .environment(\.keyboardAppearance, keyAppearance)
-        .environment(\.candidateSkinToken, candidateSkinToken)
+        .environment(\.candidateSkinToken, candidateSkinToken(keyAreaAppearance))
         .onChange(of: texts) { old, new in
             guard !(new.count > old.count && new.starts(with: old)) else { return }
             // Cross-fade a new list in: the old one fades out as the new one fades in. Opacity
@@ -349,7 +349,7 @@ extension KeyboardPanelView {
         } label: {
             Image(systemName: "arrow.left.arrow.right")
                 .font(appearance.font(appearance.controlIconSize))
-                .foregroundStyle(Color(uiColor: appearance.text(on: "panel", secondary: true)))
+                .foregroundStyle(Color(uiColor: keyAreaAppearance.text(on: "surface", secondary: true)))
                 .frame(width: CGFloat(width), height: 44)
                 .contentShape(Rectangle())
         }

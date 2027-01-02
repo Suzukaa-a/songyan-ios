@@ -94,7 +94,7 @@ public struct SymbolLibraryView: View {
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
             .clipped()
         }
-        .tint(appearance.accentForeground)
+        .tint(appearance.accentOnSurface)
         .onAppear {
             if section == "phrases" { local.reload() }
         }
@@ -243,9 +243,14 @@ public struct SymbolLibraryView: View {
                                 insertLocalText(phrase.text)
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(phrase.text).lineLimit(3)
+                                    Text(phrase.text)
+                                        .foregroundStyle(Color(uiColor: appearance.text(on: "key")))
+                                        .lineLimit(3)
                                     if !phrase.shortcut.isEmpty {
-                                        Text(phrase.shortcut).font(.caption).foregroundStyle(.secondary)
+                                        Text(phrase.shortcut)
+                                            .font(.caption)
+                                            .foregroundStyle(
+                                                Color(uiColor: appearance.text(on: "key", secondary: true)))
                                     }
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -259,7 +264,7 @@ public struct SymbolLibraryView: View {
                 }
             }
             .padding(8)
-            .foregroundStyle(Color(uiColor: appearance.text(on: "panel")))
+            .foregroundStyle(Color(uiColor: appearance.text(on: "surface")))
         }
     }
 
@@ -319,21 +324,21 @@ public struct SymbolLibraryView: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(appearance.font(appearance.skin.typography.secondarySize))
-                .foregroundStyle(Color(uiColor: appearance.text(on: "panel", secondary: true)))
+                .foregroundStyle(Color(uiColor: appearance.text(on: "surface", secondary: true)))
             Text(queryPlaceholder)
                 .font(appearance.font(appearance.controlTextSize))
                 .foregroundStyle(
                     Color(
                         uiColor: model.query.isEmpty
-                            ? appearance.text(on: "panel", secondary: true)
-                            : appearance.text(on: "panel"))
+                            ? appearance.text(on: "surface", secondary: true)
+                            : appearance.text(on: "surface"))
                 )
                 .lineLimit(1)
                 .truncationMode(.head)
             if !model.query.isEmpty {
                 Text("▍")
                     .font(appearance.font(appearance.controlTextSize))
-                    .foregroundStyle(appearance.accentForeground)
+                    .foregroundStyle(appearance.accentOnSurface)
                     .accessibilityHidden(true)
             }
             Spacer(minLength: 0)

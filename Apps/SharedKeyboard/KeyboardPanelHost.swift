@@ -948,6 +948,7 @@ public struct KeyboardPanelHost: View {
                 .padding(.horizontal, 6)
                 .frame(height: 44)
                 .background(panelColor)
+                .environment(\.keyboardAppearance, appearance.onPanel)
 
                 Color.black.opacity(0.28)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1244,8 +1245,8 @@ private struct OneHandGutterRepresentable: UIViewRepresentable {
         control.panelWidth = panelWidth
         control.gutterOnLeft = gutterOnLeft
         control.currentWidthPercent = widthPercent
-        control.affordanceTint = appearance.text(on: "panel", secondary: true)
-        control.accentTint = appearance.uiAccentForeground
+        control.affordanceTint = appearance.text(on: "surface", secondary: true)
+        control.accentTint = appearance.uiAccentOnSurface
         return control
     }
 
@@ -1257,8 +1258,8 @@ private struct OneHandGutterRepresentable: UIViewRepresentable {
         uiView.restore = restore
         uiView.onResizeWidth = onResizeWidth
         uiView.onCommitWidth = onCommitWidth
-        uiView.affordanceTint = appearance.text(on: "panel", secondary: true)
-        uiView.accentTint = appearance.uiAccentForeground
+        uiView.affordanceTint = appearance.text(on: "surface", secondary: true)
+        uiView.accentTint = appearance.uiAccentOnSurface
     }
 }
 

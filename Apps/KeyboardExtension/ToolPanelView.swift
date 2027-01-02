@@ -358,7 +358,7 @@ struct ToolPanelView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .foregroundStyle(Color(uiColor: appearance.text(on: "panel", secondary: true)))
+        .foregroundStyle(Color(uiColor: appearance.text(on: "surface", secondary: true)))
         .padding(.horizontal, KeyboardToolsStyle.contentHorizontalInset)
         .padding(.top, KeyboardToolsStyle.sectionTopPadding)
     }
@@ -427,6 +427,8 @@ private struct ToolResultRowView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(KeyboardToolsTextButtonStyle())
+                // Inside a key-coloured card, not on the system surface.
+                .environment(\.keyboardAppearance, appearance.onPanel)
                 .accessibilityLabel(
                     expanded ? String(localized: "收起这条结果") : String(localized: "展开这条结果"))
             }
