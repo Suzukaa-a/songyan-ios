@@ -23164,34 +23164,6 @@
         }
       }
     },
-    "找不到与当前版本对应的试打词库目录，请在「松烟」App 中重新试打": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "現在のバージョンに対応する試し打ち用の辞書フォルダが見つかりません。「松煙」アプリで試し打ちをやり直してください"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "找不到与当前版本对应的试打词库目录，请在「松烟」App 中重新试打"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "找不到與當前版本對應的試打詞庫目錄，請在「松煙」App 中重新試打"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not find the try-out dictionary directory for this version. Start trial typing again in the Songyan app."
-          }
-        }
-      }
-    },
     "找不到内置输入方案，请重新安装 App。": {
       "localizations": {
         "ja": {
@@ -44401,34 +44373,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Try current keyboard"
-          }
-        }
-      }
-    },
-    "试打方案标识无效，请重新打开试打": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "試し打ちのパック ID が無効です。試し打ちを開き直してください"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "试打方案标识无效，请重新打开试打"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "試打方案標識無效，請重新開啟試打"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Invalid try-out scheme ID. Reopen try-out."
           }
         }
       }

@@ -86,57 +86,6 @@ public enum RimePaths {
             return interactiveUserDirectory()
         }
     }
-
-    /// Host fallback only: never attach a published revision to another installation's userdb.
-    public static func publishedTrialUserDirectory(_ activation: KeyboardRecipeStore.Activation) -> URL? {
-        guard let base = recipeUserDirectory(kind: activation.kind, packageID: activation.packageID),
-            !activation.revision.isEmpty,
-            activation.revision.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") })
-        else { return nil }
-        return base.appendingPathComponent("PublishedTrials/" + activation.revision)
-    }
-
-    /// Resolve Host learning against the publication, never the newest installation of another kind.
-    public static func hostTrialUserDirectory(_ activation: KeyboardRecipeStore.Activation, applicationSupport: URL)
-        throws -> URL
-    {
-        struct SourceIdentity: Decodable {
-            let id: String
-            let revision: String
-            let schemaID: String
-        }
-        let root: URL
-        switch activation.kind {
-        case .userDictionary: root = applicationSupport.appendingPathComponent("DictionaryImportStore")
-        case .userScheme:
-            guard let id = activation.packageID, recipeUserDirectory(kind: .userScheme, packageID: id) != nil else {
-                throw KeyboardRecipeStore.StoreError(message: String(localized: "试打方案标识无效，请重新打开试打"))
-            }
-            root = applicationSupport.appendingPathComponent("SchemePackages/" + id)
-        }
-        let versions = root.appendingPathComponent("versions")
-        let candidates =
-            (try? FileManager.default.contentsOfDirectory(at: versions, includingPropertiesForKeys: nil)) ?? []
-        for directory in candidates.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-            if let generation = activation.hostInstallationGeneration, directory.lastPathComponent != generation {
-                continue
-            }
-            guard let bytes = try? Data(contentsOf: directory.appendingPathComponent("source.json")),
-                let manifest = try? JSONDecoder().decode(SourceIdentity.self, from: bytes),
-                manifest.revision == activation.revision,
-                activation.packageID == nil || manifest.id == activation.packageID,
-                FileManager.default.fileExists(
-                    atPath: directory.appendingPathComponent(
-                        "user/build/\(activation.selectedSchemaID ?? manifest.schemaID).schema.yaml"
-                    ).path)
-            else { continue }
-            return directory.appendingPathComponent("user")
-        }
-        guard let fallback = publishedTrialUserDirectory(activation) else {
-            throw KeyboardRecipeStore.StoreError(message: String(localized: "找不到与当前版本对应的试打词库目录，请在「松烟」App 中重新试打"))
-        }
-        return fallback
-    }
 }
 
 // MARK: - App Group container
