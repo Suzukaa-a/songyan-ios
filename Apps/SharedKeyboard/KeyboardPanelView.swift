@@ -428,11 +428,18 @@ public struct KeyboardPanelView: View {
             splitAbove: Double(widthSettings.splitWidth))
     }
 
-    var candidateSkinToken: CandidateSkinToken {
+    /// What lies behind the bare glyphs of the key area: the skin's band when it is drawn.
+    var keyAreaAppearance: KeyboardAppearance {
+        appearance.drawsSkinBackground ? appearance.onPanel : appearance
+    }
+
+    var candidateSkinToken: CandidateSkinToken { candidateSkinToken(appearance) }
+
+    func candidateSkinToken(_ appearance: KeyboardAppearance) -> CandidateSkinToken {
         CandidateSkinToken(
-            candidateColor: Color(uiColor: appearance.text(on: "panel")),
-            secondaryColor: Color(uiColor: appearance.text(on: "panel", secondary: true)),
-            accentColor: appearance.accentForeground,
+            candidateColor: Color(uiColor: appearance.text(on: "surface")),
+            secondaryColor: Color(uiColor: appearance.text(on: "surface", secondary: true)),
+            accentColor: appearance.accentOnSurface,
             panelColor: appearance.color("panel"),
             fontFamily: appearance.candidateFontFamily,
             fontWeight: appearance.skin.typography.weight)
@@ -849,8 +856,8 @@ public struct KeyboardPanelView: View {
         .buttonStyle(KeyboardPressStyle())
         .foregroundStyle(
             highlighted
-                ? appearance.accentForeground
-                : Color(uiColor: appearance.text(on: "panel", secondary: true)).opacity(0.85)
+                ? appearance.accentOnSurface
+                : Color(uiColor: appearance.text(on: "surface", secondary: true)).opacity(0.85)
         )
         .accessibilityLabel(title)
         .accessibilityValue(value ?? "")
@@ -894,7 +901,7 @@ public struct KeyboardPanelView: View {
                     if let voiceDocument {
                         VoiceToolbarButton(
                             target: .keyboard(controller, voiceDocument),
-                            tint: appearance.text(on: "panel", secondary: true).withAlphaComponent(0.85),
+                            tint: appearance.text(on: "surface", secondary: true).withAlphaComponent(0.85),
                             surface: appearance.uiColor("key").withAlphaComponent(0.83),
                             ink: appearance.text(on: "key"),
                             accent: appearance.uiAccentOnKey,
@@ -1092,6 +1099,7 @@ public struct KeyboardPanelView: View {
             // areas to a keyboard extension, so taps in the gaps between keys would be lost entirely. Lay down an invisible hit surface, and the root input view
             // (FeedbackInputView.hitTest) hands gap touches to the adjacent key. It covers the key area only, not the root view.
             .anchorPreference(key: NineKeyAreaBoundsKey.self, value: .bounds) { $0 }
+            .environment(\.candidateSkinToken, candidateSkinToken(keyAreaAppearance))
             // Edge to edge, a little past the top and bottom rows; the band fades out there.
             .background { KeyAreaBackground(appearance: appearance).padding(.vertical, -8).padding(.horizontal, -40) }
             .padding(.horizontal, widthBox.sideMargin)
@@ -1193,7 +1201,7 @@ public struct KeyboardPanelView: View {
         .environment(\.candidateSkinToken, candidateSkinToken)
         .environment(\.keyboardInputLanguage, controller.inputLanguage.language)
         .overlay { KeyboardPopupSurface(view: popupSurface) }
-        .tint(appearance.accentForeground)
+        .tint(appearance.accentOnSurface)
         // Text-bearing surfaces (status, candidate labels, tool rows) grow with the
         // user's text size. Key geometry stays fixed: keycaps use explicit metrics and
         // fixed fonts, and this surface is height-bounded by the panel budget, so an

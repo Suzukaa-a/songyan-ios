@@ -6,7 +6,7 @@ ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
 usage() {
   cat <<'EOF'
-Usage: Tools/CI/ci.sh <fast|packages|probes|ime-tests|fixtures|extended|release|lint|format>
+Usage: Tools/CI/ci.sh <fast|packages|probes|ime-tests|fixtures|grammar-window|extended|release|lint|format>
 
   fast      Clean-checkout tests without RimeKit or a simulator runtime
             (packages + probes).
@@ -14,6 +14,7 @@ Usage: Tools/CI/ci.sh <fast|packages|probes|ime-tests|fixtures|extended|release|
   probes    Production-source probes in Tests/IOS, run in parallel.
   ime-tests Standalone C++20 songyan_ime host test suite (no librime needed).
   fixtures  Built-in package schema and fixture static validator.
+  grammar-window Plain and ASan+UBSan grammar-window bounds harness (no librime needed).
   extended  fast + serialized native harnesses + unsigned Debug app builds.
   release   extended + installed RimeKit check + unsigned Release builds.
   lint      swift-format (strict), shellcheck and ruff on tracked sources.
@@ -81,6 +82,13 @@ fixtures() {
   else
     python3 "${ROOT}/Tests/EngineFixtures/Builtin/validate_fixtures.py"
   fi
+}
+
+grammar_window() {
+  source "${SCRIPT_DIR}/scripts/lib/xcode.sh"
+  require_xcode
+  HARNESS_OUTPUT_ROOT="${HARNESS_OUTPUT_ROOT:-${CI_OUTPUT_ROOT:-${ROOT}/.local/ci}/native-harnesses}" \
+    bash "${ROOT}/Tools/BuildRimeIOS/scripts/36-grammar-window-harness.sh"
 }
 
 extended() {
@@ -187,6 +195,9 @@ case "$1" in
     ;;
   fixtures)
     fixtures
+    ;;
+  grammar-window)
+    grammar_window
     ;;
   extended)
     extended

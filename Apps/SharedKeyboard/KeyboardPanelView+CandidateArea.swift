@@ -61,7 +61,7 @@ extension KeyboardPanelView {
         } label: {
             Image(systemName: "exclamationmark.circle")
                 .font(appearance.font(appearance.controlIconSize))
-                .foregroundStyle(appearance.accentForeground)
+                .foregroundStyle(appearance.accentOnSurface)
                 .padding(.bottom, CGFloat(candidateContentLift) * 2)
                 .frame(width: 44, height: candidateRowHeight)
                 .contentShape(Rectangle())
@@ -109,7 +109,7 @@ extension KeyboardPanelView {
                 englishSuggestionStrip
             } else if headerShowsRealContent {
                 compositionAreaContent
-                    .foregroundStyle(Color(uiColor: appearance.text(on: "panel")))
+                    .foregroundStyle(Color(uiColor: appearance.text(on: "surface")))
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else if toolbarRested, let offer = controller.activeCommitUndoOffer, statusMessage == nil {
                 commitUndoPill(offer)
@@ -155,7 +155,7 @@ extension KeyboardPanelView {
                     }
                     .padding(.leading, 10)
                     .padding(.trailing, 6)
-                    .frame(minHeight: 28)
+                    .frame(minWidth: 44, minHeight: candidateRowHeight)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(KeyboardPressStyle())
@@ -168,18 +168,24 @@ extension KeyboardPanelView {
                         .font(appearance.font(10))
                         .foregroundStyle(Color(uiColor: appearance.text(on: "key", secondary: true)))
                         .padding(.horizontal, 8)
-                        .frame(minHeight: 28)
+                        .frame(minWidth: 44, minHeight: candidateRowHeight)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(KeyboardPressStyle())
                 .accessibilityLabel(String(localized: "关闭提示"))
             }
             .foregroundStyle(Color(uiColor: appearance.text(on: "key")))
-            .background(Capsule().fill(appearance.color("key")).opacity(0.95))
-            .overlay(
-                Capsule().strokeBorder(
-                    appearance.color("border"), lineWidth: appearance.skin.keycap.borderWidth)
-            )
+            .background {
+                Capsule()
+                    .fill(appearance.color("key"))
+                    .opacity(0.95)
+                    .overlay(
+                        Capsule().strokeBorder(
+                            appearance.color("border"), lineWidth: appearance.skin.keycap.borderWidth)
+                    )
+                    .frame(height: 28)
+                    .allowsHitTesting(false)
+            }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 8)
@@ -206,6 +212,7 @@ extension KeyboardPanelView {
                 Capsule().strokeBorder(
                     appearance.color("border"), lineWidth: appearance.skin.keycap.borderWidth)
             )
+            .frame(minWidth: 44, minHeight: candidateRowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(KeyboardPressStyle())
@@ -225,8 +232,8 @@ extension KeyboardPanelView {
                 .truncationMode(.head)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 4).fill(appearance.accentForeground.opacity(0.3)))
-                .foregroundStyle(Color(uiColor: appearance.text(on: "panel")))
+                .background(RoundedRectangle(cornerRadius: 4).fill(appearance.accentOnSurface.opacity(0.3)))
+                .foregroundStyle(Color(uiColor: appearance.text(on: "surface")))
                 .padding(.horizontal, 12)
             Spacer(minLength: 0)
         }
@@ -241,7 +248,7 @@ extension KeyboardPanelView {
             ForEach(Array(controller.englishSuggestions.enumerated()), id: \.offset) { index, word in
                 if index > 0 {
                     Rectangle()
-                        .fill(Color(uiColor: appearance.text(on: "panel", secondary: true)).opacity(0.3))
+                        .fill(Color(uiColor: appearance.text(on: "surface", secondary: true)).opacity(0.3))
                         .frame(width: 0.5, height: englishSuggestionRowHeight * 0.5)
                         .frame(maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, englishSuggestionRowHeight * 0.25)
@@ -262,8 +269,8 @@ extension KeyboardPanelView {
                         .contentShape(Rectangle())
                         .transaction { $0.animation = nil }
                 }
-                .buttonStyle(CandidateTapStyle(tint: Color(uiColor: appearance.text(on: "panel"))))
-                .foregroundStyle(Color(uiColor: appearance.text(on: "panel")))
+                .buttonStyle(CandidateTapStyle(tint: Color(uiColor: appearance.text(on: "surface"))))
+                .foregroundStyle(Color(uiColor: appearance.text(on: "surface")))
                 .accessibilityLabel(word)
                 .accessibilityHint(String(localized: "替换正在输入的单词"))
             }
@@ -289,7 +296,7 @@ extension KeyboardPanelView {
                     inlineReadingSection(rowWidth: geometry.size.width)
                     Text("没有匹配的字词")
                         .font(appearance.font(14))
-                        .foregroundStyle(Color(uiColor: appearance.text(on: "panel", secondary: true)))
+                        .foregroundStyle(Color(uiColor: appearance.text(on: "surface", secondary: true)))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .padding(.horizontal, 8)
@@ -442,9 +449,9 @@ extension KeyboardPanelView {
                 InlineReadingStripView(
                     items: items, layout: layout, height: candidateRowHeight,
                     font: Font(font),
-                    textColor: Color(uiColor: appearance.text(on: "panel")),
-                    accentColor: appearance.accentForeground,
-                    dividerColor: Color(uiColor: appearance.text(on: "panel", secondary: true)).opacity(0.3),
+                    textColor: Color(uiColor: appearance.text(on: "surface")),
+                    accentColor: appearance.accentOnSurface,
+                    dividerColor: Color(uiColor: appearance.text(on: "surface", secondary: true)).opacity(0.3),
                     interactive: interactive,
                     loadMoreID: controller.readingFilter.hasMore && !controller.readingFilter.readFailed
                         && !controller.readingPrefetchSatisfied ? controller.readingFilter.nextIndex : nil,
@@ -508,11 +515,11 @@ extension KeyboardPanelView {
         // finger would sit on a different reading. The accent selection is the result.
         .buttonStyle(
             CandidatePressStyle(
-                tint: Color(uiColor: appearance.text(on: "panel")),
+                tint: Color(uiColor: appearance.text(on: "surface")),
                 extraTopInset: CGFloat(CandidateReadingRowPolicy.textTopPadding(rowHeight: height)))
         )
         // Readings are choices, not captions: primary text colour, like candidates.
-        .foregroundStyle(Color(uiColor: appearance.text(on: "panel")))
+        .foregroundStyle(Color(uiColor: appearance.text(on: "surface")))
         .disabled(!interactive)
     }
 
@@ -527,6 +534,11 @@ extension KeyboardPanelView {
         let finalKey = readingRowCell(height: height, interactive: interactive, action: appendMicrosoftIng) {
             Text(verbatim: MicrosoftPinyinFinal.ing.title).font(font)
         }
+        .accessibilityLabel(String(localized: "选择读音 \(MicrosoftPinyinFinal.ing.title)"))
+        .accessibilityInputLabels([
+            Text(verbatim: MicrosoftPinyinFinal.ing.title),
+            Text("选择读音 \(MicrosoftPinyinFinal.ing.title)"),
+        ])
         switch content {
         case .empty:
             if offersIng { finalKey }
@@ -589,7 +601,7 @@ extension KeyboardPanelView {
                 minWidth: CGFloat(CandidateReadingRowPolicy.minimumCellWidth),
                 minHeight: height, maxHeight: height
             )
-            .foregroundStyle(appearance.accentForeground)
+            .foregroundStyle(appearance.accentOnSurface)
     }
 
     /// Shown only when the shared content policy confirms real candidates; the effective paging and expand controls share the current page state.
