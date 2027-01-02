@@ -47,7 +47,9 @@ struct LayoutManagementView: View {
                     }
                 }
             } else if case .failure(let error) = result {
-                importError = error.localizedDescription
+                if let message = HostUserError.message(for: error, context: .layoutImport) {
+                    importError = message
+                }
             }
         }
         .alert(UserTerminology.keyboardLayout, isPresented: errorBinding) {
@@ -349,8 +351,10 @@ struct LayoutDetailView: View {
             contentType: .json,
             defaultFilename: layout?.id ?? "layout"
         ) { result in
-            if case .failure(let error) = result {
-                exportError = String(localized: "键盘布局没有导出：\(error.localizedDescription)")
+            if case .failure(let error) = result,
+                let message = HostUserError.message(for: error, context: .layoutExport)
+            {
+                exportError = message
             }
         }
         .alert(UserTerminology.keyboardLayout, isPresented: exportErrorBinding) {

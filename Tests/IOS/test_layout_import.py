@@ -127,9 +127,21 @@ class LayoutImportTests(unittest.TestCase):
         gates = (CORE / "Support/RefreshCoordination.swift").read_text()
         outcome = gates[gates.index("public enum StructuredRefreshOutcome {"):]
         sources = sorted((ROOT / "Packages/LayoutKit/Sources/LayoutKit").glob("*.swift"))
+        host_error_seam = (
+            "enum HostLog { nonisolated static func append(_ line: String) {} }\n"
+            "enum HostUserError {\n"
+            "    enum Context: Sendable { case layoutGeneric }\n"
+            "    nonisolated static func message(for error: Error, context: Context) -> String? {\n"
+            "        if error is CancellationError { return nil }\n"
+            "        let nsError = error as NSError\n"
+            "        if nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError { return nil }\n"
+            "        return \"键盘布局操作未完成，请重试。\"\n"
+            "    }\n"
+            "}\n"
+        )
         with scratch_directory("layout-import") as directory:
             generated = directory / "LayoutImportProbe.swift"
-            generated.write_text("import SwiftUI\n" + manager + "\n" + queue + "\n" + outcome + "\n" + CHECKS)
+            generated.write_text("import SwiftUI\n" + host_error_seam + manager + "\n" + queue + "\n" + outcome + "\n" + CHECKS)
             binary = compile_swift(
                 directory,
                 [generated, REQUIREMENTS_STUB, CORE / "Support/LatestWinsReadGate.swift", CORE / "Support/SerialIOQueue.swift", *sources],

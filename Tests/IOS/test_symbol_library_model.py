@@ -21,12 +21,30 @@ class SymbolLibraryModelTests(unittest.TestCase):
         management = (ROOT / "Apps/HostApp/SymbolCatalogManagementView.swift").read_text()
         management = management[management.index("private final class SymbolCatalogManagementWorker:"):]
         management = management.split("/// Host-side JSON catalog management.", 1)[0]
+        host_error_seam = (
+            "enum HostUserError {\n"
+            "    enum Context: Sendable { case symbolCatalogRead, symbolCatalogImport, symbolCatalogExport, symbolCatalogRestore }\n"
+            "    nonisolated static func message(for error: Error, context: Context) -> String? {\n"
+            "        if error is CancellationError { return nil }\n"
+            "        let nsError = error as NSError\n"
+            "        if nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError { return nil }\n"
+            "        switch context {\n"
+            "        case .symbolCatalogRead: return \"读取失败，请重试。\"\n"
+            "        case .symbolCatalogImport: return \"无法导入符号库，请检查文件后重试。\"\n"
+            "        case .symbolCatalogExport: return \"无法导出符号库，请重试。\"\n"
+            "        case .symbolCatalogRestore: return \"恢复失败，请重试。\"\n"
+            "        }\n"
+            "    }\n"
+            "}\n"
+        )
         checks = (ROOT / "Tests/IOS/Fixtures/symbol-library-main.swift").read_text()
         stores = ROOT / "Packages/QuickContentKit/Sources/QuickContentKit"
         with scratch_directory("symbol-library") as directory:
             generated = directory / "SymbolModelProbe.swift"
             # Private worker queues stay in the same file as the behavioral checks.
-            generated.write_text("import Foundation\nimport Combine\n" + queue + "\n" + worker + "\n" + model + "\n" + management + "\n" + checks)
+            generated.write_text(
+                "import Foundation\nimport Combine\n" + host_error_seam + queue + "\n" + worker + "\n" + model + "\n" + management + "\n" + checks
+            )
             binary = compile_swift(directory, [generated, CORE / "Support/SerialIOQueue.swift",
                                            *sorted(stores.rglob("*.swift"))], library=True)
             runtime = directory / "runtime"

@@ -83,7 +83,7 @@ final class RimeConfigModel: ObservableObject {
             await refresh()
             editing = RimeEditRoute(packageID: packageID, path: path, title: path)
         } catch {
-            result = error.localizedDescription
+            result = HostUserError.message(for: error, context: .rimeScriptCreate)
         }
     }
 

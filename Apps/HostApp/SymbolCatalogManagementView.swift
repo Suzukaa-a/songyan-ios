@@ -40,7 +40,7 @@ private final class SymbolCatalogManagementWorker: @unchecked Sendable {
 
     private static func snapshot(_ store: SymbolCatalogStore) -> Snapshot {
         var readError: String?
-        let catalog = store.loadActive { readError = $0.localizedDescription }
+        let catalog = store.loadActive { readError = HostUserError.message(for: $0, context: .symbolCatalogRead) }
         let hasCustom = store.hasCustomCatalog
         return Snapshot(
             catalog: catalog, hasCustomFile: hasCustom, itemCount: catalog.items.count,
@@ -126,26 +126,26 @@ final class SymbolCatalogManagementModel: ObservableObject {
     @discardableResult
     func reload() -> Task<Void, Never>? {
         if isBusy { return pendingOperation }
-        return perform(failure: String(localized: "读取失败")) { await $0.load() }
+        return perform(context: .symbolCatalogRead) { await $0.load() }
     }
 
     @discardableResult
     func importCatalog(from url: URL) -> Task<Void, Never>? {
-        perform(failure: String(localized: "无法导入")) { await $0.importCatalog(from: url) }
+        perform(context: .symbolCatalogImport) { await $0.importCatalog(from: url) }
     }
 
     @discardableResult
     func exportCatalog() -> Task<Void, Never>? {
-        perform(failure: String(localized: "无法导出")) { await $0.export() }
+        perform(context: .symbolCatalogExport) { await $0.export() }
     }
 
     @discardableResult
     func restoreDefault() -> Task<Void, Never>? {
-        perform(failure: String(localized: "恢复失败")) { await $0.restoreDefault() }
+        perform(context: .symbolCatalogRestore) { await $0.restoreDefault() }
     }
 
     private func perform(
-        failure: String,
+        context: HostUserError.Context,
         _ operation:
             @escaping (SymbolCatalogManagementWorker) async -> Result<SymbolCatalogManagementWorker.Outcome, Error>
     ) -> Task<Void, Never>? {
@@ -181,7 +181,7 @@ final class SymbolCatalogManagementModel: ObservableObject {
             case .failure(let error):
                 // Keep the last accepted source/counts and never open an exporter
                 // or publish a successful import after a failed file operation.
-                self.error = String(localized: "\(failure)：\(error.localizedDescription)")
+                self.error = HostUserError.message(for: error, context: context)
             }
         }
         pendingOperation = task
@@ -219,7 +219,9 @@ struct SymbolCatalogManagementView: View {
                 guard let url = urls.first else { return }
                 model.importCatalog(from: url)
             case .failure(let error):
-                model.error = error.localizedDescription
+                if let message = HostUserError.message(for: error, context: .symbolCatalogImport) {
+                    model.error = message
+                }
             }
         }
         .fileExporter(
@@ -228,8 +230,10 @@ struct SymbolCatalogManagementView: View {
             contentType: .json,
             defaultFilename: "symbol-catalog"
         ) { result in
-            if case .failure(let error) = result {
-                model.error = String(localized: "导出失败：\(error.localizedDescription)")
+            if case .failure(let error) = result,
+                let message = HostUserError.message(for: error, context: .symbolCatalogExport)
+            {
+                model.error = message
             }
         }
         .alert(String(localized: "符号库"), isPresented: alertBinding) {

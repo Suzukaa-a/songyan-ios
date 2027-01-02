@@ -48,6 +48,7 @@ struct SkinManagementView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
     @State private var importing = false
+    @State private var isImportingFile = false
     @State private var pastingJSON = false
     @State private var importError: String?
     @State private var savedDestination: AppearanceDocument?
@@ -120,11 +121,13 @@ struct SkinManagementView: View {
             } label: {
                 Label(String(localized: "导入外观文件"), systemImage: "square.and.arrow.down")
             }
+            .disabled(isImportingFile || manager.isMutating)
             Button {
                 pastingJSON = true
             } label: {
                 Label(String(localized: "粘贴外观 JSON"), systemImage: "doc.on.clipboard")
             }
+            .disabled(isImportingFile || manager.isMutating)
             .accessibilityIdentifier("appearance.pasteJSON")
             Section {
                 Toggle(String(localized: "大屏时放大间距和字号"), isOn: $scalesKeyGaps)
@@ -178,19 +181,31 @@ struct SkinManagementView: View {
                 manager.reload()
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
-                do {
-                    var imported = try AppearanceImportSupport.decode(documentAt: result.get()).normalized()
-                    if imported.isBuiltin { imported = imported.copy() }
+                switch result {
+                case .success(let url):
+                    guard !isImportingFile, !manager.isMutating else { return }
+                    isImportingFile = true
                     importError = nil
                     Task {
+                        defer { isImportingFile = false }
                         do {
+                            var imported = try await HostConfigIOQueue.async {
+                                try AppearanceImportSupport.decode(documentAt: url).normalized()
+                            }
+                            if imported.isBuiltin { imported = imported.copy() }
                             // Re-importing an edited file replaces the earlier copy with the same identity.
                             try await manager.save(imported, replacing: true)
                             savedDestination = imported
                             showsSaved = true
-                        } catch { importError = error.localizedDescription }
+                        } catch {
+                            importError = HostUserError.message(for: error, context: .appearanceImport)
+                        }
                     }
-                } catch { importError = error.localizedDescription }
+                case .failure(let error):
+                    if let message = HostUserError.message(for: error, context: .appearanceImport) {
+                        importError = message
+                    }
+                }
             }
             .navigationDestination(isPresented: $showsSaved) {
                 if let savedDestination {
@@ -270,11 +285,11 @@ private struct PasteAppearanceJSONSheet: View {
                                     try await manager.save(imported, replacing: true)
                                     onImported(imported)
                                 } catch {
-                                    pasteError = error.localizedDescription
+                                    pasteError = HostUserError.message(for: error, context: .appearanceSave)
                                 }
                             }
                         } catch {
-                            pasteError = error.localizedDescription
+                            pasteError = HostUserError.message(for: error, context: .appearancePasteJSON)
                         }
                     }
                     .disabled(
@@ -457,13 +472,13 @@ struct AppearanceDetailView: View {
                     do {
                         exportDocument = SkinFileDocument(data: try document.encoded())
                         exporting = true
-                    } catch { self.error = error.localizedDescription }
+                    } catch { self.error = HostUserError.message(for: error, context: .appearanceExport) }
                 }
                 Button(String(localized: "复制 JSON"), systemImage: "doc.on.doc") {
                     do {
                         UIPasteboard.general.string = String(decoding: try document.encoded(), as: UTF8.self)
                         toast = String(localized: "已复制外观 JSON")
-                    } catch { self.error = error.localizedDescription }
+                    } catch { self.error = HostUserError.message(for: error, context: .appearanceCopyJSON) }
                 }
                 if !document.isBuiltin {
                     Button(
@@ -536,7 +551,11 @@ struct AppearanceDetailView: View {
             isPresented: $exporting, document: exportDocument, contentType: .json,
             defaultFilename: "\(document.id)\(AppearanceDocument.fileExtension)"
         ) { result in
-            if case .failure(let e) = result { error = e.localizedDescription }
+            if case .failure(let e) = result,
+                let message = HostUserError.message(for: e, context: .appearanceExport)
+            {
+                error = message
+            }
         }
     }
 }
@@ -1130,10 +1149,17 @@ struct SkinEditorView: View {
             do {
                 try await manager.save(target, replacing: true)
                 if hasRichBackground { SkinBackgroundPreferences.current = true }
-                _ = await manager.apply(target)
-                dismiss()
+                if await manager.apply(target) {
+                    dismiss()
+                } else {
+                    self.error =
+                        manager.error
+                        ?? HostUserError.message(
+                            for: AppearanceApplyFailure(text: String(localized: "外观没有应用，请重试。")),
+                            context: .appearanceApply)
+                }
             } catch {
-                self.error = error.localizedDescription
+                self.error = HostUserError.message(for: error, context: .appearanceSave)
             }
         }
     }

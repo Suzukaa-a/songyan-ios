@@ -408,9 +408,10 @@ final class LayoutManager: ObservableObject {
         if let layoutError = error as? LayoutError {
             reason = layoutError.errorDescription ?? ""
         } else if error is DecodingError {
+            HostLog.append("layout decode failed: \(error.localizedDescription)")
             reason = String(localized: "文件内容不是可识别的键盘布局，请检查后重试。")
         } else {
-            reason = error.localizedDescription
+            reason = HostUserError.message(for: error, context: .layoutGeneric) ?? ""
         }
         return (context?.prefix ?? "") + reason
     }
