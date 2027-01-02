@@ -19,6 +19,7 @@ public struct SkinDefinition: Codable, Equatable, Identifiable, Sendable {
     /// Decoded image payload limit and the per-side pixel limit.
     public static let maximumImageBytes = 1_048_576
     public static let maximumImagePixels = 4096
+    public static let maximumDisplayPixels = 2048
 
     public var formatVersion = 1
     public var id: String
@@ -345,6 +346,27 @@ public struct SkinDefinition: Codable, Equatable, Identifiable, Sendable {
         guard width <= maximumImagePixels, height <= maximumImagePixels else { return .failure(.tooManyPixels) }
         return .success(ImageInfo(mimeType: mime, byteCount: bytes.count, pixelWidth: width, pixelHeight: height))
     }
+
+    /// An image whose longer side is over ``maximumDisplayPixels``, decoded at that size; nil for a
+    /// smaller one. At the import limit a full decode takes 64 MB, more than the keyboard extension
+    /// can spare.
+    public static func reducedImage(_ data: Data) -> CGImage? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, options),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
+            let width = properties[kCGImagePropertyPixelWidth] as? Int,
+            let height = properties[kCGImagePropertyPixelHeight] as? Int,
+            max(width, height) > maximumDisplayPixels
+        else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(
+            source, 0,
+            [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: maximumDisplayPixels,
+            ] as CFDictionary)
+    }
+
     public func normalized() -> Self {
         var result = self
         for dark in [false, true] {

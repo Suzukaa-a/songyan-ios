@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-.PHONY: help fast test extended release structure ime-tests fixtures lint format clean build-simulator build-device prune-scratch sim-stage sim-log sim-state sim-layout sim-probe sim-perf s0-probe s0-quickjs script-tests rimebridge-tests benchmark
+.PHONY: help fast test extended release structure ime-tests fixtures grammar-window lint format clean build-simulator build-device prune-scratch sim-stage sim-log sim-state sim-layout sim-probe sim-perf s0-probe s0-quickjs script-tests rimebridge-tests benchmark
 
 help:
 	@echo "Targets:"
@@ -11,6 +11,7 @@ help:
 	@echo "  structure        ProjectStructure tests only"
 	@echo "  ime-tests        Standalone C++20 songyan_ime host test suite (no librime needed)"
 	@echo "  fixtures         Built-in package schema and fixture static validator"
+	@echo "  grammar-window   Plain and ASan+UBSan grammar-window bounds harness (no librime needed)"
 	@echo "  lint             swift-format --strict, shellcheck and ruff on tracked sources"
 	@echo "  format           Rewrite Swift sources with swift-format and apply ruff fixes"
 	@echo "  clean            Remove Swift package .build directories and .local/ci"
@@ -48,6 +49,9 @@ ime-tests:
 
 fixtures:
 	Tools/CI/ci.sh fixtures
+
+grammar-window:
+	Tools/CI/ci.sh grammar-window
 
 lint:
 	Tools/CI/ci.sh lint

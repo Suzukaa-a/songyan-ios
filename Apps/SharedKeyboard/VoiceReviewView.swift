@@ -94,7 +94,7 @@ struct VoiceReviewView: View {
                     target: .preview(during: destination) { text in
                         if !text.isEmpty { draft.replace(selection, with: text) }
                     },
-                    tint: appearance.text(on: "panel", secondary: true),
+                    tint: appearance.text(on: "surface", secondary: true),
                     surface: appearance.uiColor("key").withAlphaComponent(0.83),
                     ink: appearance.text(on: "key"),
                     accent: appearance.uiAccentOnKey,
@@ -108,7 +108,7 @@ struct VoiceReviewView: View {
                     } label: {
                         Image(systemName: "trash")
                             .font(.system(size: 18))
-                            .foregroundStyle(Color(uiColor: appearance.text(on: "panel", secondary: true)))
+                            .foregroundStyle(Color(uiColor: appearance.text(on: "surface", secondary: true)))
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
@@ -125,7 +125,7 @@ struct VoiceReviewView: View {
             .font(.footnote)
             .foregroundStyle(
                 insertionFailed
-                    ? appearance.accentForeground : Color(uiColor: appearance.text(on: "panel", secondary: true))
+                    ? appearance.accentOnSurface : Color(uiColor: appearance.text(on: "surface", secondary: true))
             )
             .lineLimit(1)
             .minimumScaleFactor(0.6)
