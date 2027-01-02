@@ -1,6 +1,8 @@
 import Foundation
 import KeyboardCore
 import PackageManager
+import SwiftUI
+import UniformTypeIdentifiers
 
 /// Roots of the host app's private stores (never shared with the keyboard through the App Group).
 enum HostStorePaths {
@@ -108,4 +110,25 @@ enum HostLog {
         }
         return HostStorePaths.applicationSupport.appendingPathComponent("host.log")
     }()
+}
+
+/// FileDocument wrapper for JSON exports to Files.
+struct JSONFileDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    var data: Data
+
+    init(data: Data = Data()) {
+        self.data = data
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let contents = configuration.file.regularFileContents else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        data = contents
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
 }

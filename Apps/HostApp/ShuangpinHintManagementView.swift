@@ -4,17 +4,6 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// One hint preset file, for export and import.
-struct ShuangpinHintFileDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
-    var data: Data
-    init(data: Data) { self.data = data }
-    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
-    }
-}
-
 /// Shuangpin hints over the standard 26-key letters page: one switch, a selected preset, DIY
 /// editing, link/file import and export.
 ///
@@ -29,7 +18,7 @@ struct ShuangpinHintManagementView: View {
     @State private var linkAddress = ""
     @State private var linkError: String?
     @State private var pendingRemoval: ShuangpinHintPreset?
-    @State private var exportDocument = ShuangpinHintFileDocument(data: Data())
+    @State private var exportDocument = JSONFileDocument()
     @State private var exportName = "hints"
     @State private var exporting = false
     @State private var confirmsReset = false
@@ -161,7 +150,7 @@ struct ShuangpinHintManagementView: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button {
                 exportName = preset.id
-                exportDocument = ShuangpinHintFileDocument(data: manager.exportData(for: preset.id) ?? Data())
+                exportDocument = JSONFileDocument(data: manager.exportData(for: preset.id) ?? Data())
                 exporting = true
             } label: {
                 Label(String(localized: "导出"), systemImage: "square.and.arrow.up")
@@ -222,7 +211,7 @@ struct ShuangpinHintManagementView: View {
             }
             Button {
                 exportName = "hints"
-                exportDocument = ShuangpinHintFileDocument(data: manager.exportAllData() ?? Data())
+                exportDocument = JSONFileDocument(data: manager.exportAllData() ?? Data())
                 exporting = true
             } label: {
                 Label(String(localized: "导出全部设置"), systemImage: "square.and.arrow.up")

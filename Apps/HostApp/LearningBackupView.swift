@@ -3,21 +3,6 @@ import KeyboardCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - Backup file document
-
-/// FileDocument wrapper for the backup JSON: standard JSON is written only when the user exports.
-struct LearningBackupDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
-    var data: Data
-    init(data: Data) { self.data = data }
-    init(configuration: ReadConfiguration) throws {
-        data = configuration.file.regularFileContents ?? Data()
-    }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
-    }
-}
-
 // MARK: - UI
 
 /// Learning backup: a one-shot entry point that hands manual backup / merge of learning data to the system keyboard extension.

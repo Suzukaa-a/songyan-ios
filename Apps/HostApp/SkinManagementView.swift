@@ -29,17 +29,6 @@ enum AppearancePreviewLoader {
 
 }
 
-/// Appearance project file document (for export/import; one file = skin + candidate-bar layout + display mode).
-struct SkinFileDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
-    var data: Data
-    init(data: Data) { self.data = data }
-    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
-    }
-}
-
 /// Keyboard appearance: **one** appearance project decides both the keyboard skin and the candidate-bar layout.
 ///
 /// Production UI has only this one list, no standalone candidate-bar entry and no standalone candidate-bar "Apply".
@@ -315,7 +304,7 @@ private struct UnreadableAppearanceView: View {
     @State private var importing = false
     @State private var exporting = false
     @State private var readingExport = false
-    @State private var exportDocument = SkinFileDocument(data: Data())
+    @State private var exportDocument = JSONFileDocument()
     @State private var error: String?
     @State private var confirmingDelete = false
     @State private var confirmingRestore = false
@@ -347,7 +336,7 @@ private struct UnreadableAppearanceView: View {
                     Task {
                         defer { readingExport = false }
                         do {
-                            exportDocument = SkinFileDocument(data: try await manager.exportUnreadable(item))
+                            exportDocument = JSONFileDocument(data: try await manager.exportUnreadable(item))
                             exporting = true
                         } catch { self.error = String(localized: "文件没有导出，请重试。") }
                     }
@@ -419,7 +408,7 @@ struct AppearanceDetailView: View {
     @State private var dark = false
     @State private var showsExpandedCandidates = false
     @State private var exporting = false
-    @State private var exportDocument = SkinFileDocument(data: Data())
+    @State private var exportDocument = JSONFileDocument()
     @State private var error: String?
     @State private var confirmingDelete = false
     @Environment(\.dismiss) private var dismiss
@@ -455,7 +444,7 @@ struct AppearanceDetailView: View {
                 .accessibilityIdentifier("appearance.edit")
                 Button(String(localized: "导出文件"), systemImage: "square.and.arrow.up") {
                     do {
-                        exportDocument = SkinFileDocument(data: try document.encoded())
+                        exportDocument = JSONFileDocument(data: try document.encoded())
                         exporting = true
                     } catch { self.error = error.localizedDescription }
                 }
