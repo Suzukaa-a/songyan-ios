@@ -229,28 +229,33 @@ public struct SymbolLibraryView: View {
                 if local.isBusy { ProgressView(String(localized: "正在读取…")) }
                 if let insertionError { Text(insertionError).font(.footnote) }
                 if let error = local.error {
-                    Text(error).font(.footnote)
-                    Button(String(localized: "重试")) { local.reload() }
+                    HStack(spacing: 8) {
+                        KeyboardPanelSecondaryText(error)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button {
+                            local.reload()
+                        } label: {
+                            Text(String(localized: "重试"))
+                                .font(.subheadline.weight(.medium))
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 14)
+                                .frame(minWidth: 44, minHeight: KeyboardToolsStyle.rowMinHeight)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(KeyboardToolsKeyButtonStyle(role: "control", height: 36))
+                    }
                 } else if section == "phrases" {
                     let phrases = local.content.phrases.filter { $0.matches(model.query) }
                     if phrases.isEmpty {
-                        Text(phraseEmptyMessage)
-                            .font(.footnote).foregroundStyle(.secondary)
+                        KeyboardPanelSecondaryText(phraseEmptyMessage)
                     }
                     ForEach(phrases) { phrase in
                         LazyScrollItem {
                             Button {
                                 insertLocalText(phrase.text)
                             } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(phrase.text).lineLimit(3)
-                                    if !phrase.shortcut.isEmpty {
-                                        Text(phrase.shortcut).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .padding(.horizontal, 8)
-                                .background(SkinKeyBackground(role: "key"))
+                                KeyboardToolsKeycapPhraseRow(text: phrase.text, shortcut: phrase.shortcut)
                             }
                             .buttonStyle(SymbolPanelPressStyle())
                             .accessibilityIdentifier("quickContent.phrase.\(phrase.id.uuidString)")
@@ -375,11 +380,11 @@ public struct SymbolLibraryView: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 if let error = model.catalogReadError {
-                    Text(error)
-                        .font(appearance.font(appearance.skin.typography.secondarySize))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .accessibilityHint(String(localized: "已恢复内置默认符号目录"))
+                    KeyboardPanelSecondaryText(
+                        error, font: appearance.font(appearance.skin.typography.secondarySize)
+                    )
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .accessibilityHint(String(localized: "已恢复内置默认符号目录"))
                 }
                 if model.isSearching {
                     searchSection(layout)
@@ -388,10 +393,10 @@ public struct SymbolLibraryView: View {
                     browseSections(layout)
                 }
                 if let note = model.persistenceNote {
-                    Text(note)
-                        .font(appearance.font(appearance.skin.typography.secondarySize))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                    KeyboardPanelSecondaryText(
+                        note, font: appearance.font(appearance.skin.typography.secondarySize)
+                    )
+                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                 }
             }
             .padding(.horizontal, 4)
@@ -404,10 +409,11 @@ public struct SymbolLibraryView: View {
     private func searchSection(_ layout: QuickContentLayout) -> some View {
         let results = model.searchResults
         if results.isEmpty {
-            Text(String(localized: "未找到与「\(model.query)」匹配的符号"))
-                .font(appearance.font(appearance.skin.typography.secondarySize + 1))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 60, alignment: .center)
+            KeyboardPanelSecondaryText(
+                String(localized: "未找到与「\(model.query)」匹配的符号"),
+                font: appearance.font(appearance.skin.typography.secondarySize + 1)
+            )
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .center)
         } else {
             symbolGrid(results, layout)
         }
@@ -417,10 +423,11 @@ public struct SymbolLibraryView: View {
     private var recentSection: some View {
         if !model.recents.isEmpty {
             HStack(spacing: 4) {
-                Text("最近")
-                    .font(appearance.font(appearance.skin.typography.secondarySize))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
+                KeyboardPanelSecondaryText(
+                    String(localized: "最近"),
+                    font: appearance.font(appearance.skin.typography.secondarySize)
+                )
+                .padding(.horizontal, 4)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
                         ForEach(model.recents) { entry in
@@ -484,10 +491,10 @@ public struct SymbolLibraryView: View {
     @ViewBuilder
     private func section(title: String, items: [SymbolItem], layout: QuickContentLayout) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(appearance.font(appearance.skin.typography.secondarySize))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
+            KeyboardPanelSecondaryText(
+                title, font: appearance.font(appearance.skin.typography.secondarySize)
+            )
+            .padding(.horizontal, 4)
             symbolGrid(items, layout)
         }
     }

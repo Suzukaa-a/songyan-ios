@@ -79,7 +79,7 @@ struct ExtensionKeyboardPanel: View {
     /// Host-built tool panel content and toolbar entry; nil when the extension has
     /// no injected tool runtime, no tools, no editable field or a password field.
     let toolPanel: ((@escaping () -> Void) -> AnyView)?
-    let toolPanelEntry: ((@escaping () -> Void) -> AnyView)?
+    let toolPanelEntry: IdleToolbarSlotEntry?
     let voiceDocument: VoiceDocument
     @State private var showsRouteDetails = false
     @State private var activeAppearance = KeyboardAppearance()

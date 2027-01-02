@@ -64,7 +64,7 @@ public struct KeyboardPanelHost: View {
     /// Host-built tool panel content and its idle-toolbar entry; nil when the host has
     /// no tool runtime, so the shared panel shows neither.
     private let toolPanel: ((@escaping () -> Void) -> AnyView)?
-    private let toolPanelEntry: ((@escaping () -> Void) -> AnyView)?
+    private let toolPanelEntry: IdleToolbarSlotEntry?
     private let onAppearanceChange: ((KeyboardAppearance) -> Void)?
     private let systemTraitKnown: Bool
     /// Optional reporting for embedded hosts; the extension adopts its own native budget.
@@ -225,7 +225,7 @@ public struct KeyboardPanelHost: View {
         openHostApp: ((URL, @escaping @MainActor (Bool) -> Void) -> Void)? = nil,
         dismissKeyboard: (() -> Void)? = nil,
         toolPanel: ((@escaping () -> Void) -> AnyView)? = nil,
-        toolPanelEntry: ((@escaping () -> Void) -> AnyView)? = nil
+        toolPanelEntry: IdleToolbarSlotEntry? = nil
     ) {
         self.session = session
         self.onRestoreBuiltin = onRestoreBuiltin
@@ -443,29 +443,34 @@ public struct KeyboardPanelHost: View {
         VStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
-            Text("键盘暂时无法使用").font(.headline)
-            Text(
+            Text("键盘暂时无法使用")
+                .font(.headline)
+                .foregroundStyle(Color(uiColor: appearance.text(on: "panel")))
+            KeyboardPanelSecondaryText(
                 session.controller?.session.inputUnavailableReason != nil
                     ? String(localized: "当前输入状态无法确认。重试将放弃尚未上屏的输入，已上屏文字保留。")
                     : String(localized: "请重试后继续输入。")
             )
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            HStack {
-                Button(retryTitle) {
-                    session.retry()
-                }
-                .buttonStyle(.borderedProminent)
-                if session.resourceSet != nil {
-                    Button(restoreBuiltinTitle) {
+            .multilineTextAlignment(.center)
+            KeyboardToolsRecoveryActionBar(
+                primaryTitle: retryTitle,
+                primaryAction: { session.retry() },
+                secondaryTitle: session.resourceSet != nil ? restoreBuiltinTitle : nil,
+                secondaryAction: session.resourceSet != nil
+                    ? {
                         if let onRestoreBuiltin { onRestoreBuiltin() } else { session.restoreConfiguredRoute() }
-                    }
-                    .buttonStyle(.bordered)
-                }
+                    } : nil
+            )
+            Button {
+                showsErrorDetails = true
+            } label: {
+                Text(String(localized: "错误详情"))
+                    .font(.subheadline)
+                    .padding(.horizontal, 8)
+                    .frame(minWidth: 44, minHeight: KeyboardToolsStyle.rowMinHeight)
+                    .contentShape(Rectangle())
             }
-            .frame(minHeight: 44)
-            Button(String(localized: "错误详情")) { showsErrorDetails = true }
-                .frame(minHeight: 44)
+            .buttonStyle(KeyboardToolsTextButtonStyle())
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -731,15 +736,17 @@ public struct KeyboardPanelHost: View {
                     )
                     .frame(width: 44, height: 44)
                 }
-                Button(String(localized: "返回键盘")) {
+                KeyboardToolsDismissButton(
+                    title: String(localized: "返回键盘"),
+                    minHeight: KeyboardToolsStyle.rowMinHeight
+                ) {
                     showsLayoutErrorDetails = false
                     showsErrorDetails = false
                     showsTransitionDetails = false
                 }
-                .frame(minWidth: 72, minHeight: 44)
                 Spacer()
                 if !inputError {
-                    Button(String(localized: "重试")) {
+                    Button {
                         if layoutError {
                             reloadStoredLayouts()
                             reloadAppearance()
@@ -747,14 +754,25 @@ public struct KeyboardPanelHost: View {
                             showsErrorDetails = false
                             session.retry()
                         }
+                    } label: {
+                        Text(String(localized: "重试"))
+                            .font(.body)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .padding(.horizontal, 6)
+                            .frame(minWidth: 44, minHeight: KeyboardToolsStyle.rowMinHeight)
+                            .contentShape(Rectangle())
                     }
-                    .frame(minWidth: 44, minHeight: 44)
+                    .buttonStyle(KeyboardToolsTextButtonStyle())
                 }
             }
-            Text(errorSurfaceTitle(layoutError: layoutError, inputError: inputError)).font(.headline)
+            Text(errorSurfaceTitle(layoutError: layoutError, inputError: inputError))
+                .font(.headline)
+                .foregroundStyle(Color(uiColor: appearance.text(on: "panel")))
             ScrollView {
                 Text(message)
                     .font(.callout)
+                    .foregroundStyle(Color(uiColor: appearance.text(on: "panel")))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)

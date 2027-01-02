@@ -377,13 +377,9 @@ class KeyboardViewController: UIInputViewController {
                         }))
             }
         }
-        let toolPanelEntry: ((@escaping () -> Void) -> AnyView)? = toolPanelModel.map { _ in
-            { [weak self] open in
-                AnyView(
-                    toolPanelToolbarEntry(
-                        open: open,
-                        isAvailable: { [weak self] in self?.toolPanelIsAvailable() ?? false }))
-            }
+        let toolPanelEntry: IdleToolbarSlotEntry? = toolPanelModel.map { _ in
+            toolPanelToolbarEntry(
+                isAvailable: { [weak self] in self?.toolPanelIsAvailable() ?? false })
         }
         let host = ExtensionKeyboardPanel(
             session: session, route: route, panelHostLifetime: panelHostLifetime,
