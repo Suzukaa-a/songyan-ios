@@ -73,6 +73,7 @@
 - 没有允许完全访问时，脚本面板的「复制」会误报已复制。
 - 没有允许完全访问时，在键盘上调整的高度不会保存。
 - 背景图片很大时，键盘占用的内存过多。
+- 自定义外观的底色较深或较浅时，候选词和工具栏图标可能看不清。
 
 ### New
 
@@ -145,6 +146,7 @@
 - Without Full Access, Copy in the script panel reported success without copying.
 - Without Full Access, a height set on the keyboard was not saved.
 - A very large background image made the keyboard use too much memory.
+- With a dark or light custom appearance, candidates and toolbar icons could be hard to read.
 
 ## 0.2.0 (2026-11-20)
 

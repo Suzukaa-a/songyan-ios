@@ -796,6 +796,13 @@ public struct KeyboardAppearance: Equatable, Sendable {
             }
         }
     }
+    /// Set for content on a panel fill or the skin background band, where `surface` colours would be wrong.
+    private(set) var paintsPanel = false
+    var onPanel: Self {
+        var copy = self
+        copy.paintsPanel = true
+        return copy
+    }
     /// Device-level candidate text scale; read from the cached preference when the appearance is built.
     public var candidateTextSize = CandidateTextSizePreferences.current
     /// Device-level master switch: off, engine comments are drawn nowhere.
@@ -825,6 +832,7 @@ public struct KeyboardAppearance: Equatable, Sendable {
             && lhs.narrowLabelScale == rhs.narrowLabelScale
             && lhs.scalesKeyGaps == rhs.scalesKeyGaps
             && lhs.drawsSkinBackground == rhs.drawsSkinBackground
+            && lhs.paintsPanel == rhs.paintsPanel
             && lhs.candidateTextSize == rhs.candidateTextSize
             && lhs.showsCandidateComments == rhs.showsCandidateComments
             && lhs.showsCollapsedCandidateComments == rhs.showsCollapsedCandidateComments
@@ -840,8 +848,8 @@ public struct KeyboardAppearance: Equatable, Sendable {
         KeyboardAppearance(skin: .systemDefault, dark: dark).color("panel")
     }
 
-    /// Accent for glyphs drawn directly on the panel (status icons, the chosen
-    /// reading, tool links, checkmarks). The system palette's `accent` is a pale
+    /// Accent for glyphs on a panel fill or a key surface (status icons, the chosen
+    /// reading, checkmarks). The system palette's `accent` is a pale
     /// return-key *fill*; as a glyph on the panel it nearly vanished, so a fill
     /// without contrast is deepened (or lightened in dark mode) until legible.
     public var accentForeground: Color { Color(uiColor: palette.accentForeground) }
@@ -852,6 +860,9 @@ public struct KeyboardAppearance: Equatable, Sendable {
     public var uiAccentForeground: UIColor { palette.accentForeground }
 
     var uiAccentOnKey: UIColor { palette.accentOnKey }
+    /// Accent for glyphs with no fill of the keyboard's own behind them.
+    public var accentOnSurface: Color { Color(uiColor: uiAccentOnSurface) }
+    var uiAccentOnSurface: UIColor { paintsPanel ? palette.accentForeground : palette.accentOnSurface }
 
     /// Every skin's key size sits on one scale: the default 22 draws the system keyboard's sizes, so
     /// the built-in appearances (and copies) match the system default, and an edited size scales
@@ -945,7 +956,7 @@ public struct KeyboardAppearance: Equatable, Sendable {
         return skin.keycap.borderWidth
     }
     public func text(on role: String, secondary: Bool = false) -> UIColor {
-        palette.text(on: Self.paletteRole(role), secondary: secondary)
+        palette.text(on: paintsPanel && role == "surface" ? "panel" : Self.paletteRole(role), secondary: secondary)
     }
     /// Key labels and controls. An imported key-label font replaces the skin's family.
     public func uiFont(_ size: Double) -> UIFont {
@@ -972,6 +983,7 @@ private final class KeyboardPalette: Sendable {
     let accentForeground: UIColor
     let accentForegroundText: UIColor
     let accentOnKey: UIColor
+    let accentOnSurface: UIColor
     let outlinesControls: Bool
     /// Laid over the skin's background when the letter keys cannot part from it on their own.
     let trayVeil: Color?
@@ -997,6 +1009,13 @@ private final class KeyboardPalette: Sendable {
             texts[role] = ui(Self.textColor(colors, role: role, secondary: false, surface: surface))
             secondary[role] = ui(Self.textColor(colors, role: role, secondary: true, surface: surface))
         }
+        // The candidate bar, toolbar and panels paint nothing: `panel` is not behind them.
+        let system = SkinDefinition.systemSurface(dark: dark)
+        texts["surface"] = ui(colors["text"]!.contrasting(on: system))
+        secondary["surface"] = ui(colors["secondaryText"]!.contrasting(on: system))
+        let bare = (colors["accent"] ?? system).composited(over: system)
+        // 2.95: the built-in 墨夜 dark accent measures 2.99 on the system surface and keeps its colour.
+        accentOnSurface = ui(Self.legibleAccent(bare, text: colors["accentText"], on: system, keptFrom: 2.95))
         self.texts = texts
         secondaryTexts = secondary
         let panel = (colors["panel"] ?? colors["key"]!).composited(over: surface)
@@ -1015,8 +1034,10 @@ private final class KeyboardPalette: Sendable {
     /// blue, or its dark counterpart) is moved towards the palette's own accent
     /// text colour, or black/white when that is not legible either, until it
     /// reads as text (4.5:1): the hue survives instead of turning grey or white.
-    private static func legibleAccent(_ accent: SkinColor, text: SkinColor?, on panel: SkinColor) -> SkinColor {
-        if accent.contrast(on: panel) >= 3 { return accent }
+    private static func legibleAccent(
+        _ accent: SkinColor, text: SkinColor?, on panel: SkinColor, keptFrom: Double = 3
+    ) -> SkinColor {
+        if accent.contrast(on: panel) >= keptFrom { return accent }
         let black = SkinColor(hex: "#000000")!, white = SkinColor(hex: "#FFFFFF")!
         let extreme = black.contrast(on: panel) >= white.contrast(on: panel) ? black : white
         let target = text.map { $0.contrast(on: panel) >= 4.5 ? $0 : extreme } ?? extreme
