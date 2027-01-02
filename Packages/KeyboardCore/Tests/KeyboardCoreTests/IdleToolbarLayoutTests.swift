@@ -15,6 +15,34 @@ final class IdleToolbarLayoutTests: XCTestCase {
         XCTAssertEqual(DictationSlide(dx: 66, dy: 90), .cancel)
     }
 
+    func testDictationNoticeDurationScalesWithMessageLengthAndVoiceOver() {
+        let shortPrompt = "没听清，请再说一次。"
+        let permissionNotice = "未获麦克风权限，请在系统设置中允许录音。"
+        let offlineNotice = "请先在松烟的「语音输入」里打开「离线识别」。"
+        let longNotice = String(repeating: "请检查设置并重试。", count: 8)
+
+        XCTAssertEqual(
+            DictationNoticePolicy.displayDuration(for: "", isVoiceOverRunning: false), .milliseconds(3500))
+        XCTAssertEqual(
+            DictationNoticePolicy.displayDuration(for: shortPrompt, isVoiceOverRunning: false), .milliseconds(3500))
+        XCTAssertEqual(
+            DictationNoticePolicy.displayDuration(for: permissionNotice, isVoiceOverRunning: false),
+            .milliseconds(4500))
+        XCTAssertEqual(
+            DictationNoticePolicy.displayDuration(for: offlineNotice, isVoiceOverRunning: false), .milliseconds(4700))
+        XCTAssertEqual(
+            DictationNoticePolicy.displayDuration(for: longNotice, isVoiceOverRunning: false), .milliseconds(6000))
+
+        XCTAssertEqual(
+            DictationNoticePolicy.displayDuration(for: shortPrompt, isVoiceOverRunning: true), .milliseconds(6000))
+        XCTAssertEqual(
+            DictationNoticePolicy.displayDuration(for: permissionNotice, isVoiceOverRunning: true), .milliseconds(7000))
+        XCTAssertEqual(
+            DictationNoticePolicy.displayDuration(for: offlineNotice, isVoiceOverRunning: true), .milliseconds(7200))
+        XCTAssertEqual(
+            DictationNoticePolicy.displayDuration(for: longNotice, isVoiceOverRunning: true), .milliseconds(8000))
+    }
+
     func testDefaultKeepsMicrophoneFirstWhenAvailable() {
         XCTAssertEqual(IdleToolbarLayout.default.shown, [.voice, .emoji, .oneHand, .settings])
         XCTAssertTrue(IdleToolbarLayout.default.isDefault)

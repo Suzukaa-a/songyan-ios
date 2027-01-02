@@ -1,9 +1,12 @@
 import SwiftUI
+import UIKit
 import VoiceKit
 
 /// Checks a dictated sentence before it is inserted. A keyboard panel like the settings and quick
 /// content: their title bar, the row of choices for the chosen word, and the words as keycaps.
 struct VoiceReviewView: View {
+    private static let insertionFailedMessage = String(localized: "输入操作未完成，请重试。")
+
     @Environment(\.keyboardAppearance) private var appearance
     @State private var draft: VoiceReview.Draft
     @State private var selection: VoiceReview.Word.ID?
@@ -76,7 +79,12 @@ struct VoiceReviewView: View {
                 .accessibilityIdentifier("keyboard.voice.review.cancel")
             KeyboardToolsDismissButton(title: String(localized: "上屏")) {
                 insertionFailed = !onInsert(draft.text)
-                if insertionFailed { selection = nil }
+                if insertionFailed {
+                    selection = nil
+                    if UIAccessibility.isVoiceOverRunning {
+                        UIAccessibility.post(notification: .announcement, argument: Self.insertionFailedMessage)
+                    }
+                }
             }
             .disabled(draft.words.allSatisfy(\.isDeleted))
             .accessibilityIdentifier("keyboard.voice.review.confirm")
@@ -119,16 +127,22 @@ struct VoiceReviewView: View {
             }
             .padding(.horizontal, recording ? 8 : 0)
         } else {
-            Text(
-                insertionFailed ? String(localized: "输入操作未完成，请重试。") : String(localized: "轻点词语即可修改")
-            )
-            .font(.footnote)
+            HStack(spacing: 6) {
+                if insertionFailed {
+                    Image(systemName: "exclamationmark.circle")
+                        .font(.footnote)
+                        .accessibilityHidden(true)
+                }
+                Text(insertionFailed ? Self.insertionFailedMessage : String(localized: "轻点词语即可修改"))
+                    .font(.footnote)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .accessibilityAddTraits(.isStaticText)
+            }
             .foregroundStyle(
                 insertionFailed
                     ? appearance.accentForeground : Color(uiColor: appearance.text(on: "panel", secondary: true))
             )
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
             .padding(.horizontal, KeyboardToolsStyle.contentHorizontalInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }

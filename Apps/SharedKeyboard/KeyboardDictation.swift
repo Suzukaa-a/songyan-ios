@@ -335,6 +335,10 @@ final class VoiceButtonView: UIControl {
     private let caption = VoiceCaption()
     private let elapsed = UILabel()
     private let stop = UIImageView(image: UIImage(systemName: "stop.circle.fill"))
+    private let dismiss = UIImageView(
+        image: UIImage(
+            systemName: "xmark",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)))
     private var audioBytes = 0
     private var accent = UIColor.systemBlue
     private let meter = UIView()
@@ -348,17 +352,19 @@ final class VoiceButtonView: UIControl {
         isAccessibilityElement = true
         accessibilityTraits = .button
         accessibilityIdentifier = "keyboard.toolbar.voice"
-        for view in [surface, meter, stop, elapsed] { view.isUserInteractionEnabled = false }
+        for view in [surface, meter, stop, dismiss, elapsed] { view.isUserInteractionEnabled = false }
         surface.layer.cornerCurve = .continuous
         surface.clipsToBounds = true
         surface.addSubview(readyTint)
         elapsed.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         elapsed.textAlignment = .right
         stop.contentMode = .scaleAspectFit
+        dismiss.contentMode = .center
         addSubview(surface)
         addSubview(caption)
         addSubview(elapsed)
         addSubview(stop)
+        addSubview(dismiss)
         label.font = .preferredFont(forTextStyle: .subheadline)
         label.adjustsFontSizeToFitWidth = true
         label.minimumScaleFactor = 0.72
@@ -385,6 +391,7 @@ final class VoiceButtonView: UIControl {
         caption.text.textColor = ink
         elapsed.textColor = ink.withAlphaComponent(0.72)
         stop.tintColor = accent
+        dismiss.tintColor = ink.withAlphaComponent(0.72)
         spinner.color = accent
         self.accent = accent
     }
@@ -410,8 +417,9 @@ final class VoiceButtonView: UIControl {
         holdRing?.position = center
         meter.frame = CGRect(x: center.x - 16, y: center.y - 14, width: 32, height: 28)
         stop.frame = CGRect(x: bar.maxX - 30, y: bar.midY - 11, width: 22, height: 22)
+        dismiss.frame = CGRect(x: bar.maxX - 30, y: bar.midY - 11, width: 22, height: 22)
         elapsed.frame = CGRect(x: bar.maxX - 54, y: bar.minY, width: 40, height: height)
-        let right: CGFloat = !stop.isHidden ? 40 : !elapsed.isHidden ? 56 : 14
+        let right: CGFloat = (!stop.isHidden || !dismiss.isHidden) ? 40 : !elapsed.isHidden ? 56 : 14
         let line = CGRect(x: 40, y: bar.minY, width: max(0, bar.width - right - 40), height: height)
         caption.frame = line
         label.frame = line
@@ -491,6 +499,7 @@ final class VoiceButtonView: UIControl {
         }
         meter.isHidden = !live && next != .starting
         icon.isHidden = live || busy
+        dismiss.isHidden = next != .notice
         icon.image = UIImage(
             systemName: next == .notice ? "info.circle" : "mic",
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 18))
@@ -519,6 +528,14 @@ final class VoiceButtonView: UIControl {
         }
         accessibilityLabel = label.text ?? idleLabel
         accessibilityHint = next.compact ? String(localized: "轻点两下开始听写，再轻点两下结束。") : nil
+        accessibilityCustomActions =
+            next == .notice
+            ? [
+                UIAccessibilityCustomAction(name: String(localized: "关闭提示")) { [weak self] _ in
+                    self?.cancelTake()
+                    return true
+                }
+            ] : nil
         updateCaption()
         if !reduceMotion, UIView.areAnimationsEnabled, stopped {
             let fade = CATransition()
@@ -547,7 +564,15 @@ final class VoiceButtonView: UIControl {
             // A quick upward swipe may have ended before the hold timer fired.
             cancelTake()
             return false
-        case .idle, .notice:
+        case .notice:
+            let local = convert(location, from: window)
+            if !held, bounds.contains(local), local.x >= bounds.maxX - 44 {
+                cancelTake()
+                return false
+            }
+            start(locked: false, held: held)
+            return true
+        case .idle:
             start(locked: false, held: held)
             return true
         default: return false
@@ -920,10 +945,12 @@ final class VoiceButtonView: UIControl {
             return
         }
         show(.notice, notice: message)
-        if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .announcement, argument: message) }
+        let voiceOver = UIAccessibility.isVoiceOverRunning
+        if voiceOver { UIAccessibility.post(notification: .announcement, argument: message) }
+        let duration = DictationNoticePolicy.displayDuration(for: message, isVoiceOverRunning: voiceOver)
         let token = takeID
         change = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: duration)
             if self?.takeID == token {
                 self?.show(.idle)
                 self?.schedulePreparation()

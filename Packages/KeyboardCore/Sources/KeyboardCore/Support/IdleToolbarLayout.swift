@@ -230,3 +230,14 @@ public enum DictationSlide: Equatable, Sendable {
         }
     }
 }
+
+/// Scales how long a voice notice stays on screen to its length and VoiceOver state.
+public enum DictationNoticePolicy {
+    public static func displayDuration(for message: String, isVoiceOverRunning: Bool) -> Duration {
+        let extraMilliseconds = max(0, message.count - 10) * 100
+        if isVoiceOverRunning {
+            return .milliseconds(min(8000, 6000 + extraMilliseconds))
+        }
+        return .milliseconds(min(6000, 3500 + extraMilliseconds))
+    }
+}
