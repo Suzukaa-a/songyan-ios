@@ -16,7 +16,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # Same Xcode as ci.yml; the cache key below carries the same version, so bump both together.
   DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+  SOURCE_PACKAGES_DIR: .local/ci/xcode-source-packages
   SIM_NAME: Songyan-Perf-CI-${{ github.run_id }}-${{ github.run_attempt }}
   SIM_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-27-0
 
@@ -31,6 +33,16 @@ jobs:
           persist-credentials: false
       - name: Show Xcode version
         run: xcodebuild -version
+      - name: Restore SwiftPM caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .local/ci/app-builds
+            .local/ci/xcode-source-packages
+            .local/xcode-package-cache
+          key: build-v4-${{ runner.os }}-${{ runner.arch }}-Release-device-xcode-27.1-${{ github.sha }}
+          restore-keys: |
+            build-v4-${{ runner.os }}-${{ runner.arch }}-Release-device-xcode-27.1-
       - name: Install the fixture runtime
         run: |
           if ! xcrun simctl list runtimes available --json | python3 -c 'import json, os, sys; sys.exit(not any(r["identifier"] == os.environ["SIM_RUNTIME"] for r in json.load(sys.stdin)["runtimes"]))'; then
