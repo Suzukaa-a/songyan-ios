@@ -339,9 +339,9 @@ private struct PinyinDictionarySource {
             changed = changed || normalized != code
             let weightIndex = columns.firstIndex(of: "weight")
             let weight = weightIndex.flatMap { $0 < cells.count ? cells[$0] : nil } ?? "1"
-            guard weight.range(of: "^[0-9]+(?:\\.[0-9]+)?%?$", options: .regularExpression) != nil,
-                weight.count <= 16
-            else { throw DictionaryImportError.invalid(PackageText.format("dictionary.error.weightFormat", path)) }
+            guard Self.isValidWeight(weight) else {
+                throw DictionaryImportError.invalid(PackageText.format("dictionary.error.weightFormat", path))
+            }
             rows.append("\(word)\t\(normalized)\t\(weight)")
             guard rows.count <= 2_000_000 else {
                 throw DictionaryImportError.invalid(PackageText.string("dictionary.error.tooManyEntries"))
@@ -390,7 +390,32 @@ private struct PinyinDictionarySource {
         return result
     }
 
+    /// Matches `^[0-9]+(?:\.[0-9]+)?%?$` with a 16-character limit using ASCII bytes.
+    private static func isValidWeight(_ weight: String) -> Bool {
+        let bytes = weight.utf8
+        guard !bytes.isEmpty, bytes.count <= 16 else { return false }
+        var index = bytes.startIndex
+        let digitStart = index
+        while index < bytes.endIndex, bytes[index] >= 0x30, bytes[index] <= 0x39 {
+            bytes.formIndex(after: &index)
+        }
+        guard index > digitStart else { return false }
+        if index < bytes.endIndex, bytes[index] == 0x2E {
+            bytes.formIndex(after: &index)
+            let fracStart = index
+            while index < bytes.endIndex, bytes[index] >= 0x30, bytes[index] <= 0x39 {
+                bytes.formIndex(after: &index)
+            }
+            guard index > fracStart else { return false }
+        }
+        if index < bytes.endIndex, bytes[index] == 0x25 {
+            bytes.formIndex(after: &index)
+        }
+        return index == bytes.endIndex
+    }
+
     private static func normalize(_ input: String) throws -> String {
+        if syllables.contains(input) { return input }
         var s = input.lowercased().precomposedStringWithCanonicalMapping
         s = s.replacingOccurrences(of: "u:", with: "v", options: .literal)
         for c in ["ü", "ǖ", "ǘ", "ǚ", "ǜ"] { s = s.replacingOccurrences(of: c, with: "v", options: .literal) }
