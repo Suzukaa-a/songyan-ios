@@ -25,8 +25,8 @@
 
 ### 改进
 
-- 导入语言模型时不再阻塞界面，导入和删除只在设置保存成功后再移除旧文件。
-- 未开启「允许完全访问」时，键盘设置里的按键声音与触感选项会置灰不可用。
+- 导入语言模型时，界面不再卡住。
+- 没有允许完全访问时，键盘设置里的按键声音和触感选项会停用。
 - 上屏后撤销提示和关闭按钮更容易点按，旁白也能朗读微软双拼的「ing」读音。
 - 脚本设置、脚本编辑器和常用语有未保存的修改时，退出前会先确认。
 - 切换输入方案失败时，键盘会说明原因。
@@ -100,7 +100,7 @@
 
 ### Improved
 
-- Importing a language model no longer blocks the interface, and importing or deleting removes old model files only after settings are saved.
+- Importing a language model no longer freezes the interface.
 - Key sound and haptic controls in Keyboard Settings are disabled when Full Access is off.
 - The post-commit undo and dismiss buttons are easier to tap, and VoiceOver announces the Microsoft double pinyin "ing" reading.
 - Script settings, the script editor and phrases ask before discarding unsaved changes.
