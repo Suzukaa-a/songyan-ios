@@ -5,6 +5,8 @@ import json
 import os
 import platform
 import plistlib
+import re
+import shutil
 import subprocess
 import tempfile
 from contextlib import contextmanager
@@ -98,6 +100,84 @@ def run(command, **kwargs):
             f"Command failed ({result.returncode}): {' '.join(map(str, command))}\n"
             + result.stdout + result.stderr)
     return result.stdout
+
+
+def run_rime_bridge_swiftpm_tests(test_case, name):
+    test_class = f"{name}Tests"
+    with scratch_directory(name.lower()) as directory:
+        source = directory / "Sources/RimeBridge"
+        tests = directory / "Tests/RimeBridgeTests"
+        source.mkdir(parents=True)
+        tests.mkdir(parents=True)
+        shutil.copyfile(
+            ROOT / "Packages/RimeBridge/Sources/RimeBridge" / f"{name}.swift",
+            source / f"{name}.swift",
+        )
+        shutil.copyfile(
+            ROOT / "Packages/RimeBridge/Tests/RimeBridgeTests" / f"{test_class}.swift",
+            tests / f"{test_class}.swift",
+        )
+        (source / "PureRimeBridgeBuildGuard.swift").write_text(
+            '#if canImport(RimeKit)\n#error("The pure RimeBridge gate must not import RimeKit")\n#endif\n',
+            encoding="utf-8",
+        )
+        (directory / "Package.swift").write_text(
+            f"""// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(
+    name: "{name}Gate",
+    platforms: [.macOS(.v13)],
+    targets: [
+        .target(name: "RimeBridge"),
+        .testTarget(name: "RimeBridgeTests", dependencies: ["RimeBridge"]),
+    ]
+)
+""",
+            encoding="utf-8",
+        )
+        command = [
+            "xcrun", "swift", "test", "--package-path", str(directory),
+            "--scratch-path", str(directory / "build"),
+            "--cache-path", str(directory / "cache"),
+            "--config-path", str(directory / "configuration"),
+            "--security-path", str(directory / "security"),
+            "--manifest-cache", "local", "--disable-dependency-cache",
+            "--disable-automatic-resolution", "--jobs", os.environ.get("SWIFT_TEST_JOBS", "4"),
+        ]
+        if os.environ.get("CI_SWIFTPM_DISABLE_SANDBOX") == "1":
+            command.append("--disable-sandbox")
+        environment = swift_environment()
+        environment["CLANG_MODULE_CACHE_PATH"] = str(directory / "module-cache")
+        temporary = directory / "temporary"
+        temporary.mkdir()
+        environment["TMPDIR"] = str(temporary) + os.sep
+        discovery = subprocess.run([*command, "list"], capture_output=True, text=True,
+                                   env=environment, timeout=180)
+        discovery_output = discovery.stdout + discovery.stderr
+        test_case.assertEqual(discovery.returncode, 0, discovery_output)
+        discovered = re.findall(
+            r"^RimeBridgeTests\.([A-Za-z_][A-Za-z0-9_]*)/(test[A-Za-z0-9_]+)$",
+            discovery.stdout, flags=re.MULTILINE,
+        )
+        test_case.assertTrue(discovered, f"No {name} tests were discovered\n" + discovery_output)
+        test_case.assertEqual(len(set(discovered)), len(discovered), discovery_output)
+        classes = {suite for suite, _ in discovered}
+        test_case.assertIn(test_class, classes, f"{test_class} must be discovered\n" + discovery_output)
+        result = subprocess.run([*command, "--skip-build"], capture_output=True, text=True,
+                                env=environment, timeout=180)
+        output = result.stdout + result.stderr
+        test_case.assertEqual(result.returncode, 0, output)
+        # Darwin SwiftPM does not consistently implement --xunit-output for XCTest.
+        passed = re.findall(
+            r"^Test Case '-\[RimeBridgeTests\.([A-Za-z_][A-Za-z0-9_]*) (test[A-Za-z0-9_]+)\]' passed \(",
+            output, flags=re.MULTILINE,
+        )
+        test_case.assertEqual(len(passed), len(discovered), "Not all discovered tests passed\n" + output)
+        test_case.assertEqual(len(set(passed)), len(passed), "Duplicate test execution\n" + output)
+        test_case.assertEqual(set(passed), set(discovered), "Test discovery/execution mismatch\n" + output)
+        test_case.assertIn(f"Executed {len(discovered)} tests, with 0 failures (0 unexpected)", output)
+        print(f"Verified {len(discovered)} real {name} tests across {len(classes)} suites")
+        print(output, end="" if output.endswith("\n") else "\n")
 
 
 MODULES = (("KeyboardCore", ()), ("LayoutKit", ()), ("QuickContentKit", ()),
