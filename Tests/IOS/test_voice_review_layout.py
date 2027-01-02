@@ -48,6 +48,7 @@ struct KeyboardAppearance {
     let skin = Skin()
     let controlIconSize: Double = 18
     let accentForeground = Color.blue
+    let accentOnSurface = Color.blue
     let uiAccentOnKey = UIColor.systemBlue
     func text(on role: String, secondary: Bool = false) -> UIColor {
         role == "accent" ? .white : secondary ? .secondaryLabel : .label

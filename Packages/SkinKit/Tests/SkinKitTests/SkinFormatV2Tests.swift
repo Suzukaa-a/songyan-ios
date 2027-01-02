@@ -1,3 +1,4 @@
+import ImageIO
 import XCTest
 
 @testable import SkinKit
@@ -48,6 +49,24 @@ final class SkinFormatV2Tests: XCTestCase {
         XCTAssertEqual(faint.contrasting(on: key).hex, "#000000")
         let strong = try XCTUnwrap(SkinColor(hex: "#000000E6"))
         XCTAssertEqual(strong.contrasting(on: key).hex, "#000000E6")
+    }
+
+    func testALargeImageIsDecodedSmaller() throws {
+        func png(width: Int, height: Int) throws -> Data {
+            let context = try XCTUnwrap(
+                CGContext(
+                    data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            let data = NSMutableData()
+            let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+            CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+            XCTAssertTrue(CGImageDestinationFinalize(destination))
+            return data as Data
+        }
+        let large = try XCTUnwrap(SkinDefinition.reducedImage(png(width: 4096, height: 2048)))
+        XCTAssertEqual([large.width, large.height], [2048, 1024])
+        XCTAssertNil(SkinDefinition.reducedImage(try png(width: 2048, height: 1080)))
+        XCTAssertNil(SkinDefinition.reducedImage(Data([1, 2, 3])))
     }
 
     func testImageInspection() throws {

@@ -68,7 +68,7 @@ struct KeyboardToolsTextButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(appearance.accentForeground)
+            .foregroundStyle(appearance.accentOnSurface)
             .opacity(!isEnabled ? 0.3 : configuration.isPressed ? 0.35 : 1)
             .keyboardChromePressTiming(isPressed: configuration.isPressed)
     }
@@ -102,7 +102,7 @@ struct KeyboardToolsTitle: View {
     var body: some View {
         Text(text)
             .font(.headline)
-            .foregroundStyle(Color(uiColor: appearance.text(on: "panel")))
+            .foregroundStyle(Color(uiColor: appearance.text(on: "surface")))
             .lineLimit(1)
             .accessibilityAddTraits(.isHeader)
     }
@@ -117,7 +117,7 @@ struct KeyboardToolsSectionHeader: View {
     var body: some View {
         Text(title)
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(Color(uiColor: appearance.text(on: "panel", secondary: true)))
+            .foregroundStyle(Color(uiColor: appearance.text(on: "surface", secondary: true)))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, KeyboardToolsStyle.contentHorizontalInset)
             .accessibilityAddTraits(.isHeader)

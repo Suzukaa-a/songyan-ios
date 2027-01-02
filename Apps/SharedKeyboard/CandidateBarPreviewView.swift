@@ -85,9 +85,9 @@ public struct CandidateBarPreviewView: View {
         .environment(
             \.candidateSkinToken,
             CandidateSkinToken(
-                candidateColor: Color(uiColor: appearance.text(on: "panel")),
-                secondaryColor: Color(uiColor: appearance.text(on: "panel", secondary: true)),
-                accentColor: appearance.accentForeground, panelColor: appearance.color("panel"),
+                candidateColor: Color(uiColor: appearance.text(on: "surface")),
+                secondaryColor: Color(uiColor: appearance.text(on: "surface", secondary: true)),
+                accentColor: appearance.accentOnSurface, panelColor: appearance.color("panel"),
                 fontFamily: appearance.candidateFontFamily, fontWeight: skin.typography.weight)
         )
         .environment(\.colorScheme, dark ? .dark : .light)
