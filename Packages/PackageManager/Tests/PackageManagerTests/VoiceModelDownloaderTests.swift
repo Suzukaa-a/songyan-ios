@@ -8,13 +8,25 @@ import os
 private final class VoiceDownloadStubProtocol: URLProtocol, @unchecked Sendable {
     enum Response: Sendable {
         case ok(Data)
+        case delayed(Data, Duration)
         case hold
+    }
+
+    private struct HeldEntry: @unchecked Sendable {
+        let proto: VoiceDownloadStubProtocol
+        let request: URLRequest
+        var responseSent = false
     }
 
     private struct Store: @unchecked Sendable {
         var routes: [String: [String: Response]] = [:]
         var requests: [String: [URLRequest]] = [:]
-        var held: [String: [(VoiceDownloadStubProtocol, URLRequest)]] = [:]
+        var held: [String: [HeldEntry]] = [:]
+        var cancelled: [String: Set<String>] = [:]
+        var inFlight: [String: Int] = [:]
+        var peakInFlight: [String: Int] = [:]
+        var delayedTasks: [String: [ObjectIdentifier: Task<Void, Never>]] = [:]
+        var activeDelayedIDs: Set<ObjectIdentifier> = []
     }
 
     private static let store = OSAllocatedUnfairLock(initialState: Store())
@@ -24,13 +36,20 @@ private final class VoiceDownloadStubProtocol: URLProtocol, @unchecked Sendable 
     }
 
     static func unregister(host: String) {
-        let held = store.withLock { state -> [(VoiceDownloadStubProtocol, URLRequest)] in
+        let (held, tasks) = store.withLock { state -> ([HeldEntry], [Task<Void, Never>]) in
             state.routes.removeValue(forKey: host)
             state.requests.removeValue(forKey: host)
-            return state.held.removeValue(forKey: host) ?? []
+            state.cancelled.removeValue(forKey: host)
+            state.inFlight.removeValue(forKey: host)
+            state.peakInFlight.removeValue(forKey: host)
+            let held = state.held.removeValue(forKey: host) ?? []
+            let delayed = state.delayedTasks.removeValue(forKey: host) ?? [:]
+            for id in delayed.keys { state.activeDelayedIDs.remove(id) }
+            return (held, Array(delayed.values))
         }
-        for (proto, _) in held {
-            proto.client?.urlProtocol(proto, didFailWithError: URLError(.cancelled))
+        for task in tasks { task.cancel() }
+        for entry in held {
+            entry.proto.client?.urlProtocol(entry.proto, didFailWithError: URLError(.cancelled))
         }
     }
 
@@ -38,23 +57,99 @@ private final class VoiceDownloadStubProtocol: URLProtocol, @unchecked Sendable 
         store.withLock { $0.requests[host] ?? [] }
     }
 
-    static func waitForHeld(host: String) async {
-        while store.withLock({ ($0.held[host] ?? []).isEmpty }) {
-            try? await Task.sleep(nanoseconds: 5_000_000)
+    static func heldNames(host: String) -> Set<String> {
+        store.withLock { Set(($0.held[host] ?? []).compactMap { $0.request.url?.lastPathComponent }) }
+    }
+
+    static func cancelledNames(host: String) -> Set<String> {
+        store.withLock { $0.cancelled[host] ?? [] }
+    }
+
+    static func peakInFlight(host: String) -> Int {
+        store.withLock { $0.peakInFlight[host] ?? 0 }
+    }
+
+    @discardableResult
+    static func waitForHeld(host: String, count: Int = 1, timeout: Duration = .seconds(5)) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while store.withLock({ ($0.held[host] ?? []).count < count }) {
+            if ContinuousClock.now >= deadline { return false }
+            try? await Task.sleep(for: .milliseconds(5))
         }
+        return true
+    }
+
+    @discardableResult
+    static func waitForNoHeld(host: String, timeout: Duration = .seconds(2)) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while store.withLock({ !($0.held[host] ?? []).isEmpty }) {
+            if ContinuousClock.now >= deadline { return false }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        return true
     }
 
     static func releaseHeld(host: String, with data: Data) {
         let held = store.withLock { $0.held.removeValue(forKey: host) ?? [] }
-        for (proto, request) in held {
-            guard let url = request.url else { continue }
+        for entry in held {
+            guard let url = entry.request.url else { continue }
+            if !entry.responseSent {
+                let response = HTTPURLResponse(
+                    url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                    headerFields: ["Content-Length": "\(data.count)"])!
+                entry.proto.client?.urlProtocol(entry.proto, didReceive: response, cacheStoragePolicy: .notAllowed)
+            }
+            entry.proto.client?.urlProtocol(entry.proto, didLoad: data)
+            entry.proto.client?.urlProtocolDidFinishLoading(entry.proto)
+        }
+    }
+
+    static func releaseHeld(host: String, byName payloads: [String: Data]) {
+        let held = store.withLock { $0.held.removeValue(forKey: host) ?? [] }
+        for entry in held {
+            guard let url = entry.request.url, let data = payloads[url.lastPathComponent] else { continue }
+            if !entry.responseSent {
+                let response = HTTPURLResponse(
+                    url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                    headerFields: ["Content-Length": "\(data.count)"])!
+                entry.proto.client?.urlProtocol(entry.proto, didReceive: response, cacheStoragePolicy: .notAllowed)
+            }
+            entry.proto.client?.urlProtocol(entry.proto, didLoad: data)
+            entry.proto.client?.urlProtocolDidFinishLoading(entry.proto)
+        }
+    }
+
+    @discardableResult
+    static func sendChunk(host: String, name: String, data: Data, totalLength: Int, finish: Bool) -> Bool {
+        let match = store.withLock { state -> (VoiceDownloadStubProtocol, URL, Bool)? in
+            guard var entries = state.held[host],
+                let index = entries.firstIndex(where: { $0.request.url?.lastPathComponent == name }),
+                let url = entries[index].request.url
+            else { return nil }
+            let proto = entries[index].proto
+            let needsResponse = !entries[index].responseSent
+            if finish {
+                entries.remove(at: index)
+            } else {
+                entries[index].responseSent = true
+            }
+            state.held[host] = entries
+            return (proto, url, needsResponse)
+        }
+        guard let (proto, url, needsResponse) = match else { return false }
+        if needsResponse {
             let response = HTTPURLResponse(
                 url: url, statusCode: 200, httpVersion: "HTTP/1.1",
-                headerFields: ["Content-Length": "\(data.count)"])!
+                headerFields: ["Content-Length": "\(totalLength)"])!
             proto.client?.urlProtocol(proto, didReceive: response, cacheStoragePolicy: .notAllowed)
+        }
+        if !data.isEmpty {
             proto.client?.urlProtocol(proto, didLoad: data)
+        }
+        if finish {
             proto.client?.urlProtocolDidFinishLoading(proto)
         }
+        return true
     }
 
     override class func canInit(with request: URLRequest) -> Bool {
@@ -87,12 +182,67 @@ private final class VoiceDownloadStubProtocol: URLProtocol, @unchecked Sendable 
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
+        case .delayed(let data, let delay):
+            let id = ObjectIdentifier(self)
+            Self.store.withLock { state in
+                state.activeDelayedIDs.insert(id)
+                let current = (state.inFlight[host] ?? 0) + 1
+                state.inFlight[host] = current
+                state.peakInFlight[host] = max(state.peakInFlight[host] ?? 0, current)
+            }
+            let task = Task {
+                try? await Task.sleep(for: delay)
+                let shouldDeliver = Self.store.withLock { state -> Bool in
+                    state.delayedTasks[host]?.removeValue(forKey: id)
+                    guard state.activeDelayedIDs.remove(id) != nil else { return false }
+                    state.inFlight[host] = max(0, (state.inFlight[host] ?? 1) - 1)
+                    return !Task.isCancelled
+                }
+                guard shouldDeliver else { return }
+                let response = HTTPURLResponse(
+                    url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                    headerFields: ["Content-Length": "\(data.count)"])!
+                self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                self.client?.urlProtocol(self, didLoad: data)
+                self.client?.urlProtocolDidFinishLoading(self)
+            }
+            Self.store.withLock { state in
+                if state.activeDelayedIDs.contains(id) {
+                    state.delayedTasks[host, default: [:]][id] = task
+                } else {
+                    task.cancel()
+                }
+            }
         case .hold:
-            Self.store.withLock { $0.held[host, default: []].append((self, request)) }
+            Self.store.withLock { $0.held[host, default: []].append(HeldEntry(proto: self, request: request)) }
         }
     }
 
-    override func stopLoading() {}
+    override func stopLoading() {
+        guard let url = request.url, let host = url.host else { return }
+        let id = ObjectIdentifier(self)
+        let name = url.lastPathComponent
+        let delayedTask = Self.store.withLock { state -> Task<Void, Never>? in
+            var stoppedActive = false
+            if var entries = state.held[host],
+                let index = entries.firstIndex(where: { $0.proto === self })
+            {
+                entries.remove(at: index)
+                state.held[host] = entries
+                stoppedActive = true
+            }
+            let task = state.delayedTasks[host]?.removeValue(forKey: id)
+            if state.activeDelayedIDs.remove(id) != nil {
+                state.inFlight[host] = max(0, (state.inFlight[host] ?? 1) - 1)
+                stoppedActive = true
+            }
+            if stoppedActive {
+                state.cancelled[host, default: []].insert(name)
+            }
+            return task
+        }
+        delayedTask?.cancel()
+    }
 }
 
 private final class EventCollector: Sendable {
@@ -140,13 +290,35 @@ private final class EventCollector: Sendable {
     var progress: [VoiceDownloadProgress] { state.withLock { $0.progress } }
     var readyCount: Int { state.withLock { $0.readyCount } }
     var failures: [Error] { state.withLock { $0.failures } }
+
+    @discardableResult
+    func waitForProgress(atLeast bytes: Int64, timeout: Duration = .seconds(5)) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while (progress.last?.downloadedBytes ?? -1) < bytes {
+            if ContinuousClock.now >= deadline { return false }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        return true
+    }
 }
 
 private struct ModelFixture {
-    let vocab = Data("voice-vocab-data".utf8)
-    let editor = Data([83, 89, 80, 84, 2, 0, 0, 0]) + Data("editor-body".utf8)
-    let acoustic = Data(repeating: 0x42, count: 4096)
-    let license = Data("AGPL-3.0-only".utf8)
+    let vocab: Data
+    let editor: Data
+    let acoustic: Data
+    let license: Data
+
+    init(
+        vocab: Data = Data("voice-vocab-data".utf8),
+        editor: Data = Data([83, 89, 80, 84, 2, 0, 0, 0]) + Data("editor-body".utf8),
+        acoustic: Data = Data(repeating: 0x42, count: 4096),
+        license: Data = Data("AGPL-3.0-only".utf8)
+    ) {
+        self.vocab = vocab
+        self.editor = editor
+        self.acoustic = acoustic
+        self.license = license
+    }
 
     var smallBytes: Int64 { Int64(vocab.count + editor.count) }
     var totalBytes: Int64 { smallBytes + Int64(acoustic.count) }
@@ -171,13 +343,16 @@ private struct ModelFixture {
     }
 
     func routes(
+        licenseResponse: VoiceDownloadStubProtocol.Response? = nil,
+        vocabResponse: VoiceDownloadStubProtocol.Response? = nil,
+        editorResponse: VoiceDownloadStubProtocol.Response? = nil,
         acousticResponse: VoiceDownloadStubProtocol.Response? = nil
     ) -> [String: VoiceDownloadStubProtocol.Response] {
         [
             "manifest.json": .ok(manifest),
-            "LICENSE": .ok(license),
-            "voice.syav": .ok(vocab),
-            "voice.sypost": .ok(editor),
+            "LICENSE": licenseResponse ?? .ok(license),
+            "voice.syav": vocabResponse ?? .ok(vocab),
+            "voice.sypost": editorResponse ?? .ok(editor),
             "mandarin.syad": acousticResponse ?? .ok(acoustic),
         ]
     }
@@ -464,5 +639,299 @@ struct VoiceModelDownloaderTests {
         #expect(collector.readyCount == 1)
         #expect(collector.failures.isEmpty)
         #expect(try Data(contentsOf: staging2.appendingPathComponent("mandarin.syad")) == fixture.acoustic)
+    }
+
+    @Test func startDownloadsLicenseAndAuxiliaryFilesConcurrently() async throws {
+        let host = "\(UUID().uuidString.lowercased()).test"
+        let baseURL = URL(string: "https://\(host)/")!
+        let fixture = ModelFixture()
+        VoiceDownloadStubProtocol.register(
+            host: host,
+            routes: fixture.routes(
+                licenseResponse: .hold,
+                vocabResponse: .hold,
+                editorResponse: .hold,
+                acousticResponse: .ok(fixture.acoustic)))
+        defer { VoiceDownloadStubProtocol.unregister(host: host) }
+
+        let staging = try makeTempStaging()
+        defer { try? FileManager.default.removeItem(at: staging) }
+
+        let collector = EventCollector()
+        let coordinator = makeCoordinator()
+        defer { coordinator.invalidate() }
+        coordinator.configure(stagingDirectory: staging) { collector.record($0) }
+
+        let startTask = Task {
+            try await coordinator.start(in: staging, baseURL: baseURL, allowExpensiveNetwork: false)
+        }
+
+        // All three foreground requests must be in flight simultaneously; sequential execution would time out here.
+        let allHeld = await VoiceDownloadStubProtocol.waitForHeld(host: host, count: 3, timeout: .seconds(3))
+        #expect(allHeld)
+        #expect(VoiceDownloadStubProtocol.heldNames(host: host) == ["LICENSE", "voice.syav", "voice.sypost"])
+        let requestedBeforeRelease = VoiceDownloadStubProtocol.recordedRequests(host: host)
+            .compactMap { $0.url?.lastPathComponent }
+        #expect(!requestedBeforeRelease.contains(VoicePackageFormat.acousticModel))
+
+        VoiceDownloadStubProtocol.releaseHeld(
+            host: host,
+            byName: [
+                "LICENSE": fixture.license,
+                "voice.syav": fixture.vocab,
+                "voice.sypost": fixture.editor,
+            ])
+
+        try await startTask.value
+        await collector.waitForTerminal()
+
+        #expect(collector.readyCount == 1)
+        #expect(collector.failures.isEmpty)
+        #expect(try Data(contentsOf: staging.appendingPathComponent("MODEL_LICENSE")) == fixture.license)
+        #expect(FileManager.default.fileExists(atPath: staging.appendingPathComponent("NOTICE").path))
+        #expect(try Data(contentsOf: staging.appendingPathComponent("voice.syav")) == fixture.vocab)
+        #expect(try Data(contentsOf: staging.appendingPathComponent("voice.sypost")) == fixture.editor)
+        #expect(try Data(contentsOf: staging.appendingPathComponent("mandarin.syad")) == fixture.acoustic)
+    }
+
+    @Test func concurrentAuxiliaryProgressAggregatesMonotonically() async throws {
+        let host = "\(UUID().uuidString.lowercased()).test"
+        let baseURL = URL(string: "https://\(host)/")!
+        let vocab = Data(repeating: 0x31, count: 2048)
+        let editor = Data([83, 89, 80, 84, 2, 0, 0, 0]) + Data(repeating: 0x32, count: 2040)
+        let fixture = ModelFixture(vocab: vocab, editor: editor)
+        VoiceDownloadStubProtocol.register(
+            host: host,
+            routes: fixture.routes(
+                vocabResponse: .hold,
+                editorResponse: .hold,
+                acousticResponse: .hold))
+        defer { VoiceDownloadStubProtocol.unregister(host: host) }
+
+        let staging = try makeTempStaging()
+        defer { try? FileManager.default.removeItem(at: staging) }
+
+        let collector = EventCollector()
+        let coordinator = makeCoordinator()
+        defer { coordinator.invalidate() }
+        coordinator.configure(stagingDirectory: staging) { collector.record($0) }
+
+        let startTask = Task {
+            try await coordinator.start(in: staging, baseURL: baseURL, allowExpensiveNetwork: false)
+        }
+
+        let bothHeld = await VoiceDownloadStubProtocol.waitForHeld(host: host, count: 2, timeout: .seconds(3))
+        #expect(bothHeld)
+
+        // Interleave partial chunks across both concurrent auxiliary transfers.
+        #expect(
+            VoiceDownloadStubProtocol.sendChunk(
+                host: host, name: "voice.syav", data: Data(vocab.prefix(1024)),
+                totalLength: vocab.count, finish: false))
+        #expect(await collector.waitForProgress(atLeast: 1024))
+
+        #expect(
+            VoiceDownloadStubProtocol.sendChunk(
+                host: host, name: "voice.sypost", data: Data(editor.prefix(1024)),
+                totalLength: editor.count, finish: false))
+        #expect(await collector.waitForProgress(atLeast: 2048))
+
+        #expect(
+            VoiceDownloadStubProtocol.sendChunk(
+                host: host, name: "voice.syav", data: Data(vocab.dropFirst(1024)),
+                totalLength: vocab.count, finish: true))
+        #expect(await collector.waitForProgress(atLeast: 3072))
+
+        #expect(
+            VoiceDownloadStubProtocol.sendChunk(
+                host: host, name: "voice.sypost", data: Data(editor.dropFirst(1024)),
+                totalLength: editor.count, finish: true))
+
+        try await startTask.value
+
+        let foregroundProgress = collector.progress
+        #expect(foregroundProgress.first == VoiceDownloadProgress(downloadedBytes: 0, totalBytes: fixture.totalBytes))
+        #expect(
+            foregroundProgress.last
+                == VoiceDownloadProgress(downloadedBytes: fixture.smallBytes, totalBytes: fixture.totalBytes))
+        for (previous, current) in zip(foregroundProgress, foregroundProgress.dropFirst()) {
+            #expect(current.downloadedBytes >= previous.downloadedBytes)
+            #expect(current.totalBytes == fixture.totalBytes)
+        }
+
+        await VoiceDownloadStubProtocol.waitForHeld(host: host)
+        VoiceDownloadStubProtocol.releaseHeld(host: host, with: fixture.acoustic)
+        await collector.waitForTerminal()
+        #expect(collector.readyCount == 1)
+        #expect(collector.progress.last?.downloadedBytes == fixture.totalBytes)
+    }
+
+    @Test func auxiliaryChecksumMismatchCancelsSiblingsAndSkipsAcousticModel() async throws {
+        let host = "\(UUID().uuidString.lowercased()).test"
+        let baseURL = URL(string: "https://\(host)/")!
+        let fixture = ModelFixture()
+        let corruptVocab = Data(repeating: 0x99, count: fixture.vocab.count)
+        VoiceDownloadStubProtocol.register(
+            host: host,
+            routes: fixture.routes(
+                licenseResponse: .hold,
+                vocabResponse: .ok(corruptVocab),
+                editorResponse: .hold,
+                acousticResponse: .ok(fixture.acoustic)))
+        defer { VoiceDownloadStubProtocol.unregister(host: host) }
+
+        let staging = try makeTempStaging()
+        defer { try? FileManager.default.removeItem(at: staging) }
+
+        let collector = EventCollector()
+        let coordinator = makeCoordinator()
+        defer { coordinator.invalidate() }
+        coordinator.configure(stagingDirectory: staging) { collector.record($0) }
+
+        await #expect(throws: Error.self) {
+            try await coordinator.start(in: staging, baseURL: baseURL, allowExpensiveNetwork: false)
+        }
+
+        let requested = VoiceDownloadStubProtocol.recordedRequests(host: host)
+            .compactMap { $0.url?.lastPathComponent }
+        #expect(!requested.contains(VoicePackageFormat.acousticModel))
+        #expect(await VoiceDownloadStubProtocol.waitForNoHeld(host: host))
+        #expect(VoiceDownloadStubProtocol.heldNames(host: host).isEmpty)
+        #expect(collector.readyCount == 0)
+        #expect(!FileManager.default.fileExists(atPath: staging.appendingPathComponent("voice.syav").path))
+        #expect(!FileManager.default.fileExists(atPath: staging.appendingPathComponent("voice.sypost").path))
+        #expect(!FileManager.default.fileExists(atPath: staging.appendingPathComponent("mandarin.syad").path))
+    }
+
+    @Test func licenseFailureCancelsSiblingsAndSkipsAcousticModel() async throws {
+        let host = "\(UUID().uuidString.lowercased()).test"
+        let baseURL = URL(string: "https://\(host)/")!
+        let fixture = ModelFixture()
+        VoiceDownloadStubProtocol.register(
+            host: host,
+            routes: fixture.routes(
+                licenseResponse: .ok(Data()),
+                vocabResponse: .hold,
+                editorResponse: .hold,
+                acousticResponse: .ok(fixture.acoustic)))
+        defer { VoiceDownloadStubProtocol.unregister(host: host) }
+
+        let staging = try makeTempStaging()
+        defer { try? FileManager.default.removeItem(at: staging) }
+
+        let coordinator = makeCoordinator()
+        defer { coordinator.invalidate() }
+        coordinator.configure(stagingDirectory: staging) { _ in }
+
+        await #expect(throws: VoiceModelDownloader.Failure.self) {
+            try await coordinator.start(in: staging, baseURL: baseURL, allowExpensiveNetwork: false)
+        }
+
+        let requested = VoiceDownloadStubProtocol.recordedRequests(host: host)
+            .compactMap { $0.url?.lastPathComponent }
+        #expect(!requested.contains(VoicePackageFormat.acousticModel))
+        #expect(await VoiceDownloadStubProtocol.waitForNoHeld(host: host))
+        #expect(VoiceDownloadStubProtocol.heldNames(host: host).isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: staging.appendingPathComponent("MODEL_LICENSE").path))
+        #expect(!FileManager.default.fileExists(atPath: staging.appendingPathComponent("NOTICE").path))
+    }
+
+    @Test func unsupportedEditorFailsBeforeMovingAndSkipsAcousticModel() async throws {
+        let host = "\(UUID().uuidString.lowercased()).test"
+        let baseURL = URL(string: "https://\(host)/")!
+        let badEditor = Data("not-a-valid-sypost-header".utf8)
+        let fixture = ModelFixture(editor: badEditor)
+        VoiceDownloadStubProtocol.register(host: host, routes: fixture.routes())
+        defer { VoiceDownloadStubProtocol.unregister(host: host) }
+
+        let staging = try makeTempStaging()
+        defer { try? FileManager.default.removeItem(at: staging) }
+
+        let coordinator = makeCoordinator()
+        defer { coordinator.invalidate() }
+        coordinator.configure(stagingDirectory: staging) { _ in }
+
+        await #expect(throws: VoiceModelDownloader.Failure.self) {
+            try await coordinator.start(in: staging, baseURL: baseURL, allowExpensiveNetwork: false)
+        }
+
+        let requested = VoiceDownloadStubProtocol.recordedRequests(host: host)
+            .compactMap { $0.url?.lastPathComponent }
+        #expect(!requested.contains(VoicePackageFormat.acousticModel))
+        #expect(!FileManager.default.fileExists(atPath: staging.appendingPathComponent("voice.sypost").path))
+        let remaining = try FileManager.default.contentsOfDirectory(atPath: staging.path)
+        #expect(remaining.isEmpty)
+    }
+
+    @Test func taskCancellationTearsDownForegroundTransfersAndSkipsAcousticModel() async throws {
+        let host = "\(UUID().uuidString.lowercased()).test"
+        let baseURL = URL(string: "https://\(host)/")!
+        let fixture = ModelFixture()
+        VoiceDownloadStubProtocol.register(
+            host: host,
+            routes: fixture.routes(
+                licenseResponse: .hold,
+                vocabResponse: .hold,
+                editorResponse: .hold,
+                acousticResponse: .ok(fixture.acoustic)))
+        defer { VoiceDownloadStubProtocol.unregister(host: host) }
+
+        let staging = try makeTempStaging()
+        defer { try? FileManager.default.removeItem(at: staging) }
+
+        let coordinator = makeCoordinator()
+        defer { coordinator.invalidate() }
+        coordinator.configure(stagingDirectory: staging) { _ in }
+
+        let startTask = Task {
+            try await coordinator.start(in: staging, baseURL: baseURL, allowExpensiveNetwork: false)
+        }
+
+        let allHeld = await VoiceDownloadStubProtocol.waitForHeld(host: host, count: 3, timeout: .seconds(3))
+        #expect(allHeld)
+
+        startTask.cancel()
+        await #expect(throws: CancellationError.self) {
+            try await startTask.value
+        }
+
+        let requested = VoiceDownloadStubProtocol.recordedRequests(host: host)
+            .compactMap { $0.url?.lastPathComponent }
+        #expect(!requested.contains(VoicePackageFormat.acousticModel))
+        #expect(await VoiceDownloadStubProtocol.waitForNoHeld(host: host))
+        #expect(VoiceDownloadStubProtocol.heldNames(host: host).isEmpty)
+        #expect(VoiceDownloadStubProtocol.cancelledNames(host: host) == ["LICENSE", "voice.syav", "voice.sypost"])
+        let remaining = try FileManager.default.contentsOfDirectory(atPath: staging.path)
+        #expect(remaining.isEmpty)
+    }
+
+    @Test func concurrentForegroundDownloadsOverlapUnderSimulatedLatency() async throws {
+        let host = "\(UUID().uuidString.lowercased()).test"
+        let baseURL = URL(string: "https://\(host)/")!
+        let fixture = ModelFixture()
+        let perFileDelay: Duration = .milliseconds(200)
+        VoiceDownloadStubProtocol.register(
+            host: host,
+            routes: fixture.routes(
+                licenseResponse: .delayed(fixture.license, perFileDelay),
+                vocabResponse: .delayed(fixture.vocab, perFileDelay),
+                editorResponse: .delayed(fixture.editor, perFileDelay),
+                acousticResponse: .hold))
+        defer { VoiceDownloadStubProtocol.unregister(host: host) }
+
+        let staging = try makeTempStaging()
+        defer { try? FileManager.default.removeItem(at: staging) }
+
+        let coordinator = makeCoordinator()
+        defer { coordinator.invalidate() }
+        coordinator.configure(stagingDirectory: staging) { _ in }
+
+        let startTime = ContinuousClock.now
+        try await coordinator.start(in: staging, baseURL: baseURL, allowExpensiveNetwork: false)
+        let elapsed = startTime.duration(to: .now)
+
+        #expect(VoiceDownloadStubProtocol.peakInFlight(host: host) == 3)
+        // Three sequential 200 ms transfers would require at least 600 ms.
+        #expect(elapsed < .milliseconds(550))
     }
 }

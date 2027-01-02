@@ -117,11 +117,51 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
         }
     }
 
+    private enum ForegroundTransfer: Sendable {
+        case license
+        case auxiliary(index: Int, spec: VoiceManifestFile)
+    }
+
+    private enum ForegroundResult: Sendable {
+        case license(Data)
+        case auxiliary(VoiceManifestFile, RecipeFileResource)
+    }
+
+    private final class ForegroundProgressTracker: Sendable {
+        private struct State {
+            var receivedByIndex: [Int64]
+            var totalReceived: Int64 = 0
+            var highestReported: Int64 = 0
+        }
+
+        private let state: OSAllocatedUnfairLock<State>
+
+        init(count: Int) {
+            state = OSAllocatedUnfairLock(
+                initialState: State(receivedByIndex: Array(repeating: 0, count: count)))
+        }
+
+        func record(index: Int, received: Int64) -> Int64 {
+            state.withLock { state in
+                let clamped = max(0, received)
+                let updated = max(state.receivedByIndex[index], clamped)
+                let delta = updated - state.receivedByIndex[index]
+                state.receivedByIndex[index] = updated
+                state.totalReceived += delta
+                if state.totalReceived > state.highestReported {
+                    state.highestReported = state.totalReceived
+                }
+                return state.highestReported
+            }
+        }
+    }
+
     private struct State: @unchecked Sendable {
         var session: URLSession?
         var stagingDirectory: URL?
         var onEvent: (@Sendable (Event) -> Void)?
         var activeTask: URLSessionDownloadTask?
+        var preparationTransport: HTTPSResourceTransport?
         var backgroundCompletionHandler: (@Sendable () -> Void)?
         var ignoredTaskIDs: Set<Int> = []
         var startAttempt = 0
@@ -201,10 +241,16 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
         in stagingDirectory: URL, baseURL: URL = VoiceModelDownloader.defaultBaseURL,
         allowExpensiveNetwork: Bool = false
     ) async throws {
-        let (prior, attempt) = state.withLock { state -> (URLSessionDownloadTask?, Int) in
+        let transport = HTTPSResourceTransport(configuration: metadataConfiguration(allowExpensiveNetwork))
+        defer { transport.invalidate() }
+
+        let (prior, priorTransport, attempt) = state.withLock {
+            state -> (URLSessionDownloadTask?, HTTPSResourceTransport?, Int) in
             let prior = state.activeTask
             if let prior { state.ignoredTaskIDs.insert(prior.taskIdentifier) }
+            let priorTransport = state.preparationTransport
             state.activeTask = nil
+            state.preparationTransport = transport
             state.stagingDirectory = stagingDirectory
             state.startAttempt &+= 1
             state.preparing = true
@@ -212,17 +258,18 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
             state.readyReported = false
             state.failedReported = false
             state.lastReportedBytes = -1
-            return (prior, state.startAttempt)
+            return (prior, priorTransport, state.startAttempt)
         }
         prior?.cancel()
+        priorTransport?.invalidate()
         defer {
             state.withLock { state in
-                if state.startAttempt == attempt { state.preparing = false }
+                if state.startAttempt == attempt {
+                    state.preparing = false
+                    state.preparationTransport = nil
+                }
             }
         }
-
-        let transport = HTTPSResourceTransport(configuration: metadataConfiguration(allowExpensiveNetwork))
-        defer { transport.invalidate() }
 
         let files = try VoiceModelDownloader.parseManifest(
             await transport.read(
@@ -233,32 +280,70 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
         if let free, free < total + VoiceModelDownloader.spareBytes {
             throw VoiceModelDownloader.Failure.insufficientStorage(needed: total + VoiceModelDownloader.spareBytes)
         }
-        let license = try await transport.read(
-            baseURL.appendingPathComponent("LICENSE"), maximumBytes: VoiceModelDownloader.maxMetadataBytes)
-        guard !license.isEmpty else { throw VoiceModelDownloader.Failure.sizeMismatch }
-        try license.write(to: stagingDirectory.appendingPathComponent("MODEL_LICENSE"), options: .atomic)
-        try Data(VoiceModelDownloader.attributionNotice.utf8).write(
-            to: stagingDirectory.appendingPathComponent("NOTICE"), options: .atomic)
-
         guard let largeSpec = files.first(where: { $0.name == VoicePackageFormat.acousticModel }) else {
             throw VoiceModelDownloader.Failure.invalidManifest
         }
-        var completed: Int64 = 0
+
+        let auxiliaryFiles = files.filter { $0.name != VoicePackageFormat.acousticModel }
+        let foregroundTransfers: [ForegroundTransfer] =
+            [.license] + auxiliaryFiles.enumerated().map { .auxiliary(index: $0.offset, spec: $0.element) }
+        let progressTracker = ForegroundProgressTracker(count: auxiliaryFiles.count)
         reportProgress(downloaded: 0, total: total, force: true)
-        for spec in files where spec.name != VoicePackageFormat.acousticModel {
-            let base = completed
-            let asset = try await RecipeFileResource.download(
-                from: baseURL.appendingPathComponent(spec.name), directory: stagingDirectory,
-                maximumBytes: Int(spec.bytes), expectedSHA256: spec.sha256, transport: transport
-            ) { [self] received in self.reportProgress(downloaded: base + received, total: total) }
-            guard Int64(asset.size) == spec.bytes else { throw VoiceModelDownloader.Failure.sizeMismatch }
-            let target = stagingDirectory.appendingPathComponent(spec.name)
-            try FileManager.default.moveItem(at: asset.url, to: target)
-            if spec.name == VoicePackageFormat.editor, try !VoicePackageFormat.isSupportedEditor(target) {
-                throw VoiceModelDownloader.Failure.unsupportedEditor
+
+        let foregroundResults: [ForegroundResult]
+        do {
+            foregroundResults = try await mapConcurrently(
+                foregroundTransfers, maxConcurrency: transport.maxConcurrentTransfers
+            ) { [self] transfer -> ForegroundResult in
+                switch transfer {
+                case .license:
+                    let license = try await transport.read(
+                        baseURL.appendingPathComponent("LICENSE"), maximumBytes: VoiceModelDownloader.maxMetadataBytes)
+                    guard !license.isEmpty else { throw VoiceModelDownloader.Failure.sizeMismatch }
+                    return .license(license)
+                case .auxiliary(let index, let spec):
+                    let asset = try await RecipeFileResource.download(
+                        from: baseURL.appendingPathComponent(spec.name), directory: stagingDirectory,
+                        maximumBytes: Int(spec.bytes), expectedSHA256: spec.sha256, transport: transport
+                    ) { [self] received in
+                        let aggregated = progressTracker.record(index: index, received: min(received, spec.bytes))
+                        self.reportProgress(downloaded: aggregated, total: total)
+                    }
+                    guard Int64(asset.size) == spec.bytes else { throw VoiceModelDownloader.Failure.sizeMismatch }
+                    if spec.name == VoicePackageFormat.editor, try !VoicePackageFormat.isSupportedEditor(asset.url) {
+                        throw VoiceModelDownloader.Failure.unsupportedEditor
+                    }
+                    return .auxiliary(spec, asset)
+                }
             }
-            completed += spec.bytes
+        } catch {
+            if Task.isCancelled || state.withLock({ $0.cancelled || $0.startAttempt != attempt }) {
+                throw CancellationError()
+            }
+            throw error
         }
+
+        try Task.checkCancellation()
+        guard state.withLock({ !$0.cancelled && $0.startAttempt == attempt }) else {
+            throw CancellationError()
+        }
+
+        for result in foregroundResults {
+            switch result {
+            case .license(let license):
+                try license.write(to: stagingDirectory.appendingPathComponent("MODEL_LICENSE"), options: .atomic)
+                try Data(VoiceModelDownloader.attributionNotice.utf8).write(
+                    to: stagingDirectory.appendingPathComponent("NOTICE"), options: .atomic)
+            case .auxiliary(let spec, let asset):
+                let target = stagingDirectory.appendingPathComponent(spec.name)
+                if FileManager.default.fileExists(atPath: target.path) {
+                    try FileManager.default.removeItem(at: target)
+                }
+                try FileManager.default.moveItem(at: asset.url, to: target)
+            }
+        }
+
+        let completed = auxiliaryFiles.reduce(Int64(0)) { $0 + $1.bytes }
 
         try Task.checkCancellation()
         let largeURL = baseURL.appendingPathComponent(largeSpec.name)
@@ -273,6 +358,7 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
                 guard !state.cancelled, state.startAttempt == attempt else { return false }
                 state.activeTask = task
                 state.preparing = false
+                state.preparationTransport = nil
                 return true
             })
         else {
@@ -310,15 +396,20 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
     }
 
     public func cancel() {
-        state.withLock { state -> URLSessionDownloadTask? in
+        let (active, transport) = state.withLock {
+            state -> (URLSessionDownloadTask?, HTTPSResourceTransport?) in
             let active = state.activeTask
             if let active { state.ignoredTaskIDs.insert(active.taskIdentifier) }
+            let transport = state.preparationTransport
+            state.preparationTransport = nil
             state.startAttempt &+= 1
             state.preparing = false
             (state.cancelled, state.readyReported, state.failedReported) = (true, false, false)
             state.activeTask = nil
-            return active
-        }?.cancel()
+            return (active, transport)
+        }
+        active?.cancel()
+        transport?.invalidate()
     }
 
     internal func invalidate() {
@@ -342,9 +433,10 @@ public final class VoiceModelDownloadCoordinator: NSObject, URLSessionDownloadDe
         let step = max(total / 200, 1)
         let handler = state.withLock { state -> (@Sendable (Event) -> Void)? in
             guard !state.cancelled, !state.readyReported else { return nil }
+            if !force && downloaded < state.lastReportedBytes { return nil }
             let due =
                 force || state.lastReportedBytes < 0 || downloaded >= state.lastReportedBytes + step
-                || downloaded == total || downloaded < state.lastReportedBytes
+                || downloaded == total
             guard due else { return nil }
             state.lastReportedBytes = downloaded
             return state.onEvent
