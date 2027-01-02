@@ -15748,6 +15748,34 @@
         }
       }
     },
+    "导入语言模型失败，请重试。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "言語モデルを読み込めませんでした。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入语言模型失败，请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入語言模型失敗，請重試。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to import the language model. Try again."
+          }
+        }
+      }
+    },
     "导入语音模型": {
       "localizations": {
         "ja": {
@@ -35403,6 +35431,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Installing and verifying input scheme…"
+          }
+        }
+      }
+    },
+    "正在导入…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "読み込んでいます…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在导入…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在匯入…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importing…"
           }
         }
       }
