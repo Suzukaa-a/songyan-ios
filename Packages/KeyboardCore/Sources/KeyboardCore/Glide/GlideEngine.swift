@@ -565,6 +565,106 @@ public enum GlideGeometry {
         }
         return (Array(points[0...1]), true)
     }
+
+    static func bucketIndex(_ text: String, keyCount: Int) -> Int {
+        guard keyCount > 0, text.count >= 2, let first = text.first, let last = text.last else { return -1 }
+        let s = keyIndex(first)
+        let e = keyIndex(last)
+        guard s >= 0 && s < keyCount && e >= 0 && e < keyCount else { return -1 }
+        return s * keyCount + e
+    }
+}
+
+private struct PreparedGlideInput {
+    let keyMap: GlideGeometry.KeyMap
+    let path: GlideGeometry.ResampledPath
+    let startKeys: [(Character, Float)]
+    let endKeys: [(Character, Float)]
+
+    init?(points: [GlidePoint], keyCenters: [GlideKeyCenter], limit: Int) {
+        guard points.count >= 2, !keyCenters.isEmpty, limit > 0 else { return nil }
+        let keyMap = GlideGeometry.KeyMap(keyCenters)
+        let (effectivePoints, trimmed) = GlideGeometry.trimTrailingOvershoot(points: points, keyMap: keyMap)
+        guard let path = GlideGeometry.resample(points: effectivePoints, keyMap: keyMap) else { return nil }
+        let startKeys = keyMap.nearbyKeys(
+            x: path.rawStartX, y: path.rawStartY, maxDistKeys: GlideGeometry.endKeyRadius, limit: 5)
+        let endRadius = trimmed ? GlideGeometry.overshootEndKeyRadius : GlideGeometry.endKeyRadius
+        let endKeys = keyMap.nearbyKeys(
+            x: path.rawEndX, y: path.rawEndY, maxDistKeys: endRadius, limit: 5)
+        guard !startKeys.isEmpty, !endKeys.isEmpty else { return nil }
+        self.keyMap = keyMap
+        self.path = path
+        self.startKeys = startKeys
+        self.endKeys = endKeys
+    }
+
+    func forEachBucket<Entry>(
+        in buckets: [[Entry]],
+        keyCount: Int,
+        isCancelled: () -> Bool,
+        visit: (Entry, Float, Float) -> Void
+    ) -> Bool {
+        for (sChar, sDist) in startKeys {
+            let sIdx = GlideGeometry.keyIndex(sChar)
+            guard sIdx >= 0 && sIdx < keyCount else { continue }
+            for (eChar, eDist) in endKeys {
+                let eIdx = GlideGeometry.keyIndex(eChar)
+                guard eIdx >= 0 && eIdx < keyCount else { continue }
+                if isCancelled() { return false }
+                for entry in buckets[sIdx * keyCount + eIdx] {
+                    visit(entry, sDist, eDist)
+                }
+            }
+        }
+        return true
+    }
+}
+
+private struct GlideTemplateScratch {
+    private var tmpRawX = [Float](repeating: 0, count: 32)
+    private var tmpRawY = [Float](repeating: 0, count: 32)
+    private var tplLocX = [Float](repeating: 0, count: GlideGeometry.sampleCount)
+    private var tplLocY = [Float](repeating: 0, count: GlideGeometry.sampleCount)
+    private var tplShapeX = [Float](repeating: 0, count: GlideGeometry.sampleCount)
+    private var tplShapeY = [Float](repeating: 0, count: GlideGeometry.sampleCount)
+
+    mutating func totalGeometricCost(
+        for word: String,
+        path: GlideGeometry.ResampledPath,
+        keyMap: GlideGeometry.KeyMap,
+        startPenalty: Float,
+        endPenalty: Float,
+        endpointPenaltyWeight: Float,
+        maxAcceptedCost: Float,
+        allowZeroLengthShortPath: Bool
+    ) -> Float? {
+        let tplLen = GlideGeometry.buildWordTemplate(
+            word: word,
+            keyMap: keyMap,
+            tmpRawX: &tmpRawX,
+            tmpRawY: &tmpRawY,
+            outLocX: &tplLocX,
+            outLocY: &tplLocY,
+            outShapeX: &tplShapeX,
+            outShapeY: &tplShapeY
+        )
+        if allowZeroLengthShortPath {
+            guard tplLen >= 0, !(tplLen <= 0 && path.totalLengthKeys > 0.5) else { return nil }
+        } else {
+            guard tplLen > 0 else { return nil }
+        }
+        let geomCost = GlideGeometry.templateCost(
+            path: path,
+            tplLocX: tplLocX,
+            tplLocY: tplLocY,
+            tplShapeX: tplShapeX,
+            tplShapeY: tplShapeY,
+            tplLengthKeys: tplLen
+        )
+        let totalGeom = geomCost + (startPenalty + endPenalty) * endpointPenaltyWeight
+        guard totalGeom <= maxAcceptedCost else { return nil }
+        return totalGeom
+    }
 }
 
 /// Fast English glide decoder backed by `glide_en_lexicon.txt` plus guarded learned words & bigrams.
@@ -580,14 +680,16 @@ public final class EnglishGlideDecoder: Sendable {
         }
     }
 
+    private static let englishKeyCount = 26
     private static let freqWeight: Float = 0.24
+    private static let endpointPenaltyWeight: Float = 0.45
     private static let maxAcceptedCost: Float = 3.05
     private let buckets: [[Entry]]
 
     public init(entries: [Entry] = EnglishGlideDecoder.loadBundledLexicon()) {
-        var b = [[Entry]](repeating: [], count: 26 * 26)
+        var b = [[Entry]](repeating: [], count: Self.englishKeyCount * Self.englishKeyCount)
         for entry in entries {
-            let idx = Self.bucketIndex(entry.normalized)
+            let idx = GlideGeometry.bucketIndex(entry.normalized, keyCount: Self.englishKeyCount)
             if idx >= 0 { b[idx].append(entry) }
         }
         self.buckets = b
@@ -601,24 +703,9 @@ public final class EnglishGlideDecoder: Sendable {
         limit: Int = 4,
         isCancelled: () -> Bool = { false }
     ) -> [GlideCandidate] {
-        guard points.count >= 2, !keyCenters.isEmpty, limit > 0 else { return [] }
-        let keyMap = GlideGeometry.KeyMap(keyCenters)
-        let (effectivePoints, trimmed) = GlideGeometry.trimTrailingOvershoot(points: points, keyMap: keyMap)
-        guard let path = GlideGeometry.resample(points: effectivePoints, keyMap: keyMap) else { return [] }
-        let startKeys = keyMap.nearbyKeys(
-            x: path.rawStartX, y: path.rawStartY, maxDistKeys: GlideGeometry.endKeyRadius, limit: 5)
-        let endRadius = trimmed ? GlideGeometry.overshootEndKeyRadius : GlideGeometry.endKeyRadius
-        let endKeys = keyMap.nearbyKeys(
-            x: path.rawEndX, y: path.rawEndY, maxDistKeys: endRadius, limit: 5)
-        guard !startKeys.isEmpty, !endKeys.isEmpty else { return [] }
+        guard let input = PreparedGlideInput(points: points, keyCenters: keyCenters, limit: limit) else { return [] }
 
-        var tmpRawX = [Float](repeating: 0, count: 32)
-        var tmpRawY = [Float](repeating: 0, count: 32)
-        var tplLocX = [Float](repeating: 0, count: GlideGeometry.sampleCount)
-        var tplLocY = [Float](repeating: 0, count: GlideGeometry.sampleCount)
-        var tplShapeX = [Float](repeating: 0, count: GlideGeometry.sampleCount)
-        var tplShapeY = [Float](repeating: 0, count: GlideGeometry.sampleCount)
-
+        var scratch = GlideTemplateScratch()
         var scored: [GlideCandidate] = []
         scored.reserveCapacity(64)
         var seen = Set<String>()
@@ -626,25 +713,26 @@ public final class EnglishGlideDecoder: Sendable {
 
         func consider(_ display: String, _ norm: String, _ logFreq: Float, _ startPenalty: Float, _ endPenalty: Float) {
             guard seen.insert(norm).inserted else { return }
-            let tplLen = GlideGeometry.buildWordTemplate(
-                word: norm, keyMap: keyMap,
-                tmpRawX: &tmpRawX, tmpRawY: &tmpRawY,
-                outLocX: &tplLocX, outLocY: &tplLocY,
-                outShapeX: &tplShapeX, outShapeY: &tplShapeY)
-            guard tplLen >= 0, !(tplLen <= 0 && path.totalLengthKeys > 0.5) else { return }
-            let geomCost = GlideGeometry.templateCost(
-                path: path, tplLocX: tplLocX, tplLocY: tplLocY,
-                tplShapeX: tplShapeX, tplShapeY: tplShapeY, tplLengthKeys: tplLen)
-            let totalGeom = geomCost + (startPenalty + endPenalty) * 0.45
-            guard totalGeom <= Self.maxAcceptedCost else { return }
+            guard
+                let totalGeom = scratch.totalGeometricCost(
+                    for: norm,
+                    path: input.path,
+                    keyMap: input.keyMap,
+                    startPenalty: startPenalty,
+                    endPenalty: endPenalty,
+                    endpointPenaltyWeight: Self.endpointPenaltyWeight,
+                    maxAcceptedCost: Self.maxAcceptedCost,
+                    allowZeroLengthShortPath: true
+                )
+            else { return }
             let bigramBonus: Float = bigramBoosts.contains(norm) ? 0.45 : 0
             let score = -totalGeom + logFreq * Self.freqWeight + bigramBonus
             scored.append(GlideCandidate(text: display, score: score, syllableCount: 1))
         }
 
         if !learnedWords.isEmpty {
-            let startMap = Dictionary(startKeys, uniquingKeysWith: { min($0, $1) })
-            let endMap = Dictionary(endKeys, uniquingKeysWith: { min($0, $1) })
+            let startMap = Dictionary(input.startKeys, uniquingKeysWith: { min($0, $1) })
+            let endMap = Dictionary(input.endKeys, uniquingKeysWith: { min($0, $1) })
             for (offset, lw) in learnedWords.enumerated() {
                 if offset & 0xFF == 0, isCancelled() { return [] }
                 let norm = lw.display.lowercased()
@@ -657,29 +745,14 @@ public final class EnglishGlideDecoder: Sendable {
             }
         }
 
-        for (sChar, sDist) in startKeys {
-            let sIdx = GlideGeometry.keyIndex(sChar)
-            guard sIdx >= 0 && sIdx < 26 else { continue }
-            for (eChar, eDist) in endKeys {
-                let eIdx = GlideGeometry.keyIndex(eChar)
-                guard eIdx >= 0 && eIdx < 26 else { continue }
-                if isCancelled() { return [] }
-                for entry in buckets[sIdx * 26 + eIdx] {
-                    consider(entry.word, entry.normalized, entry.logFreq, sDist, eDist)
-                }
-            }
+        let completed = input.forEachBucket(in: buckets, keyCount: Self.englishKeyCount, isCancelled: isCancelled) {
+            entry, sDist, eDist in
+            consider(entry.word, entry.normalized, entry.logFreq, sDist, eDist)
         }
+        guard completed else { return [] }
 
         scored.sort { $0.score > $1.score }
         return Array(scored.prefix(limit))
-    }
-
-    private static func bucketIndex(_ norm: String) -> Int {
-        guard norm.count >= 2, let first = norm.first, let last = norm.last else { return -1 }
-        let s = GlideGeometry.keyIndex(first)
-        let e = GlideGeometry.keyIndex(last)
-        guard s >= 0 && s < 26 && e >= 0 && e < 26 else { return -1 }
-        return s * 26 + e
     }
 
     public static func loadBundledLexicon() -> [Entry] {
@@ -736,6 +809,7 @@ public final class PinyinGlideDecoder: Sendable {
     private static let letterStepCost: Float = 0.08
     private static let syllablePenalty: Float = 0.16
     private static let rescoreLimit = 32
+    private static let endpointPenaltyWeight: Float = 0.28
     private static let maxPinyinCost: Float = 2.95
 
     public let profile: SongyanGlideProfile
@@ -747,7 +821,7 @@ public final class PinyinGlideDecoder: Sendable {
         let loaded = entries ?? Self.encodeBundledLexicon(profile: profile)
         var b = [[Entry]](repeating: [], count: GlideGeometry.keyCount * GlideGeometry.keyCount)
         for entry in loaded {
-            let idx = Self.bucketIndex(entry.code)
+            let idx = GlideGeometry.bucketIndex(entry.code, keyCount: GlideGeometry.keyCount)
             if idx >= 0 { b[idx].append(entry) }
         }
         self.buckets = b
@@ -760,67 +834,45 @@ public final class PinyinGlideDecoder: Sendable {
         limit: Int = 4,
         isCancelled: () -> Bool = { false }
     ) -> [GlideCandidate] {
-        guard points.count >= 2, !keyCenters.isEmpty, limit > 0 else { return [] }
-        let keyMap = GlideGeometry.KeyMap(keyCenters)
-        let (effectivePoints, trimmed) = GlideGeometry.trimTrailingOvershoot(points: points, keyMap: keyMap)
-        guard let path = GlideGeometry.resample(points: effectivePoints, keyMap: keyMap) else { return [] }
+        guard let input = PreparedGlideInput(points: points, keyCenters: keyCenters, limit: limit) else { return [] }
 
-        let startKeys = keyMap.nearbyKeys(
-            x: path.rawStartX, y: path.rawStartY, maxDistKeys: GlideGeometry.endKeyRadius, limit: 5)
-        let endRadius = trimmed ? GlideGeometry.overshootEndKeyRadius : GlideGeometry.endKeyRadius
-        let endKeys = keyMap.nearbyKeys(
-            x: path.rawEndX, y: path.rawEndY, maxDistKeys: endRadius, limit: 5)
-        guard !startKeys.isEmpty, !endKeys.isEmpty else { return [] }
-
-        var tmpRawX = [Float](repeating: 0, count: 32)
-        var tmpRawY = [Float](repeating: 0, count: 32)
-        var tplLocX = [Float](repeating: 0, count: GlideGeometry.sampleCount)
-        var tplLocY = [Float](repeating: 0, count: GlideGeometry.sampleCount)
-        var tplShapeX = [Float](repeating: 0, count: GlideGeometry.sampleCount)
-        var tplShapeY = [Float](repeating: 0, count: GlideGeometry.sampleCount)
-
+        var scratch = GlideTemplateScratch()
         var scored: [GlideCandidate] = []
         scored.reserveCapacity(64)
         var seen = Set<String>()
         seen.reserveCapacity(128)
 
-        for (sChar, sDist) in startKeys {
-            let sIdx = GlideGeometry.keyIndex(sChar)
-            guard sIdx >= 0 && sIdx < GlideGeometry.keyCount else { continue }
-            for (eChar, eDist) in endKeys {
-                let eIdx = GlideGeometry.keyIndex(eChar)
-                guard eIdx >= 0 && eIdx < GlideGeometry.keyCount else { continue }
-                if isCancelled() { return [] }
-                for entry in buckets[sIdx * GlideGeometry.keyCount + eIdx] {
-                    guard seen.insert(entry.code).inserted else { continue }
-                    let tplLen = GlideGeometry.buildWordTemplate(
-                        word: entry.code, keyMap: keyMap,
-                        tmpRawX: &tmpRawX, tmpRawY: &tmpRawY,
-                        outLocX: &tplLocX, outLocY: &tplLocY,
-                        outShapeX: &tplShapeX, outShapeY: &tplShapeY)
-                    guard tplLen > 0 else { continue }
-                    let geomCost = GlideGeometry.templateCost(
-                        path: path, tplLocX: tplLocX, tplLocY: tplLocY,
-                        tplShapeX: tplShapeX, tplShapeY: tplShapeY, tplLengthKeys: tplLen)
-                    let totalGeom = geomCost + (sDist + eDist) * 0.28
-                    guard totalGeom <= Self.maxPinyinCost else { continue }
-                    let score = -totalGeom + entry.logFreq * Self.freqWeight
-                    scored.append(
-                        GlideCandidate(text: entry.code, score: score, syllableCount: entry.syllableCount))
-                }
-            }
+        let completed = input.forEachBucket(in: buckets, keyCount: GlideGeometry.keyCount, isCancelled: isCancelled) {
+            entry, sDist, eDist in
+            guard seen.insert(entry.code).inserted else { return }
+            guard
+                let totalGeom = scratch.totalGeometricCost(
+                    for: entry.code,
+                    path: input.path,
+                    keyMap: input.keyMap,
+                    startPenalty: sDist,
+                    endPenalty: eDist,
+                    endpointPenaltyWeight: Self.endpointPenaltyWeight,
+                    maxAcceptedCost: Self.maxPinyinCost,
+                    allowZeroLengthShortPath: false
+                )
+            else { return }
+            let score = -totalGeom + entry.logFreq * Self.freqWeight
+            scored.append(
+                GlideCandidate(text: entry.code, score: score, syllableCount: entry.syllableCount))
         }
+        guard completed else { return [] }
 
         let bestLexiconScore = scored.map(\.score).max() ?? -.infinity
         if scored.count < limit || bestLexiconScore < -0.55 {
-            let completed = decodeBeamFallback(
-                path: path, keyMap: keyMap, startKeys: startKeys, endKeys: endKeys,
+            let beamCompleted = decodeBeamFallback(
+                input: input,
                 isCancelled: isCancelled,
-                seen: &seen, out: &scored,
-                tmpRawX: &tmpRawX, tmpRawY: &tmpRawY,
-                tplLocX: &tplLocX, tplLocY: &tplLocY,
-                tplShapeX: &tplShapeX, tplShapeY: &tplShapeY)
-            if !completed { return [] }
+                seen: &seen,
+                out: &scored,
+                scratch: &scratch
+            )
+            if !beamCompleted { return [] }
         }
 
         scored.sort { $0.score > $1.score }
@@ -829,21 +881,15 @@ public final class PinyinGlideDecoder: Sendable {
 
     /// Adds out-of-lexicon syllable sequences to `out`; false when cancelled.
     private func decodeBeamFallback(
-        path: GlideGeometry.ResampledPath,
-        keyMap: GlideGeometry.KeyMap,
-        startKeys: [(Character, Float)],
-        endKeys: [(Character, Float)],
+        input: PreparedGlideInput,
         isCancelled: () -> Bool,
         seen: inout Set<String>,
         out: inout [GlideCandidate],
-        tmpRawX: inout [Float],
-        tmpRawY: inout [Float],
-        tplLocX: inout [Float],
-        tplLocY: inout [Float],
-        tplShapeX: inout [Float],
-        tplShapeY: inout [Float]
+        scratch: inout GlideTemplateScratch
     ) -> Bool {
-        let endKeyDist = Dictionary(endKeys, uniquingKeysWith: { min($0, $1) })
+        let path = input.path
+        let keyMap = input.keyMap
+        let endKeyDist = Dictionary(input.endKeys, uniquingKeysWith: { min($0, $1) })
         let m = GlideGeometry.sampleCount
         let keyCount = GlideGeometry.keyCount
         var distTable = [[Float]](repeating: [Float](repeating: 10, count: m), count: keyCount)
@@ -861,7 +907,7 @@ public final class PinyinGlideDecoder: Sendable {
         beam.reserveCapacity(Self.beamWidth * 2)
         var finished: [String: (Float, Int)] = [:]
 
-        for (sChar, sDist) in startKeys {
+        for (sChar, sDist) in input.startKeys {
             let sIdx = GlideGeometry.keyIndex(sChar)
             guard sIdx >= 0 && sIdx < keyCount else { continue }
             for syl in syllablesByFirst[sIdx] {
@@ -942,22 +988,22 @@ public final class PinyinGlideDecoder: Sendable {
 
         let topFinished = finished.sorted { $0.value.0 < $1.value.0 }.prefix(Self.rescoreLimit)
         for (code, meta) in topFinished {
-            guard seen.insert(code).inserted else { continue }
-            let tplLen = GlideGeometry.buildWordTemplate(
-                word: code, keyMap: keyMap,
-                tmpRawX: &tmpRawX, tmpRawY: &tmpRawY,
-                outLocX: &tplLocX, outLocY: &tplLocY,
-                outShapeX: &tplShapeX, outShapeY: &tplShapeY)
-            guard tplLen > 0, let first = code.first, let last = code.last else { continue }
-            let geomCost = GlideGeometry.templateCost(
-                path: path, tplLocX: tplLocX, tplLocY: tplLocY,
-                tplShapeX: tplShapeX, tplShapeY: tplShapeY, tplLengthKeys: tplLen)
+            guard seen.insert(code).inserted, let first = code.first, let last = code.last else { continue }
             let sDist = keyMap.keyDistance(x: path.rawStartX, y: path.rawStartY, ch: first)
             let eDist = keyMap.keyDistance(x: path.rawEndX, y: path.rawEndY, ch: last)
-            let totalGeom = geomCost + (sDist + eDist) * 0.28
-            if totalGeom <= Self.maxPinyinCost {
-                out.append(GlideCandidate(text: code, score: -totalGeom - Self.oovPenalty, syllableCount: meta.1))
-            }
+            guard
+                let totalGeom = scratch.totalGeometricCost(
+                    for: code,
+                    path: path,
+                    keyMap: keyMap,
+                    startPenalty: sDist,
+                    endPenalty: eDist,
+                    endpointPenaltyWeight: Self.endpointPenaltyWeight,
+                    maxAcceptedCost: Self.maxPinyinCost,
+                    allowZeroLengthShortPath: false
+                )
+            else { continue }
+            out.append(GlideCandidate(text: code, score: -totalGeom - Self.oovPenalty, syllableCount: meta.1))
         }
         return true
     }
@@ -1045,14 +1091,6 @@ public final class PinyinGlideDecoder: Sendable {
     private static func hasDistinctKeys(_ code: String) -> Bool {
         guard code.count >= 2, let first = code.first else { return false }
         return code.contains { $0 != first }
-    }
-
-    private static func bucketIndex(_ code: String) -> Int {
-        guard code.count >= 2, let first = code.first, let last = code.last else { return -1 }
-        let s = GlideGeometry.keyIndex(first)
-        let e = GlideGeometry.keyIndex(last)
-        guard s >= 0 && s < GlideGeometry.keyCount && e >= 0 && e < GlideGeometry.keyCount else { return -1 }
-        return s * GlideGeometry.keyCount + e
     }
 
     private static func buildSyllablesByFirst(profile: SongyanGlideProfile) -> [[String]] {

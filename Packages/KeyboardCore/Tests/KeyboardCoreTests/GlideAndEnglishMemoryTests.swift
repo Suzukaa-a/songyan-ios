@@ -274,6 +274,42 @@ final class GlideAndEnglishMemoryTests: XCTestCase {
         XCTAssertEqual(polls, 4, "the decoder stops at the first poll after cancellation")
     }
 
+    func testBucketIndexRespectsEnglish26KeyAndPinyin27KeyBounds() {
+        XCTAssertEqual(GlideGeometry.bucketIndex("", keyCount: 26), -1)
+        XCTAssertEqual(GlideGeometry.bucketIndex("a", keyCount: 26), -1)
+        XCTAssertEqual(GlideGeometry.bucketIndex("a1", keyCount: 26), -1)
+        XCTAssertEqual(GlideGeometry.bucketIndex("1a", keyCount: GlideGeometry.keyCount), -1)
+        XCTAssertEqual(GlideGeometry.bucketIndex("aa", keyCount: 0), -1)
+
+        XCTAssertEqual(GlideGeometry.bucketIndex("aa", keyCount: 26), 0)
+        XCTAssertEqual(GlideGeometry.bucketIndex("ba", keyCount: 26), 26)
+        XCTAssertEqual(GlideGeometry.bucketIndex("zz", keyCount: 26), 25 * 26 + 25)
+
+        XCTAssertEqual(GlideGeometry.bucketIndex("aa", keyCount: GlideGeometry.keyCount), 0)
+        XCTAssertEqual(GlideGeometry.bucketIndex("ba", keyCount: GlideGeometry.keyCount), 27)
+        XCTAssertEqual(GlideGeometry.bucketIndex("zz", keyCount: GlideGeometry.keyCount), 25 * 27 + 25)
+
+        XCTAssertEqual(GlideGeometry.bucketIndex("q;", keyCount: 26), -1)
+        XCTAssertEqual(GlideGeometry.bucketIndex(";q", keyCount: 26), -1)
+        XCTAssertEqual(GlideGeometry.bucketIndex(";;", keyCount: 26), -1)
+
+        XCTAssertEqual(GlideGeometry.bucketIndex("q;", keyCount: GlideGeometry.keyCount), 16 * 27 + 26)
+        XCTAssertEqual(GlideGeometry.bucketIndex(";q", keyCount: GlideGeometry.keyCount), 26 * 27 + 16)
+        XCTAssertEqual(GlideGeometry.bucketIndex(";;", keyCount: GlideGeometry.keyCount), 26 * 27 + 26)
+
+        let centers = qwertyCenters(includeSemicolon: true)
+        let english = EnglishGlideDecoder(entries: [
+            .init(word: "q;", normalized: "q;", logFreq: 5),
+            .init(word: "hello", normalized: "hello", logFreq: 5),
+        ])
+        XCTAssertTrue(english.decode(points: trace("q;", centers: centers), keyCenters: centers).isEmpty)
+        XCTAssertEqual(
+            english.decode(points: trace("hello", centers: centers), keyCenters: centers).first?.text, "hello")
+
+        let pinyin = PinyinGlideDecoder(profile: .mspy, entries: [.init(code: "q;", logFreq: 5, syllableCount: 1)])
+        XCTAssertEqual(pinyin.decode(points: trace("q;", centers: centers), keyCenters: centers).first?.text, "q;")
+    }
+
     func testPhone9DisablesChineseGlideWhileKeepingEnglishAndOtherLayoutsEligible() {
         XCTAssertFalse(SongyanGlideProfile.supportsLayout(.phone9, isEnglishMode: false))
         XCTAssertTrue(SongyanGlideProfile.supportsLayout(.phone9, isEnglishMode: true))
