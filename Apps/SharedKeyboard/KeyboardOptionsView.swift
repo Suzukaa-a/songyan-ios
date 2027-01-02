@@ -13,14 +13,24 @@ import SwiftUI
 public struct KeyboardOptionsView: View {
     @ObservedObject private var controller: KeyboardController
     @Environment(\.keyboardAppearance) private var appearance
+    @State private var feedbackAvailable = KeyboardFeedbackService.shared.feedbackAvailableInProcess
+    @State private var settingsOpenFailed = false
     @State private var soundEnabled = KeyboardFeedbackPreferences.soundEnabled
     @State private var hapticEnabled = KeyboardFeedbackPreferences.hapticEnabled
     @State private var soundLevel = KeyboardFeedbackPreferences.soundLevel
     @State private var hapticLevel = KeyboardFeedbackPreferences.hapticLevel
+    private let openSettings: (@MainActor (@escaping @MainActor (Bool) -> Void) -> Void)?
 
-    public init(controller: KeyboardController) { self.controller = controller }
+    public init(
+        controller: KeyboardController,
+        openSettings: (@MainActor (@escaping @MainActor (Bool) -> Void) -> Void)? = nil
+    ) {
+        self.controller = controller
+        self.openSettings = openSettings
+    }
 
     public var body: some View {
+        let disabledHint = feedbackAvailable ? nil : String(localized: "需要开启「允许完全访问」。")
         VStack(alignment: .leading, spacing: 0) {
             KeyboardToolsSection(title: String(localized: "按键反馈")) {
                 KeyboardToolsRow(
@@ -28,10 +38,12 @@ public struct KeyboardOptionsView: View {
                     title: String(localized: "按键声音"),
                     mark: .toggle(soundEnabled),
                     accessibilityLabel: String(localized: "按键声音"),
-                    accessibilityValue: soundEnabled ? String(localized: "开启") : String(localized: "关闭")
+                    accessibilityValue: soundEnabled ? String(localized: "开启") : String(localized: "关闭"),
+                    accessibilityHint: disabledHint
                 ) {
                     toggleFeedback(sound: true)
                 }
+                .disabled(!feedbackAvailable)
                 if soundEnabled {
                     KeyboardToolsSeparator()
                     KeyboardToolsRow(
@@ -39,10 +51,12 @@ public struct KeyboardOptionsView: View {
                         title: String(localized: "声音强度"),
                         trailingText: soundLevel.displayName,
                         accessibilityLabel: String(localized: "声音强度"),
-                        accessibilityValue: soundLevel.displayName
+                        accessibilityValue: soundLevel.displayName,
+                        accessibilityHint: disabledHint
                     ) {
                         cycleSoundLevel()
                     }
+                    .disabled(!feedbackAvailable)
                 }
                 KeyboardToolsSeparator()
                 KeyboardToolsRow(
@@ -50,10 +64,12 @@ public struct KeyboardOptionsView: View {
                     title: String(localized: "按键触感"),
                     mark: .toggle(hapticEnabled),
                     accessibilityLabel: String(localized: "按键触感"),
-                    accessibilityValue: hapticEnabled ? String(localized: "开启") : String(localized: "关闭")
+                    accessibilityValue: hapticEnabled ? String(localized: "开启") : String(localized: "关闭"),
+                    accessibilityHint: disabledHint
                 ) {
                     toggleFeedback(sound: false)
                 }
+                .disabled(!feedbackAvailable)
                 if hapticEnabled {
                     KeyboardToolsSeparator()
                     KeyboardToolsRow(
@@ -61,20 +77,43 @@ public struct KeyboardOptionsView: View {
                         title: String(localized: "触感强度"),
                         trailingText: hapticLevel.displayName,
                         accessibilityLabel: String(localized: "触感强度"),
-                        accessibilityValue: hapticLevel.displayName
+                        accessibilityValue: hapticLevel.displayName,
+                        accessibilityHint: disabledHint
                     ) {
                         cycleHapticLevel()
                     }
+                    .disabled(!feedbackAvailable)
                 }
-                if !KeyboardFeedbackService.shared.feedbackAvailableInProcess {
+                if !feedbackAvailable {
                     KeyboardToolsSeparator()
-                    Text("使用按键声音与触感反馈需在系统设置中开启「允许完全访问」。")
-                        .font(.footnote)
-                        .foregroundStyle(Color(uiColor: appearance.text(on: "key", secondary: true)))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, KeyboardToolsStyle.contentHorizontalInset)
-                        .padding(.vertical, 10)
+                    if let openSettings {
+                        KeyboardToolsRow(
+                            icon: settingsOpenFailed ? "exclamationmark.circle" : "gearshape",
+                            iconTint: appearance.accentForeground,
+                            title: String(localized: "前往系统设置开启完全访问"),
+                            titleLineLimit: 2,
+                            detail: settingsOpenFailed
+                                ? String(localized: "没能打开，请前往系统「设置」>「通用」>「键盘」开启「允许完全访问」。")
+                                : String(localized: "开启「允许完全访问」后即可使用按键声音与触感反馈"),
+                            detailLineLimit: 2,
+                            showsChevron: true,
+                            accessibilityHint: String(localized: "打开系统设置开启完全访问")
+                        ) {
+                            settingsOpenFailed = false
+                            openSettings { accepted in
+                                settingsOpenFailed = !accepted
+                            }
+                        }
+                        .accessibilityIdentifier("keyboard.openSettingsForFullAccess")
+                    } else {
+                        Text("使用按键声音与触感反馈需在系统设置中开启「允许完全访问」。")
+                            .font(.footnote)
+                            .foregroundStyle(Color(uiColor: appearance.text(on: "key", secondary: true)))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, KeyboardToolsStyle.contentHorizontalInset)
+                            .padding(.vertical, 10)
+                    }
                 }
             }
             if !controller.options.isEmpty {
@@ -110,6 +149,8 @@ public struct KeyboardOptionsView: View {
         }
         .onAppear { controller.reloadOptions() }
         .onAppear {
+            feedbackAvailable = KeyboardFeedbackService.shared.feedbackAvailableInProcess
+            settingsOpenFailed = false
             soundEnabled = KeyboardFeedbackPreferences.soundEnabled
             hapticEnabled = KeyboardFeedbackPreferences.hapticEnabled
             soundLevel = KeyboardFeedbackPreferences.soundLevel
@@ -119,35 +160,96 @@ public struct KeyboardOptionsView: View {
 
     // MARK: Key feedback (same source as the host app settings; a tap fires one selection feedback via the shared service)
 
+    // MARK: - Key feedback gating
+
+    /// Persists a key-feedback toggle only when the process can emit key feedback.
+    /// Returns the new value when persisted, or `nil` when Full Access is unavailable.
+    static func applyFeedbackToggle(
+        sound: Bool,
+        current: Bool,
+        feedbackAvailable: Bool
+    ) -> Bool? {
+        guard feedbackAvailable else { return nil }
+        let value = !current
+        if sound {
+            KeyboardFeedbackPreferences.soundEnabled = value
+        } else {
+            KeyboardFeedbackPreferences.hapticEnabled = value
+        }
+        return value
+    }
+
+    /// Persists the next strength level only when the process can emit key feedback.
+    /// Returns the new level when persisted, or `nil` when Full Access is unavailable.
+    static func applyFeedbackLevelCycle(
+        sound: Bool,
+        current: KeyboardFeedbackLevel,
+        feedbackAvailable: Bool
+    ) -> KeyboardFeedbackLevel? {
+        guard feedbackAvailable else { return nil }
+        let next = current.next
+        if sound {
+            KeyboardFeedbackPreferences.soundLevel = next
+        } else {
+            KeyboardFeedbackPreferences.hapticLevel = next
+        }
+        return next
+    }
+
+    // MARK: - Key feedback actions
+
     /// Writes the switch: persists the shared preference first, then updates the local mirror,
     /// and finally fires one selection feedback via the shared service (naturally silent when turned off).
     private func toggleFeedback(sound: Bool) {
+        guard
+            let value = Self.applyFeedbackToggle(
+                sound: sound,
+                current: sound ? soundEnabled : hapticEnabled,
+                feedbackAvailable: KeyboardFeedbackService.shared.feedbackAvailableInProcess
+            )
+        else {
+            feedbackAvailable = false
+            return
+        }
         if sound {
-            let value = !soundEnabled
-            KeyboardFeedbackPreferences.soundEnabled = value
             soundEnabled = value
         } else {
-            let value = !hapticEnabled
-            KeyboardFeedbackPreferences.hapticEnabled = value
             hapticEnabled = value
         }
-        let enabled = sound ? soundEnabled : hapticEnabled
         KeyboardFeedbackService.shared.refreshPreferences()
-        if enabled { KeyboardFeedbackService.shared.prepare() }
+        if value { KeyboardFeedbackService.shared.prepare() }
         KeyboardFeedbackService.shared.selectionChanged(coalescing: false)
     }
 
     /// Strength rows persist through the service (which also updates its cache) and play
     /// one preview at the new level.
     private func cycleSoundLevel() {
-        let newLevel = soundLevel.next
+        guard
+            let newLevel = Self.applyFeedbackLevelCycle(
+                sound: true,
+                current: soundLevel,
+                feedbackAvailable: KeyboardFeedbackService.shared.feedbackAvailableInProcess
+            )
+        else {
+            feedbackAvailable = false
+            return
+        }
         KeyboardFeedbackService.shared.setSoundLevel(newLevel)
         soundLevel = newLevel
         KeyboardFeedbackService.shared.previewKeyFeedback(sound: true, haptic: false, level: newLevel)
     }
 
     private func cycleHapticLevel() {
-        let newLevel = hapticLevel.next
+        guard
+            let newLevel = Self.applyFeedbackLevelCycle(
+                sound: false,
+                current: hapticLevel,
+                feedbackAvailable: KeyboardFeedbackService.shared.feedbackAvailableInProcess
+            )
+        else {
+            feedbackAvailable = false
+            return
+        }
         KeyboardFeedbackService.shared.setHapticLevel(newLevel)
         hapticLevel = newLevel
         KeyboardFeedbackService.shared.previewKeyFeedback(sound: false, haptic: true, level: newLevel)

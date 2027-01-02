@@ -5,6 +5,17 @@ import unittest
 from swift_probe import ROOT, run_swift
 
 SERVICE = ROOT / "Apps/SharedKeyboard/KeyboardFeedbackService.swift"
+OPTIONS_VIEW = ROOT / "Apps/SharedKeyboard/KeyboardOptionsView.swift"
+
+
+def feedback_gating_source():
+    """The capability-gating helpers extracted from KeyboardOptionsView."""
+    text = OPTIONS_VIEW.read_text()
+    start = "// MARK: - Key feedback gating"
+    end = "// MARK: - Key feedback actions"
+    assert start in text and end in text, "key feedback gating markers drifted"
+    body = text[text.index(start):text.index(end)]
+    return "enum KeyboardOptionsFeedbackGating {\n" + body + "}\n"
 
 
 def levels_and_preferences_source():
@@ -35,6 +46,13 @@ class KeyboardFeedbackLevelTests(unittest.TestCase):
         shim = (ROOT / "Tests/IOS/Fixtures/feedback-levels-shim.swift").read_text()
         program = shim + "\nimport Foundation\n" + production + checks.replace("__ROOT__", str(ROOT))
         print(run_swift("", program, prefix="feedback-levels"), end="")
+
+    def test_capability_gating_skips_writes_without_full_access(self):
+        production = levels_and_preferences_source() + "\n" + feedback_gating_source()
+        checks = (ROOT / "Tests/IOS/Fixtures/feedback-gating-main.swift").read_text()
+        shim = (ROOT / "Tests/IOS/Fixtures/feedback-levels-shim.swift").read_text()
+        program = shim + "\nimport Foundation\n" + production + checks
+        print(run_swift("", program, prefix="feedback-gating"), end="")
 
 
 if __name__ == "__main__":

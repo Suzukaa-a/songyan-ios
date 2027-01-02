@@ -25,6 +25,7 @@
 
 ### 改进
 
+- 未开启「允许完全访问」时，键盘设置里的按键声音与触感选项会置灰不可用，并可直接前往系统设置开启（When Full Access is off, key sound and haptic controls in Keyboard Settings are disabled and include a direct action to open System Settings.）。
 - 脚本设置、脚本编辑器和常用语有未保存的修改时，退出前会先确认。
 - 切换输入方案失败时，键盘会说明原因。
 - 可以用旁白调整键盘高度和单手模式宽度，也可以移动光标和选择长按选项。
