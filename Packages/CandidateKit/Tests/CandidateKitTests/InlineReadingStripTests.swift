@@ -17,6 +17,15 @@ final class InlineReadingStripTests: XCTestCase {
         XCTAssertEqual(CandidateReadingRowContent.empty.inlineItems(offeringMicrosoftIng: true).map(\.label), ["ing"])
     }
 
+    func testMicrosoftIngCarriesLocalizedReadingAccessibilityLabels() {
+        let items = CandidateReadingRowContent.empty.inlineItems(offeringMicrosoftIng: true)
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(items[0].label, "ing")
+        XCTAssertEqual(items[0].action, .appendMicrosoftIng)
+        XCTAssertEqual(items[0].accessibilityLabel, "选择读音 ing")
+        XCTAssertEqual(items[0].inputLabels, ["ing", "选择读音 ing"])
+    }
+
     private let minCell = InlineReadingStrip.minimumCellWidth
     private let start = InlineReadingStrip.startInset
 
