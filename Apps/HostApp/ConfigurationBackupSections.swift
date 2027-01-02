@@ -78,10 +78,7 @@ struct ConfigurationBackupSections: View {
                             url: url, date: Date(), bytes: 0, cloud: false, uploaded: false, downloaded: true,
                             error: nil))
                 }
-            case .failure(let error):
-                if let message = HostUserError.message(for: error, context: .backupImportPicker) {
-                    model.notice = message
-                }
+            case .failure(let error): model.notice = error.localizedDescription
             }
         }
         .confirmationDialog(

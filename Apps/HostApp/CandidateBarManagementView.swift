@@ -248,10 +248,7 @@ struct DisplayFontsView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.font], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls): importFonts(urls)
-            case .failure(let error):
-                if let text = HostUserError.message(for: error, context: .fontImport) {
-                    message = text
-                }
+            case .failure(let error): message = error.localizedDescription
             }
         }
         .task {

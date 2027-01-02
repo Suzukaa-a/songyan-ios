@@ -198,13 +198,11 @@ struct SkinManagementView: View {
                             savedDestination = imported
                             showsSaved = true
                         } catch {
-                            importError = HostUserError.message(for: error, context: .appearanceImport)
+                            importError = error.localizedDescription
                         }
                     }
                 case .failure(let error):
-                    if let message = HostUserError.message(for: error, context: .appearanceImport) {
-                        importError = message
-                    }
+                    importError = error.localizedDescription
                 }
             }
             .navigationDestination(isPresented: $showsSaved) {
@@ -285,11 +283,11 @@ private struct PasteAppearanceJSONSheet: View {
                                     try await manager.save(imported, replacing: true)
                                     onImported(imported)
                                 } catch {
-                                    pasteError = HostUserError.message(for: error, context: .appearanceSave)
+                                    pasteError = error.localizedDescription
                                 }
                             }
                         } catch {
-                            pasteError = HostUserError.message(for: error, context: .appearancePasteJSON)
+                            pasteError = error.localizedDescription
                         }
                     }
                     .disabled(
@@ -472,13 +470,13 @@ struct AppearanceDetailView: View {
                     do {
                         exportDocument = SkinFileDocument(data: try document.encoded())
                         exporting = true
-                    } catch { self.error = HostUserError.message(for: error, context: .appearanceExport) }
+                    } catch { self.error = error.localizedDescription }
                 }
                 Button(String(localized: "复制 JSON"), systemImage: "doc.on.doc") {
                     do {
                         UIPasteboard.general.string = String(decoding: try document.encoded(), as: UTF8.self)
                         toast = String(localized: "已复制外观 JSON")
-                    } catch { self.error = HostUserError.message(for: error, context: .appearanceCopyJSON) }
+                    } catch { self.error = error.localizedDescription }
                 }
                 if !document.isBuiltin {
                     Button(
@@ -551,11 +549,7 @@ struct AppearanceDetailView: View {
             isPresented: $exporting, document: exportDocument, contentType: .json,
             defaultFilename: "\(document.id)\(AppearanceDocument.fileExtension)"
         ) { result in
-            if case .failure(let e) = result,
-                let message = HostUserError.message(for: e, context: .appearanceExport)
-            {
-                error = message
-            }
+            if case .failure(let e) = result { error = e.localizedDescription }
         }
     }
 }
@@ -644,6 +638,7 @@ struct SkinEditorView: View {
     @State private var saving = false
     @State private var confirmingDiscard = false
     @State private var error: String?
+    @State private var savedTarget: AppearanceDocument?
 
     init(document: AppearanceDocument) {
         self.sourceDocument = document
@@ -1141,9 +1136,10 @@ struct SkinEditorView: View {
         let hasRichBackground = [sanitizedSkin.variants.light, sanitizedSkin.variants.dark].contains {
             $0?.background?.type == "linearGradient" || $0?.background?.type == "image"
         }
-        var target = sourceDocument.isBuiltin ? sourceDocument.copy() : sourceDocument
+        var target = savedTarget ?? (sourceDocument.isBuiltin ? sourceDocument.copy() : sourceDocument)
         if !trimmedName.isEmpty { target.name = trimmedName }
         target = target.replacing(skin: sanitizedSkin).normalized()
+        savedTarget = target
         Task {
             defer { saving = false }
             do {
@@ -1152,14 +1148,10 @@ struct SkinEditorView: View {
                 if await manager.apply(target) {
                     dismiss()
                 } else {
-                    self.error =
-                        manager.error
-                        ?? HostUserError.message(
-                            for: AppearanceApplyFailure(text: String(localized: "外观没有应用，请重试。")),
-                            context: .appearanceApply)
+                    self.error = manager.error ?? String(localized: "外观没有应用，请重试。")
                 }
             } catch {
-                self.error = HostUserError.message(for: error, context: .appearanceSave)
+                self.error = error.localizedDescription
             }
         }
     }

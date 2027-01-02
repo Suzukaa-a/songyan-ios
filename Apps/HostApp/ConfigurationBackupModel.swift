@@ -114,9 +114,7 @@ final class ConfigurationBackupModel: NSObject, ObservableObject {
             await refreshPendingDependencies()
             await refreshCloud()
             await refreshLocal()
-        } catch {
-            startupError = HostUserError.message(for: error, context: .backupStartup)
-        }
+        } catch { startupError = String(localized: "上次恢复没有完成，松烟暂时无法打开：\(error.localizedDescription)") }
     }
 
     func sceneChanged(_ phase: ScenePhase) {
@@ -183,9 +181,7 @@ final class ConfigurationBackupModel: NSObject, ObservableObject {
             }
         } catch {
             cloudAvailable = false
-            if let message = HostUserError.message(for: error, context: .backupICloudStatus) {
-                cloudStatus = message
-            }
+            cloudStatus = String(localized: "iCloud 暂时不可用：\(error.localizedDescription)")
         }
     }
 
@@ -209,7 +205,7 @@ final class ConfigurationBackupModel: NSObject, ObservableObject {
                 uploaded: item.value(forAttribute: NSMetadataUbiquitousItemIsUploadedKey) as? Bool ?? false,
                 downloaded: status == NSMetadataUbiquitousItemDownloadingStatusCurrent
                     || status == NSMetadataUbiquitousItemDownloadingStatusDownloaded,
-                error: error.flatMap { HostUserError.message(for: $0, context: .backupICloudItem) })
+                error: error?.localizedDescription)
         }.sorted { $0.date > $1.date }
     }
 
@@ -228,11 +224,7 @@ final class ConfigurationBackupModel: NSObject, ObservableObject {
                         cloud: false, uploaded: false, downloaded: true, error: nil)
                 }.sorted { $0.date > $1.date }
             }
-        } catch {
-            if let message = HostUserError.message(for: error, context: .backupRefresh) {
-                notice = message
-            }
-        }
+        } catch { notice = error.localizedDescription }
     }
 
     func backUp(manual: Bool) async {
@@ -283,11 +275,7 @@ final class ConfigurationBackupModel: NSObject, ObservableObject {
                 }
             }
             await refreshLocal()
-        } catch {
-            if let message = HostUserError.message(for: error, context: .backupCreate) {
-                notice = message
-            }
-        }
+        } catch is CancellationError {} catch { notice = error.localizedDescription }
     }
 
     nonisolated private static func upload(_ file: URL, directory: URL) throws {
@@ -342,11 +330,7 @@ final class ConfigurationBackupModel: NSObject, ObservableObject {
                 return try result.get()
             }
             confirmingRestore = true
-        } catch {
-            if let message = HostUserError.message(for: error, context: .backupRestorePrepare) {
-                notice = message
-            }
-        }
+        } catch { notice = error.localizedDescription }
     }
 
     func discardPrepared() {
@@ -407,9 +391,7 @@ final class ConfigurationBackupModel: NSObject, ObservableObject {
             await refreshLocal()
         } catch {
             await refreshPendingDependencies()
-            if let message = HostUserError.message(for: error, context: .backupRestore) {
-                notice = message
-            }
+            notice = String(localized: "恢复未完成：\(error.localizedDescription)")
         }
     }
 
@@ -419,11 +401,7 @@ final class ConfigurationBackupModel: NSObject, ObservableObject {
             dependencyFailures = try await ConfigurationBackupIO.run {
                 try ConfigurationBackupDependencies.readProgress().failures.values.sorted()
             }
-        } catch {
-            if let message = HostUserError.message(for: error, context: .backupDependenciesRefresh) {
-                notice = message
-            }
-        }
+        } catch { notice = error.localizedDescription }
     }
 
     func resumeDependencies() async {
@@ -445,11 +423,7 @@ final class ConfigurationBackupModel: NSObject, ObservableObject {
             await KeyboardSelectionCenter.shared.refresh()
             notice = pendingDependencies ? String(localized: "还有内容没下载完，请查看原因后重试。") : String(localized: "已全部下载完成。")
             revision = UUID()
-        } catch {
-            if let message = HostUserError.message(for: error, context: .backupDependenciesDownload) {
-                notice = message
-            }
-        }
+        } catch { notice = String(localized: "下载未完成：\(error.localizedDescription)") }
     }
 
     /// Deletes exactly the chosen copy. A cloud tombstone prevents the foreground backup loop
@@ -482,10 +456,6 @@ final class ConfigurationBackupModel: NSObject, ObservableObject {
             notice =
                 item.cloud
                 ? String(localized: "已从 iCloud 删除这份备份。") : String(localized: "已删除这份本机备份。")
-        } catch {
-            if let message = HostUserError.message(for: error, context: .backupDelete) {
-                notice = message
-            }
-        }
+        } catch { notice = String(localized: "删除未完成：\(error.localizedDescription)") }
     }
 }

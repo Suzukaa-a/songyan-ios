@@ -168,7 +168,7 @@ final class HotwordsSyncCenter: ObservableObject {
                 try await Self.onIOQueue { try Self.cache.writeState(next) }
             } catch {
                 if state == next { adopt(previous) }
-                errorMessage = HostUserError.message(for: error, context: .hotwordsSettingSave)
+                errorMessage = error.localizedDescription
                 return
             }
             if enabled {
@@ -260,11 +260,11 @@ final class HotwordsSyncCenter: ObservableObject {
                 await scheduleBackgroundRefresh()
             }
             if let republishError {
-                errorMessage = HostUserError.message(for: republishError, context: .hotwordsToggle)
+                errorMessage = republishError.localizedDescription
             }
             return enabled && dictData == nil
         } catch {
-            errorMessage = HostUserError.message(for: error, context: .hotwordsToggle)
+            errorMessage = error.localizedDescription
             return false
         }
     }
@@ -343,7 +343,7 @@ final class HotwordsSyncCenter: ObservableObject {
                 try await commit(state.recordingNotModified(etag: etag, serverUpdatedAt: serverUpdatedAt, now: now))
             } catch {
                 if manual {
-                    errorMessage = HostUserError.message(for: error, context: .hotwordsSync)
+                    errorMessage = error.localizedDescription
                 }
                 return false
             }
@@ -359,7 +359,7 @@ final class HotwordsSyncCenter: ObservableObject {
                 try await commit(next)
             } catch {
                 if manual {
-                    errorMessage = HostUserError.message(for: error, context: .hotwordsSync)
+                    errorMessage = error.localizedDescription
                 }
                 return false
             }
@@ -411,7 +411,7 @@ final class HotwordsSyncCenter: ObservableObject {
             adopt(next)
             if let republishError {
                 if manual {
-                    errorMessage = HostUserError.message(for: republishError, context: .hotwordsSync)
+                    errorMessage = republishError.localizedDescription
                 }
                 return false
             }
@@ -421,7 +421,7 @@ final class HotwordsSyncCenter: ObservableObject {
             return true
         } catch {
             if manual {
-                errorMessage = HostUserError.message(for: error, context: .hotwordsSync)
+                errorMessage = error.localizedDescription
             }
             return false
         }

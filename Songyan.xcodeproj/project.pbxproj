@@ -203,7 +203,6 @@
 		G20900000000000000000001 /* AdvancedSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = G20900000000000000000002 /* AdvancedSettingsView.swift */; };
 		G21000000000000000000001 /* HostLaunchSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = G21000000000000000000002 /* HostLaunchSupport.swift */; };
 		G21000000000000000000003 /* HostStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = G21000000000000000000004 /* HostStorage.swift */; };
-		G21000000000000000000005 /* HostUserError.swift in Sources */ = {isa = PBXBuildFile; fileRef = G21000000000000000000006 /* HostUserError.swift */; };
 		G21100000000000000000001 /* AppliedSelectionLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = G21100000000000000000002 /* AppliedSelectionLoader.swift */; };
 		HE2611180000000000000011 /* ScriptAddonBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = HE2611180000000000000001 /* ScriptAddonBridge.swift */; };
 		HE2611180000000000000012 /* ScriptAddonCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = HE2611180000000000000002 /* ScriptAddonCenter.swift */; };
@@ -480,7 +479,6 @@
 		G20900000000000000000002 /* AdvancedSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedSettingsView.swift; sourceTree = "<group>"; };
 		G21000000000000000000002 /* HostLaunchSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostLaunchSupport.swift; sourceTree = "<group>"; };
 		G21000000000000000000004 /* HostStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostStorage.swift; sourceTree = "<group>"; };
-		G21000000000000000000006 /* HostUserError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostUserError.swift; sourceTree = "<group>"; };
 		G21100000000000000000002 /* AppliedSelectionLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppliedSelectionLoader.swift; sourceTree = "<group>"; };
 		HE2611180000000000000001 /* ScriptAddonBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptAddonBridge.swift; sourceTree = "<group>"; };
 		HE2611180000000000000002 /* ScriptAddonCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptAddonCenter.swift; sourceTree = "<group>"; };
@@ -669,7 +667,6 @@
 				G20900000000000000000002 /* AdvancedSettingsView.swift */,
 				G21000000000000000000002 /* HostLaunchSupport.swift */,
 				G21000000000000000000004 /* HostStorage.swift */,
-				G21000000000000000000006 /* HostUserError.swift */,
 				G21100000000000000000002 /* AppliedSelectionLoader.swift */,
 				UK2609210000000000000004 /* UserKeyboardCenter.swift */,
 				UK2609210000000000000006 /* UserKeyboardManagementView.swift */,
@@ -1194,7 +1191,6 @@
 				G20900000000000000000001 /* AdvancedSettingsView.swift in Sources */,
 				G21000000000000000000001 /* HostLaunchSupport.swift in Sources */,
 				G21000000000000000000003 /* HostStorage.swift in Sources */,
-				G21000000000000000000005 /* HostUserError.swift in Sources */,
 				G21100000000000000000001 /* AppliedSelectionLoader.swift in Sources */,
 				A000000000000000000000002D /* TryInputView.swift in Sources */,
 				A000000000000000000000002F /* ResourceCheckView.swift in Sources */,

@@ -67,17 +67,6 @@ import LayoutKit
 
 // MARK: - Production code under test (spliced by the test)
 
-enum HostLog { nonisolated static func append(_ line: String) {} }
-enum HostUserError {
-    enum Context: Sendable { case layoutGeneric }
-    nonisolated static func message(for error: Error, context: Context) -> String? {
-        if error is CancellationError { return nil }
-        let nsError = error as NSError
-        if nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError { return nil }
-        return "键盘布局操作未完成，请重试。"
-    }
-}
-
 // QUEUE
 
 // MANAGER

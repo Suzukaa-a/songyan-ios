@@ -317,22 +317,10 @@ class LayoutSystemRequirementTests(unittest.TestCase):
         outcome = gates[gates.index("public enum StructuredRefreshOutcome {"):]
         sources = sorted((ROOT / "Packages/LayoutKit/Sources/LayoutKit").glob("*.swift"))
         fixture = REQUIREMENTS_STUB.read_text()
-        host_error_seam = (
-            "enum HostLog { nonisolated static func append(_ line: String) {} }\n"
-            "enum HostUserError {\n"
-            "    enum Context: Sendable { case layoutGeneric }\n"
-            "    nonisolated static func message(for error: Error, context: Context) -> String? {\n"
-            "        if error is CancellationError { return nil }\n"
-            "        let nsError = error as NSError\n"
-            "        if nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError { return nil }\n"
-            "        return \"键盘布局操作未完成，请重试。\"\n"
-            "    }\n"
-            "}\n"
-        )
         with scratch_directory("layout-system-requirement") as directory:
             generated = directory / "LayoutSystemRequirementProbe.swift"
             generated.write_text(
-                "import SwiftUI\n" + host_error_seam + manager + "\n" + queue + "\n" + outcome + "\n"
+                "import SwiftUI\n" + manager + "\n" + queue + "\n" + outcome + "\n"
                 + fixture + "\n" + CHECKS)
             binary = compile_swift(
                 directory,

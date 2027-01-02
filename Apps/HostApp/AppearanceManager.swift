@@ -318,7 +318,7 @@ enum HostConfigIOQueue {
 }
 
 /// User-facing explanation for an apply failure (raw errors go only to the diagnostic log).
-struct AppearanceApplyFailure: LocalizedError {
+private struct AppearanceApplyFailure: LocalizedError {
     let text: String
     var errorDescription: String? { text }
 }
