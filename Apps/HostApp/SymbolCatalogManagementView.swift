@@ -224,7 +224,7 @@ struct SymbolCatalogManagementView: View {
         }
         .fileExporter(
             isPresented: $model.showingExporter,
-            document: model.exportData.map { SymbolCatalogDocument(data: $0) },
+            document: model.exportData.map { JSONFileDocument(data: $0) },
             contentType: .json,
             defaultFilename: "symbol-catalog"
         ) { result in
@@ -328,24 +328,6 @@ struct SymbolCatalogManagementView: View {
     }
 }
 
-/// FileDocument wrapper for the symbol catalog JSON (export to Files).
-struct SymbolCatalogDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
-    var data: Data
-    init(data: Data) { self.data = data }
-
-    init(configuration: ReadConfiguration) throws {
-        guard let contents = configuration.file.regularFileContents else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        data = contents
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
-    }
-}
-
 struct QuickContentManagementView: View {
     private struct PhraseEditSelection: Identifiable {
         var phrase: CommonPhrase
@@ -398,7 +380,7 @@ struct QuickContentManagementView: View {
         .onChange(of: model.exportedPhrases) { _, data in showingExporter = data != nil }
         .fileExporter(
             isPresented: $showingExporter,
-            document: model.exportedPhrases.map { SymbolCatalogDocument(data: $0) },
+            document: model.exportedPhrases.map { JSONFileDocument(data: $0) },
             contentType: .json, defaultFilename: "songyan-phrases"
         ) { result in
             model.exportedPhrases = nil

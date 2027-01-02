@@ -13,6 +13,7 @@ import SwiftUI
 public struct KeyboardOptionsView: View {
     @ObservedObject private var controller: KeyboardController
     @Environment(\.keyboardAppearance) private var appearance
+    @State private var feedbackAvailable = KeyboardFeedbackService.shared.feedbackAvailableInProcess
     @State private var soundEnabled = KeyboardFeedbackPreferences.soundEnabled
     @State private var hapticEnabled = KeyboardFeedbackPreferences.hapticEnabled
     @State private var soundLevel = KeyboardFeedbackPreferences.soundLevel
@@ -32,6 +33,7 @@ public struct KeyboardOptionsView: View {
                 ) {
                     toggleFeedback(sound: true)
                 }
+                .disabled(!feedbackAvailable)
                 if soundEnabled {
                     KeyboardToolsSeparator()
                     KeyboardToolsRow(
@@ -43,6 +45,7 @@ public struct KeyboardOptionsView: View {
                     ) {
                         cycleSoundLevel()
                     }
+                    .disabled(!feedbackAvailable)
                 }
                 KeyboardToolsSeparator()
                 KeyboardToolsRow(
@@ -54,6 +57,7 @@ public struct KeyboardOptionsView: View {
                 ) {
                     toggleFeedback(sound: false)
                 }
+                .disabled(!feedbackAvailable)
                 if hapticEnabled {
                     KeyboardToolsSeparator()
                     KeyboardToolsRow(
@@ -65,8 +69,9 @@ public struct KeyboardOptionsView: View {
                     ) {
                         cycleHapticLevel()
                     }
+                    .disabled(!feedbackAvailable)
                 }
-                if !KeyboardFeedbackService.shared.feedbackAvailableInProcess {
+                if !feedbackAvailable {
                     KeyboardToolsSeparator()
                     Text("使用按键声音与触感反馈需在系统设置中开启「允许完全访问」。")
                         .font(.footnote)
@@ -110,6 +115,7 @@ public struct KeyboardOptionsView: View {
         }
         .onAppear { controller.reloadOptions() }
         .onAppear {
+            feedbackAvailable = KeyboardFeedbackService.shared.feedbackAvailableInProcess
             soundEnabled = KeyboardFeedbackPreferences.soundEnabled
             hapticEnabled = KeyboardFeedbackPreferences.hapticEnabled
             soundLevel = KeyboardFeedbackPreferences.soundLevel

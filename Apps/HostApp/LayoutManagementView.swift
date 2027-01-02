@@ -240,7 +240,7 @@ struct LayoutDetailView: View {
     @State private var confirmingRemoval = false
     @State private var confirmingPresetRestore = false
 
-    @State private var exportDocument: LayoutJSONDocument?
+    @State private var exportDocument: JSONFileDocument?
     @State private var exporting = false
     @State private var exportError: String?
     @State private var editingDraft: LayoutDefinition?
@@ -283,7 +283,7 @@ struct LayoutDetailView: View {
                     }
                     Button {
                         guard let data = manager.exportData(for: layout.id) else { return }
-                        exportDocument = LayoutJSONDocument(data: data)
+                        exportDocument = JSONFileDocument(data: data)
                         exporting = true
                     } label: {
                         Label(String(localized: "导出"), systemImage: "square.and.arrow.up")
@@ -390,28 +390,6 @@ struct LayoutDetailView: View {
 
     private func isBuiltin(_ layout: LayoutDefinition) -> Bool {
         BuiltinLayouts.all.contains { $0.id == layout.id }
-    }
-}
-
-/// FileDocument wrapper: hands the layout JSON to the system export to Files.
-struct LayoutJSONDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
-
-    var data: Data
-
-    init(data: Data) {
-        self.data = data
-    }
-
-    init(configuration: ReadConfiguration) throws {
-        guard let contents = configuration.file.regularFileContents else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        data = contents
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
     }
 }
 

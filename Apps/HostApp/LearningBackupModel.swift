@@ -165,7 +165,7 @@ final class LearningBackupModel: ObservableObject {
     @Published private(set) var notice: String?
     /// Explicit message when status polling fails to read (a failure is not treated as "no request").
     @Published private(set) var stateReadFailure: String?
-    @Published private(set) var exportDocument = LearningBackupDocument(data: Data())
+    @Published private(set) var exportDocument = JSONFileDocument()
     @Published private(set) var exportFilename = ""
     /// Summary of the pre-restore backup that exists in the container (source name + time).
     ///
@@ -493,7 +493,7 @@ final class LearningBackupModel: ObservableObject {
                 guard let self, !Task.isCancelled else { return }
                 let data = try await LearningBackupIO.encode(archive)
                 guard !Task.isCancelled else { return }
-                self.exportDocument = LearningBackupDocument(data: data)
+                self.exportDocument = JSONFileDocument(data: data)
                 self.exportFilename = String(localized: "松烟-学习备份-\(Self.dateStamp(archive.createdAt)).json")
                 self.exporting = true
             } catch {
@@ -528,7 +528,7 @@ final class LearningBackupModel: ObservableObject {
                 self.safetyBackup = LearningBackupSafetySummary(
                     sourceName: archive.sourceName,
                     createdAt: archive.createdAt)
-                self.exportDocument = LearningBackupDocument(data: data)
+                self.exportDocument = JSONFileDocument(data: data)
                 self.exportFilename = String(localized: "松烟-恢复前备份-\(Self.dateStamp(archive.createdAt)).json")
                 self.exporting = true
             } catch {
