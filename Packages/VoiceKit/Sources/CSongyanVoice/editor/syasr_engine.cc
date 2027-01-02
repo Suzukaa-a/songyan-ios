@@ -3139,8 +3139,6 @@ struct syasr_session {
   std::string last_verbatim;
   std::vector<int32_t> last_ctc_draft;
   std::vector<int32_t> last_preview_ids;
-  std::vector<syasr_token_conf_t> last_token_confs;
-  std::vector<syasr_nbest_hyp_t> last_nbest;
 
   // Compact acoustic-gated hotword / user-lexicon prefix Trie for shallow fusion.
   std::vector<HotwordTrieNode> hotword_trie;
@@ -3888,53 +3886,6 @@ inline void advance_trie_states(
   active_nodes.swap(next);
 }
 
-inline float step_logprob_top3(const ArgmaxTop3& t3, int32_t chosen_id) {
-  const float m = t3.vals[0];
-  if (m <= -1e29f) return 0.0f;
-  float chosen_v = m;
-  for (int k = 0; k < 3; ++k) {
-    if (t3.ids[k] == chosen_id) {
-      chosen_v = t3.vals[k];
-      break;
-    }
-  }
-  double denom = 1.0;
-  for (int k = 1; k < 3; ++k) {
-    if (t3.vals[k] > -1e29f) {
-      const float d = t3.vals[k] - m;
-      if (d > -20.0f) denom += std::exp(static_cast<double>(d));
-    }
-  }
-  return static_cast<float>(static_cast<double>(chosen_v - m) - std::log(denom));
-}
-
-bool is_punct_only_utf8(const std::string& s) {
-  if (s.empty()) return true;
-  size_t i = 0;
-  while (i < s.size()) {
-    const uint8_t c = static_cast<uint8_t>(s[i]);
-    if (c < 0x80) {
-      if (std::isalnum(c)) return false;
-      ++i;
-      continue;
-    }
-    // Check common CJK punctuation (U+3000..U+303F, U+FF01..U+FF1F, U+2010..U+2027)
-    if ((c & 0xF0) == 0xE0 && i + 2 < s.size()) {
-      uint32_t cp = ((c & 0x0Fu) << 12) |
-                    ((static_cast<uint8_t>(s[i + 1]) & 0x3Fu) << 6) |
-                    (static_cast<uint8_t>(s[i + 2]) & 0x3Fu);
-      const bool is_p = (cp >= 0x3000 && cp <= 0x303F) ||
-                        (cp >= 0xFF01 && cp <= 0xFF1F) ||
-                        (cp >= 0x2010 && cp <= 0x2027);
-      if (!is_p) return false;
-      i += 3;
-      continue;
-    }
-    return false;
-  }
-  return true;
-}
-
 void rebuild_hotword_trie(syasr_session& s, const std::string& csv) {
   s.hotword_csv_cached = csv;
   s.hotword_trie.clear();
@@ -4072,12 +4023,9 @@ void run_speculative_decode_loop(
     std::vector<int32_t>& trie_states,
     std::vector<int32_t>& out_ids,
     std::vector<float>& emb_batch,
-    std::vector<float>& normed_batch,
-    std::vector<ArgmaxTop3>* out_top3 = nullptr,
-    float* accum_logprob = nullptr) {
+    std::vector<float>& normed_batch) {
   const auto& m = *s.model;
   const size_t dd = m.hdr.dec_dim;
-  const bool need_top3 = (out_top3 != nullptr || accum_logprob != nullptr || use_trie);
 
   while (out_ids.size() < max_tokens && s.kv_len < syasr_model::kMaxSeq - 1) {
     // Self-Speculative CTC Verification (INTERSPEECH 2026, arXiv:2603.11243):
@@ -4106,7 +4054,7 @@ void run_speculative_decode_loop(
           B,
           spec_preds.data(),
           *s.pool,
-          need_top3 ? spec_top3.data() : nullptr);
+          use_trie ? spec_top3.data() : nullptr);
 
       bool done = false;
       bool all_matched = true;
@@ -4118,11 +4066,8 @@ void run_speculative_decode_loop(
           break;
         }
         out_ids.push_back(pred);
-        if (out_top3) out_top3->push_back(spec_top3[i]);
-        if (accum_logprob) *accum_logprob += step_logprob_top3(spec_top3[i], pred);
         if (use_trie) advance_trie_states(s, trie_states, pred);
         if (out_ids.size() >= max_tokens || check_repeat_guard(out_ids)) {
-          if (out_top3 && out_top3->size() > out_ids.size()) out_top3->resize(out_ids.size());
           done = true;
           all_matched = false;
           break;
@@ -4152,11 +4097,8 @@ void run_speculative_decode_loop(
         const int32_t bonus = use_trie ? apply_trie_shallow_fusion(s, trie_states, spec_top3[k_draft]) : spec_preds[k_draft];
         if (bonus == kTokEos || bonus == kTokPad) break;
         out_ids.push_back(bonus);
-        if (out_top3) out_top3->push_back(spec_top3[k_draft]);
-        if (accum_logprob) *accum_logprob += step_logprob_top3(spec_top3[k_draft], bonus);
         if (use_trie) advance_trie_states(s, trie_states, bonus);
         if (check_repeat_guard(out_ids)) {
-          if (out_top3 && out_top3->size() > out_ids.size()) out_top3->resize(out_ids.size());
           break;
         }
         curr_tok = bonus;
@@ -4168,15 +4110,12 @@ void run_speculative_decode_loop(
       decoder_step(s, emb_batch.data(), normed_batch.data());
       ArgmaxTop3 t3{};
       const int32_t raw_pred = argmax_q8_row(
-          m.weights.embed_tokens, normed_batch.data(), *s.pool, need_top3 ? &t3 : nullptr);
+          m.weights.embed_tokens, normed_batch.data(), *s.pool, use_trie ? &t3 : nullptr);
       const int32_t pred = use_trie ? apply_trie_shallow_fusion(s, trie_states, t3) : raw_pred;
       if (pred == kTokEos || pred == kTokPad) break;
       out_ids.push_back(pred);
-      if (out_top3) out_top3->push_back(t3);
-      if (accum_logprob) *accum_logprob += step_logprob_top3(t3, pred);
       if (use_trie) advance_trie_states(s, trie_states, pred);
       if (check_repeat_guard(out_ids)) {
-        if (out_top3 && out_top3->size() > out_ids.size()) out_top3->resize(out_ids.size());
         break;
       }
       curr_tok = pred;
@@ -4188,8 +4127,7 @@ std::string decode_from_audio_end(
     syasr_session& s,
     syasr_mode_t mode,
     size_t max_new_tokens = 160,
-    std::vector<int32_t>* out_gen_ids = nullptr,
-    std::vector<ArgmaxTop3>* out_top3_list = nullptr) {
+    std::vector<int32_t>* out_gen_ids = nullptr) {
   const auto& m = *s.model;
   const size_t dd = m.hdr.dec_dim;
   // KV-cache pointer rollback to immediately after <audio_end>!
@@ -4197,8 +4135,6 @@ std::string decode_from_audio_end(
 
   std::vector<int32_t> gen_ids;
   gen_ids.reserve(max_new_tokens);
-  std::vector<ArgmaxTop3> gen_top3;
-  if (out_top3_list) gen_top3.reserve(max_new_tokens);
   const bool use_trie = (s.hotword_trie.size() > 1);
   std::vector<int32_t> trie_states = {0};
 
@@ -4224,191 +4160,10 @@ std::string decode_from_audio_end(
       trie_states,
       gen_ids,
       emb_batch,
-      normed_batch,
-      out_top3_list ? &gen_top3 : nullptr,
-      /*accum_logprob=*/nullptr);
+      normed_batch);
 
   if (out_gen_ids) *out_gen_ids = gen_ids;
-  if (out_top3_list) *out_top3_list = std::move(gen_top3);
   return m.tokenizer.decode_ids(gen_ids, /*skip_special=*/true);
-}
-
-// Zero-RAM right-to-left uncertainty-triggered sparse N-best rollout.
-// Reuses the existing decoder KV cache in-place by processing fork positions from right to left,
-// and uses beam 0's remaining suffix as speculative draft so each fork finishes in ~1-2 batches!
-void collect_sparse_nbest(
-    syasr_session& s,
-    const std::vector<int32_t>& beam0_ids,
-    const std::vector<ArgmaxTop3>& beam0_top3,
-    const std::string& beam0_emitted,
-    size_t max_toks) {
-  s.last_nbest.clear();
-  if (beam0_ids.empty() || beam0_emitted.empty() || beam0_top3.size() != beam0_ids.size()) return;
-  const auto& m = *s.model;
-  const size_t N = beam0_ids.size();
-
-  // Precompute prefix calibrated log-probs for beam 0.
-  std::vector<float> prefix_lp(N + 1, 0.0f);
-  for (size_t i = 0; i < N; ++i) {
-    prefix_lp[i + 1] = prefix_lp[i] + step_logprob_top3(beam0_top3[i], beam0_ids[i]);
-  }
-
-  auto push_hyp = [&](const std::string& txt, float lp, int32_t ntok) {
-    if (txt.empty()) return;
-    for (const auto& existing : s.last_nbest) {
-      if (txt == existing.text) return;
-    }
-    syasr_nbest_hyp_t h{};
-    const size_t copy_n = std::min<size_t>(txt.size(), sizeof(h.text) - 1);
-    std::memcpy(h.text, txt.data(), copy_n);
-    h.text[copy_n] = '\0';
-    h.asr_logprob = lp;
-    h.token_count = ntok;
-    s.last_nbest.push_back(h);
-  };
-  push_hyp(beam0_emitted, prefix_lp[N], static_cast<int32_t>(N));
-
-  // Find up to 3 most acoustically uncertain non-punctuation fork positions.
-  struct ForkPoint {
-    size_t pos;
-    float margin;
-    int32_t alt_tok;
-  };
-  std::vector<ForkPoint> cands;
-  cands.reserve(N);
-  for (size_t i = 0; i < N; ++i) {
-    const auto& t3 = beam0_top3[i];
-    const int32_t alt = (beam0_ids[i] == t3.ids[0]) ? t3.ids[1] : t3.ids[0];
-    const float alt_v = (beam0_ids[i] == t3.ids[0]) ? t3.vals[1] : t3.vals[0];
-    const float chosen_v = (beam0_ids[i] == t3.ids[0]) ? t3.vals[0] : t3.vals[1];
-    if (alt <= kTokBlank || alt == kTokEos || alt == kTokPad || alt_v <= -1e29f) continue;
-    const float margin = chosen_v - alt_v;
-    if (margin >= 1.35f) continue;
-    if (s.audio_end_kv_pos + i + 1 > s.kv_len) continue;
-    std::vector<int32_t> one_top = {beam0_ids[i]};
-    std::vector<int32_t> one_alt = {alt};
-    if (is_punct_only_utf8(m.tokenizer.decode_ids(one_top, true)) &&
-        is_punct_only_utf8(m.tokenizer.decode_ids(one_alt, true))) {
-      continue;
-    }
-    cands.push_back(ForkPoint{i, margin, alt});
-  }
-  if (cands.empty()) return;
-
-  std::sort(cands.begin(), cands.end(), [](const ForkPoint& a, const ForkPoint& b) {
-    return a.margin < b.margin;
-  });
-  constexpr size_t kMaxForks = 2;
-  std::vector<ForkPoint> chosen;
-  chosen.reserve(kMaxForks);
-  for (const auto& c : cands) {
-    bool too_close = false;
-    for (const auto& prev : chosen) {
-      if (prev.pos == c.pos) {
-        too_close = true;
-        break;
-      }
-    }
-    if (!too_close) chosen.push_back(c);
-    if (chosen.size() >= kMaxForks) break;
-  }
-  // CRITICAL: sort descending by `pos` so each fork overwrites only KV slots >= audio_end + pos + 1,
-  // preserving 100% of beam 0's KV prefix for all subsequent forks with ZERO extra KV memory!
-  std::sort(chosen.begin(), chosen.end(), [](const ForkPoint& a, const ForkPoint& b) {
-    return a.pos > b.pos;
-  });
-
-  const size_t dd = m.hdr.dec_dim;
-  const bool use_trie = (s.hotword_trie.size() > 1);
-  const size_t fork_max_toks = std::min<size_t>(max_toks, N + 10);
-  std::vector<float> emb_batch((kSpecBlock + 1) * dd);
-  std::vector<float> normed_batch((kSpecBlock + 1) * dd);
-
-  for (const auto& fk : chosen) {
-    const size_t pos = fk.pos;
-    if (s.audio_end_kv_pos + pos + 1 > s.kv_capacity) continue;
-    s.kv_len = s.audio_end_kv_pos + pos + 1;
-
-    std::vector<int32_t> fork_ids(beam0_ids.begin(), beam0_ids.begin() + static_cast<std::ptrdiff_t>(pos));
-    fork_ids.reserve(fork_max_toks);
-    fork_ids.push_back(fk.alt_tok);
-    float fork_lp = prefix_lp[pos] + step_logprob_top3(beam0_top3[pos], fk.alt_tok);
-
-    std::vector<int32_t> trie_states = {0};
-    if (use_trie) {
-      for (int32_t id : fork_ids) advance_trie_states(s, trie_states, id);
-    }
-
-    run_speculative_decode_loop(
-        s,
-        beam0_ids,
-        /*draft_cursor=*/pos + 1,
-        /*curr_tok=*/fk.alt_tok,
-        fork_max_toks,
-        use_trie,
-        trie_states,
-        fork_ids,
-        emb_batch,
-        normed_batch,
-        /*out_top3=*/nullptr,
-        &fork_lp);
-
-    std::string raw_fork = m.tokenizer.decode_ids(fork_ids, /*skip_special=*/true);
-    std::string emitted_fork =
-        (s.postproc != nullptr && s.mode == SYASR_MODE_SMOOTH)
-            ? run_sypost_on_ids(m, s.postproc, fork_ids, s.pool.get())
-            : raw_fork;
-    push_hyp(emitted_fork, fork_lp, static_cast<int32_t>(fork_ids.size()));
-  }
-  // Reset KV pointer to audio_end so any subsequent syasr_session_rerun_mode starts cleanly.
-  s.kv_len = s.audio_end_kv_pos;
-}
-
-void build_aligned_token_confs(
-    const syasr_model& m,
-    const std::vector<ArgmaxTop3>& top3_list,
-    const std::string& final_text,
-    std::vector<syasr_token_conf_t>& out_confs) {
-  out_confs.clear();
-  if (top3_list.empty() || final_text.empty()) return;
-  out_confs.reserve(top3_list.size());
-  size_t cursor = 0;
-  auto copy_str = [](char dst[32], const std::string& src) {
-    const size_t n = std::min<size_t>(src.size(), 31);
-    if (n > 0) std::memcpy(dst, src.data(), n);
-    dst[n] = '\0';
-  };
-  for (const auto& t3 : top3_list) {
-    if (t3.ids[0] <= kTokBlank) continue;
-    std::vector<int32_t> one0 = {t3.ids[0]};
-    const std::string s0 = m.tokenizer.decode_ids(one0, /*skip_special=*/true);
-    if (s0.empty()) continue;
-
-    syasr_token_conf_t c{};
-    c.top1_id = t3.ids[0];
-    c.margin_top1_top2 = (t3.vals[1] > -1e29f) ? (t3.vals[0] - t3.vals[1]) : 99.0f;
-    c.alt1_delta_logit = (t3.vals[1] > -1e29f) ? (t3.vals[1] - t3.vals[0]) : -99.0f;
-    c.alt2_delta_logit = (t3.vals[2] > -1e29f) ? (t3.vals[2] - t3.vals[0]) : -99.0f;
-    copy_str(c.top1_text, s0);
-    if (t3.ids[1] > kTokBlank && t3.vals[1] > -1e29f) {
-      std::vector<int32_t> one1 = {t3.ids[1]};
-      copy_str(c.alt1_text, m.tokenizer.decode_ids(one1, /*skip_special=*/true));
-    }
-    if (t3.ids[2] > kTokBlank && t3.vals[2] > -1e29f) {
-      std::vector<int32_t> one2 = {t3.ids[2]};
-      copy_str(c.alt2_text, m.tokenizer.decode_ids(one2, /*skip_special=*/true));
-    }
-    const size_t pos = final_text.find(s0, cursor);
-    if (pos != std::string::npos && pos <= cursor + 24) {
-      c.byte_offset = static_cast<int32_t>(pos);
-      c.byte_len = static_cast<int32_t>(s0.size());
-      cursor = pos + s0.size();
-    } else {
-      c.byte_offset = -1;
-      c.byte_len = 0;
-    }
-    out_confs.push_back(c);
-  }
 }
 
 std::string run_full_utterance_decode(syasr_session& s, bool is_preview = false, bool from_pause = false) {
@@ -4529,9 +4284,8 @@ std::string run_full_utterance_decode(syasr_session& s, bool is_preview = false,
   const double t3 = prof ? now_ms() : 0.0;
 
   std::vector<int32_t> gen_ids;
-  std::vector<ArgmaxTop3> gen_top3;
   const size_t max_toks = is_preview ? std::min<size_t>(160, t_a + 32) : 256;
-  std::string text = decode_from_audio_end(s, s.mode, max_toks, &gen_ids, &gen_top3);
+  std::string text = decode_from_audio_end(s, s.mode, max_toks, &gen_ids);
   s.last_preview_ids = gen_ids;
   s.last_decoded_speech_samples = s.speech_audio_samples;
   s.last_decoded_pcm_samples = trimmed_pcm_n;
@@ -4556,10 +4310,6 @@ std::string run_full_utterance_decode(syasr_session& s, bool is_preview = false,
     s.last_verbatim = text;
     s.last_smooth = run_sypost_on_ids(m, s.postproc, gen_ids, s.pool.get());
     const std::string& emitted = (s.mode == SYASR_MODE_VERBATIM) ? s.last_verbatim : s.last_smooth;
-    build_aligned_token_confs(m, gen_top3, emitted, s.last_token_confs);
-    if (!is_preview || from_pause) {
-      collect_sparse_nbest(s, gen_ids, gen_top3, emitted, max_toks);
-    }
     if (!is_preview && s.low_memory) {
       // Both <smooth> and <verbatim> strings are already cached! Release KV & PCM immediately!
       s.kv_f16.release();
@@ -4576,10 +4326,6 @@ std::string run_full_utterance_decode(syasr_session& s, bool is_preview = false,
     s.last_verbatim = text;
   } else {
     s.last_smooth = text;
-  }
-  build_aligned_token_confs(m, gen_top3, text, s.last_token_confs);
-  if (!is_preview || from_pause) {
-    collect_sparse_nbest(s, gen_ids, gen_top3, text, max_toks);
   }
   return text;
 }
@@ -4731,8 +4477,6 @@ int syasr_session_begin(syasr_session_t* session, const char* context_utf8, syas
   session->last_verbatim.clear();
   session->last_ctc_draft.clear();
   session->last_preview_ids.clear();
-  session->last_token_confs.clear();
-  session->last_nbest.clear();
   session->last_decoded_speech_samples = 0;
   session->last_decoded_pcm_samples = 0;
   session->last_decoded_from_pause = false;
@@ -5018,10 +4762,6 @@ void syasr_session_trim_memory(syasr_session_t* session) {
   session->last_ctc_draft.shrink_to_fit();
   session->last_preview_ids.clear();
   session->last_preview_ids.shrink_to_fit();
-  session->last_token_confs.clear();
-  session->last_token_confs.shrink_to_fit();
-  session->last_nbest.clear();
-  session->last_nbest.shrink_to_fit();
   session->last_decoded_speech_samples = 0;
   session->last_decoded_pcm_samples = 0;
   session->last_decoded_from_pause = false;
@@ -6433,32 +6173,4 @@ size_t syasr_trim_ending(char* text_utf8, size_t length, int ending) {
   const size_t kept = without_ending(text);
   if (kept < length) text_utf8[kept] = 0;
   return kept;
-}
-
-size_t syasr_session_get_last_token_conf(
-    const syasr_session_t* session,
-    syasr_token_conf_t* out,
-    size_t max_items) {
-  if (!session) return 0;
-  const size_t n = session->last_token_confs.size();
-  if (!out || max_items == 0) return n;
-  const size_t copy_n = std::min(n, max_items);
-  if (copy_n > 0) {
-    std::memcpy(out, session->last_token_confs.data(), copy_n * sizeof(syasr_token_conf_t));
-  }
-  return copy_n;
-}
-
-size_t syasr_session_get_nbest(
-    const syasr_session_t* session,
-    syasr_nbest_hyp_t* out,
-    size_t max_items) {
-  if (!session) return 0;
-  const size_t n = session->last_nbest.size();
-  if (!out || max_items == 0) return n;
-  const size_t copy_n = std::min(n, max_items);
-  if (copy_n > 0) {
-    std::memcpy(out, session->last_nbest.data(), copy_n * sizeof(syasr_nbest_hyp_t));
-  }
-  return copy_n;
 }
