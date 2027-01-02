@@ -5,6 +5,8 @@ import json
 import os
 import platform
 import plistlib
+import re
+import shutil
 import subprocess
 import tempfile
 from contextlib import contextmanager
@@ -98,6 +100,100 @@ def run(command, **kwargs):
             f"Command failed ({result.returncode}): {' '.join(map(str, command))}\n"
             + result.stdout + result.stderr)
     return result.stdout
+
+
+def run_rime_bridge_swiftpm_tests(
+    test_case,
+    *,
+    prefix,
+    package_name,
+    source_files,
+    test_files,
+    expected_test_class,
+    summary_label,
+    build_guard_name="PureFormatBuildGuard.swift",
+    build_guard_error="The pure format gate must not import RimeKit",
+    no_tests_message=None,
+    missing_class_message=None,
+):
+    with scratch_directory(prefix) as directory:
+        source = directory / "Sources/RimeBridge"
+        tests = directory / "Tests/RimeBridgeTests"
+        source.mkdir(parents=True)
+        tests.mkdir(parents=True)
+        for filename in source_files:
+            shutil.copyfile(
+                ROOT / "Packages/RimeBridge/Sources/RimeBridge" / filename,
+                source / filename,
+            )
+        for filename in test_files:
+            shutil.copyfile(
+                ROOT / "Packages/RimeBridge/Tests/RimeBridgeTests" / filename,
+                tests / filename,
+            )
+        (source / build_guard_name).write_text(
+            f'#if canImport(RimeKit)\n#error("{build_guard_error}")\n#endif\n',
+            encoding="utf-8",
+        )
+        (directory / "Package.swift").write_text(
+            f"""// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(
+    name: "{package_name}",
+    platforms: [.macOS(.v13)],
+    targets: [
+        .target(name: "RimeBridge"),
+        .testTarget(name: "RimeBridgeTests", dependencies: ["RimeBridge"]),
+    ]
+)
+""",
+            encoding="utf-8",
+        )
+        command = [
+            "xcrun", "swift", "test", "--package-path", str(directory),
+            "--scratch-path", str(directory / "build"),
+            "--cache-path", str(directory / "cache"),
+            "--config-path", str(directory / "configuration"),
+            "--security-path", str(directory / "security"),
+            "--manifest-cache", "local", "--disable-dependency-cache",
+            "--disable-automatic-resolution", "--jobs", os.environ.get("SWIFT_TEST_JOBS", "4"),
+        ]
+        if os.environ.get("CI_SWIFTPM_DISABLE_SANDBOX") == "1":
+            command.append("--disable-sandbox")
+        environment = swift_environment()
+        environment["CLANG_MODULE_CACHE_PATH"] = str(directory / "module-cache")
+        temporary = directory / "temporary"
+        temporary.mkdir()
+        environment["TMPDIR"] = str(temporary) + os.sep
+        discovery = subprocess.run([*command, "list"], capture_output=True, text=True,
+                                   env=environment, timeout=180)
+        discovery_output = discovery.stdout + discovery.stderr
+        test_case.assertEqual(discovery.returncode, 0, discovery_output)
+        discovered = re.findall(
+            r"^RimeBridgeTests\.([A-Za-z_][A-Za-z0-9_]*)/(test[A-Za-z0-9_]+)$",
+            discovery.stdout, flags=re.MULTILINE,
+        )
+        empty_message = no_tests_message or f"No {summary_label} tests were discovered"
+        test_case.assertTrue(discovered, f"{empty_message}\n" + discovery_output)
+        test_case.assertEqual(len(set(discovered)), len(discovered), discovery_output)
+        classes = {name for name, _ in discovered}
+        missing_message = missing_class_message or f"{expected_test_class} must be discovered"
+        test_case.assertIn(expected_test_class, classes, f"{missing_message}\n" + discovery_output)
+        result = subprocess.run([*command, "--skip-build"], capture_output=True, text=True,
+                                env=environment, timeout=180)
+        output = result.stdout + result.stderr
+        test_case.assertEqual(result.returncode, 0, output)
+        # Darwin SwiftPM does not consistently implement --xunit-output for XCTest.
+        passed = re.findall(
+            r"^Test Case '-\[RimeBridgeTests\.([A-Za-z_][A-Za-z0-9_]*) (test[A-Za-z0-9_]+)\]' passed \(",
+            output, flags=re.MULTILINE,
+        )
+        test_case.assertEqual(len(passed), len(discovered), "Not all discovered tests passed\n" + output)
+        test_case.assertEqual(len(set(passed)), len(passed), "Duplicate test execution\n" + output)
+        test_case.assertEqual(set(passed), set(discovered), "Test discovery/execution mismatch\n" + output)
+        test_case.assertIn(f"Executed {len(discovered)} tests, with 0 failures (0 unexpected)", output)
+        print(f"Verified {len(discovered)} real {summary_label} tests across {len(classes)} suites")
+        print(output, end="" if output.endswith("\n") else "\n")
 
 
 MODULES = (("KeyboardCore", ()), ("LayoutKit", ()), ("QuickContentKit", ()),
