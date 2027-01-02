@@ -307,23 +307,19 @@ private struct PinyinDictionarySource {
         else {
             throw DictionaryImportError.unsupported(PackageText.string("dictionary.error.unsupportedColumns"))
         }
-        let textIndex = columns.firstIndex(of: "text")!
-        let codeIndex = columns.firstIndex(of: "code")!
-        let weightIndex = columns.firstIndex(of: "weight")
-        let allowsOmittedWeight = fields["columns"] == nil
         var rows: [String] = [], changed = false
         for (offset, line) in lines.dropFirst(end + 1).enumerated() {
             if line.isEmpty || line.hasPrefix("#") { continue }
             if offset % 4096 == 0 { try Task.checkCancellation() }
-            let cells = line.split(separator: "\t", omittingEmptySubsequences: false)
+            let cells = line.components(separatedBy: "\t")
             // Default Rime layout allows the weight to be omitted; explicit columns are exact.
-            guard cells.count == columns.count || (allowsOmittedWeight && cells.count == 2) else {
+            guard cells.count == columns.count || (fields["columns"] == nil && cells.count == 2) else {
                 throw DictionaryImportError.invalid(
                     PackageText.format(
                         "dictionary.error.columnCount", path, String(end + offset + 2)))
             }
-            let word = cells[textIndex]
-            let code = cells[codeIndex]
+            let word = cells[columns.firstIndex(of: "text")!]
+            let code = cells[columns.firstIndex(of: "code")!]
             guard !word.isEmpty, word.unicodeScalars.allSatisfy(Self.isAcceptedHan) else {
                 let invalid = InterfacePunctuation.list(
                     word.unicodeScalars.filter { !Self.isAcceptedHan($0) }
@@ -333,15 +329,16 @@ private struct PinyinDictionarySource {
                         "dictionary.error.nonHanEntry", path, String(end + offset + 2),
                         invalid.isEmpty ? PackageText.string("dictionary.error.emptyEntry") : invalid))
             }
-            let syllables = try code.split(separator: " ").map { try Self.normalize($0) }
+            let syllables = try code.split(separator: " ").map { try Self.normalize(String($0)) }
             guard syllables.count == word.count, !syllables.isEmpty else {
                 throw DictionaryImportError.unsupported(
                     PackageText.format(
                         "dictionary.error.entrySyllableCount", path, String(end + offset + 2)))
             }
             let normalized = syllables.joined(separator: " ")
-            changed = changed || normalized[...] != code
-            let weight: Substring = weightIndex.flatMap { $0 < cells.count ? cells[$0] : nil } ?? "1"
+            changed = changed || normalized != code
+            let weightIndex = columns.firstIndex(of: "weight")
+            let weight = weightIndex.flatMap { $0 < cells.count ? cells[$0] : nil } ?? "1"
             guard Self.isValidWeight(weight) else {
                 throw DictionaryImportError.invalid(PackageText.format("dictionary.error.weightFormat", path))
             }
@@ -393,10 +390,8 @@ private struct PinyinDictionarySource {
         return result
     }
 
-    private static let posixLocale = Locale(identifier: "en_US_POSIX")
-
     /// Matches `^[0-9]+(?:\.[0-9]+)?%?$` with a 16-character limit using ASCII bytes.
-    private static func isValidWeight(_ weight: Substring) -> Bool {
+    private static func isValidWeight(_ weight: String) -> Bool {
         let bytes = weight.utf8
         guard !bytes.isEmpty, bytes.count <= 16 else { return false }
         var index = bytes.startIndex
@@ -419,76 +414,20 @@ private struct PinyinDictionarySource {
         return index == bytes.endIndex
     }
 
-    private static func normalize(_ input: Substring) throws -> String {
-        let utf8 = input.utf8
-        var isASCII = true
-        var isLowercaseASCII = true
-        for byte in utf8 {
-            if byte >= 0x80 {
-                isASCII = false
-                isLowercaseASCII = false
-                break
-            }
-            if byte < 0x61 || byte > 0x7A {
-                isLowercaseASCII = false
-            }
-        }
-        if isLowercaseASCII {
-            let candidate = String(input)
-            if syllables.contains(candidate) {
-                return candidate
-            }
-        }
-        let s = isASCII ? normalizeASCII(utf8) : normalizeUnicode(input)
-        guard syllables.contains(s) else {
-            throw DictionaryImportError.unsupported(
-                PackageText.format("dictionary.error.unknownPinyin", String(input), s))
-        }
-        return s
-    }
-
-    private static func normalizeASCII(_ utf8: Substring.UTF8View) -> String {
-        var bytes: [UInt8] = []
-        bytes.reserveCapacity(utf8.count)
-        var index = utf8.startIndex
-        while index < utf8.endIndex {
-            var byte = utf8[index]
-            if byte >= 0x41 && byte <= 0x5A { byte &+= 0x20 }
-            let next = utf8.index(after: index)
-            if byte == 0x75, next < utf8.endIndex, utf8[next] == 0x3A {
-                bytes.append(0x76)
-                index = utf8.index(after: next)
-            } else {
-                bytes.append(byte)
-                index = next
-            }
-        }
-        if let last = bytes.last, last >= 0x31 && last <= 0x35 {
-            bytes.removeLast()
-        }
-        if bytes.count == 1 && bytes[0] == 0x72 {
-            return "er"
-        }
-        if bytes.count >= 2 && bytes[1] == 0x76 {
-            switch bytes[0] {
-            case 0x6A, 0x71, 0x78, 0x79:
-                bytes[1] = 0x75
-            default:
-                break
-            }
-        }
-        return String(decoding: bytes, as: UTF8.self)
-    }
-
-    private static func normalizeUnicode(_ input: Substring) -> String {
-        var s = String(input).lowercased().precomposedStringWithCanonicalMapping
+    private static func normalize(_ input: String) throws -> String {
+        if syllables.contains(input) { return input }
+        var s = input.lowercased().precomposedStringWithCanonicalMapping
         s = s.replacingOccurrences(of: "u:", with: "v", options: .literal)
         for c in ["ü", "ǖ", "ǘ", "ǚ", "ǜ"] { s = s.replacingOccurrences(of: c, with: "v", options: .literal) }
-        s = s.folding(options: .diacriticInsensitive, locale: posixLocale)
+        s = s.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
         if let last = s.last, "12345".contains(last) { s.removeLast() }
         if s == "r" { s = "er" }
         for initial in ["j", "q", "x", "y"] {
             if s.hasPrefix(initial + "v") { s = initial + "u" + s.dropFirst(2) }
+        }
+        guard syllables.contains(s) else {
+            throw DictionaryImportError.unsupported(
+                PackageText.format("dictionary.error.unknownPinyin", input, s))
         }
         return s
     }
