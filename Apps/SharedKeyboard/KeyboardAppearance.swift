@@ -1,5 +1,6 @@
 import AppearanceKit
 import CandidateKit
+import CryptoKit
 import KeyboardCore
 import LayoutKit
 import SkinKit
@@ -1109,6 +1110,108 @@ enum KeyboardTextMeasure {
     }
 }
 
+/// Bounded cache of decoded and display-prepared skin background images, keyed by
+/// compact payload digest so multi-megabyte data URLs are not retained as keys.
+enum SkinBackgroundImageCache {
+    static let countLimit = 4
+    static let totalCostLimit = 16 * 1024 * 1024
+    private static let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
+
+    // NSCache is internally synchronized; it just is not annotated Sendable.
+    nonisolated(unsafe) private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = countLimit
+        cache.totalCostLimit = totalCostLimit
+        return cache
+    }()
+
+    static func cacheKey(for dataURL: String) -> String {
+        var hasher = SHA256()
+        var byteCount = 0
+        var copy = dataURL
+        copy.withUTF8 { buffer in
+            byteCount = buffer.count
+            hasher.update(bufferPointer: UnsafeRawBufferPointer(buffer))
+        }
+        let digest = hasher.finalize()
+        var hex = [UInt8]()
+        hex.reserveCapacity(64)
+        for byte in digest {
+            hex.append(hexDigits[Int(byte >> 4)])
+            hex.append(hexDigits[Int(byte & 0x0F)])
+        }
+        return "\(byteCount):\(String(decoding: hex, as: UTF8.self))"
+    }
+
+    static func cachedImage(for dataURL: String?) -> UIImage? {
+        guard let dataURL, !dataURL.isEmpty else { return nil }
+        return cachedImage(forKey: cacheKey(for: dataURL))
+    }
+
+    static func cachedImage(forKey key: String) -> UIImage? {
+        cache.object(forKey: key as NSString)
+    }
+
+    @discardableResult
+    static func decodeAndCache(_ dataURL: String?) -> UIImage? {
+        guard let dataURL, !dataURL.isEmpty else { return nil }
+        let key = cacheKey(for: dataURL)
+        if let cached = cache.object(forKey: key as NSString) { return cached }
+        guard let data = decodeBase64Payload(from: dataURL),
+            let decoded = UIImage(data: data)
+        else { return nil }
+        let prepared = decoded.preparingForDisplay() ?? decoded
+        cache.setObject(prepared, forKey: key as NSString, cost: imageCost(prepared))
+        return prepared
+    }
+
+    static func decodeOffMain(_ dataURL: String) async -> UIImage? {
+        guard !Task.isCancelled else { return nil }
+        if let cached = cachedImage(for: dataURL) { return cached }
+        let decodeTask = Task.detached(priority: .userInitiated) { () -> UIImage? in
+            guard !Task.isCancelled else { return nil }
+            return decodeAndCache(dataURL)
+        }
+        return await withTaskCancellationHandler {
+            await decodeTask.value
+        } onCancel: {
+            decodeTask.cancel()
+        }
+    }
+
+    static func prewarm(skin: SkinDefinition) {
+        for variant in [skin.variants.light, skin.variants.dark] {
+            guard let background = variant?.background, background.type == "image" else { continue }
+            _ = decodeAndCache(background.image)
+        }
+    }
+
+    private static func decodeBase64Payload(from dataURL: String) -> Data? {
+        var copy = dataURL
+        return copy.withUTF8 { buffer -> Data? in
+            guard let commaIndex = buffer.firstIndex(of: UInt8(ascii: ",")) else { return nil }
+            let payloadStart = buffer.index(after: commaIndex)
+            let payloadCount = buffer.count - payloadStart
+            guard payloadCount > 0, let baseAddress = buffer.baseAddress else { return nil }
+            let payloadData = Data(
+                bytesNoCopy: UnsafeMutableRawPointer(mutating: baseAddress.advanced(by: payloadStart)),
+                count: payloadCount,
+                deallocator: .none
+            )
+            return Data(base64Encoded: payloadData)
+        }
+    }
+
+    private static func imageCost(_ image: UIImage) -> Int {
+        if let cgImage = image.cgImage {
+            return max(1, cgImage.bytesPerRow * cgImage.height)
+        }
+        let width = Int((image.size.width * image.scale).rounded(.up))
+        let height = Int((image.size.height * image.scale).rounded(.up))
+        return max(1, width * height * 4)
+    }
+}
+
 private struct KeyboardAppearanceKey: EnvironmentKey { static let defaultValue = KeyboardAppearance() }
 
 /// UIKit → UIKit-free policy mapping (`KeyboardAppearancePolicy` lives in SkinKit so it
@@ -1548,10 +1651,24 @@ struct SkinBackgroundTray: View {
     /// The skin's own background over it, when it authors one.
     let background: SkinDefinition.Background?
 
+    @State private var decodedImage: (key: String, image: UIImage)?
+
+    init(panel: Color, background: SkinDefinition.Background?) {
+        self.panel = panel
+        self.background = background
+    }
+
+    private var imageDataURL: String? {
+        background?.type == "image" ? background?.image : nil
+    }
+
     var body: some View {
         ZStack {
             panel
             if let background { fill(background) }
+        }
+        .task(id: imageDataURL) {
+            await loadImage(for: imageDataURL)
         }
     }
 
@@ -1561,7 +1678,7 @@ struct SkinBackgroundTray: View {
             LinearGradient(
                 colors: Self.stops(background), startPoint: Self.start(background), endPoint: Self.end(background))
         case "image":
-            if let image = Self.image(background.image) {
+            if let image = resolvedImage(for: background.image) {
                 GeometryReader { proxy in
                     Image(uiImage: image)
                         .resizable()
@@ -1576,6 +1693,36 @@ struct SkinBackgroundTray: View {
         default:
             Self.color(background.color) ?? .clear
         }
+    }
+
+    private func resolvedImage(for dataURL: String?) -> UIImage? {
+        guard let dataURL, !dataURL.isEmpty else { return nil }
+        let key = SkinBackgroundImageCache.cacheKey(for: dataURL)
+        if let cached = SkinBackgroundImageCache.cachedImage(forKey: key) {
+            return cached
+        }
+        if let decodedImage, decodedImage.key == key {
+            return decodedImage.image
+        }
+        return nil
+    }
+
+    @MainActor
+    private func loadImage(for payload: String?) async {
+        guard let payload, !payload.isEmpty else {
+            if decodedImage != nil { decodedImage = nil }
+            return
+        }
+        let expectedKey = SkinBackgroundImageCache.cacheKey(for: payload)
+        if SkinBackgroundImageCache.cachedImage(forKey: expectedKey) != nil {
+            if let decodedImage, decodedImage.key != expectedKey {
+                self.decodedImage = nil
+            }
+            return
+        }
+        let image = await SkinBackgroundImageCache.decodeOffMain(payload)
+        guard !Task.isCancelled, imageDataURL == payload else { return }
+        decodedImage = image.map { (key: expectedKey, image: $0) }
     }
 
     private static func stops(_ background: SkinDefinition.Background) -> [Color] {
@@ -1617,7 +1764,7 @@ struct SkinBackgroundTray: View {
             colors = (background.colors ?? [background.from, background.to].compactMap { $0 })
                 .compactMap(SkinColor.init(hex:))
         case "image":
-            colors = image(background.image).flatMap(averageColor).map { [$0] } ?? []
+            colors = SkinBackgroundImageCache.decodeAndCache(background.image).flatMap(averageColor).map { [$0] } ?? []
         default:
             colors = background.color.flatMap(SkinColor.init(hex:)).map { [$0] } ?? []
         }
@@ -1645,11 +1792,5 @@ struct SkinBackgroundTray: View {
     private static func color(_ hex: String?) -> Color? {
         guard let hex, let c = SkinColor(hex: hex) else { return nil }
         return Color(red: c.red, green: c.green, blue: c.blue, opacity: c.alpha)
-    }
-    private static func image(_ dataURL: String?) -> UIImage? {
-        guard let dataURL, let comma = dataURL.firstIndex(of: ","),
-            let data = Data(base64Encoded: String(dataURL[dataURL.index(after: comma)...]))
-        else { return nil }
-        return UIImage(data: data)
     }
 }

@@ -1085,7 +1085,11 @@ public struct KeyboardPanelHost: View {
                 do {
                     return try await KeyboardResourceReadQueue.async { () -> AppearanceReadResult? in
                         DisplayFontPreferences.refresh()
-                        return RimePaths.sharedAppearanceReadStore()?.read()
+                        let result = RimePaths.sharedAppearanceReadStore()?.read()
+                        if let skin = result?.snapshot.document.skin {
+                            SkinBackgroundImageCache.prewarm(skin: skin)
+                        }
+                        return result
                     }
                 } catch {
                     return nil
