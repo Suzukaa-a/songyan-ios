@@ -1,5 +1,4 @@
 #if canImport(UIKit)
-    import SwiftUI
     import ToolKit
     import UIKit
 
@@ -85,26 +84,18 @@
         }
     }
 
-    /// The toolbar entry that opens the tool panel. Styled by the extension like the
-    /// other idle-toolbar slots; the shared panel view only gets the open action.
-    /// It disappears by itself when the current field may not use tools.
+    /// The toolbar slot descriptor that opens the tool panel. Supplies only metadata and
+    /// availability; `KeyboardPanelView` renders the button through `idleTool` so it matches
+    /// sibling idle-toolbar slots in skin contrast, sizing, press physics, and haptics.
     @MainActor
     func toolPanelToolbarEntry(
-        open: @escaping () -> Void, isAvailable: @escaping @MainActor () -> Bool
-    ) -> some View {
-        Group {
-            if isAvailable() {
-                Button(action: open) {
-                    Image(systemName: "wand.and.stars")
-                        .font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "脚本"))
-                .accessibilityIdentifier("keyboard.toolPanel.entry")
-            }
-        }
+        isAvailable: @escaping @MainActor () -> Bool
+    ) -> IdleToolbarSlotEntry {
+        IdleToolbarSlotEntry(
+            title: String(localized: "脚本"),
+            icon: "wand.and.stars",
+            accessibilityIdentifier: "keyboard.toolPanel.entry",
+            isAvailable: isAvailable
+        )
     }
 #endif

@@ -77,9 +77,9 @@ public struct KeyboardPanelView: View {
     /// Host-built tool panel content; the closure receives the panel's own dismiss action, so this
     /// shared view keeps no tool or engine dependency. Nil in builds without tools.
     let toolPanel: ((@escaping () -> Void) -> AnyView)?
-    /// Host-built toolbar entry that opens `toolPanel`; receives the open action. Styled by the
-    /// host so the shared view never learns what a tool is.
-    let toolPanelEntry: ((@escaping () -> Void) -> AnyView)?
+    /// Host-supplied idle-toolbar slot descriptor that opens `toolPanel`. Rendered through
+    /// `idleTool` so it shares skin contrast, sizing, press physics, and haptics with sibling slots.
+    let toolPanelEntry: IdleToolbarSlotEntry?
     /// Injected by the extension; nil in the app's own trial area (there the app is already open).
     let openHostApp: ((URL, @escaping @MainActor (Bool) -> Void) -> Void)?
     /// Extension-only real dismissal for the wide-screen header button. Nil in the app trial.
@@ -214,7 +214,7 @@ public struct KeyboardPanelView: View {
         onStatusDetails: (() -> Void)? = nil, additionalTools: AnyView? = nil,
         insertTools: AnyView? = nil,
         toolPanel: ((@escaping () -> Void) -> AnyView)? = nil,
-        toolPanelEntry: ((@escaping () -> Void) -> AnyView)? = nil,
+        toolPanelEntry: IdleToolbarSlotEntry? = nil,
         openHostApp: ((URL, @escaping @MainActor (Bool) -> Void) -> Void)? = nil,
         dismissKeyboard: (() -> Void)? = nil,
         onStartHeightResize: (() -> Void)? = nil,
@@ -841,6 +841,7 @@ public struct KeyboardPanelView: View {
 
     private func idleTool(
         _ title: String, icon: String, value: String? = nil, highlighted: Bool = false,
+        accessibilityIdentifier: String? = nil,
         action: @escaping () -> Void
     ) -> some View {
         Button {
@@ -861,7 +862,7 @@ public struct KeyboardPanelView: View {
         )
         .accessibilityLabel(title)
         .accessibilityValue(value ?? "")
-        .accessibilityIdentifier("keyboard.toolbar." + title)
+        .accessibilityIdentifier(accessibilityIdentifier ?? "keyboard.toolbar." + title)
     }
 
     /// The one-handed button shows the side it hugs, in the accent while on, and says it.
@@ -884,15 +885,22 @@ public struct KeyboardPanelView: View {
         let chosen = IdleToolbarAssembly.slots(
             layout: idleToolbarLayout, hidden: false, oneHandAvailable: oneHand != nil,
             voiceAvailable: showsMicrophone)
+        let showsToolPanelEntry = toolPanelEntry?.isAvailable() ?? false
         let slots =
             voiceRemote.isActive
             ? [.voice]
             : !idle || voiceExpanded
                 ? chosen.filter { $0 == .voice }
-                : IdleToolbarAssembly.fitting(chosen, width: Double(width), fixedSlots: toolPanelEntry == nil ? 0 : 1)
+                : IdleToolbarAssembly.fitting(chosen, width: Double(width), fixedSlots: showsToolPanelEntry ? 1 : 0)
         return HStack(spacing: idle ? 4 : 0) {
-            if idle, !voiceExpanded, !voiceRemote.isActive, let toolPanelEntry {
-                toolPanelEntry { showsToolPanel = true }
+            if idle, !voiceExpanded, !voiceRemote.isActive, let toolPanelEntry, showsToolPanelEntry {
+                idleTool(
+                    toolPanelEntry.title,
+                    icon: toolPanelEntry.icon,
+                    accessibilityIdentifier: toolPanelEntry.accessibilityIdentifier
+                ) {
+                    showsToolPanel = true
+                }
             }
             // Keep the same control under the finger as its neighbours disappear.
             ForEach(slots, id: \.self) { slot in
@@ -1583,5 +1591,26 @@ public struct OneHandToolbarControl {
     public init(mode: KeyboardOneHandMode, toggle: @escaping () -> Void) {
         self.mode = mode
         self.toggle = toggle
+    }
+}
+
+/// Host-supplied idle-toolbar slot descriptor (such as the extension's scripts button).
+/// Keeps host-specific availability and metadata decoupled from `KeyboardPanelView`'s styling.
+public struct IdleToolbarSlotEntry {
+    let title: String
+    let icon: String
+    let accessibilityIdentifier: String
+    let isAvailable: @MainActor () -> Bool
+
+    public init(
+        title: String,
+        icon: String,
+        accessibilityIdentifier: String,
+        isAvailable: @escaping @MainActor () -> Bool
+    ) {
+        self.title = title
+        self.icon = icon
+        self.accessibilityIdentifier = accessibilityIdentifier
+        self.isAvailable = isAvailable
     }
 }

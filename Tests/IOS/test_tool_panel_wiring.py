@@ -22,20 +22,21 @@ class ToolPanelWiringTests(unittest.TestCase):
     def test_shared_panel_exposes_host_built_tool_panel_slots(self):
         text = source(SHARED / "KeyboardPanelView.swift")
         self.assertIn("let toolPanel: ((@escaping () -> Void) -> AnyView)?", text)
-        self.assertIn("let toolPanelEntry: ((@escaping () -> Void) -> AnyView)?", text)
+        self.assertIn("let toolPanelEntry: IdleToolbarSlotEntry?", text)
         self.assertIn("toolPanel { showsToolPanel = false }", text)
-        self.assertIn("toolPanelEntry { showsToolPanel = true }", text)
+        self.assertIn("idleTool(\n                    toolPanelEntry.title,", text)
+        self.assertIn("showsToolPanel = true", text)
 
     def test_host_forwards_both_slots_to_the_shared_panel(self):
         text = source(SHARED / "KeyboardPanelHost.swift")
         self.assertIn("private let toolPanel: ((@escaping () -> Void) -> AnyView)?", text)
-        self.assertIn("private let toolPanelEntry: ((@escaping () -> Void) -> AnyView)?", text)
+        self.assertIn("private let toolPanelEntry: IdleToolbarSlotEntry?", text)
         self.assertIn("toolPanel: toolPanel,\n                toolPanelEntry: toolPanelEntry,", text)
 
     def test_extension_presenter_forwards_both_slots(self):
         text = source(EXTENSION / "ExtensionKeyboardPanel.swift")
         self.assertIn("let toolPanel: ((@escaping () -> Void) -> AnyView)?", text)
-        self.assertIn("let toolPanelEntry: ((@escaping () -> Void) -> AnyView)?", text)
+        self.assertIn("let toolPanelEntry: IdleToolbarSlotEntry?", text)
         self.assertIn("toolPanel: toolPanel,\n            toolPanelEntry: toolPanelEntry", text)
 
     def test_controller_builds_the_panel_closures_from_the_driver(self):

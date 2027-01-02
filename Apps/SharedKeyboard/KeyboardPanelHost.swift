@@ -64,7 +64,7 @@ public struct KeyboardPanelHost: View {
     /// Host-built tool panel content and its idle-toolbar entry; nil when the host has
     /// no tool runtime, so the shared panel shows neither.
     private let toolPanel: ((@escaping () -> Void) -> AnyView)?
-    private let toolPanelEntry: ((@escaping () -> Void) -> AnyView)?
+    private let toolPanelEntry: IdleToolbarSlotEntry?
     private let onAppearanceChange: ((KeyboardAppearance) -> Void)?
     private let systemTraitKnown: Bool
     /// Optional reporting for embedded hosts; the extension adopts its own native budget.
@@ -225,7 +225,7 @@ public struct KeyboardPanelHost: View {
         openHostApp: ((URL, @escaping @MainActor (Bool) -> Void) -> Void)? = nil,
         dismissKeyboard: (() -> Void)? = nil,
         toolPanel: ((@escaping () -> Void) -> AnyView)? = nil,
-        toolPanelEntry: ((@escaping () -> Void) -> AnyView)? = nil
+        toolPanelEntry: IdleToolbarSlotEntry? = nil
     ) {
         self.session = session
         self.onRestoreBuiltin = onRestoreBuiltin
